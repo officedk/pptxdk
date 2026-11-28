@@ -31,6 +31,25 @@ import { runCli } from "../../src/cli-commands.ts";
 
 const fixture = (name: string) => join(import.meta.dirname, "fixtures", name);
 const cli = join(import.meta.dirname, "../../dist/cli.js");
+const jostFontUrl = new URL(
+  "../assets/fonts/Jost-400-Book.ttf",
+  import.meta.url,
+).href;
+
+async function linkWorkspacePackages(directory: string) {
+  const packageRoot = join(import.meta.dirname, "../..");
+  await mkdir(join(directory, "node_modules/@officedk"), { recursive: true });
+  await symlink(
+    packageRoot,
+    join(directory, "node_modules/@officedk/pptxdk"),
+    "dir",
+  );
+  await symlink(
+    join(packageRoot, "node_modules/react"),
+    join(directory, "node_modules/react"),
+    "dir",
+  );
+}
 const waitForClose = (child: ReturnType<typeof spawn>) =>
   new Promise<number>((resolve, reject) => {
     child.once("error", reject);
@@ -914,6 +933,124 @@ describe("pptxdk CLI build", () => {
       `${programmatic.stderr}\n${programmatic.stdout}`,
     ).toBe(0);
   });
+
+  it("builds NodeNext relative extension fallbacks and rejects extensionless imports via pptxdk build", async () => {
+    const directory = await mkdtemp(
+      join(tmpdir(), "pptxdk-cli-nodenext-build-"),
+    );
+    try {
+      await linkWorkspacePackages(directory);
+
+      await mkdir(join(directory, "src/shared"), { recursive: true });
+      await mkdir(join(directory, "src/sub"), { recursive: true });
+      await writeFile(
+        join(directory, "src/shared/tokens.ts"),
+        'export const accent = "#1D4ED8";\n',
+      );
+      await writeFile(
+        join(directory, "src/sub/panel.tsx"),
+        [
+          'import { Shape } from "@officedk/pptxdk/react";',
+          'import { accent } from "../shared/tokens.js";',
+          "export function Panel({ title }: { title: string }) {",
+          '  return <Shape id="panel" style={{ position: "absolute", left: 16, top: 16, width: 200, height: 44, background: accent }}>{title}</Shape>;',
+          "}",
+          "",
+        ].join("\n"),
+      );
+      await writeFile(
+        join(directory, "src/widget.tsx"),
+        [
+          'import { Shape } from "@officedk/pptxdk/react";',
+          "export function Widget() {",
+          '  return <Shape id="widget" style={{ position: "absolute", left: 16, top: 72, width: 200, height: 40 }}>Widget TSX via .jsx</Shape>;',
+          "}",
+          "",
+        ].join("\n"),
+      );
+      await writeFile(
+        join(directory, "src/lazy.mts"),
+        'export const lazyText = "CLI NodeNext MTS";\n',
+      );
+      await writeFile(
+        join(directory, "src/override.js"),
+        'export const overrideText = "real-js-wins";\n',
+      );
+      await writeFile(
+        join(directory, "src/override.ts"),
+        'export const overrideText = "shadowed-ts";\n',
+      );
+      const entry = join(directory, "src/deck.tsx");
+      await writeFile(
+        entry,
+        [
+          'import { Deck, Shape, Slide } from "@officedk/pptxdk/react";',
+          'import { Panel } from "./sub/panel.js";',
+          'import { Widget } from "./widget.jsx";',
+          'import { overrideText } from "./override.js";',
+          'const { lazyText } = await import("./lazy.mjs");',
+          "export default (",
+          "  <Deck width={320} height={180}>",
+          '    <Slide id="nodenext-cli">',
+          "      <Panel title={`${lazyText}:${overrideText}`} />",
+          "      <Widget />",
+          "    </Slide>",
+          "  </Deck>",
+          ");",
+          "",
+        ].join("\n"),
+      );
+
+      const outPptx = join(directory, "nodenext.pptx");
+      const buildResult = runNode(
+        [cli, "build", entry, "--out", outPptx],
+        directory,
+      );
+      expect(buildResult.code, buildResult.stderr).toBe(0);
+      expect(buildResult.stderr).toBe("");
+
+      const validated = await validatePptx(
+        new Uint8Array(await readFile(outPptx)),
+      );
+      expect(validated.errors).toEqual([]);
+      expect(validated.slides).toHaveLength(1);
+      expect(validated.slides[0]?.objects[0]?.text?.text).toBe(
+        "CLI NodeNext MTS:real-js-wins",
+      );
+      expect(validated.slides[0]?.objects[1]?.text?.text).toBe(
+        "Widget TSX via .jsx",
+      );
+
+      const extensionlessEntry = join(directory, "src/bad-extensionless.tsx");
+      await writeFile(
+        extensionlessEntry,
+        'import "./sub/panel";\nexport default {};\n',
+      );
+      const badOut = join(directory, "should-not-exist.pptx");
+      const badResult = runNode(
+        [
+          cli,
+          "build",
+          extensionlessEntry,
+          "--out",
+          badOut,
+          "--output",
+          "structured",
+        ],
+        directory,
+      );
+      expect(badResult.code).toBe(1);
+      expect(badResult.stdout).toBe("");
+      expect(JSON.parse(badResult.stderr)).toMatchObject({
+        command: "build",
+        kind: "failure",
+        variant: "sourceLoadFailed",
+      });
+      expect(existsSync(badOut)).toBe(false);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  }, 30_000);
 });
 
 describe("pptxdk CLI preview", () => {
@@ -1158,6 +1295,108 @@ describe("pptxdk CLI preview", () => {
           Buffer.from(formal.pages[0]!.png!),
         );
       }
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  }, 30_000);
+
+  it("previews NodeNext relative extension fallbacks and reports sourceLoadFailed on missing target via pptxdk preview", async () => {
+    const directory = await mkdtemp(
+      join(tmpdir(), "pptxdk-cli-nodenext-preview-"),
+    );
+    try {
+      await linkWorkspacePackages(directory);
+
+      await mkdir(join(directory, "src/slides"), { recursive: true });
+      await writeFile(
+        join(directory, "src/copy.ts"),
+        [
+          'import { readFileSync } from "node:fs";',
+          'import { defineTheme, font } from "@officedk/pptxdk";',
+          'export const headline = "Preview NodeNext TS";',
+          `const jost = font("Jost", [{ weight: 400, data: readFileSync(new URL(${JSON.stringify(jostFontUrl)})) }], { substitute: true });`,
+          'export const previewTheme = defineTheme({ name: "PreviewNodeNext", fonts: { major: jost, minor: jost } });',
+          "",
+        ].join("\n"),
+      );
+      await writeFile(
+        join(directory, "src/slides/cover.tsx"),
+        [
+          'import { Shape, Slide } from "@officedk/pptxdk/react";',
+          'import { headline } from "../copy.js";',
+          "export function CoverSlide() {",
+          "  return (",
+          '    <Slide id="cover">',
+          '      <Shape id="cover-box" style={{ position: "absolute", left: 16, top: 16, width: 220, height: 48 }}>{headline}</Shape>',
+          "    </Slide>",
+          "  );",
+          "}",
+          "",
+        ].join("\n"),
+      );
+      const entry = join(directory, "src/deck.tsx");
+      await writeFile(
+        entry,
+        [
+          'import { Deck } from "@officedk/pptxdk/react";',
+          'import { previewTheme } from "./copy.js";',
+          'import { CoverSlide } from "./slides/cover.js";',
+          "export default (",
+          "  <Deck width={320} height={180} theme={previewTheme}>",
+          "    <CoverSlide />",
+          "  </Deck>",
+          ");",
+          "",
+        ].join("\n"),
+      );
+
+      const outDir = join(directory, "preview-out");
+      const previewResult = runNode(
+        [cli, "preview", entry, "--out-dir", outDir, "--output", "structured"],
+        directory,
+      );
+      expect(previewResult.code, previewResult.stderr).toBe(0);
+      expect(previewResult.stderr).toBe("");
+      expect(JSON.parse(previewResult.stdout)).toMatchObject({
+        command: "preview",
+        kind: "data",
+        variant: "previewed",
+        data: {
+          outputDir: outDir,
+          pages: [
+            { page: 1, id: "cover", output: join(outDir, "page-01.png") },
+          ],
+        },
+      });
+      const pngBytes = await readFile(join(outDir, "page-01.png"));
+      expect(pngBytes.byteLength).toBeGreaterThan(0);
+
+      const missingTargetEntry = join(directory, "src/missing-target.tsx");
+      await writeFile(
+        missingTargetEntry,
+        'import "./does-not-exist.js";\nexport default {};\n',
+      );
+      const badOutDir = join(directory, "never-created-preview");
+      const badResult = runNode(
+        [
+          cli,
+          "preview",
+          missingTargetEntry,
+          "--out-dir",
+          badOutDir,
+          "--output",
+          "structured",
+        ],
+        directory,
+      );
+      expect(badResult.code).toBe(1);
+      expect(badResult.stdout).toBe("");
+      expect(JSON.parse(badResult.stderr)).toMatchObject({
+        command: "preview",
+        kind: "failure",
+        variant: "sourceLoadFailed",
+      });
+      expect(existsSync(badOutDir)).toBe(false);
     } finally {
       await rm(directory, { recursive: true, force: true });
     }

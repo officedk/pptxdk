@@ -1224,4 +1224,117 @@ describe("Core Grid definite-height auto row stretch and alignContent", () => {
     const row4 = s1.get("row-explicit-height");
     assert.equal(row4.get("explicit-parent-grid").box?.height, 40);
   });
+
+  it("propagates recursive definite height across column-flex, opposite-inset absolute, nested row-flex, and percent-inside-auto-absolute parents", () => {
+    const res = resolveGridTest(
+      createDeckNode({ width: 700, height: 200 }).append(
+        createSlideNode({
+          id: "recursive-definite-height",
+        }).append(
+          // 1. Column-flex (height: 200) -> flex: 1, minHeight: 0 row Flex (40px) -> Grid (natural 60px)
+          gridBox(
+            "col-flex-host",
+            {
+              display: "flex",
+              flexDirection: "column",
+              position: "absolute",
+              left: 0,
+              top: 0,
+              width: 150,
+              height: 200,
+            },
+            [
+              gridBox("col-spacer", { height: 160 }),
+              gridBox(
+                "col-row-flex",
+                { display: "flex", flex: 1, minHeight: 0 },
+                [
+                  gridBox("col-grid", { display: "grid", flex: 1 }, [
+                    measuredLeaf("col-leaf", { height: 60 }, 80, 60),
+                  ]),
+                ],
+              ),
+            ],
+          ),
+          // 2. Absolute row Flex with opposite top/bottom (200 - 20 - 140 = 40px) -> Grid (natural 60px)
+          gridBox(
+            "abs-inset-row-flex",
+            {
+              display: "flex",
+              position: "absolute",
+              left: 160,
+              top: 20,
+              bottom: 140,
+              width: 150,
+            },
+            [
+              gridBox("abs-inset-grid", { display: "grid", flex: 1 }, [
+                measuredLeaf("abs-inset-leaf", { height: 60 }, 80, 60),
+              ]),
+            ],
+          ),
+          // 3. Outer height: 40 row Flex cross-stretching inner row Flex -> Grid (natural 60px)
+          gridBox(
+            "outer-row-flex",
+            {
+              display: "flex",
+              position: "absolute",
+              left: 320,
+              top: 0,
+              width: 150,
+              height: 40,
+            },
+            [
+              gridBox("inner-row-flex", { display: "flex", flex: 1 }, [
+                gridBox("nested-row-grid", { display: "grid", flex: 1 }, [
+                  measuredLeaf("nested-row-leaf", { height: 60 }, 80, 60),
+                ]),
+              ]),
+            ],
+          ),
+          // 4. Auto-height position: absolute Box -> height: "50%" row Flex -> Grid (natural 60px)
+          gridBox(
+            "auto-abs-box",
+            {
+              position: "absolute",
+              left: 480,
+              top: 0,
+              width: 150,
+            },
+            [
+              gridBox("pct-row-flex", { display: "flex", height: "50%" }, [
+                gridBox("pct-auto-grid", { display: "grid", flex: 1 }, [
+                  measuredLeaf("pct-auto-leaf", { height: 60 }, 80, 60),
+                ]),
+              ]),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    const s1 = res.slide("recursive-definite-height");
+    assert.equal(
+      s1.get("col-flex-host").get("col-row-flex").get("col-grid").box?.height,
+      40,
+    );
+    assert.equal(
+      s1.get("abs-inset-row-flex").get("abs-inset-grid").box?.height,
+      40,
+    );
+    assert.equal(
+      s1.get("outer-row-flex").get("inner-row-flex").get("nested-row-grid").box
+        ?.height,
+      40,
+    );
+    assert.equal(s1.get("auto-abs-box").box?.height, 60);
+    assert.equal(
+      s1.get("auto-abs-box").get("pct-row-flex").get("pct-auto-grid").box
+        ?.height,
+      60,
+    );
+    assert.ok(
+      (s1.get("auto-abs-box").get("pct-row-flex").box?.height ?? 0) > 0,
+    );
+  });
 });

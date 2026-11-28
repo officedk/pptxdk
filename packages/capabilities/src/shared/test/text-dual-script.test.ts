@@ -1218,4 +1218,155 @@ describe("Orthogonal dual-script font resolution, segmentation, and emission", (
       `Expected padded inner EMU ${paddedSp.cx - paddedSp.lIns - paddedSp.rIns} >= ${requiredPaddedInnerEmu}`,
     );
   });
+
+  it("enforces float32/EMU inner width invariants above 1024px in Grid/Flex, with large float32-truncated padding, and on auto-width Shape", async () => {
+    const jostFont = font("Jost*", [{ weight: 400, data: jostBookBytes }]);
+    const longToken =
+      "SPECIALTY_COFFEE_MONOGRAPH_EXTRACTION_GUIDE_BARISTA_CHECKLIST";
+
+    const doc = deck({ width: 1400, height: 600 }).append(
+      slide({ id: "emu-round2" }).append(
+        box({
+          id: "grid-1024",
+          style: {
+            position: "absolute",
+            left: 20,
+            top: 20,
+            display: "grid",
+            gridTemplateColumns: "auto 1fr",
+            width: 1200,
+          },
+        }).append(
+          text(longToken, {
+            id: "grid-long-text",
+            style: {
+              fontFamily: jostFont,
+              fontSize: "24.5pt",
+              padding: 0,
+            },
+          }),
+          box({ id: "grid-spacer", style: { height: 20 } }),
+        ),
+        box({
+          id: "flex-1024",
+          style: {
+            position: "absolute",
+            left: 20,
+            top: 100,
+            display: "flex",
+            width: 100,
+          },
+        }).append(
+          text(longToken, {
+            id: "flex-long-text",
+            style: {
+              fontFamily: jostFont,
+              fontSize: "24.5pt",
+              padding: 0,
+            },
+          }),
+        ),
+        text("03", {
+          id: "padded-139",
+          style: {
+            position: "absolute",
+            left: 20,
+            top: 200,
+            width: "auto",
+            height: "auto",
+            fontFamily: jostFont,
+            fontSize: "16pt",
+            paddingLeft: 139.3,
+            paddingRight: 139.3,
+          },
+        }),
+        shape("03", {
+          id: "auto-shape",
+          style: {
+            position: "absolute",
+            left: 20,
+            top: 280,
+            width: "auto",
+            height: "auto",
+            fontFamily: jostFont,
+            fontSize: "12pt",
+            paddingLeft: 6.5,
+            paddingRight: 6.5,
+          },
+        }),
+      ),
+    );
+
+    const resolution = resolveText(doc);
+    const s = resolution.slide("emu-round2");
+    const gridLong = s.get("grid-1024").get("grid-long-text");
+    const flexLong = s.get("flex-1024").get("flex-long-text");
+    const padded139 = s.get("padded-139");
+    const autoShape = s.get("auto-shape");
+
+    assert.equal(gridLong.textMetrics?.status, "measured");
+    assert.equal(gridLong.textMetrics.fits, true);
+    assert.equal(flexLong.textMetrics?.status, "measured");
+    assert.equal(flexLong.textMetrics.fits, true);
+    assert.equal(padded139.textMetrics?.status, "measured");
+    assert.equal(padded139.textMetrics.fits, true);
+    assert.equal(autoShape.textMetrics?.status, "measured");
+    assert.equal(autoShape.textMetrics.fits, true);
+
+    const emitted = emit(resolution);
+    const validation = await validatePptx(emitted.pptx);
+    assert.deepEqual(validation.errors, []);
+
+    const slideXml = strFromU8(
+      unzipSync(emitted.pptx)["ppt/slides/slide1.xml"]!,
+    );
+    const spBlocks = [...slideXml.matchAll(/<p:sp>[\s\S]*?<\/p:sp>/gu)].map(
+      (m) => m[0],
+    );
+    assert.equal(spBlocks.length, 4);
+
+    const extractExtCxAndInsets = (spXml: string) => {
+      const cxMatch = /<a:ext cx="(\d+)"/u.exec(spXml);
+      const lInsMatch = /lIns="(\d+)"/u.exec(spXml);
+      const rInsMatch = /rIns="(\d+)"/u.exec(spXml);
+      assert.ok(cxMatch && lInsMatch && rInsMatch);
+      return {
+        cx: Number(cxMatch[1]),
+        lIns: Number(lInsMatch[1]),
+        rIns: Number(rInsMatch[1]),
+      };
+    };
+
+    const checks = [
+      {
+        label: "grid-long-text",
+        sp: spBlocks[0]!,
+        contentWidth: gridLong.textMetrics.content.width,
+      },
+      {
+        label: "flex-long-text",
+        sp: spBlocks[1]!,
+        contentWidth: flexLong.textMetrics.content.width,
+      },
+      {
+        label: "padded-139",
+        sp: spBlocks[2]!,
+        contentWidth: padded139.textMetrics.content.width,
+      },
+      {
+        label: "auto-shape",
+        sp: spBlocks[3]!,
+        contentWidth: autoShape.textMetrics.content.width,
+      },
+    ] as const;
+
+    for (const { label, sp, contentWidth } of checks) {
+      const { cx, lIns, rIns } = extractExtCxAndInsets(sp);
+      const requiredInnerEmu = Math.ceil(contentWidth * 9525 - 1e-9);
+      assert.ok(
+        cx - lIns - rIns >= requiredInnerEmu,
+        `${label}: expected inner EMU ${cx - lIns - rIns} >= ${requiredInnerEmu} (cx=${cx}, lIns=${lIns}, rIns=${rIns})`,
+      );
+    }
+  });
 });

@@ -459,6 +459,14 @@ type BlockFlexNode = {
   relativeGridArea?: Rect | undefined;
 };
 
+const hasIntrinsicMeasurement = (n: BlockFlexNode): boolean =>
+  n.measure !== undefined ||
+  n.customHandler !== undefined ||
+  Boolean(n.contentMinimumsEnforced);
+
+const needsCeilFloat32 = (n: BlockFlexNode): boolean =>
+  n.measure !== undefined || Boolean(n.contentMinimumsEnforced);
+
 function applyBlockFlexStyle(
   yoga: YogaNode,
   style: LayoutStyle,
@@ -629,6 +637,65 @@ export function createBlockFlexLayoutSolver(options: {
     );
   };
 
+  const isCrossStretchedInRowFlex = (
+    node: BlockFlexNode,
+    parent: BlockFlexNode,
+  ): boolean => {
+    if (node.style.aspectRatio !== undefined) return false;
+    const effectiveAlign =
+      node.style.alignSelf === undefined || node.style.alignSelf === "auto"
+        ? (parent.style.alignItems ?? "stretch")
+        : node.style.alignSelf;
+    return effectiveAlign === "stretch";
+  };
+
+  /** Recursively determines whether a node's height is definite under CSS/Flex/Grid sizing rules. */
+  const hasDefiniteNodeHeight = (n: BlockFlexNode): boolean => {
+    if (n.isRoot || n.parent === undefined || n.allocatedHeight !== undefined) {
+      return true;
+    }
+    if (typeof n.style.height === "number") return true;
+    if (typeof n.style.height === "string" && n.style.height.endsWith("%")) {
+      const ref =
+        n.style.position === "absolute" ? containingBlock(n.parent) : n.parent;
+      return ref !== undefined && hasDefiniteNodeHeight(ref);
+    }
+    if (n.style.position === "absolute") {
+      const topOff = n.style.top ?? n.style.inset;
+      const bottomOff = n.style.bottom ?? n.style.inset;
+      if (
+        topOff !== undefined &&
+        topOff !== "auto" &&
+        bottomOff !== undefined &&
+        bottomOff !== "auto"
+      ) {
+        const ref = containingBlock(n.parent);
+        return ref !== undefined && hasDefiniteNodeHeight(ref);
+      }
+      return false;
+    }
+    if (
+      n.parent.style.display === "flex" &&
+      (n.style.height === undefined || n.style.height === "auto")
+    ) {
+      if (rowDirection(n.parent.style)) {
+        return (
+          isCrossStretchedInRowFlex(n, n.parent) &&
+          hasDefiniteNodeHeight(n.parent)
+        );
+      }
+      return (
+        ((typeof n.style.flex === "number" && n.style.flex > 0) ||
+          (typeof n.style.flexGrow === "number" && n.style.flexGrow > 0) ||
+          typeof n.style.flexBasis === "number" ||
+          (typeof n.style.flexBasis === "string" &&
+            n.style.flexBasis.endsWith("%"))) &&
+        hasDefiniteNodeHeight(n.parent)
+      );
+    }
+    return false;
+  };
+
   const minContent = (
     node: BlockFlexNode,
     axis: "width" | "height",
@@ -751,7 +818,7 @@ export function createBlockFlexLayoutSolver(options: {
       (axis === "width"
         ? margin.left + margin.right
         : margin.top + margin.bottom);
-    return node.contentMinimumsEnforced &&
+    return hasIntrinsicMeasurement(node) &&
       (node.style[axis] === undefined || node.style[axis] === "auto")
       ? ceilFloat32(total)
       : total;
@@ -797,13 +864,16 @@ export function createBlockFlexLayoutSolver(options: {
         const axis = horizontal ? "width" : "height";
         const minimum = automaticMinimum(child, axis);
         if (minimum === undefined || minimum <= 0) continue;
+        const ceilChildMinimum =
+          hasIntrinsicMeasurement(child) &&
+          (child.style[axis] === undefined || child.style[axis] === "auto");
         if (horizontal) {
           child.yoga.setMinWidth(
-            child.contentMinimumsEnforced ? ceilFloat32(minimum) : minimum,
+            ceilChildMinimum ? ceilFloat32(minimum) : minimum,
           );
         } else {
           child.yoga.setMinHeight(
-            child.contentMinimumsEnforced ? ceilFloat32(minimum) : minimum,
+            ceilChildMinimum ? ceilFloat32(minimum) : minimum,
           );
         }
         changed = true;
@@ -1109,7 +1179,7 @@ export function createBlockFlexLayoutSolver(options: {
         internal.style.height === undefined || internal.style.height === "auto";
       if (constraints.width !== undefined) {
         internal.yoga.setWidth(
-          internal.contentMinimumsEnforced && autoWidth
+          needsCeilFloat32(internal) && autoWidth
             ? ceilFloat32(constraints.width)
             : constraints.width,
         );
@@ -1118,7 +1188,7 @@ export function createBlockFlexLayoutSolver(options: {
         internal.yoga.setHeightAuto();
       } else if (constraints.height !== undefined) {
         internal.yoga.setHeight(
-          internal.contentMinimumsEnforced && autoHeight
+          needsCeilFloat32(internal) && autoHeight
             ? ceilFloat32(constraints.height)
             : constraints.height,
         );
@@ -1155,13 +1225,9 @@ export function createBlockFlexLayoutSolver(options: {
         return false;
       }
       if (rowDirection(parent.style)) {
-        if (internal.style.aspectRatio !== undefined) return false;
-        const effectiveAlign =
-          internal.style.alignSelf === undefined ||
-          internal.style.alignSelf === "auto"
-            ? (parent.style.alignItems ?? "stretch")
-            : internal.style.alignSelf;
-        return effectiveAlign === "stretch" ? "cross-stretch" : false;
+        return isCrossStretchedInRowFlex(internal, parent)
+          ? "cross-stretch"
+          : false;
       }
       const grows =
         (typeof internal.style.flex === "number" && internal.style.flex > 0) ||
@@ -1171,10 +1237,7 @@ export function createBlockFlexLayoutSolver(options: {
     },
     hasDefiniteParentHeight(node) {
       const parent = asInternal(node).parent;
-      if (parent === undefined) return false;
-      if (parent.isRoot || parent.allocatedHeight !== undefined) return true;
-      const heightUnit = parent.yoga.getHeight().unit;
-      return heightUnit === Unit.Point || heightUnit === Unit.Percent;
+      return parent !== undefined && hasDefiniteNodeHeight(parent);
     },
     setGridTracks(node, tracks) {
       asInternal(node).gridTracks = tracks;

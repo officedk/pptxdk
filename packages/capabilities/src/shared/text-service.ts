@@ -4066,10 +4066,23 @@ export function renderTextOutlinesSvg(options: {
   return `${defsXml}${parts.join("")}`;
 }
 
+const alignF32Buf = new Float32Array(1);
+const alignU32Buf = new Uint32Array(alignF32Buf.buffer);
+
+function ceilFloat32ForOuterEmu(value: number): number {
+  if (!(value > 0) || !Number.isFinite(value)) return value;
+  alignF32Buf[0] = value;
+  if (alignF32Buf[0]! < value) {
+    alignU32Buf[0] = alignU32Buf[0]! + 1;
+  }
+  return alignF32Buf[0]!;
+}
+
 /**
  * Aligns a measured inner text width upward to the smallest pixel value whose
  * outer `Math.round(outerPx * 9525)` minus emitted `lIns`/`rIns` EMU insets is
- * at least `Math.ceil(rawInnerWidthPx * 9525 - 1e-9)`.
+ * at least `Math.ceil(rawInnerWidthPx * 9525 - 1e-9)`, accounting for Yoga's
+ * float32 rounding of both the inner width and horizontal padding insets.
  */
 export function alignMeasuredTextWidthForOuterEmu(
   rawInnerWidthPx: number,
@@ -4083,7 +4096,67 @@ export function alignMeasuredTextWidthForOuterEmu(
   const emittedInsetsEmu =
     Math.round(leftInsetPx * 9525) + Math.round(rightInsetPx * 9525);
   const requiredOuterEmu = requiredInnerEmu + emittedInsetsEmu;
-  return Math.max(0, requiredOuterEmu / 9525 - leftInsetPx - rightInsetPx);
+  let candidate = Math.max(
+    0,
+    requiredOuterEmu / 9525 - leftInsetPx - rightInsetPx,
+  );
+  const leftF32 = Math.fround(leftInsetPx);
+  const rightF32 = Math.fround(rightInsetPx);
+  for (let step = 0; step < 8; step += 1) {
+    const innerF32 = ceilFloat32ForOuterEmu(candidate);
+    const okLeftFirst =
+      Math.round(
+        Math.fround(Math.fround(innerF32 + leftF32) + rightF32) * 9525,
+      ) >= requiredOuterEmu;
+    const okInsetsFirst =
+      Math.round(
+        Math.fround(Math.fround(leftF32 + rightF32) + innerF32) * 9525,
+      ) >= requiredOuterEmu;
+    const okF64 =
+      Math.round((innerF32 + leftInsetPx + rightInsetPx) * 9525) >=
+      requiredOuterEmu;
+    if (okLeftFirst && okInsetsFirst && okF64) {
+      return candidate;
+    }
+    alignF32Buf[0] = innerF32 === 0 ? 0 : innerF32;
+    alignU32Buf[0] = alignU32Buf[0]! + 1;
+    candidate = alignF32Buf[0]!;
+  }
+  return candidate;
+}
+
+/**
+ * Applies outer-EMU width alignment to both `width` and `minContentWidth` of a
+ * text layout measurement unless the solver requested an exact width.
+ */
+export function alignMeasuredTextWidthsForOuterEmu(
+  measured: { readonly width: number; readonly minContentWidth: number },
+  insets: { readonly left: number; readonly right: number },
+  request: {
+    readonly widthMode?: "at-most" | "exactly";
+    readonly availableWidth?: number;
+  },
+): { readonly width: number; readonly minContentWidth: number } {
+  if (request.widthMode === "exactly") {
+    return { width: measured.width, minContentWidth: measured.minContentWidth };
+  }
+  const alignedWidth = alignMeasuredTextWidthForOuterEmu(
+    measured.width,
+    insets.left,
+    insets.right,
+  );
+  const width =
+    request.availableWidth !== undefined &&
+    measured.width <= request.availableWidth &&
+    alignedWidth > request.availableWidth
+      ? request.availableWidth
+      : alignedWidth;
+  const minContentWidth = alignMeasuredTextWidthForOuterEmu(
+    measured.minContentWidth,
+    insets.left,
+    insets.right,
+  );
+  return { width, minContentWidth };
 }
 
 /** Returns layout dimensions based on actual fonts and line breaking rules from normalized paragraphs. */

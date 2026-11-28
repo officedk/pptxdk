@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { registerHooks } from "node:module";
 import { extname, sep } from "node:path";
@@ -51,6 +51,12 @@ const sourceLoaders: Readonly<Record<string, Loader>> = {
   ".tsx": "tsx",
   ".mts": "ts",
   ".jsx": "jsx",
+};
+
+const relativeSourceFallbacks: Readonly<Record<string, readonly string[]>> = {
+  ".js": [".ts", ".tsx"],
+  ".jsx": [".tsx"],
+  ".mjs": [".mts"],
 };
 
 const rawExportNameSchema = z.string().min(1);
@@ -172,9 +178,63 @@ export class SourceLoadError extends Error {
   }
 }
 
+function findRelativeSourceFallbackUrl(
+  specifier: string,
+  parentURL: string,
+): string | undefined {
+  const targetUrl = new URL(specifier, parentURL);
+  if (targetUrl.protocol !== "file:") return undefined;
+
+  const currentExt = extname(targetUrl.pathname);
+  const fallbackExts = relativeSourceFallbacks[currentExt];
+  if (fallbackExts === undefined) return undefined;
+
+  const stem = targetUrl.pathname.slice(0, -currentExt.length);
+  for (const fallbackExt of fallbackExts) {
+    const candidateUrl = new URL(targetUrl.href);
+    candidateUrl.pathname = `${stem}${fallbackExt}`;
+    if (
+      statSync(fileURLToPath(candidateUrl), {
+        throwIfNoEntry: false,
+      })?.isFile() === true
+    ) {
+      return candidateUrl.href;
+    }
+  }
+  return undefined;
+}
+
 function registerSourceLoader() {
   // Deferred imports also require source transformation, so hold the loader hook throughout the source operation.
   return registerHooks({
+    resolve(specifier, context, nextResolve) {
+      if (
+        typeof context.parentURL !== "string" ||
+        !context.parentURL.startsWith("file:") ||
+        (!specifier.startsWith("./") && !specifier.startsWith("../")) ||
+        fileURLToPath(context.parentURL).split(sep).includes("node_modules")
+      ) {
+        return nextResolve(specifier, context);
+      }
+
+      // Let native resolution win when a real .js/.jsx/.mjs file exists; only fall back to TS/TSX/MTS on missing modules.
+      try {
+        return nextResolve(specifier, context);
+      } catch (error) {
+        if (
+          (error as { readonly code?: unknown })?.code !==
+          "ERR_MODULE_NOT_FOUND"
+        ) {
+          throw error;
+        }
+        const fallbackUrl = findRelativeSourceFallbackUrl(
+          specifier,
+          context.parentURL,
+        );
+        if (fallbackUrl === undefined) throw error;
+        return nextResolve(fallbackUrl, context);
+      }
+    },
     load(url, context, nextLoad) {
       if (!url.startsWith("file:")) return nextLoad(url, context);
 

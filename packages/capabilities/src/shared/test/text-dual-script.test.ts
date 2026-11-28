@@ -770,20 +770,6 @@ describe("Orthogonal dual-script font resolution, segmentation, and emission", (
             lang: "zh-CN",
           },
         }),
-        text("约占可溶物\u00A045%", {
-          id: "cjk-nbsp-baseline",
-          style: {
-            position: "absolute",
-            left: 20,
-            top: 330,
-            width: "auto",
-            height: "auto",
-            fontSize: 24,
-            fontFamily: latinFont,
-            eastAsianFontFamily: notoEa,
-            lang: "zh-CN",
-          },
-        }),
       ),
     );
 
@@ -1135,6 +1121,101 @@ describe("Orthogonal dual-script font resolution, segmentation, and emission", (
     assert.ok(
       Math.abs(regularMetrics.content.width - 58) < 1e-6,
       `Expected regular width = 58px (43.50pt), got ${regularMetrics.content.width}px`,
+    );
+  });
+
+  it("aligns minContentWidth and fractional horizontal padding insets so auto-width Text in Grid auto columns and padded Text never truncate inner EMU width", async () => {
+    const jostFont = font("Jost*", [{ weight: 400, data: jostBookBytes }]);
+
+    const doc = deck({ width: 640, height: 360 }).append(
+      slide({ id: "emu-guards" }).append(
+        box({
+          id: "grid-host",
+          style: {
+            position: "absolute",
+            left: 20,
+            top: 20,
+            display: "grid",
+            gridTemplateColumns: "auto 1fr",
+            width: 400,
+          },
+        }).append(
+          text("03", {
+            id: "grid-auto-text",
+            style: {
+              fontFamily: jostFont,
+              fontSize: "8.3pt",
+              padding: 0,
+            },
+          }),
+          box({ id: "grid-spacer", style: { height: 20 } }),
+        ),
+        text("03", {
+          id: "padded-frac-text",
+          style: {
+            position: "absolute",
+            left: 20,
+            top: 100,
+            width: "auto",
+            height: "auto",
+            fontFamily: jostFont,
+            fontSize: "12pt",
+            paddingLeft: 6.5,
+            paddingRight: 6.5,
+          },
+        }),
+      ),
+    );
+
+    const resolution = resolveText(doc);
+    const s = resolution.slide("emu-guards");
+    const gridText = s.get("grid-host").get("grid-auto-text");
+    const paddedText = s.get("padded-frac-text");
+    assert.equal(gridText.textMetrics?.status, "measured");
+    assert.equal(gridText.textMetrics.fits, true);
+    assert.equal(paddedText.textMetrics?.status, "measured");
+    assert.equal(paddedText.textMetrics.fits, true);
+
+    const emitted = emit(resolution);
+    const validation = await validatePptx(emitted.pptx);
+    assert.deepEqual(validation.errors, []);
+
+    const slideXml = strFromU8(
+      unzipSync(emitted.pptx)["ppt/slides/slide1.xml"]!,
+    );
+    const spBlocks = [...slideXml.matchAll(/<p:sp>[\s\S]*?<\/p:sp>/gu)].map(
+      (m) => m[0],
+    );
+    assert.equal(spBlocks.length, 2);
+
+    const extractExtCxAndInsets = (spXml: string) => {
+      const cxMatch = /<a:ext cx="(\d+)"/u.exec(spXml);
+      const lInsMatch = /lIns="(\d+)"/u.exec(spXml);
+      const rInsMatch = /rIns="(\d+)"/u.exec(spXml);
+      assert.ok(cxMatch && lInsMatch && rInsMatch);
+      return {
+        cx: Number(cxMatch[1]),
+        lIns: Number(lInsMatch[1]),
+        rIns: Number(rInsMatch[1]),
+      };
+    };
+
+    const gridSp = extractExtCxAndInsets(spBlocks[0]!);
+    const requiredGridInnerEmu = Math.ceil(
+      gridText.textMetrics.content.width * 9525 - 1e-9,
+    );
+    assert.ok(
+      gridSp.cx - gridSp.lIns - gridSp.rIns >= requiredGridInnerEmu,
+      `Expected grid auto-col inner EMU ${gridSp.cx - gridSp.lIns - gridSp.rIns} >= ${requiredGridInnerEmu}`,
+    );
+
+    const paddedSp = extractExtCxAndInsets(spBlocks[1]!);
+    const requiredPaddedInnerEmu = Math.ceil(
+      paddedText.textMetrics.content.width * 9525 - 1e-9,
+    );
+    assert.ok(
+      paddedSp.cx - paddedSp.lIns - paddedSp.rIns >= requiredPaddedInnerEmu,
+      `Expected padded inner EMU ${paddedSp.cx - paddedSp.lIns - paddedSp.rIns} >= ${requiredPaddedInnerEmu}`,
     );
   });
 });

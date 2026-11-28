@@ -152,6 +152,10 @@ try {
       /When `data` is a static single-font binary and `weight` or `style` is omitted[\s\S]*?native Unicode legacy family name \(`Name ID 1`\)/u,
     ],
     [
+      "FontFace.data JSDoc",
+      /Content measurement and static preview accept[\s\S]*?static TrueType[\s\S]*?\(`glyf`\)/u,
+    ],
+    [
       "DeckProps pixel dimensions JSDoc",
       /canvas `width` and `height` are in CSS pixels \(`1280 × 720` default\)/u,
     ],

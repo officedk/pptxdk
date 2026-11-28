@@ -17,7 +17,7 @@ import { createCodegen } from "@pptxdk/codegen";
 import { createResolver } from "@pptxdk/core/build";
 import { CommonNode, RichTextContainer } from "@pptxdk/core/document";
 import { emit } from "@pptxdk/emit";
-import { A_NS, P_NS, R_NS, createImporter } from "@pptxdk/import";
+import { createImporter } from "@pptxdk/import";
 import { Deck, Slide, expandDocument } from "@pptxdk/react";
 import { validatePptx } from "@pptxdk/validation";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
@@ -501,8 +501,6 @@ describe("Rich text, font size units, and theme font roundtrip", () => {
     assert.equal(nodeStyle(txRecovered).fontSize, "12pt");
     assert.equal(nodeStyle(txRecovered).fontWeight, "bold");
     assert.equal(nodeStyle(txRecovered).fontStyle, "italic");
-    // Also verify A_NS/P_NS/R_NS imports stay used cleanly.
-    assert.ok(A_NS.length > 0 && P_NS.length > 0 && R_NS.length > 0);
   });
 
   it('guards auto-width float32 and <a:ext cx> EMU rounding at odd 1/8pt boundaries while keeping wrap="square" orthogonal across roundtrip', async () => {

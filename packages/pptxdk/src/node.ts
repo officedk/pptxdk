@@ -397,9 +397,10 @@ async function loadDeck(
 
 /**
  * Run a formal build from a Node.js local ESM source entry. TS, TSX, MTS, and JSX are loaded by this entry;
- * the entry and its source dependencies are resolved according to Node file locations. Cancellation signals
- * also cover source import, async deck promises, and expansion, preserving the original cancellation reason.
- * The return value is identical to `build`.
+ * the entry and its source dependencies are resolved according to Node file locations, with local relative
+ * `NodeNext` extension fallback (`.js` -> `.ts`/`.tsx`, `.jsx` -> `.tsx`, `.mjs` -> `.mts`) outside `node_modules`.
+ * Cancellation signals also cover source import, async deck promises, and expansion, preserving the original
+ * cancellation reason. The return value is identical to `build`.
  */
 export async function buildFromSource(
   entry: string | URL,
@@ -442,8 +443,9 @@ export async function buildFromSource(
 }
 
 /**
- * Run a formal static preview from a Node.js local ESM source entry. Shares source loading, export selection,
- * and cancellation semantics with `buildFromSource`.
+ * Run a formal static preview from a Node.js local ESM source entry. Shares source loading (including local
+ * relative `NodeNext` extension fallback outside `node_modules`), export selection, and cancellation semantics
+ * with `buildFromSource`.
  * The return value is identical to `preview`.
  */
 export async function previewFromSource(
@@ -494,8 +496,9 @@ export async function previewFromSource(
 }
 
 /**
- * Run a read-only resolve from a Node.js local ESM source entry. Shares source loading, export selection,
- * and cancellation semantics with `buildFromSource` and `previewFromSource`, without emitting PPTX or PNGs.
+ * Run a read-only resolve from a Node.js local ESM source entry. Shares source loading (including local
+ * relative `NodeNext` extension fallback outside `node_modules`), export selection, and cancellation semantics
+ * with `buildFromSource` and `previewFromSource`, without emitting PPTX or PNGs.
  * The return value is identical to `resolve`.
  */
 export async function resolveFromSource(

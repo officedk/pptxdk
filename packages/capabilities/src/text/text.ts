@@ -54,6 +54,7 @@ import {
   textBoxStyleKeys,
 } from "../shared/text-schemas.ts";
 import {
+  alignMeasuredTextWidthForOuterEmu,
   computeTextMetrics,
   emitSlideNumberRunXml,
   emitTextBody,
@@ -485,22 +486,29 @@ export const textCapability: ObjectCapabilityModule<
             innerWidth,
           );
           let widthResult = measured.width;
+          let minContentWidthResult = measured.minContentWidth;
           if (request.widthMode !== "exactly") {
-            const alignedEmu = Math.max(
-              0,
-              Math.ceil(measured.width * 9525 - 1e-9),
+            const alignedWidth = alignMeasuredTextWidthForOuterEmu(
+              measured.width,
+              insets.left,
+              insets.right,
             );
-            const alignedPx = alignedEmu / 9525;
             widthResult =
               request.availableWidth !== undefined &&
               measured.width <= request.availableWidth &&
-              alignedPx > request.availableWidth
+              alignedWidth > request.availableWidth
                 ? request.availableWidth
-                : alignedPx;
+                : alignedWidth;
+            minContentWidthResult = alignMeasuredTextWidthForOuterEmu(
+              measured.minContentWidth,
+              insets.left,
+              insets.right,
+            );
           }
           return {
             ...measured,
             width: widthResult,
+            minContentWidth: minContentWidthResult,
             baseline: measured.baseline ?? "unavailable",
           };
         } catch (error) {

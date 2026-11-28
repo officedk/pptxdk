@@ -63,6 +63,7 @@ import {
   pickMotionProps,
 } from "../motion/motion-api.ts";
 import {
+  alignMeasuredTextWidthsForOuterEmu,
   computeTextMetrics,
   emitTextBody,
   measureTextLayoutFromParagraphs,
@@ -478,6 +479,8 @@ export const shapeCapability: ObjectCapabilityModule<
             parsedTextStyle,
             innerWidth,
           );
+          const { width: widthResult, minContentWidth: minContentWidthResult } =
+            alignMeasuredTextWidthsForOuterEmu(measured, insets, request);
           const baseline =
             parsedTextStyle.verticalAlign === "top"
               ? (measured.baseline ?? "unavailable")
@@ -485,6 +488,8 @@ export const shapeCapability: ObjectCapabilityModule<
 
           return {
             ...measured,
+            width: widthResult,
+            minContentWidth: minContentWidthResult,
             baseline,
           };
         } catch (error) {

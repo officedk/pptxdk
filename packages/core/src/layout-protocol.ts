@@ -98,6 +98,10 @@ export type LayoutSolverPort = {
     node: LayoutSolverNode,
     position: { readonly x: number; readonly y: number },
   ): void;
+  participatesInParentFlexHeight(
+    node: LayoutSolverNode,
+  ): "cross-stretch" | "main-flex" | false;
+  hasDefiniteParentHeight(node: LayoutSolverNode): boolean;
   setGridTracks?(node: LayoutSolverNode, tracks: LayoutGridTracks): void;
   setGridCellArea?(node: LayoutSolverNode, area: Rect): void;
 };

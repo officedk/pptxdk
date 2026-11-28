@@ -1423,11 +1423,11 @@ describe("mixed layout, layering, and component reflow", () => {
 
   it("uses the rounded-up tenth-point effective size only for non-integral serialized sizes", async () => {
     const cases = [
-      { id: "fs-9_74", points: 9.74, hundredths: 974, widthEmu: 721360 },
-      { id: "fs-9_75", points: 9.75, hundredths: 975, widthEmu: 721360 },
-      { id: "fs-9_8", points: 9.8, hundredths: 980, widthEmu: 721360 },
-      { id: "fs-9_9", points: 9.9, hundredths: 990, widthEmu: 728663 },
-      { id: "fs-10", points: 10, hundredths: 1000, widthEmu: 735457 },
+      { id: "fs-9_74", points: 9.74, hundredths: 974, widthEmu: 730250 },
+      { id: "fs-9_75", points: 9.75, hundredths: 975, widthEmu: 730250 },
+      { id: "fs-9_8", points: 9.8, hundredths: 980, widthEmu: 730250 },
+      { id: "fs-9_9", points: 9.9, hundredths: 990, widthEmu: 735965 },
+      { id: "fs-10", points: 10, hundredths: 1000, widthEmu: 744220 },
     ] as const;
     const textStyle = {
       fontFamily: "minor",

@@ -54,6 +54,7 @@ import {
   textBoxStyleKeys,
 } from "../shared/text-schemas.ts";
 import {
+  alignMeasuredTextWidthsForOuterEmu,
   computeTextMetrics,
   emitSlideNumberRunXml,
   emitTextBody,
@@ -484,8 +485,12 @@ export const textCapability: ObjectCapabilityModule<
             parsedTextStyle,
             innerWidth,
           );
+          const { width: widthResult, minContentWidth: minContentWidthResult } =
+            alignMeasuredTextWidthsForOuterEmu(measured, insets, request);
           return {
             ...measured,
+            width: widthResult,
+            minContentWidth: minContentWidthResult,
             baseline: measured.baseline ?? "unavailable",
           };
         } catch (error) {

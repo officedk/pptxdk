@@ -85,6 +85,7 @@ type ParsedFontBinary = {
   readonly pitchFamily: number;
   readonly charset: number;
   hbEntry: CachedHarfBuzzFace | undefined;
+  unkernedAdvanceCache?: Map<number, number>;
 };
 
 /** Publicly exposed measurement & outline handle returned by the font deep module. */
@@ -841,6 +842,18 @@ export function openMeasureFontFace(
   return face;
 }
 
+/** Returns whether `face` maps `codePoint` to a non-.notdef glyph. */
+export function fontFaceCoversCodePoint(
+  face: FontMeasureFace,
+  codePoint: number,
+): boolean {
+  const parsed = parsedOfMeasureFace(face);
+  return (
+    parsed.font.hasGlyphForCodePoint(codePoint) &&
+    parsed.font.glyphForCodePoint(codePoint).id !== 0
+  );
+}
+
 /** Returns unique visible characters in `text` that lack a non-.notdef glyph in `face`. */
 export function findMissingFontGlyphs(
   face: FontMeasureFace,
@@ -883,6 +896,28 @@ export function shapeFontAdvances(
   }
   const shaped = parsed.font.layout(visibleText);
   return shaped.positions.map((position) => position.xAdvance);
+}
+
+/** Returns unkerned `hmtx` horizontal advances in font design units per code point. */
+export function unkernedFontAdvances(
+  face: FontMeasureFace,
+  visibleText: string,
+): readonly number[] {
+  if (visibleText === "") return [];
+  const parsed = parsedOfMeasureFace(face);
+  const cache = (parsed.unkernedAdvanceCache ??= new Map<number, number>());
+  const advances: number[] = [];
+  for (const ch of visibleText) {
+    const cp = ch.codePointAt(0);
+    if (cp === undefined) continue;
+    let width = cache.get(cp);
+    if (width === undefined) {
+      width = parsed.font.glyphForCodePoint(cp).advanceWidth;
+      cache.set(cp, width);
+    }
+    advances.push(width);
+  }
+  return advances;
 }
 
 /** Shapes `visibleText` with direction/language and returns SVG glyph outline paths and offsets. */

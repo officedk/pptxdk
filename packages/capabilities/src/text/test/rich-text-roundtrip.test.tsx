@@ -1,17 +1,23 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 
 import { documentCapabilities } from "@pptxdk/capabilities/all";
-import type {
-  ParagraphNode,
-  ParagraphStyle,
-  SpanNode,
-  TextStyle,
+import {
+  font,
+  type ParagraphNode,
+  type ParagraphStyle,
+  type SpanNode,
+  type TextStyle,
 } from "@pptxdk/capabilities/document";
+import { Notes } from "@pptxdk/capabilities/notes-elements";
+import { Shape } from "@pptxdk/capabilities/shape-elements";
+import { Cell, Row, Table } from "@pptxdk/capabilities/table-elements";
 import { P, SlideNumber, Span, Text } from "@pptxdk/capabilities/text-elements";
+import { createCodegen } from "@pptxdk/codegen";
 import { createResolver } from "@pptxdk/core/build";
 import { CommonNode, RichTextContainer } from "@pptxdk/core/document";
 import { emit } from "@pptxdk/emit";
-import { createImporter } from "@pptxdk/import";
+import { A_NS, P_NS, R_NS, createImporter } from "@pptxdk/import";
 import { Deck, Slide, expandDocument } from "@pptxdk/react";
 import { validatePptx } from "@pptxdk/validation";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
@@ -357,5 +363,220 @@ describe("Rich text, font size units, and theme font roundtrip", () => {
     const validation = await validatePptx(rebuilt.pptx);
     assert.deepEqual(validation.errors, []);
     assert.equal(validation.slides[0]?.objects[0]?.text?.text, "Line A\nSup");
+  });
+
+  it('emits kern="100" on non-differential <a:rPr> and <a:defRPr> after sz/b/i/u/strike, omits it on <a:endParaRPr>, roundtrips cleanly, and recovers invalid @kern across Text/Shape/Table/Notes', async () => {
+    const doc = await expandDocument(
+      createElement(
+        Deck,
+        { width: 640, height: 360 },
+        createElement(
+          Slide,
+          { id: "kern-slide" },
+          createElement(
+            Text,
+            {
+              id: "tx-full",
+              style: {
+                position: "absolute",
+                left: 20,
+                top: 20,
+                width: 240,
+                height: 60,
+                fontSize: 16,
+                fontWeight: "bold",
+                fontStyle: "italic",
+                textDecoration: "underline",
+              },
+            },
+            "Kerned text",
+          ),
+          createElement(
+            Text,
+            {
+              id: "tx-empty",
+              style: {
+                position: "absolute",
+                left: 20,
+                top: 90,
+                width: 240,
+                height: 40,
+                fontSize: 14,
+              },
+            },
+            "",
+          ),
+          createElement(
+            Shape,
+            {
+              id: "shp-kern",
+              style: {
+                position: "absolute",
+                left: 20,
+                top: 140,
+                width: 240,
+                height: 50,
+              },
+            },
+            "Shape text",
+          ),
+          createElement(
+            Table,
+            {
+              id: "tbl-kern",
+              columns: [200],
+              style: { position: "absolute", left: 20, top: 210, width: 200 },
+            },
+            createElement(
+              Row,
+              { style: { height: 40 } },
+              createElement(Cell, null, "Cell text"),
+            ),
+          ),
+          createElement(Notes, null, "Notes text"),
+        ),
+      ),
+    );
+
+    const emitted = emit(resolveDocument(doc));
+    const entries = unzipSync(emitted.pptx);
+    const slideXml = strFromU8(entries["ppt/slides/slide1.xml"]!);
+    const notesPath = Object.keys(entries).find((key) =>
+      /^ppt\/notesSlides\/notesSlide\d+\.xml$/u.test(key),
+    );
+    assert.ok(notesPath !== undefined);
+    const notesXml = strFromU8(entries[notesPath]!);
+
+    assert.match(slideXml, /<a:rPr sz="1200" b="1" i="1" u="sng" kern="100">/u);
+    assert.match(slideXml, /<a:defRPr sz="1050" b="0" i="0" kern="100">/u);
+    assert.doesNotMatch(slideXml, /<a:endParaRPr[^>]*kern="/u);
+    assert.match(notesXml, /<a:rPr [^>]*kern="100">/u);
+
+    const imported = importDocument(new Uint8Array(emitted.pptx));
+    assert.deepEqual(imported.report.diagnostics, []);
+    const codegen = createCodegen(documentCapabilities)(imported.document, {
+      target: "react",
+    });
+    const entryCode = codegen.files[codegen.entry] as string;
+    assert.doesNotMatch(entryCode, /\bkerning\b/u);
+
+    // Inject invalid @kern values across Text, Shape, Table, and Notes and verify recovery.
+    const corruptEntries = { ...entries };
+    corruptEntries["ppt/slides/slide1.xml"] = strToU8(
+      slideXml
+        .replace(
+          /<a:rPr sz="1200" b="1" i="1" u="sng" kern="100">/u,
+          '<a:rPr sz="1200" b="1" i="1" u="sng" kern="-10">',
+        )
+        .replace(
+          /<a:t xml:space="preserve">Shape text<\/a:t>/u,
+          '<a:t xml:space="preserve">Shape text</a:t></a:r><a:r><a:rPr sz="1200" kern="bad"/><a:t>!</a:t>',
+        )
+        .replace(
+          /<a:rPr ([^>]*?)kern="100"([^>]*)>((?:(?!<\/a:rPr>).)*)<\/a:rPr><a:t xml:space="preserve">Cell text<\/a:t>/u,
+          '<a:rPr $1kern="500000"$2>$3</a:rPr><a:t xml:space="preserve">Cell text</a:t>',
+        ),
+    );
+    corruptEntries[notesPath] = strToU8(
+      notesXml.replace(/kern="100"/u, 'kern="-1"'),
+    );
+    const badImported = importDocument(zipSync(corruptEntries));
+    const kernDiags = badImported.report.diagnostics.filter(
+      (d) => d.code === "invalid-xml-value" && d.attributeOrElement === "@kern",
+    );
+    assert.equal(kernDiags.length, 4);
+    assert.ok(kernDiags.some((d) => d.location.part === notesPath));
+    assert.ok(
+      kernDiags.filter((d) => d.location.part === "ppt/slides/slide1.xml")
+        .length === 3,
+    );
+    // Keep valid sibling attributes (Text 1 retains fontSize="12pt" / fontWeight="bold" / fontStyle="italic").
+    const txRecovered = badImported.document.query
+      .get("kern-slide")
+      .node.children.find(
+        (c): c is RichTextContainer =>
+          c instanceof RichTextContainer && c.kind === "text",
+      );
+    assert.ok(txRecovered !== undefined);
+    assert.equal(nodeStyle(txRecovered).fontSize, "12pt");
+    assert.equal(nodeStyle(txRecovered).fontWeight, "bold");
+    assert.equal(nodeStyle(txRecovered).fontStyle, "italic");
+    // Also verify A_NS/P_NS/R_NS imports stay used cleanly.
+    assert.ok(A_NS.length > 0 && P_NS.length > 0 && R_NS.length > 0);
+  });
+
+  it('guards auto-width float32 and <a:ext cx> EMU rounding at odd 1/8pt boundaries while keeping wrap="square" orthogonal across roundtrip', async () => {
+    const jostFont = font("Jost*", [
+      {
+        weight: 400,
+        data: new Uint8Array(
+          readFileSync(
+            new URL(
+              "../../../test/assets/fonts/Jost-400-Book.ttf",
+              import.meta.url,
+            ),
+          ),
+        ),
+      },
+    ]);
+
+    const doc = await expandDocument(
+      createElement(
+        Deck,
+        { width: 640, height: 360 },
+        createElement(
+          Slide,
+          { id: "half-emu" },
+          createElement(
+            Text,
+            {
+              id: "num-12",
+              style: {
+                position: "absolute",
+                left: 20,
+                top: 20,
+                width: "auto",
+                height: "auto",
+                fontFamily: jostFont,
+                fontSize: "10.1pt",
+                padding: 0,
+              },
+            },
+            "12",
+          ),
+        ),
+      ),
+    );
+
+    const resolution = resolveDocument(doc);
+    const num12 = resolution.slide("half-emu").get("num-12");
+    assert.equal(num12.textMetrics?.status, "measured");
+    assert.equal(num12.textMetrics.fits, true);
+    const minWidthEmu = Math.ceil(
+      num12.textMetrics.content.width * 9525 - 1e-9,
+    );
+
+    const emitted = emit(resolution);
+    const validation = await validatePptx(emitted.pptx);
+    assert.deepEqual(validation.errors, []);
+
+    const nativeObj = validation.slides[0]!.objects[0]!;
+    assert.ok(
+      nativeObj.boxEmu.width >= minWidthEmu,
+      `Expected cx=${nativeObj.boxEmu.width} >= minWidthEmu=${minWidthEmu}`,
+    );
+
+    const slideXml = strFromU8(
+      unzipSync(emitted.pptx)["ppt/slides/slide1.xml"]!,
+    );
+    assert.match(slideXml, /<a:bodyPr wrap="square"/u);
+
+    const imported = importDocument(new Uint8Array(emitted.pptx));
+    assert.deepEqual(imported.report.diagnostics, []);
+    const codegen = createCodegen(documentCapabilities)(imported.document, {
+      target: "react",
+    });
+    const entryCode = codegen.files[codegen.entry] as string;
+    assert.doesNotMatch(entryCode, /textWrap:\s*"nowrap"/u);
   });
 });

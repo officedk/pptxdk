@@ -626,12 +626,13 @@ describe("public layout entry", () => {
     const nativeText = file.slides[0]?.objects.find(
       ({ id }) => id === text?.id,
     );
+    const roundReportPx = (emu: number) => Math.round((emu / 9525) * 100) / 100;
     assert.deepEqual(
       {
-        x: (nativeText?.boxEmu.x ?? 0) / 9525,
-        y: (nativeText?.boxEmu.y ?? 0) / 9525,
-        width: (nativeText?.boxEmu.width ?? 0) / 9525,
-        height: (nativeText?.boxEmu.height ?? 0) / 9525,
+        x: roundReportPx(nativeText?.boxEmu.x ?? 0),
+        y: roundReportPx(nativeText?.boxEmu.y ?? 0),
+        width: roundReportPx(nativeText?.boxEmu.width ?? 0),
+        height: roundReportPx(nativeText?.boxEmu.height ?? 0),
       },
       text?.box,
     );

@@ -168,6 +168,7 @@ export {
   ooxmlBoolSchema,
   ooxmlFontSizeCentipointsSchema,
   ooxmlIntSchema,
+  ooxmlKerningCentipointsSchema,
   ooxmlLetterSpacingCentipointsSchema,
   ooxmlLineSpacingPercentSchema,
   ooxmlLineSpacingPointsSchema,

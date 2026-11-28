@@ -484,8 +484,23 @@ export const textCapability: ObjectCapabilityModule<
             parsedTextStyle,
             innerWidth,
           );
+          let widthResult = measured.width;
+          if (request.widthMode !== "exactly") {
+            const alignedEmu = Math.max(
+              0,
+              Math.ceil(measured.width * 9525 - 1e-9),
+            );
+            const alignedPx = alignedEmu / 9525;
+            widthResult =
+              request.availableWidth !== undefined &&
+              measured.width <= request.availableWidth &&
+              alignedPx > request.availableWidth
+                ? request.availableWidth
+                : alignedPx;
+          }
           return {
             ...measured,
+            width: widthResult,
             baseline: measured.baseline ?? "unavailable",
           };
         } catch (error) {

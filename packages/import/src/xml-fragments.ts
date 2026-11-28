@@ -35,6 +35,11 @@ export const ooxmlLetterSpacingCentipointsSchema = ooxmlIntSchema.refine(
   (value) => value >= -400_000 && value <= 400_000,
 );
 
+/** DrawingML `<a:rPr kern="...">` valid non-negative integer centipoint domain (`0 .. 4000pt`). */
+export const ooxmlKerningCentipointsSchema = ooxmlIntSchema.refine(
+  (value) => value >= 0 && value <= 400_000,
+);
+
 /** DrawingML `<a:rPr baseline="...">` valid 32-bit signed thousandths of a percent (`ST_Percentage`). */
 export const ooxmlBaselineShiftThousandthsSchema = ooxmlIntSchema.refine(
   (value) => value >= -2_147_483_648 && value <= 2_147_483_647,
@@ -265,6 +270,19 @@ export function readOoxmlRunAttrStyles(args: {
         rPrCursor.xpath,
         "spc",
         raw["spc"],
+      );
+    }
+  }
+
+  if (raw["kern"] !== undefined) {
+    const parsed = ooxmlKerningCentipointsSchema.safeParse(raw["kern"]);
+    if (!parsed.success) {
+      pushInvalidXmlAttrDiagnostic(
+        diagnostics,
+        location,
+        rPrCursor.xpath,
+        "kern",
+        raw["kern"],
       );
     }
   }

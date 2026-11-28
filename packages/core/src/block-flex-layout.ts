@@ -37,6 +37,19 @@ export const paddingStyleKeys = [
   "paddingLeft",
 ] as const;
 
+const f32Buf = new Float32Array(1);
+const u32Buf = new Uint32Array(f32Buf.buffer);
+
+/** Rounds positive finite numbers up to the nearest representable IEEE-754 float32 so Yoga never truncates intrinsic sizes downward. */
+function ceilFloat32(value: number): number {
+  if (!(value > 0) || !Number.isFinite(value)) return value;
+  f32Buf[0] = value;
+  if (f32Buf[0]! < value) {
+    u32Buf[0] = u32Buf[0]! + 1;
+  }
+  return f32Buf[0]!;
+}
+
 const blockFlexContainerProperties = [
   "flexDirection",
   "flexWrap",
@@ -1401,7 +1414,12 @@ export function createBlockFlexLayoutSolver(options: {
       internalNodes.set(view, node);
       if (spec.measure !== undefined) {
         const measure = spec.measure;
-        const measureFunction: MeasureFunction = (availWidth, widthMode) => {
+        const measureFunction: MeasureFunction = (
+          availWidth,
+          widthMode,
+          _availHeight,
+          heightMode,
+        ) => {
           const measured = measure(
             widthMode === MeasureMode.Undefined
               ? {}
@@ -1415,8 +1433,11 @@ export function createBlockFlexLayoutSolver(options: {
             width:
               widthMode === MeasureMode.Exactly
                 ? availWidth
-                : (measured?.width ?? 0),
-            height: measured?.height ?? 0,
+                : ceilFloat32(measured?.width ?? 0),
+            height:
+              heightMode === MeasureMode.Exactly
+                ? (measured?.height ?? 0)
+                : ceilFloat32(measured?.height ?? 0),
           };
         };
         node.measureFunction = measureFunction;

@@ -233,6 +233,7 @@ type MeasurePiece = {
   readonly start: number;
   readonly end: number;
   readonly face: MeasureFace;
+  readonly bold: boolean;
 };
 
 /** UTF-16 ranges retain the formal wrapping decision for derived static drawing. */
@@ -2451,7 +2452,9 @@ function pieceWidthPoints(
   advances: readonly number[],
   points: number,
   tenths: number,
+  bold: boolean,
 ): number {
+  // Bold runs (b="1") can incur +1 twip (0.05 pt) per glyph of synthetic-bold overhang on WPS's 0.1 pt twip grid.
   const nativeEighthPointGrid = 8;
   const twipsPerPoint = 20;
   let unitsSum = 0;
@@ -2463,7 +2466,9 @@ function pieceWidthPoints(
     glyphEighth +=
       Math.round(advance * nativeEighthPointGrid) / nativeEighthPointGrid;
     const tenthAdvance = (xAdvance / face.unitsPerEm) * tenths;
-    twips += Math.round(tenthAdvance * twipsPerPoint) / twipsPerPoint;
+    twips +=
+      Math.round(tenthAdvance * twipsPerPoint) / twipsPerPoint +
+      (bold ? 1 / twipsPerPoint : 0);
   }
   const natural = (unitsSum / face.unitsPerEm) * points;
   const eighthCeil =
@@ -2477,9 +2482,10 @@ function rangeWidth(
   start: number,
   end: number,
 ): number {
-  // Native text layout quantizes each script/style sub-run independently across 1/8 pt and 0.1 pt twip grids,
-  // and may fall back to unkerned hmtx advances at kerning boundaries or small sizes. Positive <a:rPr spc>
-  // also advances after the trailing visible grapheme, while negative tracking avoids shrinking the box.
+  // Native text layout quantizes each script/style sub-run independently across 1/8 pt and 0.1 pt twip grids
+  // (plus +1 twip per glyph on bold runs for WPS synthetic-bold overhang), and may fall back to unkerned hmtx
+  // advances at kerning boundaries or small sizes. Positive <a:rPr spc> also advances after the trailing
+  // visible grapheme, while negative tracking avoids shrinking the box.
   let widthPx = 0;
   let spacing = 0;
   let pendingNegativeTracking = 0;
@@ -2506,12 +2512,14 @@ function rangeWidth(
       shapeFontAdvances(face, visible),
       points,
       tenths,
+      piece.bold,
     );
     const unkernedPt = pieceWidthPoints(
       face,
       unkernedFontAdvances(face, visible),
       points,
       tenths,
+      piece.bold,
     );
     widthPx += Math.max(shapedPt, unkernedPt) * (4 / 3);
     const pieceTracking = piece.style.letterSpacing ?? 0;
@@ -2788,7 +2796,9 @@ function paragraphPieces(paragraph: Paragraph): {
       style: run.style,
     })),
   );
-  for (const segments of segmentedRuns) {
+  for (let runIndex = 0; runIndex < segmentedRuns.length; runIndex += 1) {
+    const segments = segmentedRuns[runIndex]!;
+    const bold = outputBold(normalizedFonts(sourceRuns[runIndex]!.style)[0]!);
     for (const seg of segments) {
       const face = measureRunFace(seg.style);
       const letterSpacing =
@@ -2805,6 +2815,7 @@ function paragraphPieces(paragraph: Paragraph): {
         start,
         end: start + seg.text.length,
         face,
+        bold,
       });
       start += seg.text.length;
     }

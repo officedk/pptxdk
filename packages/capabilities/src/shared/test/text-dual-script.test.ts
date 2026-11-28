@@ -33,6 +33,7 @@ import { describe, it } from "vitest";
 
 import {
   buildTestTtc,
+  patchSfntOs2AndPost,
   replaceSfntNameTable,
 } from "../../../test/sfnt-test-helpers.ts";
 
@@ -58,6 +59,11 @@ const notoScWoff2Bytes = new Uint8Array(
 function createSyntheticCjkTtf(
   familyName: string,
   codePoints: readonly number[],
+  options?: {
+    readonly weightClass?: number;
+    readonly bold?: boolean;
+    readonly advanceWidth?: number;
+  },
 ): Uint8Array {
   const named = replaceSfntNameTable(jostBookBytes, [
     {
@@ -141,6 +147,15 @@ function createSyntheticCjkTtf(
   cmapView.setInt16(26 + segCount * 4 + 2 + sortedCps.length * 2, 1);
   tables.set("cmap", cmap);
 
+  if (options?.advanceWidth !== undefined) {
+    const hmtx = new Uint8Array(tables.get("hmtx")!);
+    new DataView(hmtx.buffer).setUint16(5 * 4, options.advanceWidth);
+    tables.set("hmtx", hmtx);
+    tables.delete("GPOS");
+    tables.delete("GSUB");
+    tables.delete("GDEF");
+  }
+
   const sortedTables = [...tables.entries()].toSorted(([a], [b]) =>
     a < b ? -1 : a > b ? 1 : 0,
   );
@@ -193,6 +208,14 @@ function createSyntheticCjkTtf(
     dataOff += Math.ceil(data.byteLength / 4) * 4;
   }
   outView.setUint32(headOff + 8, (0xb1b0afba - sum(out)) >>> 0);
+  if (options?.weightClass !== undefined || options?.bold !== undefined) {
+    return patchSfntOs2AndPost(out, {
+      ...(options.weightClass === undefined
+        ? {}
+        : { weightClass: options.weightClass }),
+      ...(options.bold === undefined ? {} : { bold: options.bold }),
+    });
+  }
   return out;
 }
 
@@ -1038,6 +1061,80 @@ describe("Orthogonal dual-script font resolution, segmentation, and emission", (
     assert.ok(
       Math.abs(multi.content.width - (pEa.content.width + pLat.content.width)) <
         1e-6,
+    );
+  });
+
+  it("includes 1-twip per-glyph bold overhang in the twip width envelope without inflating non-bold runs", () => {
+    const sample = "萃取动力学";
+    const cps = Array.from(sample, (ch) => ch.codePointAt(0)!);
+    const latinFont = font("Jost*", [
+      { weight: 400, data: jostBookBytes },
+      { weight: 700, data: jostBoldBytes },
+    ]);
+    const eaRegularBytes = createSyntheticCjkTtf("Synthetic CJK", cps, {
+      advanceWidth: 1000,
+    });
+    const eaBoldBytes = createSyntheticCjkTtf("Synthetic CJK", cps, {
+      weightClass: 700,
+      bold: true,
+      advanceWidth: 1000,
+    });
+    const eaFont = font("Synthetic CJK", [
+      { weight: 400, data: eaRegularBytes },
+      { weight: 700, data: eaBoldBytes },
+    ]);
+
+    const doc = deck({ width: 640, height: 360 }).append(
+      slide({ id: "wps-bold" }).append(
+        text(sample, {
+          id: "cjk-bold",
+          style: {
+            position: "absolute",
+            left: 20,
+            top: 20,
+            width: "auto",
+            height: "auto",
+            fontFamily: latinFont,
+            eastAsianFontFamily: eaFont,
+            fontSize: 11.5,
+            fontWeight: 700,
+            padding: 0,
+          },
+        }),
+        text(sample, {
+          id: "cjk-regular",
+          style: {
+            position: "absolute",
+            left: 20,
+            top: 60,
+            width: "auto",
+            height: "auto",
+            fontFamily: latinFont,
+            eastAsianFontFamily: eaFont,
+            fontSize: 11.5,
+            fontWeight: 400,
+            padding: 0,
+          },
+        }),
+      ),
+    );
+
+    const s = resolveText(doc).slide("wps-bold");
+    const boldMetrics = s.get("cjk-bold").textMetrics!;
+    const regularMetrics = s.get("cjk-regular").textMetrics!;
+    assert.equal(boldMetrics.status, "measured");
+    assert.equal(regularMetrics.status, "measured");
+
+    // 11.5px -> 8.63pt -> tenths = 8.7pt; 5 * (8.70 + 0.05)pt = 43.75pt = 58.333...px.
+    const expectedBoldPx = (43.75 * 4) / 3;
+    assert.ok(
+      boldMetrics.content.width >= expectedBoldPx - 1e-9,
+      `Expected bold width >= ${expectedBoldPx}px (43.75pt), got ${boldMetrics.content.width}px`,
+    );
+    // Non-bold stays on the exact 0.1pt twip grid: 5 * 8.70pt = 43.50pt = 58.0px.
+    assert.ok(
+      Math.abs(regularMetrics.content.width - 58) < 1e-6,
+      `Expected regular width = 58px (43.50pt), got ${regularMetrics.content.width}px`,
     );
   });
 });

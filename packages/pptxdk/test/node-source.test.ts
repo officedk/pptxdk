@@ -1094,4 +1094,258 @@ describe("@officedk/pptxdk/node source SDK", () => {
       await rm(root, { recursive: true, force: true });
     }
   }, 45_000);
+
+  it("resolves NodeNext relative extension fallbacks (.js -> .ts/.tsx, .jsx -> .tsx, .mjs -> .mts) across source and dist", async () => {
+    const root = await createSourceWorkspace();
+    try {
+      const projectDir = join(root, "nodenext project");
+      await mkdir(join(projectDir, "shared"), { recursive: true });
+      await mkdir(join(projectDir, "sub"), { recursive: true });
+
+      await writeFile(
+        join(projectDir, "shared", "theme.ts"),
+        [
+          'import { readFileSync } from "node:fs";',
+          'import { defineTheme, font } from "@officedk/pptxdk";',
+          'export const cardColor = "#0F766E";',
+          `const jost = font("Jost", [{ weight: 400, data: readFileSync(new URL(${JSON.stringify(jostFontUrl)})) }], { substitute: true });`,
+          'export const deckTheme = defineTheme({ name: "NodeNext", fonts: { major: jost, minor: jost } });',
+          "",
+        ].join("\n"),
+      );
+
+      await writeFile(
+        join(projectDir, "sub", "card.tsx"),
+        [
+          'import { Shape, Slide } from "@officedk/pptxdk/react";',
+          'import { cardColor } from "../shared/theme.js";',
+          "export function CardSlide({ id, title }: { id: string; title: string }) {",
+          "  return (",
+          "    <Slide id={id}>",
+          "      <Shape id={`${id}-box`} style={{ position: 'absolute', left: 20, top: 20, width: 180, height: 48, background: cardColor }}>{title}</Shape>",
+          "    </Slide>",
+          "  );",
+          "}",
+          "",
+        ].join("\n"),
+      );
+
+      await writeFile(
+        join(projectDir, "widget.tsx"),
+        [
+          'import { Shape } from "@officedk/pptxdk/react";',
+          "export function Widget({ label }: { label: string }) {",
+          '  return <Shape id="widget-box" style={{ position: "absolute", left: 20, top: 80, width: 180, height: 40 }}>{label}</Shape>;',
+          "}",
+          "",
+        ].join("\n"),
+      );
+
+      await writeFile(
+        join(projectDir, "lazy.mts"),
+        'export const lazyCaption = "Dynamic MTS via .mjs";\n',
+      );
+
+      await writeFile(
+        join(projectDir, "both.ts"),
+        'export const winner = "TS wins over TSX";\n',
+      );
+      await writeFile(
+        join(projectDir, "both.tsx"),
+        'export const winner = "TSX should not win";\n',
+      );
+
+      await writeFile(
+        join(projectDir, "dynamic-js.ts"),
+        'export const dynamicLabel = "Dynamic TS via .js";\n',
+      );
+
+      const entryPath = join(projectDir, "deck.tsx");
+      await writeFile(
+        entryPath,
+        [
+          'import { Deck, Slide } from "@officedk/pptxdk/react";',
+          'import { deckTheme } from "./shared/theme.js";',
+          'import { CardSlide } from "./sub/card.js";',
+          'import { Widget } from "./widget.jsx";',
+          'import { winner } from "./both.js";',
+          'const { lazyCaption } = await import("./lazy.mjs");',
+          'const { dynamicLabel } = await import("./dynamic-js.js?cache=1#frag");',
+          "export default function NodeNextDeck() {",
+          "  return (",
+          "    <Deck width={320} height={180} theme={deckTheme}>",
+          '      <CardSlide id="card-slide" title={`${winner} | ${lazyCaption}`} />',
+          '      <Slide id="widget-slide">',
+          "        <Widget label={dynamicLabel} />",
+          "      </Slide>",
+          "    </Deck>",
+          "  );",
+          "}",
+          "",
+        ].join("\n"),
+      );
+
+      const verifyScript = [
+        'import assert from "node:assert/strict";',
+        'import { buildFromSource, previewFromSource, resolveFromSource } from "@officedk/pptxdk/node";',
+        'const resolved = await resolveFromSource("./nodenext project/deck.tsx");',
+        "assert.equal(resolved.slides.length, 2);",
+        'assert.equal(resolved.slide("card-slide").get("card-slide-box").text, "TS wins over TSX | Dynamic MTS via .mjs");',
+        'assert.equal(resolved.slide("widget-slide").get("widget-box").text, "Dynamic TS via .js");',
+        'const built = await buildFromSource("./nodenext project/deck.tsx");',
+        "assert.equal(built.report.slides.length, 2);",
+        "assert.ok(built.pptx.byteLength > 0);",
+        'const previewed = await previewFromSource("./nodenext project/deck.tsx");',
+        "assert.equal(previewed.pages.length, 2);",
+        "assert.deepEqual(previewed.pages[0]?.errors, []);",
+        "assert.ok((previewed.pages[0]?.png?.byteLength ?? 0) > 0);",
+        'process.stdout.write("ok");',
+      ].join("\n");
+
+      for (const conditions of [["--conditions=source"], []] as const) {
+        assert.equal(runInNode(conditions, verifyScript, root), "ok");
+      }
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  }, 45_000);
+
+  it("prefers real .js/.jsx/.mjs files over sibling TS files, leaves node_modules untouched, and rejects extensionless or missing targets", async () => {
+    const root = await createSourceWorkspace();
+    try {
+      const realDir = join(root, "real-wins");
+      await mkdir(realDir, { recursive: true });
+      await writeFile(
+        join(realDir, "prefer-js.js"),
+        'export const jsWinner = "real-js";\n',
+      );
+      await writeFile(
+        join(realDir, "prefer-js.ts"),
+        'export const jsWinner = "shadowed-ts";\n',
+      );
+      await writeFile(
+        join(realDir, "prefer-jsx.jsx"),
+        'import { Shape } from "@officedk/pptxdk/react";\nexport function RealJsx() { return <Shape id="jsx-win" style={{ position: "absolute", left: 10, top: 10, width: 100, height: 30 }}>real-jsx</Shape>; }\n',
+      );
+      await writeFile(
+        join(realDir, "prefer-jsx.tsx"),
+        'import { Shape } from "@officedk/pptxdk/react";\nexport function RealJsx() { return <Shape id="jsx-win" style={{ position: "absolute", left: 10, top: 10, width: 100, height: 30 }}>shadowed-tsx</Shape>; }\n',
+      );
+      await writeFile(
+        join(realDir, "prefer-mjs.mjs"),
+        'export const mjsWinner = "real-mjs";\n',
+      );
+      await writeFile(
+        join(realDir, "prefer-mjs.mts"),
+        'export const mjsWinner = "shadowed-mts";\n',
+      );
+      await writeFile(
+        join(realDir, "deck.tsx"),
+        [
+          'import { Deck, Shape, Slide } from "@officedk/pptxdk/react";',
+          'import { jsWinner } from "./prefer-js.js";',
+          'import { RealJsx } from "./prefer-jsx.jsx";',
+          'import { mjsWinner } from "./prefer-mjs.mjs";',
+          "export default (",
+          "  <Deck width={320} height={180}>",
+          '    <Slide id="real-slide">',
+          '      <Shape id="js-box" style={{ position: "absolute", left: 10, top: 50, width: 200, height: 40 }}>{`${jsWinner}:${mjsWinner}`}</Shape>',
+          "      <RealJsx />",
+          "    </Slide>",
+          "  </Deck>",
+          ");",
+          "",
+        ].join("\n"),
+      );
+
+      // Package inside node_modules must NOT fall back from ./missing.js to ./missing.ts.
+      const nmPkgDir = join(root, "node_modules", "bad-nodenext-pkg");
+      await mkdir(nmPkgDir, { recursive: true });
+      await writeFile(
+        join(nmPkgDir, "package.json"),
+        JSON.stringify({
+          name: "bad-nodenext-pkg",
+          type: "module",
+          exports: "./index.js",
+        }),
+      );
+      await writeFile(
+        join(nmPkgDir, "index.js"),
+        'export { val } from "./missing.js";\n',
+      );
+      await writeFile(
+        join(nmPkgDir, "missing.ts"),
+        'export const val = "should-never-load-from-node_modules";\n',
+      );
+      await writeFile(
+        join(root, "nm-caller.ts"),
+        [
+          'import { val } from "bad-nodenext-pkg";',
+          'import { deck, shape, slide } from "@officedk/pptxdk/vanilla";',
+          'export default deck({ width: 320, height: 180 }).append(slide({ id: "nm" }).append(shape(val, { id: "nm-box", style: { position: "absolute", left: 10, top: 10, width: 100, height: 30 } })));',
+          "",
+        ].join("\n"),
+      );
+
+      // Extensionless relative import, directory index import, directory named *.ts, and missing file must all fail.
+      await writeFile(join(root, "layouts.ts"), "export const x = 1;\n");
+      await writeFile(
+        join(root, "extensionless.ts"),
+        'import "./layouts";\nexport default {};\n',
+      );
+
+      await mkdir(join(root, "dir-mod"), { recursive: true });
+      await writeFile(
+        join(root, "dir-mod", "index.ts"),
+        "export const x = 1;\n",
+      );
+      await writeFile(
+        join(root, "dir-import.ts"),
+        'import "./dir-mod";\nexport default {};\n',
+      );
+
+      await mkdir(join(root, "not-a-file.ts"), { recursive: true });
+      await writeFile(
+        join(root, "dir-as-ts.ts"),
+        'import "./not-a-file.js";\nexport default {};\n',
+      );
+
+      await writeFile(
+        join(root, "missing-rel.ts"),
+        'import "./no-such-file.js";\nexport default {};\n',
+      );
+
+      const expectedFailures = [
+        { entry: "./nm-caller.ts", code: "ERR_MODULE_NOT_FOUND" },
+        { entry: "./extensionless.ts", code: "ERR_MODULE_NOT_FOUND" },
+        { entry: "./dir-import.ts", code: "ERR_UNSUPPORTED_DIR_IMPORT" },
+        { entry: "./dir-as-ts.ts", code: "ERR_MODULE_NOT_FOUND" },
+        { entry: "./missing-rel.ts", code: "ERR_MODULE_NOT_FOUND" },
+      ];
+
+      const edgeScript = [
+        'import assert from "node:assert/strict";',
+        'import { buildFromSource, previewFromSource, resolveFromSource, SourceLoadError } from "@officedk/pptxdk/node";',
+        'const resolved = await resolveFromSource("./real-wins/deck.tsx");',
+        'assert.equal(resolved.slide("real-slide").get("js-box").text, "real-js:real-mjs");',
+        'assert.equal(resolved.slide("real-slide").get("jsx-win").text, "real-jsx");',
+        `for (const { entry, code } of ${JSON.stringify(expectedFailures)}) {`,
+        "  for (const invoke of [resolveFromSource, buildFromSource, previewFromSource]) {",
+        "    await assert.rejects(",
+        "      invoke(entry),",
+        "      (error) => error instanceof SourceLoadError && error.cause?.code === code,",
+        "      `Expected ${code} SourceLoadError for ${entry}`,",
+        "    );",
+        "  }",
+        "}",
+        'process.stdout.write("ok");',
+      ].join("\n");
+
+      for (const conditions of [["--conditions=source"], []] as const) {
+        assert.equal(runInNode(conditions, edgeScript, root), "ok");
+      }
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  }, 45_000);
 });

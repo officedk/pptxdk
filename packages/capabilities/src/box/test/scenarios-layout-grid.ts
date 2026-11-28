@@ -55,6 +55,7 @@ export const layoutGridPositiveScenario: CapabilityScenario = {
     "Page 1 (grid-tracks-span-wrap): light #F8FAFC canvas; top full-span blue banner ('Grid Layout Dashboard' + pale blue badge) spans all 3 columns; row 2 has a 120px white left card ('Fixed 120px'), an auto-width blue card ('AutoColTrack'), and a wider emerald 1fr card whose wrapped 2-line text expands row 2 height so all three row-2 cards share the same height; row 3 has a 2-column spanning bottom-left white card and a centered purple 60%x50% Shape in column 3.",
     "Page 2 (grid-nested-flex-and-theme): white canvas; top Flex header ('Nested Flex <-> Grid & Scoped Theme'); left half holds an amber-themed nested Grid ('Scoped Theme Grid', orange Shape, and white Flex card '网格嵌套 Flex') using distinct scheme slots and inherited color; right half holds a slate-themed Flex column containing an auto-rows Grid whose top row is fixed 36px and bottom row grows with wrapped text while retaining outer theme colors.",
     "Page 3 (grid-overflow-warnings): pale rose #FEF2F2 canvas; top red-bordered 280x110 Grid lets its 180px+150px fixed columns visibly extend past the right container border; bottom dark-red-bordered Grid contains a 200x110 coral Shape intentionally overflowing its 160x80 cell (overlapping the left edge of the green Shape in column 2).",
+    "Page 4 (grid-auto-stretch-and-align-content): light #F8FAFC canvas; left flex-stretched Grid without gridTemplateRows stretches two equal-height blue/green cards to fill the available height; right fixed-height Grid with alignContent: space-between pins two 40px orange/violet bars to the top and bottom of its inner box.",
   ],
   nativeCheckpoints: [
     "Open exported PPTX in PowerPoint/WPS and verify identical EMU geometry across JSX and /document builds, including retained coordinates for grid-overflow and grid-item-overflow items.",
@@ -497,6 +498,89 @@ export const layoutGridPositiveScenario: CapabilityScenario = {
           }),
         ),
       ),
+      createElement(
+        Slide,
+        {
+          id: "grid-auto-stretch-and-align-content",
+          background: "#F8FAFC",
+          style: {
+            display: "flex",
+            flexDirection: "row",
+            padding: 20,
+            gap: 16,
+          },
+        },
+        createElement(
+          Box,
+          {
+            id: "stretch-cards-grid",
+            style: {
+              flex: 1,
+              display: "grid",
+              gridTemplateColumns: "1fr 1fr",
+              columnGap: 12,
+              padding: 10,
+              background: "#FFFFFF",
+              border: { color: "#CBD5E1", width: 1 },
+            },
+          },
+          createElement(
+            Box,
+            {
+              id: "stretch-card-1",
+              style: { padding: 8, background: "#EFF6FF" },
+            },
+            createElement(
+              Text,
+              {
+                id: "stretch-card-1-text",
+                style: { fontFamily: jostFont, fontSize: 13, color: "dk1" },
+              },
+              "Short",
+            ),
+          ),
+          createElement(
+            Box,
+            {
+              id: "stretch-card-2",
+              style: { padding: 8, background: "#ECFDF5" },
+            },
+            createElement(
+              Text,
+              {
+                id: "stretch-card-2-text",
+                style: { fontFamily: jostFont, fontSize: 13, color: "dk1" },
+              },
+              "Wrapped card text spans more lines while both cards share stretched auto row height",
+            ),
+          ),
+        ),
+        createElement(
+          Box,
+          {
+            id: "align-content-grid",
+            style: {
+              width: 240,
+              height: 320,
+              display: "grid",
+              gridTemplateColumns: "1fr",
+              padding: 10,
+              rowGap: 10,
+              alignContent: "space-between",
+              background: "#FFFFFF",
+              border: { color: "#CBD5E1", width: 1 },
+            },
+          },
+          createElement(Shape, {
+            id: "ac-row-1",
+            style: { height: 40, background: "#F59E0B" },
+          }),
+          createElement(Shape, {
+            id: "ac-row-2",
+            style: { height: 40, background: "#8B5CF6" },
+          }),
+        ),
+      ),
     );
   },
   document(): CommonNode {
@@ -864,10 +948,78 @@ export const layoutGridPositiveScenario: CapabilityScenario = {
           }),
         ),
       ),
+      slide({
+        id: "grid-auto-stretch-and-align-content",
+        background: "#F8FAFC",
+        style: {
+          display: "flex",
+          flexDirection: "row",
+          padding: 20,
+          gap: 16,
+        },
+      }).append(
+        box({
+          id: "stretch-cards-grid",
+          style: {
+            flex: 1,
+            display: "grid",
+            gridTemplateColumns: "1fr 1fr",
+            columnGap: 12,
+            padding: 10,
+            background: "#FFFFFF",
+            border: { color: "#CBD5E1", width: 1 },
+          },
+        }).append(
+          box({
+            id: "stretch-card-1",
+            style: { padding: 8, background: "#EFF6FF" },
+          }).append(
+            text("Short", {
+              id: "stretch-card-1-text",
+              style: { fontFamily: jostFont, fontSize: 13, color: "dk1" },
+            }),
+          ),
+          box({
+            id: "stretch-card-2",
+            style: { padding: 8, background: "#ECFDF5" },
+          }).append(
+            text(
+              "Wrapped card text spans more lines while both cards share stretched auto row height",
+              {
+                id: "stretch-card-2-text",
+                style: { fontFamily: jostFont, fontSize: 13, color: "dk1" },
+              },
+            ),
+          ),
+        ),
+        box({
+          id: "align-content-grid",
+          style: {
+            width: 240,
+            height: 320,
+            display: "grid",
+            gridTemplateColumns: "1fr",
+            padding: 10,
+            rowGap: 10,
+            alignContent: "space-between",
+            background: "#FFFFFF",
+            border: { color: "#CBD5E1", width: 1 },
+          },
+        }).append(
+          shape({
+            id: "ac-row-1",
+            style: { height: 40, background: "#F59E0B" },
+          }),
+          shape({
+            id: "ac-row-2",
+            style: { height: 40, background: "#8B5CF6" },
+          }),
+        ),
+      ),
     );
   },
   assert({ author, resolution, preview, validation }) {
-    assert.equal(preview.pages.length, 3, author);
+    assert.equal(preview.pages.length, 4, author);
     assert.deepEqual(validation.errors, [], author);
 
     // Page 1: px/auto/fr columns & rows, span placement, text wrapping driving auto row height, and percentage sizing.
@@ -1008,6 +1160,27 @@ export const layoutGridPositiveScenario: CapabilityScenario = {
       (o) => o.boxEmu.width === 200 * 9525 && o.boxEmu.height === 110 * 9525,
     );
     assert.ok(nativeTallItem !== undefined, author);
+
+    // Page 4: Definite-height auto row default stretch & alignContent: "space-between".
+    const page4 = preview.pages[3]!;
+    assert.deepEqual(page4.errors, [], author);
+    assert.ok(page4.png !== undefined, author);
+
+    const s4 = resolution.slide("grid-auto-stretch-and-align-content");
+    const stretchCard1 = s4
+      .get("stretch-cards-grid")
+      .get("stretch-card-1").box!;
+    const stretchCard2 = s4
+      .get("stretch-cards-grid")
+      .get("stretch-card-2").box!;
+    assert.equal(stretchCard1.height, 300, author);
+    assert.equal(stretchCard2.height, 300, author);
+
+    const acRow1 = s4.get("align-content-grid").get("ac-row-1").box!;
+    const acRow2 = s4.get("align-content-grid").get("ac-row-2").box!;
+    // Slide padding top 20 + grid padding top 10 = 30; grid bottom 340 - padding 10 - row2 40 = 290.
+    assert.equal(acRow1.y, 30, author);
+    assert.equal(acRow2.y, 290, author);
   },
 };
 
@@ -1296,6 +1469,70 @@ export const layoutGridRejectionCases: readonly LayoutRejectionCase[] = [
             style: {
               display: "grid",
               gridTemplateColumns: "repeat(2, 1fr",
+            },
+          }),
+        ),
+      );
+    },
+  },
+  {
+    id: "align-content-on-block-container",
+    expectedCode: "invalid-structure",
+    expectedPathSubstring: "box[bad-align-content-block]",
+    jsx() {
+      return createElement(
+        Deck,
+        { width: 320, height: 180 },
+        createElement(
+          Slide,
+          { id: "s1" },
+          createElement(Box, {
+            id: "bad-align-content-block",
+            style: { alignContent: "center" },
+          }),
+        ),
+      );
+    },
+    document() {
+      return deck({ width: 320, height: 180 }).append(
+        slide({ id: "s1" }).append(
+          box({
+            id: "bad-align-content-block",
+            style: { alignContent: "center" },
+          }),
+        ),
+      );
+    },
+  },
+  {
+    id: "grid-invalid-align-content",
+    expectedCode: "invalid-style",
+    expectedPathSubstring: "box[bad-align-content-val]",
+    jsx() {
+      return createElement(
+        Deck,
+        { width: 320, height: 180 },
+        createElement(
+          Slide,
+          { id: "s1" },
+          createElement(Box, {
+            id: "bad-align-content-val",
+            style: {
+              display: "grid",
+              alignContent: "baseline" as unknown as "center",
+            },
+          }),
+        ),
+      );
+    },
+    document() {
+      return deck({ width: 320, height: 180 }).append(
+        slide({ id: "s1" }).append(
+          box({
+            id: "bad-align-content-val",
+            style: {
+              display: "grid",
+              alignContent: "baseline" as unknown as "center",
             },
           }),
         ),

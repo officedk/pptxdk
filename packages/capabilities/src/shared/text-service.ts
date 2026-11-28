@@ -2766,7 +2766,9 @@ function paragraphBaseline(paragraph: Paragraph): number | undefined {
     return undefined;
   }
   const run = paragraph.runs[0]!;
-  const segments = splitRunForEffectiveScripts(displayedText(run), run.style);
+  const segments = splitParagraphRunsForEffectiveScripts([
+    { text: displayedText(run), style: run.style },
+  ])[0]!;
   if (segments.length !== 1) {
     return undefined;
   }
@@ -4062,6 +4064,26 @@ export function renderTextOutlinesSvg(options: {
 
   const defsXml = defs.length > 0 ? `<defs>${defs.join("")}</defs>` : "";
   return `${defsXml}${parts.join("")}`;
+}
+
+/**
+ * Aligns a measured inner text width upward to the smallest pixel value whose
+ * outer `Math.round(outerPx * 9525)` minus emitted `lIns`/`rIns` EMU insets is
+ * at least `Math.ceil(rawInnerWidthPx * 9525 - 1e-9)`.
+ */
+export function alignMeasuredTextWidthForOuterEmu(
+  rawInnerWidthPx: number,
+  leftInsetPx: number,
+  rightInsetPx: number,
+): number {
+  const requiredInnerEmu = Math.max(
+    0,
+    Math.ceil(rawInnerWidthPx * 9525 - 1e-9),
+  );
+  const emittedInsetsEmu =
+    Math.round(leftInsetPx * 9525) + Math.round(rightInsetPx * 9525);
+  const requiredOuterEmu = requiredInnerEmu + emittedInsetsEmu;
+  return Math.max(0, requiredOuterEmu / 9525 - leftInsetPx - rightInsetPx);
 }
 
 /** Returns layout dimensions based on actual fonts and line breaking rules from normalized paragraphs. */

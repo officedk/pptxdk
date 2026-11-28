@@ -559,11 +559,11 @@ describe("Text & font public contract schemas", () => {
     const res = resolveAll(jsxDoc);
     const supBox = res.slide("s-jsx").get("single-sup").box!;
     const normalBox = res.slide("s-jsx").get("single-normal").box!;
-    // Superscript scales advance width (~0.65x) while keeping natural line height (~1.0x).
+    // Superscript scales advance width (2 / 3) while keeping natural line height (~1.0x).
     assert.ok(
       supBox.width < normalBox.width * 0.72 &&
         supBox.width > normalBox.width * 0.58,
-      `Expected sup width ${supBox.width} to be ~0.65 of ${normalBox.width}`,
+      `Expected sup width ${supBox.width} to be ~2/3 of ${normalBox.width}`,
     );
     assert.ok(Math.abs(supBox.height - normalBox.height) < 0.01);
 

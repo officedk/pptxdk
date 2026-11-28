@@ -21,6 +21,7 @@ import {
   Table,
   Text,
 } from "@officedk/pptxdk/react";
+import { box, deck, shape, slide, text } from "@officedk/pptxdk/vanilla";
 import { validatePptx } from "@pptxdk/validation";
 import { strFromU8, unzipSync } from "fflate";
 import { createElement } from "react";
@@ -4091,5 +4092,90 @@ describe("public layout entry", () => {
             code === "invalid-structure" && path.includes("block-box"),
         ),
     );
+
+    const vanillaResult = await build(
+      deck({ width: 800, height: 450 }).append(
+        slide({
+          id: "definite-grid-stretch",
+          style: {
+            display: "flex",
+            flexDirection: "column",
+            padding: 20,
+            gap: 10,
+          },
+        }).append(
+          shape("", {
+            id: "header",
+            style: { height: 40, background: "#1E293B" },
+          }),
+          box({
+            id: "cards-grid",
+            style: {
+              flex: 1,
+              display: "grid",
+              gridTemplateColumns: "1fr 1fr 1fr",
+              columnGap: 16,
+            },
+          }).append(
+            box({
+              id: "card-a",
+              style: { background: "#EFF6FF", padding: 12 },
+            }).append(
+              text("Short", { style: { fontFamily: cjkFont, fontSize: 14 } }),
+            ),
+            box({
+              id: "card-b",
+              style: { background: "#ECFDF5", padding: 12 },
+            }).append(
+              text("Line one\nLine two\nLine three", {
+                style: { fontFamily: cjkFont, fontSize: 14 },
+              }),
+            ),
+            box({
+              id: "card-c",
+              style: { background: "#FEF3C7", padding: 12 },
+            }).append(
+              text("Medium", { style: { fontFamily: cjkFont, fontSize: 14 } }),
+            ),
+          ),
+        ),
+        slide({ id: "grid-align-content" }).append(
+          box({
+            id: "aligned-grid",
+            style: {
+              display: "grid",
+              position: "absolute",
+              left: 20,
+              top: 20,
+              width: 300,
+              height: 220,
+              padding: 10,
+              rowGap: 10,
+              gridTemplateColumns: "1fr",
+              alignContent: "space-between",
+              background: "#F8FAFC",
+            },
+          }).append(
+            shape("", {
+              id: "row-top",
+              style: { height: 40, background: "#3B82F6" },
+            }),
+            shape("", {
+              id: "row-bottom",
+              style: { height: 40, background: "#10B981" },
+            }),
+          ),
+        ),
+      ),
+    );
+    const vanillaValidated = await validatePptx(vanillaResult.pptx);
+    assert.deepEqual(vanillaValidated.errors, []);
+    const vanillaS1 = vanillaResult.slide("definite-grid-stretch");
+    assert.equal(vanillaS1.get("cards-grid").get("card-a").box?.height, 360);
+    assert.equal(vanillaS1.get("cards-grid").get("card-b").box?.height, 360);
+    assert.equal(vanillaS1.get("cards-grid").get("card-c").box?.height, 360);
+    const vanillaS2 = vanillaResult.slide("grid-align-content");
+    assert.equal(vanillaS2.get("aligned-grid").get("row-top").box?.y, 30);
+    assert.equal(vanillaS2.get("aligned-grid").get("row-bottom").box?.y, 190);
   });
 });

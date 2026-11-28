@@ -667,31 +667,28 @@ function buildGridModel(
   }
   const hasFrRow = resolvedRowTracks.some((track) => track.kind === "fr");
   const alignContent = node.style.alignContent;
+  let remainingHeight =
+    innerHeight !== undefined && rowCount > 0
+      ? innerHeight -
+        rowHeights.reduce((sum, height) => sum + height, 0) -
+        rowGap * Math.max(0, rowCount - 1)
+      : 0;
   if (
-    innerHeight !== undefined &&
-    rowCount > 0 &&
+    remainingHeight > 0 &&
     !hasFrRow &&
     (alignContent === undefined || alignContent === "stretch")
   ) {
     const autoRowIndices = resolvedRowTracks.flatMap((track, index) =>
       track.kind === "auto" ? [index] : [],
     );
-    const totalRowHeights = rowHeights.reduce((sum, height) => sum + height, 0);
-    const freeHeight =
-      innerHeight - totalRowHeights - rowGap * Math.max(0, rowCount - 1);
-    if (freeHeight > 0 && autoRowIndices.length > 0) {
-      const extraPerRow = freeHeight / autoRowIndices.length;
+    if (autoRowIndices.length > 0) {
+      const extraPerRow = remainingHeight / autoRowIndices.length;
       for (const index of autoRowIndices) {
         rowHeights[index] = (rowHeights[index] ?? 0) + extraPerRow;
       }
+      remainingHeight = 0;
     }
   }
-  const remainingHeight =
-    innerHeight !== undefined && rowCount > 0
-      ? innerHeight -
-        rowHeights.reduce((sum, height) => sum + height, 0) -
-        rowGap * Math.max(0, rowCount - 1)
-      : 0;
   let rowOffsetY = 0;
   let extraRowGap = 0;
   if (remainingHeight > 0) {
@@ -797,8 +794,10 @@ export function createGridContainerSolver(): CustomContainerSolver {
               computed.height > paddingY))) ||
         (hasOppositeVerticalOffsets && outerHeight > 0);
       const hasAllocatedDefiniteHeight = allocatedHeight !== undefined;
+      const flexHeightRole = port.participatesInParentFlexHeight(node);
       // Only treat computed.height > paddingY on first visit as flex-assigned definite height;
       // content-sized nodes only have paddingY before Pass 0 and are remembered across passes.
+      // Flex-height-participating Grids keep height: "auto" so sibling growth on Pass 0 still stretches them.
       const hasFlexDefiniteHeight =
         !hasExplicitDefiniteHeight &&
         !hasAllocatedDefiniteHeight &&
@@ -808,7 +807,7 @@ export function createGridContainerSolver(): CustomContainerSolver {
         hasExplicitDefiniteHeight ||
         hasAllocatedDefiniteHeight ||
         hasFlexDefiniteHeight;
-      if (!hasDefiniteHeight) {
+      if (!hasDefiniteHeight && flexHeightRole === false) {
         contentSizedHeightNodes.add(node);
       }
       const innerWidth =
@@ -833,12 +832,39 @@ export function createGridContainerSolver(): CustomContainerSolver {
         naturalOuterHeight = Math.max(naturalOuterHeight, node.style.minHeight);
       }
       naturalHeightMap.set(node, naturalOuterHeight);
-      port.setContainerSize(node, {
-        ...(!hasWidth && outerWidth <= 0
-          ? { width: model.width + padding.left + padding.right }
-          : {}),
-        ...(!hasDefiniteHeight ? { height: model.height + paddingY } : {}),
-      });
+      if (!hasWidth && outerWidth <= 0) {
+        port.setContainerSize(node, {
+          width: model.width + padding.left + padding.right,
+        });
+      }
+      if (!hasDefiniteHeight) {
+        if (flexHeightRole === false) {
+          port.setContainerSize(node, { height: model.height + paddingY });
+        } else {
+          const minHeight =
+            flexHeightRole === "cross-stretch" &&
+            !port.hasDefiniteParentHeight(node)
+              ? typeof node.style.minHeight === "number"
+                ? Math.max(node.style.minHeight, naturalOuterHeight)
+                : naturalOuterHeight
+              : undefined;
+          port.setChildConstraints(node, {
+            height: "auto",
+            ...(minHeight === undefined ? {} : { minHeight }),
+          });
+        }
+      } else if (
+        flexHeightRole === "cross-stretch" &&
+        !hasExplicitDefiniteHeight &&
+        !hasAllocatedDefiniteHeight &&
+        !port.hasDefiniteParentHeight(node)
+      ) {
+        const minHeight =
+          typeof node.style.minHeight === "number"
+            ? Math.max(node.style.minHeight, naturalOuterHeight)
+            : naturalOuterHeight;
+        port.setChildConstraints(node, { height: "auto", minHeight });
+      }
       port.setGridTracks?.(node, {
         columnWidths: [...model.widths],
         rowHeights: [...model.heights],

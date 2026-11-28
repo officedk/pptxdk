@@ -746,12 +746,15 @@ export function createBlockFlexLayoutSolver(options: {
       size = Math.min(size, maximum);
     }
     const margin = expandedSpacing(node.style, "margin");
-    return (
+    const total =
       size +
       (axis === "width"
         ? margin.left + margin.right
-        : margin.top + margin.bottom)
-    );
+        : margin.top + margin.bottom);
+    return node.contentMinimumsEnforced &&
+      (node.style[axis] === undefined || node.style[axis] === "auto")
+      ? ceilFloat32(total)
+      : total;
   };
 
   const automaticMinimum = (
@@ -794,8 +797,15 @@ export function createBlockFlexLayoutSolver(options: {
         const axis = horizontal ? "width" : "height";
         const minimum = automaticMinimum(child, axis);
         if (minimum === undefined || minimum <= 0) continue;
-        if (horizontal) child.yoga.setMinWidth(minimum);
-        else child.yoga.setMinHeight(minimum);
+        if (horizontal) {
+          child.yoga.setMinWidth(
+            child.contentMinimumsEnforced ? ceilFloat32(minimum) : minimum,
+          );
+        } else {
+          child.yoga.setMinHeight(
+            child.contentMinimumsEnforced ? ceilFloat32(minimum) : minimum,
+          );
+        }
         changed = true;
       }
     }
@@ -1093,13 +1103,25 @@ export function createBlockFlexLayoutSolver(options: {
     },
     setChildConstraints(node, constraints) {
       const internal = asInternal(node);
+      const autoWidth =
+        internal.style.width === undefined || internal.style.width === "auto";
+      const autoHeight =
+        internal.style.height === undefined || internal.style.height === "auto";
       if (constraints.width !== undefined) {
-        internal.yoga.setWidth(constraints.width);
+        internal.yoga.setWidth(
+          internal.contentMinimumsEnforced && autoWidth
+            ? ceilFloat32(constraints.width)
+            : constraints.width,
+        );
       }
       if (constraints.height === "auto") {
         internal.yoga.setHeightAuto();
       } else if (constraints.height !== undefined) {
-        internal.yoga.setHeight(constraints.height);
+        internal.yoga.setHeight(
+          internal.contentMinimumsEnforced && autoHeight
+            ? ceilFloat32(constraints.height)
+            : constraints.height,
+        );
       }
       if (constraints.minWidth !== undefined) {
         internal.yoga.setMinWidth(constraints.minWidth);
@@ -1119,6 +1141,40 @@ export function createBlockFlexLayoutSolver(options: {
       internal.yoga.setPositionType(PositionType.Absolute);
       internal.yoga.setPosition(Edge.Left, position.x);
       internal.yoga.setPosition(Edge.Top, position.y);
+    },
+    participatesInParentFlexHeight(node) {
+      const internal = asInternal(node);
+      const parent = internal.parent;
+      if (
+        parent === undefined ||
+        parent.style.display !== "flex" ||
+        internal.style.position === "absolute" ||
+        (internal.style.height !== undefined &&
+          internal.style.height !== "auto")
+      ) {
+        return false;
+      }
+      if (rowDirection(parent.style)) {
+        if (internal.style.aspectRatio !== undefined) return false;
+        const effectiveAlign =
+          internal.style.alignSelf === undefined ||
+          internal.style.alignSelf === "auto"
+            ? (parent.style.alignItems ?? "stretch")
+            : internal.style.alignSelf;
+        return effectiveAlign === "stretch" ? "cross-stretch" : false;
+      }
+      const grows =
+        (typeof internal.style.flex === "number" && internal.style.flex > 0) ||
+        (typeof internal.style.flexGrow === "number" &&
+          internal.style.flexGrow > 0);
+      return grows ? "main-flex" : false;
+    },
+    hasDefiniteParentHeight(node) {
+      const parent = asInternal(node).parent;
+      if (parent === undefined) return false;
+      if (parent.isRoot || parent.allocatedHeight !== undefined) return true;
+      const heightUnit = parent.yoga.getHeight().unit;
+      return heightUnit === Unit.Point || heightUnit === Unit.Percent;
     },
     setGridTracks(node, tracks) {
       asInternal(node).gridTracks = tracks;
@@ -1151,16 +1207,26 @@ export function createBlockFlexLayoutSolver(options: {
         (Math.abs(measured.width - candW) > 0.01 ||
           Math.abs(measured.height - candH) > 0.01)
       ) {
-        node.yoga.setWidth(measured.width);
-        node.yoga.setMinWidth(measured.width);
+        const autoWidth =
+          node.style.width === undefined || node.style.width === "auto";
+        const autoHeight =
+          node.style.height === undefined || node.style.height === "auto";
+        const nextWidth = autoWidth
+          ? ceilFloat32(measured.width)
+          : measured.width;
+        const nextHeight = autoHeight
+          ? ceilFloat32(measured.height)
+          : measured.height;
+        node.yoga.setWidth(nextWidth);
+        node.yoga.setMinWidth(nextWidth);
         const maxW = node.yoga.getMaxWidth();
-        if (maxW.unit === Unit.Point && maxW.value < measured.width) {
+        if (maxW.unit === Unit.Point && maxW.value < nextWidth) {
           node.yoga.setMaxWidth(undefined);
         }
-        node.yoga.setHeight(measured.height);
-        node.yoga.setMinHeight(measured.height);
+        node.yoga.setHeight(nextHeight);
+        node.yoga.setMinHeight(nextHeight);
         const maxH = node.yoga.getMaxHeight();
-        if (maxH.unit === Unit.Point && maxH.value < measured.height) {
+        if (maxH.unit === Unit.Point && maxH.value < nextHeight) {
           node.yoga.setMaxHeight(undefined);
         }
         changed = true;

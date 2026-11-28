@@ -48,8 +48,8 @@ export const uint8ArraySchema = z.instanceof(
  * (`OS/2.fsSelection.italic`, `OS/2.fsSelection.oblique`, or non-zero `post.italicAngle`).
  * Explicit values that disagree with file metadata fail validation during build.
  * When `embedFonts` is enabled, only static TrueType (`glyf`) faces are supported
- * and the owning `Font.family` must match the file's native Unicode legacy family
- * name (`Name ID 1`).
+ * and the owning `Font.family` must match the file's
+ * native Unicode legacy family name (`Name ID 1`).
  */
 export type FontFace = {
   /** OpenType numeric weight (`1..1000`); defaults to `400` when `data` is omitted. */

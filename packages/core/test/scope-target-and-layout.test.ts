@@ -1143,4 +1143,85 @@ describe("Core Grid definite-height auto row stretch and alignContent", () => {
     assert.equal(rootGrid.get("root-left").box?.height, 260);
     assert.equal(rootGrid.get("root-right").box?.height, 260);
   });
+
+  it("cross-axis stretches flex-participating Grid containers next to taller Grid siblings without collapsing or overriding explicit-height row Flex", () => {
+    const res = resolveGridTest(
+      createDeckNode({ width: 700, height: 800 }).append(
+        createSlideNode({
+          id: "flex-grid-stretch",
+          style: {
+            display: "flex",
+            flexDirection: "column",
+            gap: 10,
+          },
+        }).append(
+          // 1. Row Flex (auto height) with tall Grid sibling (240) and shorter natural-height Grid (60)
+          gridBox("row-with-fixed-child", { display: "flex", width: 600 }, [
+            gridBox("tall-sibling-1", { display: "grid", width: 200 }, [
+              measuredLeaf("tall-leaf-1", { height: 240 }, 100, 240),
+            ]),
+            gridBox("stretched-grid-1", { display: "grid", flex: 1 }, [
+              gridBox("cell-box-1", {}, [
+                measuredLeaf("inner-leaf-1", { height: 60 }, 80, 60),
+              ]),
+            ]),
+          ]),
+          // 2. Row Flex (auto height) with tall Grid sibling (240) and stretched-leaf Grid (100% height)
+          gridBox("row-with-stretched-leaf", { display: "flex", width: 600 }, [
+            gridBox("tall-sibling-2", { display: "grid", width: 200 }, [
+              measuredLeaf("tall-leaf-2", { height: 240 }, 100, 240),
+            ]),
+            gridBox("stretched-grid-2", { display: "grid", flex: 1 }, [
+              measuredLeaf(
+                "stretched-leaf-2",
+                { width: "100%", height: "100%" },
+                40,
+                0,
+              ),
+            ]),
+          ]),
+          // 3. Content-sized row Flex where Grid child itself (60) is taller than sibling (30)
+          gridBox("row-self-sized", { display: "flex", width: 600 }, [
+            gridBox("short-sibling-3", { width: 200, height: 30 }),
+            gridBox("self-tall-grid", { display: "grid", flex: 1 }, [
+              measuredLeaf("self-tall-leaf", { height: 60 }, 80, 60),
+            ]),
+          ]),
+          // 4. Explicit-height row Flex (height: 40) where child Grid natural height is 60
+          gridBox(
+            "row-explicit-height",
+            { display: "flex", width: 600, height: 40 },
+            [
+              gridBox("explicit-parent-grid", { display: "grid", flex: 1 }, [
+                measuredLeaf("explicit-parent-leaf", { height: 60 }, 80, 60),
+              ]),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    const s1 = res.slide("flex-grid-stretch");
+    const row1 = s1.get("row-with-fixed-child");
+    assert.equal(row1.get("stretched-grid-1").box?.height, 240);
+    assert.equal(
+      row1.get("stretched-grid-1").get("cell-box-1").box?.height,
+      240,
+    );
+
+    const row2 = s1.get("row-with-stretched-leaf");
+    assert.equal(row2.get("stretched-grid-2").box?.height, 240);
+    assert.equal(
+      row2.get("stretched-grid-2").get("stretched-leaf-2").box?.height,
+      240,
+    );
+
+    const row3 = s1.get("row-self-sized");
+    assert.equal(row3.box?.height, 60);
+    assert.equal(row3.get("self-tall-grid").box?.height, 60);
+    assert.equal(row3.get("short-sibling-3").box?.height, 30);
+
+    const row4 = s1.get("row-explicit-height");
+    assert.equal(row4.get("explicit-parent-grid").box?.height, 40);
+  });
 });

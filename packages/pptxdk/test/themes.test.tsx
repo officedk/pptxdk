@@ -937,7 +937,7 @@ describe("public theme entry", () => {
                 position: "absolute",
                 left: 0,
                 top: 0,
-                width: 280,
+                width: 290,
                 height: "auto",
               }}
             >
@@ -952,7 +952,7 @@ describe("public theme entry", () => {
                 position: "absolute",
                 left: 300,
                 top: 0,
-                width: 280,
+                width: 290,
                 height: "auto",
                 spacingAfter: 0,
               }}

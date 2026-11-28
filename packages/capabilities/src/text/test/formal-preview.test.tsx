@@ -1385,7 +1385,7 @@ describe("Slice 3: Text static preview & shared text-service outlines", () => {
     const sep150 = Math.max(...lh150Glyphs.map((g) => g.y)) - lh150Glyphs[0]!.y;
     assert.ok(Math.abs(sep150 / sep100 - 1.5) < 0.02);
 
-    // Sup shifts upward & scales ~0.65x; Sub shifts downward & scales ~0.65x; baselineShift="40%" shifts further up.
+    // Sup shifts upward & scales 2/3x; Sub shifts downward & scales 2/3x; baselineShift="40%" shifts further up & scales 2/3x.
     const baseGlyph = extractPathTransforms("#0F172A")[0]!;
     const supGlyph = extractPathTransforms("#DC2626")[0]!;
     const subGlyph = extractPathTransforms("#2563EB")[0]!;
@@ -1394,8 +1394,9 @@ describe("Slice 3: Text static preview & shared text-service outlines", () => {
     assert.ok(supGlyph.y < baseGlyph.y - 4);
     assert.ok(subGlyph.y > baseGlyph.y + 3);
     assert.ok(shiftGlyph.y < supGlyph.y - 1);
-    assert.ok(Math.abs(supGlyph.scale / baseGlyph.scale - 0.65) < 0.02);
-    assert.ok(Math.abs(subGlyph.scale / baseGlyph.scale - 0.65) < 0.02);
+    assert.ok(Math.abs(supGlyph.scale / baseGlyph.scale - 2 / 3) < 0.001);
+    assert.ok(Math.abs(subGlyph.scale / baseGlyph.scale - 2 / 3) < 0.001);
+    assert.ok(Math.abs(shiftGlyph.scale / baseGlyph.scale - 2 / 3) < 0.001);
 
     // Shape bullet prefix & wrapped continuation lines match emitted marL / indent parity.
     const shapeGlyphs = extractPathTransforms("#7C3AED");
@@ -1424,5 +1425,152 @@ describe("Slice 3: Text static preview & shared text-service outlines", () => {
       slideXml,
       /<a:pPr[^>]*marL="214313"[^>]*indent="-214313"[^>]*><a:buChar char="•"\/>/u,
     );
+  });
+
+  it("matches exact 2/3 Sup/Sub scaling, centipoint sz quantization, and East Asian ambiguous quote rendering across measurement and preview", async () => {
+    const notoEaFont = font(
+      "Noto Sans CJK SC",
+      [
+        {
+          weight: 400,
+          data: readFileSync(
+            new URL(
+              "../../../test/assets/fonts/NotoSansSC-Regular.woff2",
+              import.meta.url,
+            ),
+          ),
+        },
+      ],
+      { substitute: true },
+    );
+
+    const doc = await expandDocument(
+      createElement(
+        Deck,
+        { width: 640, height: 360 },
+        createElement(
+          Slide,
+          { id: "parity" },
+          createElement(
+            Text,
+            {
+              id: "sup-18",
+              style: {
+                position: "absolute",
+                left: 20,
+                top: 20,
+                width: "auto",
+                height: "auto",
+                fontFamily: jostFont,
+                fontSize: 18,
+                padding: 0,
+              },
+            },
+            createElement(Sup, null, "2+"),
+          ),
+          createElement(
+            Text,
+            {
+              id: "frac-sz",
+              style: {
+                position: "absolute",
+                left: 20,
+                top: 60,
+                width: "auto",
+                height: "auto",
+                fontFamily: jostFont,
+                fontSize: 11.5,
+                padding: 0,
+                color: "#B91C1C",
+              },
+            },
+            "A",
+          ),
+          createElement(
+            Text,
+            {
+              id: "zh-quote",
+              style: {
+                position: "absolute",
+                left: 20,
+                top: 100,
+                width: "auto",
+                height: "auto",
+                fontFamily: jostFont,
+                eastAsianFontFamily: notoEaFont,
+                lang: "zh-CN",
+                fontSize: 24,
+                padding: 0,
+                color: "#0369A1",
+              },
+            },
+            "“A”",
+          ),
+          createElement(
+            Text,
+            {
+              id: "en-quote",
+              style: {
+                position: "absolute",
+                left: 20,
+                top: 150,
+                width: "auto",
+                height: "auto",
+                fontFamily: jostFont,
+                eastAsianFontFamily: notoEaFont,
+                lang: "en-US",
+                fontSize: 24,
+                padding: 0,
+                color: "#7E22CE",
+              },
+            },
+            "“A”",
+          ),
+        ),
+      ),
+    );
+
+    const result = await runDocPreview(documentCapabilities)(doc);
+    assert.deepEqual((await validatePptx(result.pptx)).errors, []);
+    const page = result.pages[0]!;
+    assert.deepEqual(page.errors, []);
+
+    const s = result.resolution.slide("parity");
+    // 18px = 13.5pt; Sup scales by 2/3 -> 9pt = 12px. In Jost, "2" (542u) + "+" (574u) = 1116u.
+    // 1116 / 1000 * 9pt = 10.044pt (vs 0.65 * 13.5 = 8.775pt -> 9.7929pt, difference > 0.3px).
+    const supMetrics = s.get("sup-18").textMetrics!;
+    assert.equal(supMetrics.status, "measured");
+    assert.ok(supMetrics.content.width > 13.2);
+
+    // 11.5px -> 8.625pt -> sz="863" (8.63pt -> 8.63 * 4/3 = 11.506667px). SVG glyph scale = fontPx / 1000.
+    const svg = page.svg!;
+    const fracMatches = [
+      ...svg.matchAll(/fill="#B91C1C"[^>]*scale\(([\d.-]+)/gu),
+    ];
+    assert.equal(fracMatches.length, 1);
+    const fracScale = Number(fracMatches[0]![1]);
+    assert.ok(Math.abs(fracScale - (8.63 * 4) / 3000) < 1e-5);
+
+    // In SVG preview, zh-CN "“A”" advances further than en-US "“A”" because “ and ” use fullwidth NotoSansSC (1000u vs 475u).
+    const extractXs = (color: string) =>
+      [
+        ...svg.matchAll(
+          new RegExp(
+            `fill="${color}"[^>]*transform="translate\\(([\\d.-]+)`,
+            "gu",
+          ),
+        ),
+      ].map((m) => Number(m[1]));
+    const zhXs = extractXs("#0369A1");
+    const enXs = extractXs("#7E22CE");
+    assert.equal(zhXs.length, 3);
+    assert.equal(enXs.length, 3);
+    assert.ok(zhXs[1]! - zhXs[0]! > 23);
+    assert.ok(enXs[1]! - enXs[0]! < 12);
+    const zhBox = s.get("zh-quote").textMetrics!;
+    const enBox = s.get("en-quote").textMetrics!;
+    assert.equal(zhBox.status, "measured");
+    assert.equal(enBox.status, "measured");
+    assert.ok(zhBox.content.width > enBox.content.width + 24);
   });
 });

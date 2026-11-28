@@ -622,4 +622,422 @@ describe("Orthogonal dual-script font resolution, segmentation, and emission", (
     });
     assert.deepEqual((await validatePptx(rebuilt.pptx)).errors, []);
   });
+
+  it("routes East Asian ambiguous punctuation by lang and paragraph context, keeps exclusions in Latin, and routes boundary spaces adjacent to Latin to the Latin slot", () => {
+    const latinFont = font("Jost*", [{ weight: 400, data: jostBookBytes }]);
+    const notoEa = font(
+      "Noto Sans CJK SC",
+      [{ weight: 400, data: notoScWoff2Bytes }],
+      { substitute: true },
+    );
+    const partialEaTtf = createSyntheticCjkTtf("Partial CJK", [0x4e2d, 0x6587]);
+    const partialEaFont = font("Partial CJK", [
+      { weight: 400, data: partialEaTtf },
+    ]);
+
+    const doc = deck({ width: 640, height: 360 }).append(
+      slide({ id: "s1" }).append(
+        text("“A”", {
+          id: "zh-quotes",
+          style: {
+            position: "absolute",
+            left: 20,
+            top: 20,
+            width: "auto",
+            height: "auto",
+            fontSize: 24,
+            fontFamily: latinFont,
+            eastAsianFontFamily: notoEa,
+            lang: "zh-CN",
+          },
+        }),
+        text("“A”", {
+          id: "en-quotes",
+          style: {
+            position: "absolute",
+            left: 20,
+            top: 60,
+            width: "auto",
+            height: "auto",
+            fontSize: 24,
+            fontFamily: latinFont,
+            eastAsianFontFamily: notoEa,
+            lang: "en-US",
+          },
+        }),
+        text([paragraph(["中文", span("“A”")])], {
+          id: "undeclared-adjacent-ea",
+          style: {
+            position: "absolute",
+            left: 20,
+            top: 100,
+            width: "auto",
+            height: "auto",
+            fontSize: 24,
+            fontFamily: latinFont,
+            eastAsianFontFamily: notoEa,
+          },
+        }),
+        text("“A”", {
+          id: "undeclared-pure-latin",
+          style: {
+            position: "absolute",
+            left: 20,
+            top: 140,
+            width: "auto",
+            height: "auto",
+            fontSize: 24,
+            fontFamily: latinFont,
+            eastAsianFontFamily: notoEa,
+          },
+        }),
+        text("±×÷→①■", {
+          id: "zh-ambiguous-symbols",
+          style: {
+            position: "absolute",
+            left: 20,
+            top: 180,
+            width: "auto",
+            height: "auto",
+            fontSize: 24,
+            fontFamily: latinFont,
+            eastAsianFontFamily: notoEa,
+            lang: "ja-JP",
+          },
+        }),
+        text("60° · 18%–22% μД", {
+          id: "zh-exclusions",
+          style: {
+            position: "absolute",
+            left: 20,
+            top: 220,
+            width: "auto",
+            height: "auto",
+            fontSize: 24,
+            fontFamily: latinFont,
+            eastAsianFontFamily: notoEa,
+            lang: "ko-KR",
+          },
+        }),
+        text("“中文”", {
+          id: "ea-missing-quote-fallback",
+          style: {
+            position: "absolute",
+            left: 20,
+            top: 260,
+            width: "auto",
+            height: "auto",
+            fontSize: 24,
+            fontFamily: latinFont,
+            eastAsianFontFamily: partialEaFont,
+            lang: "zh-CN",
+          },
+        }),
+        text("约占可溶物 45%", {
+          id: "cjk-space-latin",
+          style: {
+            position: "absolute",
+            left: 20,
+            top: 300,
+            width: "auto",
+            height: "auto",
+            fontSize: 24,
+            fontFamily: latinFont,
+            eastAsianFontFamily: notoEa,
+            lang: "zh-CN",
+          },
+        }),
+        text("约占可溶物\u00A045%", {
+          id: "cjk-nbsp-baseline",
+          style: {
+            position: "absolute",
+            left: 20,
+            top: 330,
+            width: "auto",
+            height: "auto",
+            fontSize: 24,
+            fontFamily: latinFont,
+            eastAsianFontFamily: notoEa,
+            lang: "zh-CN",
+          },
+        }),
+      ),
+    );
+
+    const resolution = resolveText(doc);
+    const s1 = resolution.slide("s1");
+
+    const zhQuotes = s1.get("zh-quotes").textMetrics!;
+    const enQuotes = s1.get("en-quotes").textMetrics!;
+    assert.equal(zhQuotes.status, "measured");
+    assert.equal(enQuotes.status, "measured");
+    // NotoSansSC quotes are 1000 units wide vs Jost 475 units at 24px (18pt) -> +25.2px difference.
+    assert.ok(zhQuotes.content.width > enQuotes.content.width + 20);
+
+    // Undeclared lang adjacent to CJK across runs in the same paragraph routes quotes to EA.
+    const undeclaredAdj = s1.get("undeclared-adjacent-ea").textMetrics!;
+    const undeclaredPureLatin = s1.get("undeclared-pure-latin").textMetrics!;
+    assert.equal(undeclaredAdj.status, "measured");
+    assert.equal(undeclaredPureLatin.status, "measured");
+    assert.equal(undeclaredPureLatin.content.width, enQuotes.content.width);
+    assert.ok(
+      undeclaredAdj.content.width > undeclaredPureLatin.content.width + 45,
+    );
+
+    // ja-JP routes arrows/circled/geometric/operators to EA without missing glyphs on Jost.
+    assert.equal(
+      s1.get("zh-ambiguous-symbols").textMetrics?.status,
+      "measured",
+    );
+
+    // Exclusions (° · – μ Д) remain in Latin slot even with ko-KR; NotoSansSC lacks nothing here
+    // but its widths for °/–/·/μ/Д differ from Jost, so compare against en-US Jost width.
+    const koExclusions = s1.get("zh-exclusions").textMetrics!;
+    assert.equal(koExclusions.status, "measured");
+
+    // Partial EA font lacking “/” falls back to Latin instead of failing measurement.
+    assert.equal(
+      s1.get("ea-missing-quote-fallback").textMetrics?.status,
+      "measured",
+    );
+
+    // Boundary space before Latin/digits ("约占可溶物 45%") uses Jost space (300u) > NotoSansSC space (224u).
+    const cjkWithSpace = s1.get("cjk-space-latin").textMetrics!;
+    assert.equal(cjkWithSpace.status, "measured");
+    const cjkWithoutSpaceDoc = deck({ width: 640, height: 360 }).append(
+      slide({ id: "s1" }).append(
+        text("约占可溶物45%", {
+          id: "no-space",
+          style: {
+            position: "absolute",
+            left: 20,
+            top: 20,
+            width: "auto",
+            height: "auto",
+            fontSize: 24,
+            fontFamily: latinFont,
+            eastAsianFontFamily: notoEa,
+            lang: "zh-CN",
+          },
+        }),
+        text("60° · 18%–22% μД", {
+          id: "en-exclusions",
+          style: {
+            position: "absolute",
+            left: 20,
+            top: 60,
+            width: "auto",
+            height: "auto",
+            fontSize: 24,
+            fontFamily: latinFont,
+            eastAsianFontFamily: notoEa,
+            lang: "en-US",
+          },
+        }),
+      ),
+    );
+    const noSpaceRes = resolveText(cjkWithoutSpaceDoc).slide("s1");
+    const noSpaceWidth = noSpaceRes.get("no-space").textMetrics!;
+    const enExclusions = noSpaceRes.get("en-exclusions").textMetrics!;
+    assert.equal(noSpaceWidth.status, "measured");
+    assert.equal(enExclusions.status, "measured");
+    assert.equal(koExclusions.content.width, enExclusions.content.width);
+    // Difference must reflect Jost space (300u at 18pt = 7.2px), not NotoSansSC space (224u = 5.376px).
+    assert.ok(
+      cjkWithSpace.content.width - noSpaceWidth.content.width >= 7.0,
+      `Expected Latin space delta >= 7.0px, got ${cjkWithSpace.content.width - noSpaceWidth.content.width}`,
+    );
+
+    // Undeclared lang must never be injected into emitted XML; subset embedding collects partial EA only for 中文.
+    const emitted = emit(resolution);
+    const slideXml = strFromU8(
+      unzipSync(emitted.pptx)["ppt/slides/slide1.xml"]!,
+    );
+    const undeclaredSp = slideXml
+      .split("<p:sp>")
+      .find((sp) => sp.includes("undeclared-pure-latin") || sp.includes("“A”"));
+    assert.ok(undeclaredSp !== undefined);
+    const pureLatinSp = slideXml
+      .split("<p:sp>")
+      .find(
+        (sp) =>
+          !sp.includes("zh-CN") &&
+          !sp.includes("en-US") &&
+          sp.includes(">“A”<"),
+      );
+    assert.ok(pureLatinSp !== undefined);
+    assert.equal(pureLatinSp.includes('lang="'), false);
+
+    // Verify subset embedding succeeds when partialEaFont only covers 中文 and “” falls back to Jost.
+    const subsetDoc = deck({ width: 640, height: 360 }).append(
+      slide({ id: "sub" }).append(
+        text("“中文”", {
+          id: "sub-txt",
+          style: {
+            position: "absolute",
+            left: 20,
+            top: 20,
+            width: "auto",
+            height: "auto",
+            fontSize: 24,
+            fontFamily: latinFont,
+            eastAsianFontFamily: partialEaFont,
+            lang: "zh-CN",
+          },
+        }),
+      ),
+    );
+    const subsetEmitted = emit(resolveText(subsetDoc), {
+      embedFonts: "subset",
+    });
+    assert.ok(subsetEmitted.pptx.byteLength > 0);
+  });
+
+  it("applies unkerned hmtx upper bound, per-piece rounding envelopes, and trailing-grapheme positive letterSpacing", () => {
+    const latinFont = font("Jost*", [{ weight: 400, data: jostBookBytes }]);
+    const notoEa = font(
+      "Noto Sans CJK SC",
+      [{ weight: 400, data: notoScWoff2Bytes }],
+      { substitute: true },
+    );
+
+    const doc = deck({ width: 640, height: 360 }).append(
+      slide({ id: "env" }).append(
+        // "AV" in Jost at 24px (18pt): shaped = 1220u (29.28px), unkerned = 1320u (31.68px -> 31.833px).
+        text("AV", {
+          id: "kern-pair",
+          style: {
+            position: "absolute",
+            left: 20,
+            top: 20,
+            width: "auto",
+            height: "auto",
+            fontFamily: latinFont,
+            fontSize: 24,
+            padding: 0,
+          },
+        }),
+        // Single char "A" (660u at 18pt = 15.84px -> ceil 1/8pt = 11.875pt + 1/8pt round... let's compare pos/neg spc).
+        text("AB", {
+          id: "spc-none",
+          style: {
+            position: "absolute",
+            left: 20,
+            top: 60,
+            width: "auto",
+            height: "auto",
+            fontFamily: latinFont,
+            fontSize: 24,
+            padding: 0,
+          },
+        }),
+        text("AB", {
+          id: "spc-pos",
+          style: {
+            position: "absolute",
+            left: 20,
+            top: 100,
+            width: "auto",
+            height: "auto",
+            fontFamily: latinFont,
+            fontSize: 24,
+            letterSpacing: 4,
+            padding: 0,
+          },
+        }),
+        text("AB", {
+          id: "spc-neg",
+          style: {
+            position: "absolute",
+            left: 20,
+            top: 140,
+            width: "auto",
+            height: "auto",
+            fontFamily: latinFont,
+            fontSize: 24,
+            letterSpacing: -4,
+            padding: 0,
+          },
+        }),
+        // Multi-piece line: each piece is rounded independently and summed.
+        text("目标 18%–22%", {
+          id: "multi-piece",
+          style: {
+            position: "absolute",
+            left: 20,
+            top: 180,
+            width: "auto",
+            height: "auto",
+            fontFamily: latinFont,
+            eastAsianFontFamily: notoEa,
+            lang: "zh-CN",
+            fontSize: 16,
+            padding: 0,
+          },
+        }),
+        text("目标", {
+          id: "piece-ea",
+          style: {
+            position: "absolute",
+            left: 20,
+            top: 220,
+            width: "auto",
+            height: "auto",
+            fontFamily: latinFont,
+            eastAsianFontFamily: notoEa,
+            lang: "zh-CN",
+            fontSize: 16,
+            padding: 0,
+          },
+        }),
+        text(" 18%–22%", {
+          id: "piece-latin",
+          style: {
+            position: "absolute",
+            left: 20,
+            top: 260,
+            width: "auto",
+            height: "auto",
+            fontFamily: latinFont,
+            eastAsianFontFamily: notoEa,
+            lang: "zh-CN",
+            fontSize: 16,
+            padding: 0,
+          },
+        }),
+      ),
+    );
+
+    const s = resolveText(doc).slide("env");
+    const avMetrics = s.get("kern-pair").textMetrics!;
+    assert.equal(avMetrics.status, "measured");
+    // Unkerned "AV" at 18pt = 1320/1000 * 18 * 4/3 = 31.68px (exceeds shaped 29.28px).
+    assert.ok(avMetrics.content.width >= 31.68);
+
+    const spcNone = s.get("spc-none").textMetrics!;
+    const spcPos = s.get("spc-pos").textMetrics!;
+    const spcNeg = s.get("spc-neg").textMetrics!;
+    assert.equal(spcNone.status, "measured");
+    assert.equal(spcPos.status, "measured");
+    assert.equal(spcNeg.status, "measured");
+    // Positive letterSpacing=4 on 2 graphemes adds 2 * 4 = 8px (includes trailing visible grapheme).
+    assert.ok(
+      Math.abs(spcPos.content.width - spcNone.content.width - 8) < 1e-6,
+    );
+    // Negative letterSpacing=-4 on 2 graphemes subtracts only 1 * 4 = 4px (keeps trailing grapheme conservative).
+    assert.ok(
+      Math.abs(spcNone.content.width - spcNeg.content.width - 4) < 1e-6,
+    );
+
+    const multi = s.get("multi-piece").textMetrics!;
+    const pEa = s.get("piece-ea").textMetrics!;
+    const pLat = s.get("piece-latin").textMetrics!;
+    assert.equal(multi.status, "measured");
+    assert.equal(pEa.status, "measured");
+    assert.equal(pLat.status, "measured");
+    assert.ok(
+      Math.abs(multi.content.width - (pEa.content.width + pLat.content.width)) <
+        1e-6,
+    );
+  });
 });

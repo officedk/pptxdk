@@ -38,11 +38,13 @@ import {
 } from "../font/font-embedding.ts";
 import {
   findMissingFontGlyphs,
+  fontFaceCoversCodePoint,
   isTrueTypeFontEmbeddable,
   openMeasureFontFace,
   resolveDeclaredFaceSlot,
   shapeFontAdvances,
   shapeFontOutlines,
+  unkernedFontAdvances,
   validateFontFaceResource,
   type FontMeasureFace,
   type ShapedOutlineGlyph,
@@ -608,6 +610,107 @@ function isEastAsianCodePoint(cp: number): boolean {
   );
 }
 
+/**
+ * East Asian ambiguous punctuation and symbols (UAX #11 subset) routed to the East Asian
+ * font slot under `zh*`/`ja*`/`ko*` `lang` or adjacent East Asian context when covered by
+ * the EA face. Excludes Greek, Cyrillic, ASCII, `U+2013` (`–`), `U+00B7` (`·`), and `U+00B0` (`°`).
+ */
+function isAmbiguousEastAsianCodePoint(cp: number): boolean {
+  return (
+    cp === 0x00a1 ||
+    cp === 0x00a4 ||
+    (cp >= 0x00a7 && cp <= 0x00a8) ||
+    cp === 0x00aa ||
+    (cp >= 0x00ad && cp <= 0x00ae) ||
+    (cp >= 0x00b1 && cp <= 0x00b4) ||
+    cp === 0x00b6 ||
+    (cp >= 0x00b8 && cp <= 0x00ba) ||
+    (cp >= 0x00bc && cp <= 0x00bf) ||
+    cp === 0x00d7 ||
+    cp === 0x00f7 ||
+    (cp >= 0x2014 && cp <= 0x2016) ||
+    (cp >= 0x2018 && cp <= 0x201f) ||
+    (cp >= 0x2020 && cp <= 0x2021) ||
+    (cp >= 0x2025 && cp <= 0x2026) ||
+    cp === 0x2030 ||
+    (cp >= 0x2032 && cp <= 0x2033) ||
+    cp === 0x2035 ||
+    cp === 0x203b ||
+    cp === 0x2103 ||
+    cp === 0x2105 ||
+    cp === 0x2109 ||
+    cp === 0x2116 ||
+    cp === 0x2121 ||
+    cp === 0x212b ||
+    (cp >= 0x2160 && cp <= 0x216b) ||
+    (cp >= 0x2170 && cp <= 0x2179) ||
+    (cp >= 0x2190 && cp <= 0x2199) ||
+    (cp >= 0x21b8 && cp <= 0x21b9) ||
+    cp === 0x21d2 ||
+    cp === 0x21d4 ||
+    cp === 0x21e7 ||
+    cp === 0x2200 ||
+    (cp >= 0x2202 && cp <= 0x2203) ||
+    (cp >= 0x2207 && cp <= 0x2208) ||
+    cp === 0x220b ||
+    cp === 0x220f ||
+    cp === 0x2211 ||
+    cp === 0x2215 ||
+    cp === 0x221a ||
+    (cp >= 0x221d && cp <= 0x2220) ||
+    cp === 0x2223 ||
+    cp === 0x2225 ||
+    (cp >= 0x2227 && cp <= 0x222c) ||
+    cp === 0x222e ||
+    (cp >= 0x2234 && cp <= 0x2237) ||
+    (cp >= 0x223c && cp <= 0x223d) ||
+    cp === 0x2248 ||
+    cp === 0x224c ||
+    cp === 0x2252 ||
+    (cp >= 0x2260 && cp <= 0x2261) ||
+    (cp >= 0x2264 && cp <= 0x2267) ||
+    (cp >= 0x226a && cp <= 0x226b) ||
+    (cp >= 0x226e && cp <= 0x226f) ||
+    (cp >= 0x2282 && cp <= 0x2283) ||
+    (cp >= 0x2286 && cp <= 0x2287) ||
+    cp === 0x2295 ||
+    cp === 0x2299 ||
+    cp === 0x22a5 ||
+    cp === 0x22bf ||
+    cp === 0x2312 ||
+    (cp >= 0x2460 && cp <= 0x24e9) ||
+    (cp >= 0x24eb && cp <= 0x24ff) ||
+    (cp >= 0x2500 && cp <= 0x2573) ||
+    (cp >= 0x2580 && cp <= 0x2595) ||
+    (cp >= 0x25a0 && cp <= 0x25a1) ||
+    (cp >= 0x25a3 && cp <= 0x25a9) ||
+    (cp >= 0x25b2 && cp <= 0x25b3) ||
+    (cp >= 0x25b6 && cp <= 0x25b7) ||
+    (cp >= 0x25bc && cp <= 0x25bd) ||
+    (cp >= 0x25c0 && cp <= 0x25c1) ||
+    (cp >= 0x25c6 && cp <= 0x25c8) ||
+    cp === 0x25cb ||
+    (cp >= 0x25ce && cp <= 0x25d1) ||
+    (cp >= 0x25e2 && cp <= 0x25e5) ||
+    cp === 0x25ef ||
+    (cp >= 0x2605 && cp <= 0x2606) ||
+    cp === 0x2609 ||
+    (cp >= 0x260e && cp <= 0x260f) ||
+    cp === 0x261c ||
+    cp === 0x261e ||
+    cp === 0x2640 ||
+    cp === 0x2642 ||
+    (cp >= 0x2660 && cp <= 0x2661) ||
+    (cp >= 0x2663 && cp <= 0x2665) ||
+    (cp >= 0x2667 && cp <= 0x266a) ||
+    (cp >= 0x266c && cp <= 0x266d) ||
+    cp === 0x266f ||
+    (cp >= 0x2776 && cp <= 0x277f)
+  );
+}
+
+const eastAsianLangPattern = /^(?:zh|ja|ko)(?:$|-)/iu;
+
 function isNeutralScriptChar(ch: string, cp: number): boolean {
   return (
     cp !== 0x3000 &&
@@ -641,73 +744,235 @@ function effectiveEastAsianRunStyle(style: RunStyle): RunStyle {
   };
 }
 
-function splitRunForEffectiveScripts(
-  text: string,
+function createEastAsianCoverageChecker(
   style: RunStyle,
-): readonly {
+): ((cp: number) => boolean) | undefined {
+  if (style.eastAsianFontFamily === undefined) return undefined;
+  const fonts = normalizedFontsForReference(
+    style.eastAsianFontFamily,
+    style.fontWeight,
+    style.fontStyle,
+  ).filter((font) => font.hasResource && font.data !== undefined);
+  if (fonts.length === 0) return undefined;
+  const faces: FontMeasureFace[] = [];
+  for (const font of fonts) {
+    try {
+      faces.push(
+        validateFontFaceResource({
+          family: font.family,
+          weight: font.weight,
+          style: font.style,
+          substitute: font.substitute,
+          data: font.data!,
+          identity: font.identity,
+        }),
+      );
+    } catch {
+      return undefined;
+    }
+  }
+  return (cp: number) =>
+    faces.some((face) => fontFaceCoversCodePoint(face, cp));
+}
+
+type ScriptSegment = {
   readonly script: "latin" | "ea";
   readonly text: string;
   readonly style: RunStyle;
-}[] {
-  if (text === "") {
-    return [{ script: "latin", text: "", style }];
-  }
-  const eaStyle = effectiveEastAsianRunStyle(style);
-  if (eaStyle === style) {
-    return [{ script: "latin", text, style }];
+};
+
+/**
+ * Segments all runs of a single paragraph into effective Latin / East Asian script segments.
+ *
+ * Uses paragraph-wide strong-script context so ambiguous East Asian punctuation in undeclared-`lang`
+ * runs and boundary neutral whitespace between East Asian and Latin/digit runs match native DrawingML
+ * slot selection across measurement, preview, FontUsage, and font subsetting.
+ */
+function splitParagraphRunsForEffectiveScripts(
+  runs: readonly { readonly text: string; readonly style: RunStyle }[],
+): readonly (readonly ScriptSegment[])[] {
+  const runMeta = runs.map((run) => {
+    const eaStyle = effectiveEastAsianRunStyle(run.style);
+    const hasDistinctEa = eaStyle !== run.style;
+    return {
+      run,
+      eaStyle,
+      hasDistinctEa,
+      coversEa: hasDistinctEa
+        ? createEastAsianCoverageChecker(run.style)
+        : undefined,
+    };
+  });
+
+  type CharEntry = {
+    readonly runIndex: number;
+    readonly ch: string;
+    readonly cp: number;
+    readonly isNeutral: boolean;
+    readonly definiteScript: "latin" | "ea" | undefined;
+    resolvedScript: "latin" | "ea" | undefined;
+  };
+
+  const chars: CharEntry[] = [];
+  for (let runIndex = 0; runIndex < runMeta.length; runIndex += 1) {
+    const { run } = runMeta[runIndex]!;
+    for (const ch of run.text) {
+      const cp = ch.codePointAt(0);
+      if (cp === undefined) continue;
+      const isNeutral = isNeutralScriptChar(ch, cp);
+      const definiteScript: "latin" | "ea" | undefined = isNeutral
+        ? undefined
+        : isEastAsianCodePoint(cp)
+          ? "ea"
+          : isAmbiguousEastAsianCodePoint(cp)
+            ? undefined
+            : "latin";
+      chars.push({
+        runIndex,
+        ch,
+        cp,
+        isNeutral,
+        definiteScript,
+        resolvedScript: definiteScript,
+      });
+    }
   }
 
-  const segments: {
-    readonly script: "latin" | "ea";
-    readonly text: string;
-    readonly style: RunStyle;
-  }[] = [];
-  let activeScript: "latin" | "ea" | undefined;
-  let buffer = "";
-  let leadingNeutral = "";
+  const n = chars.length;
+  const prevStrong: ("latin" | "ea" | undefined)[] = Array.from({
+    length: n,
+  });
+  let lastStrong: "latin" | "ea" | undefined;
+  for (let i = 0; i < n; i += 1) {
+    prevStrong[i] = lastStrong;
+    const def = chars[i]!.definiteScript;
+    if (def !== undefined) lastStrong = def;
+  }
+  const nextStrong: ("latin" | "ea" | undefined)[] = Array.from({
+    length: n,
+  });
+  let upcomingStrong: "latin" | "ea" | undefined;
+  for (let i = n - 1; i >= 0; i -= 1) {
+    nextStrong[i] = upcomingStrong;
+    const def = chars[i]!.definiteScript;
+    if (def !== undefined) upcomingStrong = def;
+  }
 
-  for (const ch of text) {
-    const cp = ch.codePointAt(0);
-    if (cp === undefined) continue;
-    if (isNeutralScriptChar(ch, cp)) {
-      if (activeScript === undefined) {
-        leadingNeutral += ch;
-      } else {
-        buffer += ch;
+  // Resolve ambiguous characters and respect runs without an independent EA font slot.
+  for (let i = 0; i < n; i += 1) {
+    const entry = chars[i]!;
+    if (entry.isNeutral) continue;
+    const meta = runMeta[entry.runIndex]!;
+    if (!meta.hasDistinctEa) {
+      entry.resolvedScript = "latin";
+      continue;
+    }
+    if (entry.definiteScript !== undefined) {
+      entry.resolvedScript = entry.definiteScript;
+      continue;
+    }
+    const lang = meta.run.style.lang;
+    let candidate: "latin" | "ea";
+    if (lang !== undefined) {
+      candidate = eastAsianLangPattern.test(lang) ? "ea" : "latin";
+    } else {
+      candidate =
+        prevStrong[i] === "ea" || nextStrong[i] === "ea" ? "ea" : "latin";
+    }
+    if (candidate === "ea" && meta.coversEa !== undefined) {
+      entry.resolvedScript = meta.coversEa(entry.cp) ? "ea" : "latin";
+    } else {
+      entry.resolvedScript = candidate;
+    }
+  }
+
+  // Resolve neutral whitespace using nearest resolved non-neutral neighbors in the paragraph.
+  const prevResolved: ("latin" | "ea" | undefined)[] = Array.from({
+    length: n,
+  });
+  let lastResolved: "latin" | "ea" | undefined;
+  for (let i = 0; i < n; i += 1) {
+    prevResolved[i] = lastResolved;
+    if (!chars[i]!.isNeutral) {
+      lastResolved = chars[i]!.resolvedScript;
+    }
+  }
+  const nextResolved: ("latin" | "ea" | undefined)[] = Array.from({
+    length: n,
+  });
+  let upcomingResolved: "latin" | "ea" | undefined;
+  for (let i = n - 1; i >= 0; i -= 1) {
+    nextResolved[i] = upcomingResolved;
+    if (!chars[i]!.isNeutral) {
+      upcomingResolved = chars[i]!.resolvedScript;
+    }
+  }
+  for (let i = 0; i < n; i += 1) {
+    const entry = chars[i]!;
+    if (!entry.isNeutral) continue;
+    const prev = prevResolved[i];
+    const next = nextResolved[i];
+    if (prev === "latin" || next === "latin") {
+      entry.resolvedScript = "latin";
+    } else if (prev === "ea" || next === "ea") {
+      entry.resolvedScript = "ea";
+    } else {
+      entry.resolvedScript = "latin";
+    }
+  }
+
+  const perRun: ScriptSegment[][] = runMeta.map(() => []);
+  let charPos = 0;
+  for (let runIndex = 0; runIndex < runMeta.length; runIndex += 1) {
+    const { run, eaStyle, hasDistinctEa } = runMeta[runIndex]!;
+    if (run.text === "" || !hasDistinctEa) {
+      perRun[runIndex]!.push({
+        script: "latin",
+        text: run.text,
+        style: run.style,
+      });
+      while (charPos < n && chars[charPos]!.runIndex === runIndex) {
+        charPos += 1;
       }
       continue;
     }
-    const nextScript: "latin" | "ea" = isEastAsianCodePoint(cp)
-      ? "ea"
-      : "latin";
-    if (activeScript === undefined) {
-      activeScript = nextScript;
-      buffer = leadingNeutral + ch;
-      leadingNeutral = "";
-    } else if (nextScript === activeScript) {
-      buffer += ch;
-    } else {
-      segments.push({
+    let activeScript: "latin" | "ea" | undefined;
+    let buffer = "";
+    while (charPos < n && chars[charPos]!.runIndex === runIndex) {
+      const entry = chars[charPos]!;
+      const script = entry.resolvedScript ?? "latin";
+      if (activeScript === undefined) {
+        activeScript = script;
+        buffer = entry.ch;
+      } else if (script === activeScript) {
+        buffer += entry.ch;
+      } else {
+        perRun[runIndex]!.push({
+          script: activeScript,
+          text: buffer,
+          style: activeScript === "ea" ? eaStyle : run.style,
+        });
+        activeScript = script;
+        buffer = entry.ch;
+      }
+      charPos += 1;
+    }
+    if (activeScript !== undefined && buffer !== "") {
+      perRun[runIndex]!.push({
         script: activeScript,
         text: buffer,
-        style: activeScript === "ea" ? eaStyle : style,
+        style: activeScript === "ea" ? eaStyle : run.style,
       });
-      activeScript = nextScript;
-      buffer = ch;
     }
   }
+  return perRun;
+}
 
-  if (activeScript === undefined) {
-    return [{ script: "latin", text: leadingNeutral, style }];
-  }
-  if (buffer !== "") {
-    segments.push({
-      script: activeScript,
-      text: buffer,
-      style: activeScript === "ea" ? eaStyle : style,
-    });
-  }
-  return segments;
+function splitRunForEffectiveScripts(
+  text: string,
+  style: RunStyle,
+): readonly ScriptSegment[] {
+  return splitParagraphRunsForEffectiveScripts([{ text, style }])[0]!;
 }
 
 function hasIndependentThemeMinorEa(theme: ThemeContext): boolean {
@@ -1385,10 +1650,11 @@ function runFontSlotsXml(style: RunStyle, differential = false): string {
 
 function runPropertiesXml(
   style: RunStyle,
-  tag: "a:rPr" | "a:defRPr",
+  tag: "a:rPr" | "a:defRPr" | "a:endParaRPr",
   theme: ThemeContext,
   differential = false,
 ): string {
+  const includeKern = tag === "a:rPr" || tag === "a:defRPr";
   if (differential) {
     const attributes: string[] = [];
     if (style.lang !== undefined) {
@@ -1408,6 +1674,9 @@ function runPropertiesXml(
       attributes.push(
         ...decorationAttribute(resolveDecoration(style.textDecoration)),
       );
+    }
+    if (includeKern && style.fontSize !== undefined) {
+      attributes.push('kern="100"');
     }
     if (style.textTransform !== undefined) {
       attributes.push(
@@ -1471,6 +1740,7 @@ function runPropertiesXml(
     `b="${bold ? 1 : 0}"`,
     `i="${font.style === "italic" ? 1 : 0}"`,
     ...decorationAttribute(decoration),
+    ...(includeKern ? ['kern="100"'] : []),
     ...transformAttribute(transform),
     ...(style.letterSpacing === undefined || style.letterSpacing === 0
       ? []
@@ -1515,7 +1785,7 @@ function runXml(run: Run, theme: ThemeContext, differential = false): string {
   return `<a:r>${rPr}<a:t xml:space="preserve">${text}</a:t></a:r>`;
 }
 
-function textResourceClaims(runs: readonly Run[]): {
+function textResourceClaims(runGroups: readonly (readonly Run[])[]): {
   readonly resourceClaims: TextResourceClaim[];
   readonly fontUses: FontEmbeddingUse[];
   readonly fontUsages: CapabilityFontUsageClaim[];
@@ -1534,26 +1804,33 @@ function textResourceClaims(runs: readonly Run[]): {
       readonly text: string[];
     }
   >();
-  for (const run of runs) {
-    const shown =
-      displayedText(run) + (run.field?.type === "slidenum" ? "0123456789" : "");
-    const scriptSegments = splitRunForEffectiveScripts(shown, run.style);
-    for (const seg of scriptSegments) {
-      for (const font of normalizedFonts(seg.style)) {
-        const key = `${font.family.toLocaleLowerCase("en-US")}\u0000${font.weight}\u0000${font.style}`;
-        const entry = used.get(key) ?? {
-          fonts: [],
-          fontPolicies: new Map<string, NormalizedFont>(),
-          text: [],
-        };
-        if (!entry.fonts.some(({ identity }) => identity === font.identity)) {
-          entry.fonts.push(font);
+  for (const runs of runGroups) {
+    const segmentedRuns = splitParagraphRunsForEffectiveScripts(
+      runs.map((run) => ({
+        text:
+          displayedText(run) +
+          (run.field?.type === "slidenum" ? "0123456789" : ""),
+        style: run.style,
+      })),
+    );
+    for (const scriptSegments of segmentedRuns) {
+      for (const seg of scriptSegments) {
+        for (const font of normalizedFonts(seg.style)) {
+          const key = `${font.family.toLocaleLowerCase("en-US")}\u0000${font.weight}\u0000${font.style}`;
+          const entry = used.get(key) ?? {
+            fonts: [],
+            fontPolicies: new Map<string, NormalizedFont>(),
+            text: [],
+          };
+          if (!entry.fonts.some(({ identity }) => identity === font.identity)) {
+            entry.fonts.push(font);
+          }
+          // Byte resources can be merged, but each actually used embedding policy must be independently validated.
+          const policyKey = `${font.identity}\u0000${font.substitute ? 1 : 0}\u0000${font.embeddable ? 1 : 0}`;
+          entry.fontPolicies.set(policyKey, font);
+          entry.text.push(seg.text);
+          used.set(key, entry);
         }
-        // Byte resources can be merged, but each actually used embedding policy must be independently validated.
-        const policyKey = `${font.identity}\u0000${font.substitute ? 1 : 0}\u0000${font.embeddable ? 1 : 0}`;
-        entry.fontPolicies.set(policyKey, font);
-        entry.text.push(seg.text);
-        used.set(key, entry);
       }
     }
   }
@@ -1779,12 +2056,7 @@ function paragraphXml(
       : `<a:pPr${attributes.length === 0 ? "" : ` ${attributes.join(" ")}`}${pPrChildren.length === 0 ? "/>" : `>${pPrChildren}</a:pPr>`}`;
   const endProperties =
     runs.length === 0
-      ? runPropertiesXml(
-          endStyle,
-          "a:rPr" as const,
-          theme,
-          differential,
-        ).replace(/<(\/?)a:rPr\b/gu, "<$1a:endParaRPr")
+      ? runPropertiesXml(endStyle, "a:endParaRPr", theme, differential)
       : "";
   return `<a:p>${pPr}${runs.map((run) => runXml(run, theme, differential)).join("")}${endProperties}</a:p>`;
 }
@@ -2174,25 +2446,43 @@ function missingCharacters(face: MeasureFace, text: string): string[] {
   return findMissingFontGlyphs(face, text, requiresVisibleFontGlyph);
 }
 
+function pieceWidthPoints(
+  face: MeasureFace,
+  advances: readonly number[],
+  points: number,
+  tenths: number,
+): number {
+  const nativeEighthPointGrid = 8;
+  const twipsPerPoint = 20;
+  let unitsSum = 0;
+  let glyphEighth = 0;
+  let twips = 0;
+  for (const xAdvance of advances) {
+    unitsSum += xAdvance;
+    const advance = (xAdvance / face.unitsPerEm) * points;
+    glyphEighth +=
+      Math.round(advance * nativeEighthPointGrid) / nativeEighthPointGrid;
+    const tenthAdvance = (xAdvance / face.unitsPerEm) * tenths;
+    twips += Math.round(tenthAdvance * twipsPerPoint) / twipsPerPoint;
+  }
+  const natural = (unitsSum / face.unitsPerEm) * points;
+  const eighthCeil =
+    Math.ceil(natural * nativeEighthPointGrid) / nativeEighthPointGrid;
+  return Math.max(natural, eighthCeil, glyphEighth, twips);
+}
+
 function rangeWidth(
   pieces: readonly MeasurePiece[],
   text: string,
   start: number,
   end: number,
 ): number {
-  // Native text layout quantizes each shaped glyph advance. PowerPoint rounds to 1/8 pt;
-  // WPS rounds the serialized centipoint size up to the next 0.1 pt, then rounds shaped
-  // advances to 1/20 pt (one twip). Keep the widest whole-range candidate so intrinsic
-  // wrapping stays conservative without changing the author's size. The evidence covers
-  // the current desktop sample, not every engine or font.
-  const nativeEighthPointGrid = 8;
-  const twipsPerPoint = 20;
-  let natural = 0;
-  let eighthPoint = 0;
-  let twips = 0;
+  // Native text layout quantizes each script/style sub-run independently across 1/8 pt and 0.1 pt twip grids,
+  // and may fall back to unkerned hmtx advances at kerning boundaries or small sizes. Positive <a:rPr spc>
+  // also advances after the trailing visible grapheme, while negative tracking avoids shrinking the box.
+  let widthPx = 0;
   let spacing = 0;
-  let hasVisibleGrapheme = false;
-  let pendingTracking = 0;
+  let pendingNegativeTracking = 0;
   for (const piece of pieces) {
     const from = Math.max(start, piece.start);
     const to = Math.min(end, piece.end);
@@ -2204,33 +2494,42 @@ function rangeWidth(
     const visible = Array.from(transformed).filter(requiresFontGlyph).join("");
     if (visible === "") continue;
     const face = piece.face;
-    const advances = shapeFontAdvances(face, visible);
     const unscaledPoints = fontSizePoints(piece.style.fontSize);
     const points =
-      piece.style.baselineShift !== undefined
-        ? unscaledPoints * 0.65
+      piece.style.baselineShift !== undefined &&
+      parseBaselineShiftThousandths(piece.style.baselineShift) !== undefined
+        ? unscaledPoints * (2 / 3)
         : unscaledPoints;
     const tenths = Math.ceil(centipoints(points) / 10) / 10;
-    for (const xAdvance of advances) {
-      const advance = (xAdvance / face.unitsPerEm) * points;
-      natural += advance;
-      eighthPoint +=
-        Math.round(advance * nativeEighthPointGrid) / nativeEighthPointGrid;
-      const tenthAdvance = (xAdvance / face.unitsPerEm) * tenths;
-      twips += Math.round(tenthAdvance * twipsPerPoint) / twipsPerPoint;
-    }
+    const shapedPt = pieceWidthPoints(
+      face,
+      shapeFontAdvances(face, visible),
+      points,
+      tenths,
+    );
+    const unkernedPt = pieceWidthPoints(
+      face,
+      unkernedFontAdvances(face, visible),
+      points,
+      tenths,
+    );
+    widthPx += Math.max(shapedPt, unkernedPt) * (4 / 3);
     const pieceTracking = piece.style.letterSpacing ?? 0;
     const visibleCount = Array.from(graphemes.segment(visible)).length;
     if (visibleCount > 0) {
-      if (hasVisibleGrapheme) {
-        spacing += pendingTracking;
+      if (pendingNegativeTracking < 0) {
+        spacing += pendingNegativeTracking;
+        pendingNegativeTracking = 0;
       }
-      spacing += pieceTracking * (visibleCount - 1);
-      hasVisibleGrapheme = true;
-      pendingTracking = pieceTracking;
+      if (pieceTracking > 0) {
+        spacing += pieceTracking * visibleCount;
+      } else if (pieceTracking < 0) {
+        spacing += pieceTracking * (visibleCount - 1);
+        pendingNegativeTracking = pieceTracking;
+      }
     }
   }
-  return Math.max(natural, eighthPoint, twips) * (4 / 3) + spacing;
+  return widthPx + spacing;
 }
 
 function trimLineEnd(text: string, start: number, end: number): number {
@@ -2399,12 +2698,15 @@ function paragraphLineHeight(paragraph: Paragraph): number {
   }
   const styles =
     paragraph.runs.length > 0
-      ? paragraph.runs.flatMap((run) =>
-          run.text === ""
-            ? [run.style]
-            : splitRunForEffectiveScripts(displayedText(run), run.style).map(
-                (seg) => seg.style,
-              ),
+      ? splitParagraphRunsForEffectiveScripts(
+          paragraph.runs.map((run) => ({
+            text: displayedText(run),
+            style: run.style,
+          })),
+        ).flatMap((segments, idx) =>
+          paragraph.runs[idx]!.text === ""
+            ? [paragraph.runs[idx]!.style]
+            : segments.map((seg) => seg.style),
         )
       : [paragraph.endStyle];
   let maximum = 0;
@@ -2480,9 +2782,13 @@ function paragraphPieces(paragraph: Paragraph): {
       : [{ text: "", style: paragraph.endStyle }];
   const pieces: MeasurePiece[] = [];
   let start = 0;
-  for (const run of sourceRuns) {
-    const shown = displayedText(run);
-    const segments = splitRunForEffectiveScripts(shown, run.style);
+  const segmentedRuns = splitParagraphRunsForEffectiveScripts(
+    sourceRuns.map((run) => ({
+      text: displayedText(run),
+      style: run.style,
+    })),
+  );
+  for (const segments of segmentedRuns) {
     for (const seg of segments) {
       const face = measureRunFace(seg.style);
       const letterSpacing =
@@ -2612,12 +2918,16 @@ function assertParagraphsHaveVisibleGlyphs(
   paragraphs: readonly Paragraph[],
 ): void {
   for (const paragraph of paragraphs) {
-    for (const run of paragraph.runs) {
-      const textToCheck =
-        displayedText(run) +
-        (run.field?.type === "slidenum" ? "0123456789" : "");
-      if (!Array.from(textToCheck).some(requiresVisibleFontGlyph)) continue;
-      for (const seg of splitRunForEffectiveScripts(textToCheck, run.style)) {
+    const segmentedRuns = splitParagraphRunsForEffectiveScripts(
+      paragraph.runs.map((run) => ({
+        text:
+          displayedText(run) +
+          (run.field?.type === "slidenum" ? "0123456789" : ""),
+        style: run.style,
+      })),
+    );
+    for (const segments of segmentedRuns) {
+      for (const seg of segments) {
         if (!Array.from(seg.text).some(requiresVisibleFontGlyph)) continue;
         const face = measureRunFace(seg.style);
         const missing = missingCharacters(face, seg.text);
@@ -3163,7 +3473,7 @@ export function previewParagraphOutlines(
           ? parseBaselineShiftThousandths(piece.style.baselineShift)
           : undefined;
       const fontPx =
-        baselineMilli !== undefined ? unscaledFontPx * 0.65 : unscaledFontPx;
+        baselineMilli !== undefined ? unscaledFontPx * (2 / 3) : unscaledFontPx;
       const scale = fontPx / face.unitsPerEm;
       const unscaledScale = unscaledFontPx / face.unitsPerEm;
       const baselineShiftPx =
@@ -4018,21 +4328,23 @@ export function resolveTextBody(
                 },
               };
         });
-  const runs = paragraphs.flatMap((paragraph) =>
+  const runGroups = paragraphs.map((paragraph) =>
     paragraph.runs.length > 0
       ? paragraph.runs
       : [{ text: "", style: paragraph.endStyle }],
   );
-  const listRuns = paragraphs.flatMap((paragraph) => {
+  const listRunGroups = paragraphs.flatMap((paragraph) => {
     const list = paragraph.style.list;
     if (list === undefined) return [];
     const characters =
       list.type === "bullet" ? (list.character ?? "•") : "0123456789.";
     return [
-      {
-        text: characters,
-        style: paragraph.runs[0]?.style ?? paragraph.endStyle,
-      },
+      [
+        {
+          text: characters,
+          style: paragraph.runs[0]?.style ?? paragraph.endStyle,
+        },
+      ],
     ];
   });
   const {
@@ -4041,7 +4353,7 @@ export function resolveTextBody(
     fontUsages,
     missingGlyphErrors,
     unmeasuredIssues,
-  } = textResourceClaims([...runs, ...listRuns]);
+  } = textResourceClaims([...runGroups, ...listRunGroups]);
   let measured: ReturnType<typeof measureParagraphs> | undefined;
   let measurementError: CapabilityError | undefined;
   if (layout !== undefined) {
@@ -4258,10 +4570,10 @@ export function writeChartTextProperties(
     lang: style.lang,
   };
   validateRunStyle(runStyle);
-  const runs = texts.map((text) => ({ text, style: runStyle }));
+  const runGroups = texts.map((text) => [{ text, style: runStyle }]);
   for (const text of texts) escapedXml(text);
   const { resourceClaims, fontUses, fontUsages, missingGlyphErrors } =
-    textResourceClaims(runs);
+    textResourceClaims(runGroups);
   const defaultProperties = runPropertiesXml(runStyle, "a:defRPr", theme);
   const outputText = texts.join("\n");
   const lineSpacing = lineSpacingXml(style.lineHeight);
@@ -4315,7 +4627,7 @@ export function writeChartTitle(
   validateRunStyle(runStyle);
   const escapedText = escapedXml(text);
   const { resourceClaims, fontUses, fontUsages, missingGlyphErrors } =
-    textResourceClaims([{ text, style: runStyle }]);
+    textResourceClaims([[{ text, style: runStyle }]]);
   const runProperties = runPropertiesXml(runStyle, "a:rPr", theme);
   const defaultProperties = runPropertiesXml(runStyle, "a:defRPr", theme);
   const lineSpacing = lineSpacingXml(style.lineHeight);

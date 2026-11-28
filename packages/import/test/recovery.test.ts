@@ -19,6 +19,9 @@ import {
   importDiagnosticSchema,
   openPptxPackage,
   buildRelationshipIndex,
+  XmlElementCursor,
+  parseXmlPart,
+  readOoxmlRunAttrStyles,
   resolveExternalRelationshipTarget,
   resolveInternalRelationshipTarget,
 } from "@pptxdk/import";
@@ -270,6 +273,47 @@ describe("@pptxdk/import recovery, resources, and mc:AlternateContent", () => {
     assert.equal(extLink.ok, true);
     if (extLink.ok) {
       assert.equal(extLink.target, "https://example.com/docs");
+    }
+  });
+
+  it("consumes valid @kern without diagnostics and emits invalid-xml-value while keeping sibling attributes on invalid @kern", () => {
+    const validCursor = XmlElementCursor.createRoot(
+      parseXmlPart(
+        "test.xml",
+        `<a:rPr xmlns:a="${A_NS}" sz="1400" b="1" kern="100"/>`,
+      ),
+      "test.xml",
+    );
+    const validDiags: ReturnType<typeof importDiagnosticSchema.parse>[] = [];
+    const validStyle = readOoxmlRunAttrStyles({
+      rPrCursor: validCursor,
+      location: { part: "test.xml" },
+      diagnostics: validDiags,
+    });
+    assert.deepEqual(validDiags, []);
+    assert.equal(validStyle.sizePt, 14);
+    assert.equal(validStyle.fontWeight, "bold");
+
+    for (const badValue of ["-100", "abc", "500000"]) {
+      const badCursor = XmlElementCursor.createRoot(
+        parseXmlPart(
+          "test.xml",
+          `<a:rPr xmlns:a="${A_NS}" sz="1400" kern="${badValue}" i="1"/>`,
+        ),
+        "test.xml",
+      );
+      const badDiags: ReturnType<typeof importDiagnosticSchema.parse>[] = [];
+      const badStyle = readOoxmlRunAttrStyles({
+        rPrCursor: badCursor,
+        location: { part: "test.xml" },
+        diagnostics: badDiags,
+      });
+      assert.equal(badStyle.sizePt, 14);
+      assert.equal(badStyle.fontStyle, "italic");
+      assert.equal(badDiags.length, 1);
+      assert.equal(badDiags[0]?.code, "invalid-xml-value");
+      assert.equal(badDiags[0]?.attributeOrElement, "@kern");
+      assert.equal(badDiags[0]?.rawValue, badValue);
     }
   });
 });

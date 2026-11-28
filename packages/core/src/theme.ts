@@ -47,15 +47,24 @@ export const uint8ArraySchema = z.instanceof(
  * the SDK infers the effective value from `OS/2.usWeightClass` and italic metadata
  * (`OS/2.fsSelection.italic`, `OS/2.fsSelection.oblique`, or non-zero `post.italicAngle`).
  * Explicit values that disagree with file metadata fail validation during build.
- * When `embedFonts` is enabled, the owning `Font.family` must match the file's
- * native Unicode legacy family name (`Name ID 1`).
+ * When `embedFonts` is enabled, only static TrueType (`glyf`) faces are supported
+ * and the owning `Font.family` must match the file's native Unicode legacy family
+ * name (`Name ID 1`).
  */
 export type FontFace = {
   /** OpenType numeric weight (`1..1000`); defaults to `400` when `data` is omitted. */
   readonly weight?: number | undefined;
   /** Glyph style (`"normal"` or `"italic"`); defaults to `"normal"` when `data` is omitted. */
   readonly style?: FontFaceStyle | undefined;
-  /** Static single-font bytes (`TTF`, `OTF`, `WOFF`, or `WOFF2`); variable fonts (`fvar`) are rejected. */
+  /**
+   * Static single-font bytes.
+   *
+   * Content measurement and static preview accept static `TTF`, `OTF`, `WOFF`,
+   * and `WOFF2` binaries (variable fonts containing an `fvar` table are rejected).
+   * Enabling `embedFonts` (`"subset"` or `"full"`) supports only static TrueType
+   * (`glyf`) outlines and rejects other container or outline formats at emit time
+   * with a typed `BuildError`.
+   */
   readonly data?: Uint8Array | undefined;
 };
 

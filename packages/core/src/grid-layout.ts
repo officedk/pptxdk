@@ -38,10 +38,12 @@ type GridModel = {
   readonly heights: readonly number[];
   readonly columnGap: number;
   readonly rowGap: number;
+  readonly rowOffsetY: number;
   readonly spanWidth: (start: number, span: number) => number;
   readonly spanHeight: (start: number, span: number) => number;
   readonly width: number;
   readonly height: number;
+  readonly naturalHeight: number;
 };
 
 const gridContainerProperties = [
@@ -511,6 +513,7 @@ function buildGridModel(
   innerWidth: number | undefined,
   innerHeight: number | undefined,
   port: LayoutSolverPort,
+  naturalHeightMap?: WeakMap<LayoutSolverNode, number>,
 ): GridModel {
   const columnTracks = gridTracks(
     node.style.gridTemplateColumns,
@@ -585,6 +588,26 @@ function buildGridModel(
       .slice(start, start + span)
       .reduce((sum, width) => sum + width, 0) +
     columnGap * Math.max(0, span - 1);
+  const measureChildNaturalSize = (
+    item: LayoutSolverNode,
+    availableWidth: number,
+  ): { readonly width: number; readonly height: number } => {
+    const declaredHeight = item.style.height;
+    const isAutoHeight =
+      declaredHeight === undefined || declaredHeight === "auto";
+    // Restore auto height before re-measuring so previous-pass row stretching does not inflate natural height.
+    if (isAutoHeight && item.style.display !== "grid") {
+      port.setChildConstraints(item, { height: "auto" });
+    }
+    const size = port.measureNaturalSize(item, availableWidth);
+    if (isAutoHeight && item.style.display === "grid") {
+      const naturalGridHeight = naturalHeightMap?.get(item);
+      if (naturalGridHeight !== undefined) {
+        return { width: size.width, height: naturalGridHeight };
+      }
+    }
+    return size;
+  };
   const rowHeights = Array.from({ length: rowCount }, (_, index) => {
     const track = rowTrackAt(index);
     return track.kind === "px" ? track.value : track.min;
@@ -594,7 +617,7 @@ function buildGridModel(
     const track = rowTrackAt(placement.row);
     if (!rowTrackGrowsWithContent(track)) continue;
     const margin = expandedSpacing(placement.node.style, "margin");
-    const size = port.measureNaturalSize(
+    const size = measureChildNaturalSize(
       placement.node,
       spanWidth(placement.column, placement.columnSpan),
     );
@@ -611,7 +634,7 @@ function buildGridModel(
     rowGap * Math.max(0, span - 1);
   for (const placement of placements) {
     if (placement.rowSpan === 1) continue;
-    const natural = port.measureNaturalSize(
+    const natural = measureChildNaturalSize(
       placement.node,
       spanWidth(placement.column, placement.columnSpan),
     );
@@ -631,29 +654,93 @@ function buildGridModel(
       rowHeights[index] = (rowHeights[index] ?? 0) + missing / growable.length;
     }
   }
+  const naturalHeight =
+    rowCount === 0
+      ? 0
+      : rowHeights.reduce((sum, height) => sum + height, 0) +
+        rowGap * Math.max(0, rowCount - 1);
+  const resolvedRowTracks = Array.from({ length: rowCount }, (_, index) =>
+    rowTrackAt(index),
+  );
   if (innerHeight !== undefined) {
-    distributeFrTracks(
-      rowHeights,
-      Array.from({ length: rowCount }, (_, index) => rowTrackAt(index)),
-      innerHeight,
-      rowGap,
-    );
+    distributeFrTracks(rowHeights, resolvedRowTracks, innerHeight, rowGap);
   }
+  const hasFrRow = resolvedRowTracks.some((track) => track.kind === "fr");
+  const alignContent = node.style.alignContent;
+  if (
+    innerHeight !== undefined &&
+    rowCount > 0 &&
+    !hasFrRow &&
+    (alignContent === undefined || alignContent === "stretch")
+  ) {
+    const autoRowIndices = resolvedRowTracks.flatMap((track, index) =>
+      track.kind === "auto" ? [index] : [],
+    );
+    const totalRowHeights = rowHeights.reduce((sum, height) => sum + height, 0);
+    const freeHeight =
+      innerHeight - totalRowHeights - rowGap * Math.max(0, rowCount - 1);
+    if (freeHeight > 0 && autoRowIndices.length > 0) {
+      const extraPerRow = freeHeight / autoRowIndices.length;
+      for (const index of autoRowIndices) {
+        rowHeights[index] = (rowHeights[index] ?? 0) + extraPerRow;
+      }
+    }
+  }
+  const remainingHeight =
+    innerHeight !== undefined && rowCount > 0
+      ? innerHeight -
+        rowHeights.reduce((sum, height) => sum + height, 0) -
+        rowGap * Math.max(0, rowCount - 1)
+      : 0;
+  let rowOffsetY = 0;
+  let extraRowGap = 0;
+  if (remainingHeight > 0) {
+    switch (alignContent) {
+      case "center":
+        rowOffsetY = remainingHeight / 2;
+        break;
+      case "end":
+      case "flex-end":
+        rowOffsetY = remainingHeight;
+        break;
+      case "space-between":
+        if (rowCount > 1) {
+          extraRowGap = remainingHeight / (rowCount - 1);
+        }
+        break;
+      case "space-around":
+        rowOffsetY = remainingHeight / (2 * rowCount);
+        extraRowGap = remainingHeight / rowCount;
+        break;
+      case "space-evenly":
+        rowOffsetY = remainingHeight / (rowCount + 1);
+        extraRowGap = remainingHeight / (rowCount + 1);
+        break;
+      case undefined:
+      case "stretch":
+      case "start":
+      case "flex-start":
+        break;
+    }
+  }
+  const effectiveRowGap = rowGap + extraRowGap;
   const spanHeightFinal = (start: number, span: number) =>
     rowHeights
       .slice(start, start + span)
       .reduce((sum, height) => sum + height, 0) +
-    rowGap * Math.max(0, span - 1);
+    effectiveRowGap * Math.max(0, span - 1);
   return {
     placements,
     widths: columnWidths,
     heights: rowHeights,
     columnGap,
-    rowGap,
+    rowGap: effectiveRowGap,
+    rowOffsetY,
     spanWidth,
     spanHeight: spanHeightFinal,
     width: spanWidth(0, columnWidths.length),
     height: rowCount === 0 ? 0 : spanHeightFinal(0, rowCount),
+    naturalHeight,
   };
 }
 
@@ -661,6 +748,8 @@ function buildGridModel(
  * Creates the Grid container solver collaborating strictly through `LayoutSolverPort`.
  */
 export function createGridContainerSolver(): CustomContainerSolver {
+  const contentSizedHeightNodes = new WeakSet<LayoutSolverNode>();
+  const naturalHeightMap = new WeakMap<LayoutSolverNode, number>();
   return {
     handlesDisplay(display) {
       return display === "grid";
@@ -680,31 +769,75 @@ export function createGridContainerSolver(): CustomContainerSolver {
     placeContainer(node, port) {
       if (node.style.display !== "grid") return;
       const padding = expandedSpacing(node.style, "padding");
+      const paddingY = padding.top + padding.bottom;
       const computed = port.getComputedSize(node);
       const outerWidth = computed.width;
-      const outerHeight = computed.height || port.getAllocatedHeight(node) || 0;
+      const allocatedHeight = port.getAllocatedHeight(node);
+      const outerHeight = computed.height || allocatedHeight || 0;
       const hasWidth =
         node.isRoot ||
         (node.style.width !== undefined && node.style.width !== "auto");
-      const hasResolvedHeight =
+      const topOffset = node.style.top ?? node.style.inset;
+      const bottomOffset = node.style.bottom ?? node.style.inset;
+      const hasOppositeVerticalOffsets =
+        node.style.position === "absolute" &&
+        topOffset !== undefined &&
+        topOffset !== "auto" &&
+        bottomOffset !== undefined &&
+        bottomOffset !== "auto";
+      const isPercentHeight =
+        typeof node.style.height === "string" &&
+        node.style.height.endsWith("%");
+      const hasExplicitDefiniteHeight =
         node.isRoot ||
-        (node.style.height !== undefined && node.style.height !== "auto") ||
-        outerHeight > 0;
+        (node.style.height !== undefined &&
+          node.style.height !== "auto" &&
+          (!isPercentHeight ||
+            (!contentSizedHeightNodes.has(node) &&
+              computed.height > paddingY))) ||
+        (hasOppositeVerticalOffsets && outerHeight > 0);
+      const hasAllocatedDefiniteHeight = allocatedHeight !== undefined;
+      // Only treat computed.height > paddingY on first visit as flex-assigned definite height;
+      // content-sized nodes only have paddingY before Pass 0 and are remembered across passes.
+      const hasFlexDefiniteHeight =
+        !hasExplicitDefiniteHeight &&
+        !hasAllocatedDefiniteHeight &&
+        !contentSizedHeightNodes.has(node) &&
+        computed.height > paddingY;
+      const hasDefiniteHeight =
+        hasExplicitDefiniteHeight ||
+        hasAllocatedDefiniteHeight ||
+        hasFlexDefiniteHeight;
+      if (!hasDefiniteHeight) {
+        contentSizedHeightNodes.add(node);
+      }
       const innerWidth =
         outerWidth > 0
           ? Math.max(0, outerWidth - padding.left - padding.right)
           : undefined;
-      const innerHeight = hasResolvedHeight
-        ? Math.max(0, outerHeight - padding.top - padding.bottom)
+      const innerHeight = hasDefiniteHeight
+        ? Math.max(0, outerHeight - paddingY)
         : undefined;
-      const model = buildGridModel(node, innerWidth, innerHeight, port);
+      const model = buildGridModel(
+        node,
+        innerWidth,
+        innerHeight,
+        port,
+        naturalHeightMap,
+      );
+      let naturalOuterHeight = model.naturalHeight + paddingY;
+      if (typeof node.style.maxHeight === "number") {
+        naturalOuterHeight = Math.min(naturalOuterHeight, node.style.maxHeight);
+      }
+      if (typeof node.style.minHeight === "number") {
+        naturalOuterHeight = Math.max(naturalOuterHeight, node.style.minHeight);
+      }
+      naturalHeightMap.set(node, naturalOuterHeight);
       port.setContainerSize(node, {
         ...(!hasWidth && outerWidth <= 0
           ? { width: model.width + padding.left + padding.right }
           : {}),
-        ...(!hasResolvedHeight
-          ? { height: model.height + padding.top + padding.bottom }
-          : {}),
+        ...(!hasDefiniteHeight ? { height: model.height + paddingY } : {}),
       });
       port.setGridTracks?.(node, {
         columnWidths: [...model.widths],
@@ -724,6 +857,7 @@ export function createGridContainerSolver(): CustomContainerSolver {
           (placement.column > 0 ? model.columnGap : 0);
         const cellY =
           padding.top +
+          model.rowOffsetY +
           model.spanHeight(0, placement.row) +
           (placement.row > 0 ? model.rowGap : 0);
         port.setGridCellArea?.(child, {
@@ -836,7 +970,19 @@ export function createGridContainerSolver(): CustomContainerSolver {
             height: Math.max(0, usedHeight),
           });
         }
-        if (child.isContainer && !heightSpecified) {
+        const childPadding = expandedSpacing(childStyle, "padding");
+        const childPaddingY = childPadding.top + childPadding.bottom;
+        const canAllocateGridHeight =
+          childStyle.display !== "grid" ||
+          naturalHeightMap.has(child) ||
+          height > childPaddingY;
+        if (
+          child.isContainer &&
+          !heightSpecified &&
+          align === "stretch" &&
+          childStyle.aspectRatio === undefined &&
+          canAllocateGridHeight
+        ) {
           port.setAllocatedHeight(child, height);
         }
         const xAlign =
@@ -893,7 +1039,13 @@ export const gridLayoutMode: CustomContainerMode = {
   display: "grid",
   containerStyleKeys: gridContainerProperties,
   itemStyleKeys: gridItemProperties,
-  sharedContainerProperties: ["alignItems", "gap", "rowGap", "columnGap"],
+  sharedContainerProperties: [
+    "alignItems",
+    "alignContent",
+    "gap",
+    "rowGap",
+    "columnGap",
+  ],
   validateContainerStyle: validateGridContainerStyle,
   validateStyleValues: validateGridStyleValues,
   validateItemStyle: validateGridItemStyle,

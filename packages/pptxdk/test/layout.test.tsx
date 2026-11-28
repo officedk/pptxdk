@@ -879,8 +879,12 @@ describe("public layout entry", () => {
       })),
       [
         { id: "first", box: { x: 0, y: 0, width: 95, height: 20 } },
-        { id: "span", box: { x: 0, y: 25, width: 200, height: 10 } },
+        { id: "span", box: { x: 0, y: 57.5, width: 200, height: 10 } },
       ],
+    );
+    assert.deepEqual(
+      result.report.slides[0]?.layouts?.[0]?.rowHeights,
+      [52.5, 42.5],
     );
     assert.deepEqual((await validatePptx(result.pptx)).errors, []);
   });
@@ -894,7 +898,6 @@ describe("public layout entry", () => {
         style={{
           display: "grid",
           width,
-          height: 300,
           gridTemplateColumns: "1fr 1fr 1fr",
           gridTemplateRows: "48px",
           gridAutoRows: "auto 72px",
@@ -3938,6 +3941,154 @@ describe("public layout entry", () => {
           ({ code, path }) =>
             code === "invalid-structure" &&
             path.endsWith("shape[middle-shape]"),
+        ),
+    );
+  });
+
+  it("stretches implicit auto rows in definite-height Grid and distributes rows via alignContent across JSX and Vanilla", async () => {
+    const jsxResult = await build(
+      <Deck width={800} height={450}>
+        <Slide
+          id="definite-grid-stretch"
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            padding: 20,
+            gap: 10,
+          }}
+        >
+          <Shape id="header" style={{ height: 40, background: "#1E293B" }} />
+          <Box
+            id="cards-grid"
+            style={{
+              flex: 1,
+              display: "grid",
+              gridTemplateColumns: "1fr 1fr 1fr",
+              columnGap: 16,
+            }}
+          >
+            <Box id="card-a" style={{ background: "#EFF6FF", padding: 12 }}>
+              <Text style={{ fontFamily: cjkFont, fontSize: 14 }}>Short</Text>
+            </Box>
+            <Box id="card-b" style={{ background: "#ECFDF5", padding: 12 }}>
+              <Text style={{ fontFamily: cjkFont, fontSize: 14 }}>
+                {"Line one\nLine two\nLine three"}
+              </Text>
+            </Box>
+            <Box id="card-c" style={{ background: "#FEF3C7", padding: 12 }}>
+              <Text style={{ fontFamily: cjkFont, fontSize: 14 }}>Medium</Text>
+            </Box>
+          </Box>
+        </Slide>
+        <Slide id="grid-align-content">
+          <Box
+            id="aligned-grid"
+            style={{
+              display: "grid",
+              position: "absolute",
+              left: 20,
+              top: 20,
+              width: 300,
+              height: 220,
+              padding: 10,
+              rowGap: 10,
+              gridTemplateColumns: "1fr",
+              alignContent: "space-between",
+              background: "#F8FAFC",
+            }}
+          >
+            <Shape id="row-top" style={{ height: 40, background: "#3B82F6" }} />
+            <Shape
+              id="row-bottom"
+              style={{ height: 40, background: "#10B981" }}
+            />
+          </Box>
+          <Box
+            id="auto-fr-grid"
+            style={{
+              display: "grid",
+              position: "absolute",
+              left: 340,
+              top: 20,
+              width: 240,
+              height: 220,
+              padding: 10,
+              rowGap: 10,
+              gridTemplateColumns: "1fr",
+              gridTemplateRows: "auto 1fr",
+              background: "#F8FAFC",
+            }}
+          >
+            <Shape
+              id="auto-header"
+              style={{ height: 32, background: "#6366F1" }}
+            />
+            <Shape id="fr-body" style={{ background: "#A855F7" }} />
+          </Box>
+          <Box
+            id="content-padded-grid"
+            style={{
+              display: "grid",
+              position: "absolute",
+              left: 600,
+              top: 20,
+              width: 160,
+              padding: 15,
+              rowGap: 10,
+              gridTemplateColumns: "1fr",
+              background: "#F1F5F9",
+            }}
+          >
+            <Shape id="cp-1" style={{ height: 25, background: "#0EA5E9" }} />
+            <Shape id="cp-2" style={{ height: 35, background: "#0284C7" }} />
+          </Box>
+        </Slide>
+      </Deck>,
+    );
+
+    const validated = await validatePptx(jsxResult.pptx);
+    assert.deepEqual(validated.errors, []);
+
+    const s1 = jsxResult.slide("definite-grid-stretch");
+    // Slide height 450, padding 40, header 40, gap 10 -> cards-grid height = 360.
+    assert.equal(s1.get("cards-grid").get("card-a").box?.height, 360);
+    assert.equal(s1.get("cards-grid").get("card-b").box?.height, 360);
+    assert.equal(s1.get("cards-grid").get("card-c").box?.height, 360);
+
+    const s2 = jsxResult.slide("grid-align-content");
+    assert.equal(s2.get("aligned-grid").get("row-top").box?.y, 30);
+    assert.equal(s2.get("aligned-grid").get("row-bottom").box?.y, 190);
+    assert.equal(s2.get("auto-fr-grid").get("auto-header").box?.height, 32);
+    assert.equal(s2.get("auto-fr-grid").get("fr-body").box?.height, 158);
+    assert.equal(s2.get("content-padded-grid").box?.height, 100);
+
+    const nativeS2 = nativeByAuthor(jsxResult, validated, 1);
+    assert.equal(nativeS2.get("row-top")?.boxEmu.y, 30 * 9525);
+    assert.equal(nativeS2.get("row-bottom")?.boxEmu.y, 190 * 9525);
+    assert.equal(nativeS2.get("auto-header")?.boxEmu.height, 32 * 9525);
+    assert.equal(nativeS2.get("fr-body")?.boxEmu.height, 158 * 9525);
+    assert.equal(
+      nativeS2.get("content-padded-grid")?.boxEmu.height,
+      100 * 9525,
+    );
+
+    // Negative boundary: alignContent on display: "block" rejects with invalid-structure.
+    await assert.rejects(
+      build(
+        <Deck width={320} height={180}>
+          <Slide id="bad-align-content">
+            <Box
+              id="block-box"
+              style={{ width: 200, height: 100, alignContent: "center" }}
+            />
+          </Slide>
+        </Deck>,
+      ),
+      (error: unknown) =>
+        error instanceof BuildError &&
+        error.diagnostics.some(
+          ({ code, path }) =>
+            code === "invalid-structure" && path.includes("block-box"),
         ),
     );
   });

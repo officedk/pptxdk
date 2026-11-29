@@ -323,7 +323,11 @@ export function readMediaTiming(
       continue;
     }
     const timeNode = descendants(mediaNode, "cTn")[0];
-    const duration = Number(timeNode?.getAttribute("dur"));
+    const rawDuration = timeNode?.getAttribute("dur");
+    const duration =
+      rawDuration === undefined || rawDuration === null || rawDuration === ""
+        ? Number.NaN
+        : Number(rawDuration);
     const rawVolume = mediaNode.getAttribute("vol");
     const volume =
       rawVolume === null || rawVolume === ""
@@ -345,7 +349,7 @@ export function readMediaTiming(
           (starts.length === 0 ||
             starts.some((cond) => cond.getAttribute("delay") === "0"))),
       loop: timeNode?.getAttribute("repeatCount") === "indefinite",
-      ...(Number.isFinite(duration) && duration > 0 ? { duration } : {}),
+      ...(Number.isFinite(duration) && duration >= 0 ? { duration } : {}),
       ...(volume !== undefined &&
       Number.isFinite(volume) &&
       volume >= 0 &&

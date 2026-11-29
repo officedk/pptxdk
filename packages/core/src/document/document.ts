@@ -94,6 +94,11 @@ import {
   type TransitionSpeed,
 } from "#/capabilities/transition/transition-api.ts";
 import {
+  createVideoNode,
+  type VideoDeclarationProps,
+  type VideoNode,
+} from "#/capabilities/video/video-declaration.ts";
+import {
   slideBackgroundSchema,
   slideCorePropsObjectSchema,
   slideFooterValueSchema,
@@ -265,6 +270,7 @@ type ImperativePlaceholderFillByKind = {
   readonly text: ImperativeTextPlaceholderValue;
   readonly "slide-number": string | SlideNumberNode | TextNode;
   readonly image: ImageNode;
+  readonly video: VideoNode;
   readonly table: TableNode;
   readonly chart: ChartNode;
   readonly placeholder: PlaceholderNode;
@@ -961,3 +967,11 @@ export {
   type TextDeclarationProps,
 };
 export type { PlaceholderFillKindForRole };
+
+/** Declares a native MP4 video or an external video link. */
+export function video(props: VideoDeclarationProps): VideoNode {
+  return createVideoNode(props);
+}
+
+export { createVideoNode, type VideoNode, type VideoDeclarationProps };
+export type { VideoSource } from "#/capabilities/video/video-declaration.ts";

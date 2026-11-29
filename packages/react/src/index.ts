@@ -202,3 +202,5 @@ export {
 } from "#/author/text-elements.ts";
 export type { TypedElement } from "#/author/typed-element.ts";
 export type { JsxPlaceholders } from "#/author/placeholder-fills.ts";
+
+export { Video, type VideoProps } from "#/author/video-elements.ts";

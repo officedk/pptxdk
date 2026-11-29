@@ -304,7 +304,7 @@ export type BuildDiagnostic =
       path: string;
       message: string;
       field?: string | undefined;
-      resourceKind: "image" | "part" | "capability";
+      resourceKind: "image" | "media" | "part" | "capability";
     }
   | {
       code: "target-violation";
@@ -442,7 +442,7 @@ const rawBuildDiagnosticSchema = z.discriminatedUnion("code", [
     path: z.string(),
     message: z.string(),
     field: z.string().optional(),
-    resourceKind: z.enum(["image", "part", "capability"]),
+    resourceKind: z.enum(["image", "media", "part", "capability"]),
   }),
   z.strictObject({
     code: z.literal("target-violation"),

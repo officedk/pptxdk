@@ -67,6 +67,7 @@ export type ShapeTreeImportContext = {
   readonly part: string;
   readonly slideIndex: number;
   readonly package: PptxPackage;
+  readonly mediaTiming?: ReadonlyMap<number, ImportedMediaTiming>;
   readonly containerNode?: CommonNode;
   readonly relationships?: ReadonlyMap<string, ParsedRelationshipEntry>;
   readonly relationshipEntries?: readonly ParsedRelationshipEntry[];

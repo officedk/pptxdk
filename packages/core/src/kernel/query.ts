@@ -243,6 +243,7 @@ function computeLocatorSnapshot(
   const textMetrics =
     partRef !== undefined ? partRef.textMetrics : object?.textMetrics;
   const image = object?.image;
+  const video = object?.video;
   const kind =
     partRef !== undefined
       ? (partRef.partKind ?? "part")
@@ -268,6 +269,7 @@ function computeLocatorSnapshot(
     ...(text === undefined ? {} : { text }),
     ...(textMetrics === undefined ? {} : { textMetrics }),
     ...(image === undefined ? {} : { image }),
+    ...(video === undefined ? {} : { video }),
     ...(gridArea === undefined ? {} : { gridArea }),
     objects: Object.freeze(objects),
     ...(resources.length === 0 ? {} : { resources: Object.freeze(resources) }),

@@ -364,3 +364,5 @@ export type { JsxPlaceholders, TypedElement } from "@pptxdk/react";
 export type { SlideLayoutDefinition } from "@pptxdk/core/document";
 
 export { isSlideLayoutDefinition } from "@pptxdk/core/document";
+
+export { Video, type VideoProps } from "@pptxdk/react";

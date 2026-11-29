@@ -1,8 +1,10 @@
 import { z } from "zod";
 
+import type { MediaTrim } from "#/kernel/types.ts";
+
 const trimTimeSchema = z.number().finite().nonnegative();
 
-export const mediaTrimSchema = z
+export const mediaTrimSchema: z.ZodType<MediaTrim> = z
   .strictObject({
     start: trimTimeSchema.optional(),
     end: trimTimeSchema.optional(),
@@ -25,7 +27,7 @@ export const mediaPlaybackPropsShape = {
 
 export const mediaPlaybackPropsSchema = z.strictObject(mediaPlaybackPropsShape);
 
-export type MediaTrim = Readonly<z.infer<typeof mediaTrimSchema>>;
+export type { MediaTrim };
 export type MediaPlaybackProps = Readonly<
   Omit<z.infer<typeof mediaPlaybackPropsSchema>, "trim"> & {
     readonly trim?: MediaTrim | undefined;

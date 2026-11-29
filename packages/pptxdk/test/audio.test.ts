@@ -340,7 +340,7 @@ it("isolates grouped and master audio and ignores graphic animation on a slide a
       (entry) =>
         entry.code === "unsupported-mechanism" &&
         entry.location.part === slidePath &&
-        entry.location.xpath.includes("grpSp/") &&
+        entry.location.xpath?.includes("grpSp/") === true &&
         entry.localName === "pic",
     ),
   );

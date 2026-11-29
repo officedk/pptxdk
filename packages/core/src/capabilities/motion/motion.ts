@@ -30,6 +30,11 @@ import {
   type TransparentCapabilityModule,
 } from "#/kernel/capability.ts";
 import { defineShowMechanism } from "#/kernel/pptx-read/index.ts";
+import {
+  createTimingIds,
+  type TimingBranches,
+  type TimingIds,
+} from "#/kernel/pptx-write/timing.ts";
 import { pxToEmu, xmlEscape } from "#/kernel/pptx-write/xml.ts";
 
 import { motionCodegen } from "./motion-codegen.ts";
@@ -248,19 +253,6 @@ function element(
   return `<${name}${attrs}>${children.filter(Boolean).join("")}</${name}>`;
 }
 
-export type TimingIds = {
-  take(): number;
-};
-
-function createTimingIds(): TimingIds {
-  let next = 1;
-  return {
-    take() {
-      return next++;
-    },
-  };
-}
-
 export type TimingEffect = ResolvedMotionEffect & {
   readonly targetKey?: string;
   readonly effectIndex: number;
@@ -306,8 +298,7 @@ export type MotionNativeMember = {
   readonly members?: readonly MotionNativeMember[];
 };
 
-type MotionTimingWrite = {
-  readonly xml: string;
+type MotionTimingWrite = TimingBranches & {
   readonly nativeProjections: readonly MotionNativeProjection[];
 };
 
@@ -1560,6 +1551,7 @@ export const motionFadeMechanism = defineShowMechanism({
   import: {
     target: "slide",
     slot: "timing",
+    readsGraphicMotion: true,
     read: readSlideMotionImport,
   },
 });
@@ -1691,9 +1683,6 @@ export const motionFillColorMechanism = defineShowMechanism({
 });
 
 export type MotionChoreographyEmitInput = {
-  readonly rootId: number;
-  readonly sequenceId: number;
-  readonly slideTarget: string;
   readonly stepGroups: readonly string[];
   readonly buildList: readonly string[];
 };
@@ -1726,75 +1715,15 @@ export const motionExitMechanism = defineShowMechanism({
   },
 });
 
-/** Native show mechanism for root `<p:timing>` (`tmRoot`, `mainSeq`, `endSync`, `bldLst`) choreography. */
+/** Native main sequence and build-list contribution to the slide timing tree. */
 export const motionChoreographyMechanism = defineShowMechanism({
   key: "motion-choreography",
   role: "show",
   emit(
     model: MotionChoreographyEmitInput,
     _context: undefined,
-  ): SlideEmitOutput {
-    return {
-      xml: element(
-        "p:timing",
-        undefined,
-        element(
-          "p:tnLst",
-          undefined,
-          element(
-            "p:par",
-            undefined,
-            element(
-              "p:cTn",
-              {
-                id: model.rootId,
-                dur: "indefinite",
-                restart: "never",
-                nodeType: "tmRoot",
-              },
-              element(
-                "p:childTnLst",
-                undefined,
-                element(
-                  "p:seq",
-                  { concurrent: true, nextAc: "seek" },
-                  element(
-                    "p:cTn",
-                    {
-                      id: model.sequenceId,
-                      dur: "indefinite",
-                      nodeType: "mainSeq",
-                    },
-                    element("p:childTnLst", undefined, ...model.stepGroups),
-                  ),
-                  element(
-                    "p:prevCondLst",
-                    undefined,
-                    element(
-                      "p:cond",
-                      { evt: "onPrev", delay: 0 },
-                      model.slideTarget,
-                    ),
-                  ),
-                  element(
-                    "p:nextCondLst",
-                    undefined,
-                    element(
-                      "p:cond",
-                      { evt: "onNext", delay: 0 },
-                      model.slideTarget,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-        model.buildList.length === 0
-          ? undefined
-          : element("p:bldLst", undefined, ...model.buildList),
-      ),
-    };
+  ): TimingBranches {
+    return { mainSequenceSteps: model.stepGroups, buildList: model.buildList };
   },
   import: {
     target: "slide",
@@ -2127,13 +2056,12 @@ function mainSequenceWithGroup(
   );
 }
 
-function timingXml(
+function writeMotionTiming(
   steps: readonly MotionPlanStep[],
   dimensions: { readonly width: number; readonly height: number },
+  ids: TimingIds,
 ): MotionTimingWrite {
-  const ids = createTimingIds();
-  const rootId = ids.take();
-  const sequenceId = ids.take();
+  const sequenceId = ids.mainSequenceId;
   const effectNodeIds = new Map<string, number>();
   const scopeNodeIds = new Map<string, number>();
   const targetGroupIds = new Map<string, number>();
@@ -3099,11 +3027,6 @@ function timingXml(
       ),
     );
   });
-  const slideTarget = element(
-    "p:tgtEl",
-    undefined,
-    element("p:sldTgt", undefined),
-  );
   const paragraphBuilds = new Map<
     string,
     {
@@ -3205,17 +3128,11 @@ function timingXml(
       );
     }),
   ];
-  const xml = motionChoreographyMechanism.emit(
-    {
-      rootId,
-      sequenceId,
-      slideTarget,
-      stepGroups,
-      buildList,
-    },
+  const branches = motionChoreographyMechanism.emit(
+    { stepGroups, buildList },
     undefined,
-  ).xml;
-  return { xml, nativeProjections };
+  );
+  return { ...branches, nativeProjections };
 }
 
 function buildOwnerMotionSteps(
@@ -3448,7 +3365,9 @@ export const motionCapability: SlideCapabilityModule<
             observation: input.props["motion"],
             emit(emitContext: SlideEmitContext): SlideEmitOutput {
               return {
-                xml: timingXml(steps, emitContext.dimensions).xml,
+                xml: "",
+                timing: (ids) =>
+                  writeMotionTiming(steps, emitContext.dimensions, ids),
               };
             },
           };
@@ -3473,7 +3392,11 @@ export const motionCapability: SlideCapabilityModule<
             },
           };
         }
-        const timing = timingXml(plan.steps, context.dimensions);
+        // Slide capabilities contribute first. Reserve the same root ID as the writer
+        // so the resolution observation reports the emitted main-sequence timing IDs.
+        const ids = createTimingIds();
+        ids.take();
+        const timing = writeMotionTiming(plan.steps, context.dimensions, ids);
         const observation = {
           ...plan.observation,
           ...(timing.nativeProjections.length === 0
@@ -3487,7 +3410,9 @@ export const motionCapability: SlideCapabilityModule<
           observation,
           emit(emitContext: SlideEmitContext): SlideEmitOutput {
             return {
-              xml: timingXml(plan.steps, emitContext.dimensions).xml,
+              xml: "",
+              timing: (ids) =>
+                writeMotionTiming(plan.steps, emitContext.dimensions, ids),
             };
           },
         };

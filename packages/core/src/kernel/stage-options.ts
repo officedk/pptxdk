@@ -96,11 +96,36 @@ export const targetSchema: z.ZodType<Target> =
       : never
   >;
 
+const referenceDateStringSchema = z.union([
+  z.iso.date(),
+  z.iso.datetime({ offset: true, local: true }),
+]);
+
+/** Converts ISO date inputs into UTC. A missing zone denotes UTC. */
+export function referenceDateTimestamp(
+  value: Date | string | undefined,
+): number {
+  if (value === undefined) return Date.UTC(2026, 0, 2, 9, 4, 5);
+  if (value instanceof Date) return value.getTime();
+  return Date.parse(
+    value.includes("T") && !/(?:Z|[+-]\d{2}:\d{2})$/.test(value)
+      ? `${value}Z`
+      : value,
+  );
+}
+
+const referenceDateSchema = z
+  .union([z.date(), referenceDateStringSchema])
+  .refine((value) => Number.isFinite(referenceDateTimestamp(value)));
+
 export type ResolveOptions = {
+  /** UTC instant used for dynamic date text. ISO strings without a zone are interpreted as UTC. */
+  readonly referenceDate?: Date | string | undefined;
   readonly signal?: AbortSignal | undefined;
 };
 
 const resolveOptionsObjectSchema = z.strictObject({
+  referenceDate: referenceDateSchema.optional(),
   signal: z.instanceof(AbortSignal).optional(),
 });
 export const resolveOptionsShape = resolveOptionsObjectSchema.shape;
@@ -115,7 +140,7 @@ export const resolveOptionsSchema: z.ZodType<ResolveOptions> =
       : never
   >;
 
-export type BuildOptions = {
+export type EmitOptions = {
   /** Explicitly request embedding full files or character subsets of fonts actually used by the deck; no embedding by default. */
   readonly embedFonts?: FontEmbeddingMode | undefined;
   readonly target?: Target | undefined;
@@ -125,17 +150,16 @@ export type BuildOptions = {
    */
   readonly signal?: AbortSignal | undefined;
 };
-export type EmitOptions = BuildOptions;
+export type BuildOptions = EmitOptions & Pick<ResolveOptions, "referenceDate">;
 
-const buildOptionsObjectSchema = z.strictObject({
+const emitOptionsObjectSchema = z.strictObject({
+  signal: resolveOptionsShape.signal,
   /** Explicitly request embedding full files or character subsets of fonts actually used by the deck; no embedding by default. */
   embedFonts: rawFontEmbeddingModeSchema.optional(),
   target: rawTargetSchema.optional(),
-  /**
-   * Cooperative cancellation signal for a single build; no default timeout when unspecified.
-   * Completion, unhandled errors, and cancellation follow the first established terminal state; cancelling after completion does not alter the result.
-   */
-  signal: z.instanceof(AbortSignal).optional(),
+});
+const buildOptionsObjectSchema = emitOptionsObjectSchema.extend({
+  referenceDate: resolveOptionsShape.referenceDate,
 });
 export const buildOptionsShape = buildOptionsObjectSchema.shape;
 const rawBuildOptionsSchema = buildOptionsObjectSchema.readonly();
@@ -149,7 +173,8 @@ export const buildOptionsSchema: z.ZodType<BuildOptions> =
       : never
   >;
 
-export const emitOptionsSchema: z.ZodType<EmitOptions> = buildOptionsSchema;
+export const emitOptionsSchema: z.ZodType<EmitOptions> =
+  emitOptionsObjectSchema.readonly();
 
 const diagnosticFontStyleSchema = z.enum(["normal", "italic"]);
 
@@ -304,7 +329,7 @@ export type BuildDiagnostic =
       path: string;
       message: string;
       field?: string | undefined;
-      resourceKind: "image" | "part" | "capability";
+      resourceKind: "image" | "media" | "part" | "capability";
     }
   | {
       code: "target-violation";
@@ -442,7 +467,7 @@ const rawBuildDiagnosticSchema = z.discriminatedUnion("code", [
     path: z.string(),
     message: z.string(),
     field: z.string().optional(),
-    resourceKind: z.enum(["image", "part", "capability"]),
+    resourceKind: z.enum(["image", "media", "part", "capability"]),
   }),
   z.strictObject({
     code: z.literal("target-violation"),

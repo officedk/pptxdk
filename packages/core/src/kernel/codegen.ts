@@ -189,6 +189,8 @@ export function isCodegenExpr(value: unknown): value is CodegenExpr {
   );
 }
 
+export type MediaAssetExtension = "mp4" | "mp3" | "wav" | "m4a";
+
 /**
  * Capability-facing context exposed to `ObjectCodegenContribution` and `SlideCodegenContribution`
  * handlers while emitting a single deck file.
@@ -198,6 +200,8 @@ export type CodegenContext = {
   readonly path: string;
   useImport(symbol: string, from?: "sdk" | "node:fs"): string;
   registerImageAsset(bytes: Uint8Array, ext: string): string;
+  /** Registers embedded media bytes and returns the binding for its relative file URL. */
+  registerMediaAsset(bytes: Uint8Array, ext: MediaAssetExtension): string;
   registerFontAsset(
     bytes: Uint8Array,
     family: string,
@@ -303,8 +307,12 @@ export type ProductionDeclarationKind =
   | "sup"
   | "sub"
   | "slide-number"
+  | "date-time"
+  | "comment"
   | "notes"
   | "image"
+  | "video"
+  | "audio"
   | "line"
   | "shape"
   | "box"

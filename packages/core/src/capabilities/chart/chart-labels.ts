@@ -128,5 +128,12 @@ export function mergeDataLabels(
   if (override === undefined) return base;
   if (override === false) return false;
   if (base === false || base === undefined) return override;
-  return { ...base, ...override };
+  const { style } = override;
+  return {
+    ...base,
+    ...override,
+    ...(style === undefined
+      ? { style: base.style }
+      : { style: { ...base.style, ...style } }),
+  };
 }

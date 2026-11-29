@@ -1,6 +1,10 @@
 import { z } from "zod";
 
 import {
+  dateTimeFormatSchema,
+  type DateTimeFormat,
+} from "#/capabilities/shared/date-time.ts";
+import {
   attachDeferredSlideLink,
   readNonVisualCommonProperties,
   consumeNonPlaceholderNvPr,
@@ -8,11 +12,16 @@ import {
 import { isLineNormalizedSpElement } from "#/capabilities/shared/line-match.ts";
 import { isPlaceholderSpElement } from "#/capabilities/shared/placeholder-import.ts";
 import {
+  readListTextEffects,
+  resolveParagraphTextEffects,
+} from "#/capabilities/shared/rich-text-import.ts";
+import {
   createShapeNode,
   type ShapeDeclarationProps,
 } from "#/capabilities/shared/shape-declaration.ts";
 import {
   createParagraphNode,
+  createDateTimeNode,
   createSlideNumberNode,
   createSpanNode,
   createSubNode,
@@ -42,6 +51,8 @@ import {
   P_NS,
   readOoxmlBoxInsets,
   readOoxmlRunAttrStyles,
+  readGradientFill,
+  readTextStroke,
   readRunFontSlots,
   XML_NS,
   type ImportDiagnostic,
@@ -167,10 +178,14 @@ function readShapeRunProperties(
   });
 
   const solidFill = rPrCursor.child(A_NS, "solidFill");
+  const gradient = rPrCursor.child(A_NS, "gradFill");
   const color =
-    solidFill === undefined
-      ? undefined
-      : readDrawingColor(solidFill, location, diagnostics);
+    gradient === undefined
+      ? solidFill === undefined
+        ? undefined
+        : readDrawingColor(solidFill, location, diagnostics)
+      : readGradientFill(gradient, location, diagnostics);
+  const textStroke = readTextStroke(rPrCursor, location, diagnostics);
 
   const effectLst = rPrCursor.child(A_NS, "effectLst");
   const effects =
@@ -194,6 +209,7 @@ function readShapeRunProperties(
         ? {}
         : { fontStyle: attrStyles.fontStyle }),
       ...(color === undefined ? {} : { color }),
+      ...(textStroke === undefined ? {} : { textStroke }),
       ...(attrStyles.letterSpacing === undefined
         ? {}
         : { letterSpacing: attrStyles.letterSpacing }),
@@ -223,7 +239,12 @@ type ImportedShapeRun =
       readonly text: string;
       readonly style: ParsedRunStyle;
     }
-  | { readonly kind: "slidenum"; readonly style: ParsedRunStyle };
+  | { readonly kind: "slidenum"; readonly style: ParsedRunStyle }
+  | {
+      readonly kind: "date-time";
+      readonly format: DateTimeFormat;
+      readonly style: ParsedRunStyle;
+    };
 
 type ImportedShapeParagraph = {
   readonly runs: readonly ImportedShapeRun[];
@@ -277,6 +298,7 @@ function readShapeParagraph(
   pCursor: XmlElementCursor,
   location: ImportLocation,
   diagnostics: ImportDiagnostic[],
+  listTextEffects: ReturnType<typeof readListTextEffects>,
 ): ImportedShapeParagraph {
   let align: TextAlignment | undefined;
   let lineHeight: ParagraphStyle["lineHeight"] | undefined;
@@ -447,7 +469,8 @@ function readShapeParagraph(
       if (t !== undefined) {
         t.consumeAttr("space", XML_NS);
       }
-      if (fieldType === "slidenum") {
+      const format = dateTimeFormatSchema.safeParse(fieldType);
+      if (fieldType === "slidenum" || format.success) {
         const fieldStyle: ParsedRunStyle =
           parsedRPr.inlineKind === undefined
             ? parsedRPr.style
@@ -455,7 +478,11 @@ function readShapeParagraph(
                 ...parsedRPr.style,
                 baselineShift: parsedRPr.inlineKind === "sup" ? "30%" : "-25%",
               };
-        runs.push({ kind: "slidenum", style: fieldStyle });
+        runs.push(
+          format.success
+            ? { kind: "date-time", format: format.data, style: fieldStyle }
+            : { kind: "slidenum", style: fieldStyle },
+        );
       } else {
         diagnostics.push({
           code: "unsupported-mechanism",
@@ -505,6 +532,7 @@ function readShapeParagraph(
   }
 
   const pStyle: ParagraphStyle = {
+    ...resolveParagraphTextEffects(listTextEffects?.[level], defRunStyle, runs),
     ...(align === undefined ? {} : { align }),
     ...(lineHeight === undefined ? {} : { lineHeight }),
     ...(spacingAfter === undefined ? {} : { spacingAfter }),
@@ -587,11 +615,17 @@ function readShapeTxBody(
     bodyPr.ignoreEmptyChild(A_NS, "spAutoFit");
   }
 
-  txBodyCursor.ignoreEmptyChild(A_NS, "lstStyle");
+  const listTextEffects = readListTextEffects(
+    txBodyCursor,
+    location,
+    diagnostics,
+  );
 
   const paragraphs = txBodyCursor
     .children(A_NS, "p")
-    .map((pCursor) => readShapeParagraph(pCursor, location, diagnostics));
+    .map((pCursor) =>
+      readShapeParagraph(pCursor, location, diagnostics, listTextEffects),
+    );
 
   return {
     ...(paddingTop === undefined ? {} : { paddingTop }),
@@ -806,13 +840,14 @@ export function readShapeSp(
       } else {
         pNode.content(
           ...para.runs.map((run) => {
-            if (run.kind === "slidenum") {
-              return createSlideNumberNode(
-                Object.keys(run.style).length === 0 ? {} : { style: run.style },
-              );
-            }
             const runProps =
               Object.keys(run.style).length === 0 ? {} : { style: run.style };
+            if (run.kind === "slidenum") {
+              return createSlideNumberNode(runProps);
+            }
+            if (run.kind === "date-time") {
+              return createDateTimeNode({ ...runProps, format: run.format });
+            }
             if (run.kind === "sup") {
               return createSupNode(runProps).content(run.text);
             }

@@ -13,6 +13,7 @@ import type {
   SlideEmitContext,
   SlideEmitOutput,
 } from "#/kernel/capability.ts";
+import type { DateTimeFormat } from "#/kernel/date-time-format.ts";
 import type {
   CommonNode,
   DeckContainer,
@@ -22,6 +23,10 @@ import type {
   ImportDiagnostic,
   ImportLocation,
 } from "#/kernel/pptx-read/diagnostics.ts";
+import type {
+  ImportedMediaTiming,
+  MediaKind,
+} from "#/kernel/pptx-read/media.ts";
 import type {
   ParsedRelationshipEntry,
   PptxPackage,
@@ -66,6 +71,7 @@ export type ShapeTreeImportContext = {
   readonly part: string;
   readonly slideIndex: number;
   readonly package: PptxPackage;
+  readonly mediaTiming?: ReadonlyMap<number, ImportedMediaTiming>;
   readonly containerNode?: CommonNode;
   readonly relationships?: ReadonlyMap<string, ParsedRelationshipEntry>;
   readonly relationshipEntries?: readonly ParsedRelationshipEntry[];
@@ -101,7 +107,9 @@ export type ShapeTreeImportHandler = {
     | "cxnSp"
   )[];
   /** Refines matching when multiple mechanisms share an element localName (such as `p:sp`). */
-  matches?(cursor: XmlElementCursor): boolean;
+  matches?(cursor: XmlElementCursor, mediaKind?: MediaKind | "media"): boolean;
+  /** False when a native Morph name prefix is imported as literal text. Defaults to true. */
+  readonly importsMorphName?: boolean;
   /** Opts into native group dispatch, optionally replacing the top-level match predicate. */
   readonly groupMember?: true | ((cursor: XmlElementCursor) => boolean);
   read(context: ShapeTreeImportContext): ShapeTreeImportOutcome;
@@ -119,6 +127,10 @@ export type SlideImportContext = {
   readonly slideIndex?: number;
   readonly package: PptxPackage;
   readonly objectBySpid?: ReadonlyMap<number, CommonNode>;
+  /** Supported standalone playback recovered from the shared page timing tree. */
+  readonly mediaTiming?: ReadonlyMap<number, ImportedMediaTiming>;
+  readonly mediaSpids?: ReadonlySet<number>;
+  readonly mediaTimingBranches?: ReadonlySet<XmlElementCursor["element"]>;
   readonly omittedSpids?: ReadonlyMap<number, OmittedSlideObjectInfo>;
   readonly placeholderKeyBySpid?: ReadonlyMap<number, string>;
 };
@@ -129,12 +141,14 @@ export type SlideImportOutcome = {
 
 export type SlideImportHandler = {
   readonly target: "slide";
+  readonly readsGraphicMotion?: true;
   readonly slot:
     | "background"
     | "header-footer"
     | "transition"
     | "timing"
-    | "notes";
+    | "notes"
+    | "comments";
   /** Refines matching when multiple mechanisms share a slide slot. */
   matches?(cursor: XmlElementCursor): boolean;
   read(context: SlideImportContext): SlideImportOutcome;
@@ -152,11 +166,19 @@ export type PlaceholderVisualReader = (args: {
   readonly diagnostics: ImportDiagnostic[];
 }) => ImportedPlaceholderSpPr;
 
+/** Delegates the four native print slots after the package scanner separates unsupported decoration. */
+export type PrintMasterReader = (input: {
+  readonly kind: "notesMaster" | "handoutMaster";
+  readonly headerFooter: XmlElementCursor | undefined;
+  readonly placeholders: ReadonlyMap<string, XmlElementCursor>;
+}) => void;
+
 export type DeckImportContext = {
   readonly presentationCursor: XmlElementCursor;
   readonly readMasters?: (
     visualReader: PlaceholderVisualReader,
   ) => DeckImportOutcome;
+  readonly readPrintMasters?: (reader: PrintMasterReader) => DeckImportOutcome;
   readonly deckNode: DeckContainer;
   readonly package: PptxPackage;
   readonly relById?: ReadonlyMap<string, ParsedRelationshipEntry>;
@@ -194,12 +216,14 @@ export type TextInlineImportHandler = {
   readonly localName: "fld";
   matches?(cursor: XmlElementCursor): boolean;
   read(context: TextInlineImportContext): {
-    readonly kind: "slide-number" | "unsupported";
-    readonly fieldType: string;
     readonly rPrCursor?: XmlElementCursor;
     readonly fallbackText: string;
     readonly diagnostics: readonly ImportDiagnostic[];
-  };
+  } & (
+    | { readonly kind: "slide-number"; readonly fieldType: "slidenum" }
+    | { readonly kind: "date-time"; readonly fieldType: DateTimeFormat }
+    | { readonly kind: "unsupported"; readonly fieldType: string }
+  );
 };
 
 /** Concrete import-direction handler bound onto production mechanism definitions. */

@@ -25,6 +25,7 @@ const shapeAllowedChildKinds = new Set([
   "sup",
   "sub",
   "slide-number",
+  "date-time",
   "br",
   "motion-step",
 ]);
@@ -67,35 +68,6 @@ function assertAllowedShapeChildren(
     }
     childIndex += 1;
   }
-}
-
-function serializeGradientValue(
-  value: unknown,
-  ctx: CodegenContext,
-): CodegenExpr | undefined {
-  if (!isRecord(value)) return undefined;
-  const type = value["type"];
-  if (type === "linear-gradient") {
-    const angle = value["angle"];
-    const stops = value["stops"];
-    if (typeof angle !== "number" || !Array.isArray(stops)) return undefined;
-    const fn = ctx.useImport("linearGradient");
-    const args = [
-      ctx.emitValueExpr(angle, "@angle"),
-      ...stops.map((stop, idx) => ctx.emitValueExpr(stop, `@stops[${idx}]`)),
-    ];
-    return expr(`${fn}(${args.join(", ")})`);
-  }
-  if (type === "radial-gradient") {
-    const stops = value["stops"];
-    if (!Array.isArray(stops)) return undefined;
-    const fn = ctx.useImport("radialGradient");
-    const args = stops.map((stop, idx) =>
-      ctx.emitValueExpr(stop, `@stops[${idx}]`),
-    );
-    return expr(`${fn}(${args.join(", ")})`);
-  }
-  return undefined;
 }
 
 function serializeShapeStyleProp(
@@ -219,5 +191,4 @@ export const shapeCodegen = defineObjectCodegen({
       emitReact: emitShapeReact,
     },
   },
-  valueSerializers: [serializeGradientValue],
 });

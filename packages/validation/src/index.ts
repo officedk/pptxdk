@@ -19,6 +19,8 @@ const packageRelationshipNamespace =
   "http://schemas.openxmlformats.org/package/2006/relationships";
 const contentTypeNamespace =
   "http://schemas.openxmlformats.org/package/2006/content-types";
+const mediaRelationshipType =
+  "http://schemas.microsoft.com/office/2007/relationships/media";
 const p14Namespace = "http://schemas.microsoft.com/office/powerpoint/2010/main";
 const p159Namespace =
   "http://schemas.microsoft.com/office/powerpoint/2015/09/main";
@@ -40,7 +42,7 @@ const schemaValidatorProfile = {
   officeVersion: schemaValidatorOfficeVersion,
 } as const;
 const validationScope =
-  "Open XML SDK 3.0.2 under Microsoft365 profile Transitional package, schema, and constraint validation; local reader independently verifies OPC relationships, content types, and slide, shape, image, group, text, and transition structures, and verifies transition Choice/Fallback Requires and target extension constraints branch by branch. SDK MC selects Choice or Fallback solely according to its support; all compatibility branches and unknown extensions for p14/p159/c15 are not guaranteed to be schema-validated. Validation does not equal full standard certification or application evidence.";
+  "Open XML SDK 3.0.2 under Microsoft365 profile Transitional package, schema, and constraint validation; local reader independently verifies OPC relationships, content types, and slide, shape, image, group, text, transition, and legacy comment structures, and verifies transition Choice/Fallback Requires and target extension constraints branch by branch. SDK MC selects Choice or Fallback solely according to its support; all compatibility branches and unknown extensions for p14/p159/c15 are not guaranteed to be schema-validated. Validation does not equal full standard certification or application evidence.";
 const applicationEvidence = "not-validated";
 const minimumSlideLayoutId = 2_147_483_648;
 const maximumSlideLayoutId = 4_294_967_295;
@@ -69,7 +71,15 @@ export type FileConnectorEndpoint = {
 export type FileObject = {
   readonly id: number;
   readonly name: string;
-  readonly kind: "shape" | "line" | "image" | "chart" | "group" | "table";
+  readonly kind:
+    | "shape"
+    | "line"
+    | "image"
+    | "chart"
+    | "group"
+    | "table"
+    | "video"
+    | "audio";
   readonly placeholder?: {
     readonly type: string;
     readonly idx?: number;
@@ -89,6 +99,12 @@ export type FileObject = {
   /** Actual a:xfrm@rot; indicates original angle of 0° when absent. */
   readonly rotationDegrees?: number;
   readonly image?: {
+    readonly relationshipId: string;
+    readonly part?: string;
+    readonly contentType?: string;
+    readonly externalTarget?: string;
+  };
+  readonly media?: {
     readonly relationshipId: string;
     readonly part?: string;
     readonly contentType?: string;
@@ -368,7 +384,10 @@ export type FileChart = {
 
 export type FileTextRun = {
   readonly text: string;
-  readonly field?: "slidenum";
+  readonly field?:
+    | "slidenum"
+    | "datetimeFigureOut"
+    | `datetime${1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13}`;
   readonly fontFamily?: string;
   readonly fontSizePt?: number;
   readonly bold?: boolean;
@@ -444,6 +463,10 @@ export type FileFooterPlaceholder = {
   };
   readonly text?: string;
   readonly hasSlideNumberField?: boolean;
+  readonly dateTimeFormat?: Exclude<
+    FileTextRun["field"],
+    "slidenum" | undefined
+  >;
 };
 
 export type FileSlideLayout = {
@@ -491,6 +514,18 @@ export type FileSlideMaster = {
   readonly layouts: readonly FileSlideLayout[];
 };
 
+/** Native legacy review metadata independently read from the comment parts. */
+export type FileComment = {
+  readonly authorId: number;
+  readonly index: number;
+  readonly author: string;
+  readonly initials: string;
+  /** Native comment coordinates in 1/8 pt units. */
+  readonly position: { readonly x: number; readonly y: number };
+  readonly createdAt?: string;
+  readonly text: string;
+};
+
 export type FileSlide = {
   readonly id: string;
   readonly name?: string;
@@ -511,6 +546,7 @@ export type FileSlide = {
   readonly animations?: readonly FileAnimationStep[];
   readonly animationContainers?: readonly FileAnimationContainer[];
   readonly notes?: FileNotes;
+  readonly comments?: readonly FileComment[];
 };
 
 export type FileAnimationContainer = {
@@ -2253,6 +2289,40 @@ function readRunColor(
   return hex === undefined ? undefined : `#${shadedThemeColor(hex, scheme)}`;
 }
 
+function isNativeTextFieldType(
+  value: string,
+): value is NonNullable<FileTextRun["field"]> {
+  return /^(?:slidenum|datetime(?:FigureOut|[1-9]|1[0-3]))$/u.test(value);
+}
+
+function validateNativeTextFields(
+  documents: Documents,
+  errors: ValidationIssue[],
+): void {
+  for (const [part, document] of documents) {
+    const fields = document.getElementsByTagNameNS(drawingNamespace, "fld");
+    for (const field of Array.from(fields)) {
+      const type = attribute(field, "type");
+      const id = attribute(field, "id");
+      const guid =
+        id.startsWith("{") && id.endsWith("}") ? id.slice(1, -1) : id;
+      if (
+        !isNativeTextFieldType(type) ||
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu.test(
+          guid,
+        )
+      ) {
+        issue(
+          errors,
+          part,
+          "invalid-text-field",
+          "Native text field type or identifier is invalid",
+        );
+      }
+    }
+  }
+}
+
 function readTextRun(
   run: XmlElement,
   theme: ThemeTextReader,
@@ -2261,26 +2331,12 @@ function readTextRun(
 ): FileTextRun {
   const text = first(run, drawingNamespace, "t")?.textContent ?? "";
   const fieldType = run.localName === "fld" ? attribute(run, "type") : "";
-  const fieldId = run.localName === "fld" ? attribute(run, "id") : "";
-  if (
-    run.localName === "fld" &&
-    (fieldType !== "slidenum" ||
-      !/^\{?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\}?$/iu.test(
-        fieldId,
-      ))
-  ) {
-    issue(
-      errors,
-      part,
-      "invalid-text-field",
-      "Native text field type or identifier is invalid",
-    );
-  }
+  const field = isNativeTextFieldType(fieldType) ? fieldType : undefined;
   const properties = first(run, drawingNamespace, "rPr");
   if (properties === undefined)
     return {
       text,
-      ...(fieldType === "slidenum" ? { field: "slidenum" as const } : {}),
+      ...(field === undefined ? {} : { field }),
     };
 
   const latin = first(properties, drawingNamespace, "latin");
@@ -2329,7 +2385,7 @@ function readTextRun(
   const lang = attribute(properties, "lang");
   return {
     text,
-    ...(fieldType === "slidenum" ? { field: "slidenum" as const } : {}),
+    ...(field === undefined ? {} : { field }),
     ...(fontFamily === "" ? {} : { fontFamily }),
     ...(fontSize === undefined ? {} : { fontSizePt: fontSize / 100 }),
     ...(bold === "" ? {} : { bold: bold === "1" || bold === "true" }),
@@ -2631,6 +2687,11 @@ function validateContentTypes(
       /^ppt\/notesMasters\/notesMaster\d+\.xml$/u,
       "application/vnd.openxmlformats-officedocument.presentationml.notesMaster+xml",
       "notes master",
+    ],
+    [
+      /^ppt\/handoutMasters\/handoutMaster\d+\.xml$/u,
+      "application/vnd.openxmlformats-officedocument.presentationml.handoutMaster+xml",
+      "handout master",
     ],
   ] as const) {
     for (const path of Object.keys(files).filter((entry) =>
@@ -4045,6 +4106,115 @@ function transformBox(
   return { x, y, width, height };
 }
 
+function readPictureMedia(
+  picture: XmlElement,
+  part: string,
+  relationships: ReadonlyMap<string, XmlElement> | undefined,
+  files: XmlFiles,
+  contentTypes: Parameters<typeof contentTypeForPart>[1],
+  errors: ValidationIssue[],
+):
+  | {
+      readonly kind: "audio" | "video";
+      readonly media?: NonNullable<FileObject["media"]>;
+    }
+  | undefined {
+  const video = descendantsByName(picture, drawingNamespace, "videoFile")[0];
+  const audio = descendantsByName(picture, drawingNamespace, "audioFile")[0];
+  const extension = descendantsByName(picture, p14Namespace, "media")[0];
+  if (video === undefined && audio === undefined && extension === undefined)
+    return undefined;
+
+  const legacyId =
+    (video ?? audio)?.getAttributeNS(relationshipNamespace, "link") ?? "";
+  const legacy = relationships?.get(legacyId);
+  const embed = extension?.getAttributeNS(relationshipNamespace, "embed") ?? "";
+  const link = extension?.getAttributeNS(relationshipNamespace, "link") ?? "";
+  const extensionId = embed || link;
+  const relationshipId = extension === undefined ? legacyId : extensionId;
+  const relationship = relationships?.get(relationshipId);
+  const target =
+    relationship === undefined ? "" : attribute(relationship, "Target");
+  const external =
+    relationship !== undefined &&
+    attribute(relationship, "TargetMode") === "External";
+  const mediaPart =
+    external || target === ""
+      ? undefined
+      : relationshipTargetPath(part, target);
+  const contentType =
+    mediaPart === undefined
+      ? undefined
+      : contentTypeForPart(mediaPart, contentTypes);
+  const kind =
+    audio !== undefined ||
+    (video === undefined && contentType?.startsWith("audio/") === true)
+      ? "audio"
+      : "video";
+  const validType =
+    kind === "video"
+      ? contentType === "video/mp4"
+      : contentType === "audio/mpeg" ||
+        contentType === "audio/wav" ||
+        contentType === "audio/mp4";
+
+  if (video !== undefined && audio !== undefined) {
+    issue(
+      errors,
+      part,
+      "ambiguous-media-picture",
+      "A media picture cannot carry both a video and an audio marker",
+    );
+  }
+  if (
+    (video !== undefined || audio !== undefined) &&
+    (legacy === undefined ||
+      attribute(legacy, "Type") !== `${relationshipNamespace}/${kind}`)
+  ) {
+    issue(
+      errors,
+      part,
+      "invalid-media-relationship",
+      `Invalid ${kind} relationship ${legacyId}`,
+    );
+  }
+  if (
+    relationship === undefined ||
+    target.trim() === "" ||
+    (extension !== undefined &&
+      (attribute(relationship, "Type") !== mediaRelationshipType ||
+        (embed === "") === (link === "") ||
+        external !== (link !== "")))
+  ) {
+    issue(
+      errors,
+      part,
+      "invalid-media-relationship",
+      `Invalid media relationship ${relationshipId}`,
+    );
+    return { kind };
+  }
+  if (external)
+    return { kind, media: { relationshipId, externalTarget: target } };
+  if (
+    mediaPart === undefined ||
+    (files[mediaPart]?.byteLength ?? 0) === 0 ||
+    !validType
+  ) {
+    issue(
+      errors,
+      part,
+      "invalid-media-part",
+      `Missing or invalid ${kind} media part ${mediaPart ?? target}`,
+    );
+    return { kind };
+  }
+  return {
+    kind,
+    media: { relationshipId, part: mediaPart, contentType: contentType! },
+  };
+}
+
 function validatePicture(
   picture: XmlElement,
   part: string,
@@ -4061,6 +4231,14 @@ function validatePicture(
   },
 ): FileObject | undefined {
   const identity = objectIdentity(picture, "nvPicPr", part, "picture", errors);
+  const media = readPictureMedia(
+    picture,
+    part,
+    relationships.get(part),
+    files,
+    contentTypes,
+    errors,
+  );
   if (identity === undefined) return undefined;
   const placeholderRef = readPlaceholderRef(picture, "nvPicPr");
   const properties = first(picture, presentationNamespace, "spPr");
@@ -4212,7 +4390,8 @@ function validatePicture(
   return {
     id: identity.id,
     name: identity.name,
-    kind: "image",
+    kind: media?.kind ?? "image",
+    ...(media?.media === undefined ? {} : { media: media.media }),
     ...(placeholderRef === undefined
       ? {}
       : { placeholder: placeholderRef, hasLocalTransform }),
@@ -7840,6 +8019,16 @@ function readHeaderFooterRecord(
   };
 }
 
+function isDateTextPlaceholder(
+  nvSpPr: XmlElement | undefined,
+  type: string | undefined,
+): boolean {
+  if (nvSpPr === undefined || type !== "dt") return false;
+  const props = first(nvSpPr, presentationNamespace, "cNvSpPr");
+  const textBox = props === undefined ? "" : attribute(props, "txBox");
+  return textBox === "1" || textBox === "true";
+}
+
 function readFooterPlaceholders(
   parent: XmlNode,
   part: string,
@@ -7869,6 +8058,7 @@ function readFooterPlaceholders(
     if (ph === undefined) continue;
     const type = attribute(ph, "type");
     if (type !== "dt" && type !== "ftr" && type !== "sldNum") continue;
+    if (isDateTextPlaceholder(nvSpPr, type)) continue;
 
     const idx = integerAttribute(ph, "idx");
     const size = ph.hasAttribute("sz") ? attribute(ph, "sz") : undefined;
@@ -7895,6 +8085,7 @@ function readFooterPlaceholders(
     validateTextValueRanges(spEl, part, errors);
     const txBody = first(spEl, presentationNamespace, "txBody");
     let hasSlideNumberField = false;
+    let dateTimeFormat: FileFooterPlaceholder["dateTimeFormat"];
     const paragraphsText: string[] = [];
     if (txBody !== undefined) {
       for (const p of elements(txBody, drawingNamespace, "p")) {
@@ -7904,8 +8095,18 @@ function readFooterPlaceholders(
             continue;
           }
           const el = node as XmlElement;
-          if (el.localName === "fld" && attribute(el, "type") === "slidenum") {
-            hasSlideNumberField = true;
+          if (el.localName === "fld") {
+            const fieldType = attribute(el, "type");
+            if (fieldType === "slidenum") {
+              hasSlideNumberField = true;
+            }
+            if (
+              dateTimeFormat === undefined &&
+              isNativeTextFieldType(fieldType) &&
+              fieldType !== "slidenum"
+            ) {
+              dateTimeFormat = fieldType;
+            }
           }
           if (el.localName === "r" || el.localName === "fld") {
             const t = first(el, drawingNamespace, "t");
@@ -7923,6 +8124,7 @@ function readFooterPlaceholders(
       ...(boxEmu === undefined ? {} : { boxEmu }),
       ...(text === "" ? {} : { text }),
       ...(hasSlideNumberField ? { hasSlideNumberField: true } : {}),
+      ...(dateTimeFormat === undefined ? {} : { dateTimeFormat }),
     });
   }
   return result;
@@ -7972,7 +8174,7 @@ function readObjects(
         if (
           ph !== undefined &&
           (skipAllPlaceholders ||
-            phType === "dt" ||
+            (phType === "dt" && !isDateTextPlaceholder(nvSpPr, phType)) ||
             phType === "ftr" ||
             phType === "sldNum")
         ) {
@@ -8036,7 +8238,7 @@ function readObjects(
     if (object !== undefined) {
       const link = readObjectLink(
         child as XmlElement,
-        object.id,
+        object,
         part,
         documents,
         relationships,
@@ -8065,7 +8267,7 @@ function readObjects(
 
 function readObjectLink(
   object: XmlElement,
-  objectId: number,
+  fileObject: FileObject,
   part: string,
   documents: Documents,
   relationships: Map<string, Map<string, XmlElement>>,
@@ -8075,7 +8277,7 @@ function readObjectLink(
     object,
     presentationNamespace,
     "cNvPr",
-  ).find((candidate) => integerAttribute(candidate, "id") === objectId);
+  ).find((candidate) => integerAttribute(candidate, "id") === fileObject.id);
   const click =
     nonVisual === undefined
       ? undefined
@@ -8084,6 +8286,13 @@ function readObjectLink(
   const relationshipId =
     click.getAttributeNS(relationshipNamespace, "id") ?? "";
   const action = attribute(click, "action");
+  if (
+    action === "ppaction://media" &&
+    relationshipId === "" &&
+    (fileObject.kind === "video" || fileObject.kind === "audio")
+  ) {
+    return undefined;
+  }
   if (!click.hasAttributeNS(relationshipNamespace, "id")) {
     issue(
       errors,
@@ -8901,6 +9110,149 @@ type SlideAnimationRead = {
   readonly containers: readonly FileAnimationContainer[];
 };
 
+function readMediaStartupGroups(
+  mainSequence: XmlElement,
+  sequenceChildren: XmlElement,
+  mediaTargets: ReadonlySet<number>,
+): ReadonlySet<XmlElement> {
+  const startupGroups = new Set<XmlElement>();
+  if (mediaTargets.size === 0) return startupGroups;
+
+  const sequenceId = attribute(mainSequence, "id");
+  const graphicBehaviors = new Set([
+    "anim",
+    "animClr",
+    "animEffect",
+    "animMotion",
+    "animRot",
+    "animScale",
+    "set",
+  ]);
+  for (const wrapper of elements(
+    sequenceChildren,
+    presentationNamespace,
+    "par",
+  )) {
+    const step = first(wrapper, presentationNamespace, "cTn");
+    if (step === undefined) break;
+    const start = first(step, presentationNamespace, "stCondLst");
+    const conditions =
+      start === undefined ? [] : elements(start, presentationNamespace, "cond");
+    const entry = conditions.find((condition) => {
+      const tn = first(condition, presentationNamespace, "tn");
+      return (
+        attribute(condition, "evt") === "onBegin" &&
+        Number(attribute(condition, "delay")) === 0 &&
+        tn !== undefined &&
+        attribute(tn, "val") === sequenceId
+      );
+    });
+    if (
+      entry === undefined ||
+      conditions.some(
+        (condition) =>
+          condition !== entry &&
+          (attribute(condition, "evt") !== "" ||
+            attribute(condition, "delay") !== "indefinite" ||
+            condition.firstChild !== null),
+      )
+    )
+      break;
+
+    const children = first(step, presentationNamespace, "childTnLst");
+    if (children === undefined) continue;
+    const effects = descendantsByName(
+      children,
+      presentationNamespace,
+      "cTn",
+    ).filter((node) => attribute(node, "presetID") !== "");
+    if (
+      effects.length === 0 ||
+      [...graphicBehaviors].some(
+        (name) =>
+          descendantsByName(children, presentationNamespace, name).length > 0,
+      ) ||
+      descendantsByName(children, presentationNamespace, "cond").some(
+        (condition) =>
+          attribute(condition, "evt") !== "" ||
+          first(condition, presentationNamespace, "tn") !== undefined,
+      )
+    )
+      continue;
+
+    const commands = descendantsByName(children, presentationNamespace, "cmd");
+    if (commands.length !== effects.length) continue;
+    const playTargets = new Set<number>();
+    const stopTargets = new Set<number>();
+    const stopConditions = new Set<XmlElement>();
+    const valid = effects.every((effect) => {
+      if (
+        attribute(effect, "presetClass") !== "mediacall" ||
+        attribute(effect, "nodeType") !== "withEffect"
+      )
+        return false;
+      const effectChildren = first(effect, presentationNamespace, "childTnLst");
+      if (effectChildren === undefined) return false;
+      const [command, ...others] = elements(
+        effectChildren,
+        presentationNamespace,
+        "cmd",
+      );
+      if (
+        command === undefined ||
+        others.length > 0 ||
+        attribute(command, "type") !== "call"
+      )
+        return false;
+      const targets = descendantsByName(
+        command,
+        presentationNamespace,
+        "spTgt",
+      );
+      const target = targets[0];
+      if (targets.length !== 1 || target === undefined) return false;
+      const targetId = Number(attribute(target, "spid"));
+      if (!mediaTargets.has(targetId)) return false;
+      const call = attribute(command, "cmd");
+      if (/^(?:play|playFrom\(0(?:\.0+)?\))$/u.test(call)) {
+        playTargets.add(targetId);
+      } else if (call === "stop" && attribute(effect, "presetID") === "3") {
+        const conditionList = first(effect, presentationNamespace, "stCondLst");
+        if (conditionList === undefined) return false;
+        const [condition, ...more] = elements(
+          conditionList,
+          presentationNamespace,
+          "cond",
+        );
+        if (
+          condition === undefined ||
+          more.length > 0 ||
+          !(Number(attribute(condition, "delay")) > 0) ||
+          condition.firstChild !== null
+        )
+          return false;
+        stopTargets.add(targetId);
+        stopConditions.add(condition);
+      } else {
+        return false;
+      }
+      return true;
+    });
+    if (
+      valid &&
+      [...stopTargets].every((targetId) => playTargets.has(targetId)) &&
+      descendantsByName(children, presentationNamespace, "cond").every(
+        (condition) =>
+          stopConditions.has(condition) ||
+          Number(attribute(condition, "delay")) === 0,
+      )
+    ) {
+      startupGroups.add(wrapper);
+    }
+  }
+  return startupGroups;
+}
+
 function readSlideAnimations(
   slide: XmlElement,
   part: string,
@@ -8981,6 +9333,68 @@ function readSlideAnimations(
     }
   }
 
+  const nativeMediaNodes = ["video", "audio"].flatMap((kind) =>
+    descendantsByName(timing, presentationNamespace, kind),
+  );
+  const mediaTimingTargets = new Set<number>();
+  for (const wrapper of nativeMediaNodes) {
+    const mediaNode = first(wrapper, presentationNamespace, "cMediaNode");
+    const timeNode =
+      mediaNode === undefined
+        ? undefined
+        : first(mediaNode, presentationNamespace, "cTn");
+    const target =
+      mediaNode === undefined
+        ? undefined
+        : descendantsByName(mediaNode, presentationNamespace, "spTgt")[0];
+    const targetId =
+      target === undefined
+        ? undefined
+        : positiveIntegerValue(attribute(target, "spid"));
+    if (
+      timeNode === undefined ||
+      positiveIntegerValue(attribute(timeNode, "id")) === undefined ||
+      targetId === undefined ||
+      findObjectById(objects, targetId)?.kind !== wrapper.localName
+    ) {
+      issue(
+        errors,
+        part,
+        "invalid-media-timing",
+        `Invalid ${wrapper.localName} timing node or target`,
+      );
+    } else {
+      mediaTimingTargets.add(targetId);
+    }
+  }
+
+  const mainSequences = descendantsByName(
+    timing,
+    presentationNamespace,
+    "cTn",
+  ).filter((timeNode) => attribute(timeNode, "nodeType") === "mainSeq");
+  if (mainSequences.length > 1) {
+    issue(
+      errors,
+      part,
+      "duplicate-main-sequence",
+      "Slide timing contains multiple main sequences",
+    );
+  }
+  const mainSequence = mainSequences[0];
+  const sequenceChildren =
+    mainSequence === undefined
+      ? undefined
+      : first(mainSequence, presentationNamespace, "childTnLst");
+  const mediaStartupGroups =
+    mainSequence === undefined || sequenceChildren === undefined
+      ? new Set<XmlElement>()
+      : readMediaStartupGroups(
+          mainSequence,
+          sequenceChildren,
+          mediaTimingTargets,
+        );
+
   const knownObjects = collectObjectIds(objects);
   const timingTreeNodes = new Map<number, TimingTreeNode>();
   const structuralWrappers = (parent: XmlNode): XmlElement[] => {
@@ -8993,7 +9407,8 @@ function readSlideAnimations(
       if (
         child.nodeType === 1 &&
         child.namespaceURI === presentationNamespace &&
-        (child.localName === "par" || child.localName === "seq")
+        (child.localName === "par" || child.localName === "seq") &&
+        !mediaStartupGroups.has(child as XmlElement)
       ) {
         result.push(child as XmlElement);
       }
@@ -9443,16 +9858,18 @@ function readSlideAnimations(
       }
     }
   }
-  const mainSequence = descendantsByName(
-    timing,
-    presentationNamespace,
-    "cTn",
-  ).find((timeNode) => attribute(timeNode, "nodeType") === "mainSeq");
-  const sequenceChildren =
-    mainSequence === undefined
-      ? undefined
-      : first(mainSequence, presentationNamespace, "childTnLst");
   if (sequenceChildren === undefined) {
+    if (
+      nativeMediaNodes.length > 0 &&
+      [...effectTimeIds].every((id) => {
+        const target = effectTargets.get(id);
+        const object =
+          target === undefined ? undefined : findObjectById(objects, target);
+        return object?.kind === "audio" || object?.kind === "video";
+      })
+    ) {
+      return undefined;
+    }
     issue(
       errors,
       part,
@@ -9725,11 +10142,12 @@ function readSlideAnimations(
 
   const result: FileAnimationStep[] = [];
   const parsedEffects: ParsedAnimationRecord[] = [];
-  for (const [stepIndex, stepNode] of elements(
+  const graphicSteps = elements(
     sequenceChildren,
     presentationNamespace,
     "par",
-  ).entries()) {
+  ).filter((wrapper) => !mediaStartupGroups.has(wrapper));
+  for (const [stepIndex, stepNode] of graphicSteps.entries()) {
     const stepTimeNode = first(stepNode, presentationNamespace, "cTn");
     if (stepTimeNode === undefined) {
       issue(errors, part, "invalid-animation-step", "Click step missing cTn");
@@ -10737,7 +11155,7 @@ function readSections(
   return { sections, used: true };
 }
 
-function notesRelationship(
+function relationshipsOfType(
   relationships: Map<string, Map<string, XmlElement>>,
   source: string,
   type: string,
@@ -10755,7 +11173,7 @@ function readNotes(
   theme: ThemeTextReader,
   errors: ValidationIssue[],
 ): FileNotes | undefined {
-  const notesSlides = notesRelationship(
+  const notesSlides = relationshipsOfType(
     relationships,
     slidePath,
     `${relationshipNamespace}/notesSlide`,
@@ -10787,7 +11205,7 @@ function readNotes(
     );
     return undefined;
   }
-  const slideRelations = notesRelationship(
+  const slideRelations = relationshipsOfType(
     relationships,
     notesPath,
     `${relationshipNamespace}/slide`,
@@ -10806,7 +11224,7 @@ function readNotes(
       "Notes slide must reference its owning slide exactly once",
     );
   }
-  const masters = notesRelationship(
+  const masters = relationshipsOfType(
     relationships,
     notesPath,
     `${relationshipNamespace}/notesMaster`,
@@ -10838,7 +11256,7 @@ function readNotes(
     );
     return undefined;
   }
-  const masterThemes = notesRelationship(
+  const masterThemes = relationshipsOfType(
     relationships,
     masterPath,
     `${relationshipNamespace}/theme`,
@@ -10927,6 +11345,256 @@ function readNotes(
   };
 }
 
+const commentPartTypes = {
+  commentAuthors: {
+    root: "cmAuthorLst",
+    contentType:
+      "application/vnd.openxmlformats-officedocument.presentationml.commentAuthors+xml",
+    path: /^ppt\/commentAuthors\.xml$/u,
+  },
+  comments: {
+    root: "cmLst",
+    contentType:
+      "application/vnd.openxmlformats-officedocument.presentationml.comments+xml",
+    path: /^ppt\/comments\/comment\d+\.xml$/u,
+  },
+} as const;
+
+const commentRelationshipKinds = ["commentAuthors", "comments"] as const;
+
+function readCommentPartRoot(
+  documents: Documents,
+  source: string,
+  target: string,
+  kind: (typeof commentRelationshipKinds)[number],
+  errors: ValidationIssue[],
+): XmlElement | undefined {
+  const root = documents.get(target)?.documentElement;
+  if (
+    root?.namespaceURI === presentationNamespace &&
+    root.localName === commentPartTypes[kind].root
+  ) {
+    return root;
+  }
+  issue(
+    errors,
+    source,
+    "invalid-comment-relationship",
+    `The ${kind} relationship must target a Transitional ${commentPartTypes[kind].root} part`,
+  );
+  return undefined;
+}
+
+/** Verifies the relationships that implicitly attach legacy authors and comments to their owners. */
+function readLegacyComments(
+  files: XmlFiles,
+  documents: Documents,
+  relationships: Map<string, Map<string, XmlElement>>,
+  contentTypes: Parameters<typeof contentTypeForPart>[1],
+  errors: ValidationIssue[],
+): ReadonlyMap<string, readonly FileComment[]> {
+  const presentation = "ppt/presentation.xml";
+  const slidePaths = new Set(
+    relationshipsOfType(
+      relationships,
+      presentation,
+      `${relationshipNamespace}/slide`,
+    )
+      .filter((rel) => attribute(rel, "TargetMode") !== "External")
+      .map((rel) =>
+        relationshipTargetPath(presentation, attribute(rel, "Target")),
+      ),
+  );
+  const ownerByTarget = new Map<string, string>();
+  const partsByKind = {
+    commentAuthors: new Map<string, XmlElement>(),
+    comments: new Map<string, XmlElement>(),
+  };
+  for (const source of relationships.keys()) {
+    for (const kind of commentRelationshipKinds) {
+      const relations = relationshipsOfType(
+        relationships,
+        source,
+        `${relationshipNamespace}/${kind}`,
+      );
+      if (relations.length === 0) continue;
+      if (
+        relations.length !== 1 ||
+        (kind === "commentAuthors"
+          ? source !== presentation
+          : !slidePaths.has(source))
+      ) {
+        issue(
+          errors,
+          source,
+          "invalid-comment-relationship",
+          `Expected one ${kind} relationship from its ${kind === "commentAuthors" ? "presentation" : "slide"} owner`,
+        );
+        continue;
+      }
+      const rel = relations[0]!;
+      if (attribute(rel, "TargetMode") === "External") {
+        issue(
+          errors,
+          source,
+          "invalid-comment-relationship",
+          `The ${kind} relationship must be internal`,
+        );
+        continue;
+      }
+      const target = relationshipTargetPath(source, attribute(rel, "Target"));
+      const root = readCommentPartRoot(documents, source, target, kind, errors);
+      if (root === undefined) continue;
+      if (ownerByTarget.has(target)) {
+        issue(
+          errors,
+          target,
+          "invalid-comment-relationship",
+          "The comment part must belong to only one owner",
+        );
+      }
+      ownerByTarget.set(target, source);
+      partsByKind[kind].set(source, root);
+    }
+  }
+  for (const part of Object.keys(files)) {
+    const root = documents.get(part)?.documentElement;
+    const type = contentTypeForPart(part, contentTypes);
+    for (const { root: rootName, contentType, path } of Object.values(
+      commentPartTypes,
+    )) {
+      if (
+        path.test(part) ||
+        type === contentType ||
+        (root?.namespaceURI === presentationNamespace &&
+          root.localName === rootName)
+      ) {
+        if (type !== contentType) {
+          issue(
+            errors,
+            part,
+            "invalid-comment-content-type",
+            `Expected content type ${contentType}`,
+          );
+        }
+        if (!ownerByTarget.has(part)) {
+          issue(
+            errors,
+            part,
+            "orphan-comment-part",
+            "The comment part is missing its owner relationship",
+          );
+        }
+        if (
+          [...(relationships.get(part)?.values() ?? [])].some((rel) =>
+            attribute(rel, "Type").startsWith(`${relationshipNamespace}/`),
+          )
+        ) {
+          issue(
+            errors,
+            part,
+            "invalid-comment-relationship",
+            "A legacy comment part cannot relate to another standard part",
+          );
+        }
+      }
+    }
+  }
+  const authors = new Map<
+    number,
+    {
+      author: string;
+      initials: string;
+      lastIndex: number;
+      indexes: Set<number>;
+    }
+  >();
+  const authorRoot = partsByKind.commentAuthors.get(presentation);
+  if (authorRoot !== undefined) {
+    for (const entry of elements(
+      authorRoot,
+      presentationNamespace,
+      "cmAuthor",
+    )) {
+      const id = integerAttribute(entry, "id");
+      const lastIndex = integerAttribute(entry, "lastIdx");
+      const author = attribute(entry, "name");
+      const initials = entry.getAttribute("initials");
+      if (
+        id === undefined ||
+        id < 0 ||
+        lastIndex === undefined ||
+        lastIndex < 0 ||
+        author.trim() === "" ||
+        initials === null ||
+        authors.has(id)
+      ) {
+        issue(
+          errors,
+          presentation,
+          "invalid-comment-author",
+          "Invalid or duplicate legacy comment author",
+        );
+        continue;
+      }
+      authors.set(id, { author, initials, lastIndex, indexes: new Set() });
+    }
+  } else if (partsByKind.comments.size > 0) {
+    issue(
+      errors,
+      presentation,
+      "missing-comment-authors",
+      "Legacy comments require a presentation-level author table",
+    );
+  }
+
+  const commentsBySlide = new Map<string, readonly FileComment[]>();
+  for (const [slide, root] of partsByKind.comments) {
+    const comments: FileComment[] = [];
+    for (const entry of elements(root, presentationNamespace, "cm")) {
+      const authorId = integerAttribute(entry, "authorId");
+      const author = authorId === undefined ? undefined : authors.get(authorId);
+      const index = integerAttribute(entry, "idx");
+      const pos = first(entry, presentationNamespace, "pos");
+      const x = integerAttribute(pos, "x");
+      const y = integerAttribute(pos, "y");
+      const text = first(entry, presentationNamespace, "text")?.textContent;
+      if (
+        authorId === undefined ||
+        author === undefined ||
+        index === undefined ||
+        index < 1 ||
+        index > author.lastIndex ||
+        author.indexes.has(index) ||
+        x === undefined ||
+        y === undefined ||
+        text == null
+      ) {
+        issue(
+          errors,
+          slide,
+          "invalid-legacy-comment",
+          "Invalid legacy comment or duplicate comment index for its author",
+        );
+        continue;
+      }
+      author.indexes.add(index);
+      const createdAt = entry.getAttribute("dt");
+      comments.push({
+        authorId,
+        index,
+        author: author.author,
+        initials: author.initials,
+        position: { x, y },
+        ...(createdAt === null ? {} : { createdAt }),
+        text,
+      });
+    }
+    commentsBySlide.set(slide, comments);
+  }
+  return commentsBySlide;
+}
+
 function readPresentation(
   files: XmlFiles,
   documents: Documents,
@@ -10947,6 +11615,13 @@ function readPresentation(
   slides: FileSlide[];
   extensions: ValidationExtension[];
 } {
+  const commentsBySlide = readLegacyComments(
+    files,
+    documents,
+    relationships,
+    contentTypes,
+    errors,
+  );
   const firstMaster = mastersRead.masters[0];
   const part = "ppt/presentation.xml";
   const document = documents.get(part);
@@ -11157,6 +11832,7 @@ function readPresentation(
       },
       errors,
     );
+    const comments = commentsBySlide.get(slidePath);
     const notes = readNotes(
       slidePath,
       files,
@@ -11242,6 +11918,7 @@ function readPresentation(
             animationContainers: animationRead.containers,
           }),
       ...(notes === undefined ? {} : { notes }),
+      ...(comments === undefined ? {} : { comments }),
     });
   });
   const pendingExtensions = slides.flatMap((slide) => [...slide.objects]);
@@ -11292,7 +11969,7 @@ function readPresentation(
 
 /**
  * Executes SDK structural validation on the same PPTX bytes and independently reads slide objects, geometry, and native text,
- * without reading build reports. allowedExtensions constrains all transition compatibility branches discovered by the local reader;
+ * without reading build reports. allowedExtensions constrains extension markers discovered by the local reader;
  * SDK MC branch selection and extension coverage are limited; validation results do not represent application evidence.
  */
 export async function validatePptx(
@@ -11324,6 +12001,7 @@ export async function validatePptx(
     };
   }
   const documents = parseXmlFiles(files, errors);
+  validateNativeTextFields(documents, errors);
   for (const requiredPart of [
     "[Content_Types].xml",
     "_rels/.rels",
@@ -11357,6 +12035,18 @@ export async function validatePptx(
     mastersRead,
     errors,
   );
+  if (!extensions.includes("p14")) {
+    for (const document of documents.values()) {
+      const root = document.documentElement;
+      if (
+        root !== null &&
+        descendantsByName(root, p14Namespace, "media").length > 0
+      ) {
+        extensions.push("p14");
+        break;
+      }
+    }
+  }
   for (const extension of extensions) {
     if (
       options.allowedExtensions !== undefined &&

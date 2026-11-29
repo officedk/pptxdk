@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 
 import { documentCapabilities } from "@pptxdk/core";
-import { deck, image, slide, text } from "@pptxdk/core/document";
+import { imageCapability } from "@pptxdk/core/capabilities/image";
+import { fade } from "@pptxdk/core/capabilities/motion";
+import { deck, image, shape, slide, text } from "@pptxdk/core/document";
 import { CommonNode } from "@pptxdk/core/kernel";
 import { createResolver } from "@pptxdk/core/stages";
 import { emit } from "@pptxdk/core/stages";
@@ -123,6 +125,171 @@ describe("Image roundtrip, external links, and partial loss recovery", () => {
     assert.equal(reHero?.boxEmu.x, 80 * 9525);
     assert.deepEqual(reHero?.crop, { right: 50000 });
     assert.deepEqual(reHero?.link, { slideId: "page-2" });
+  });
+
+  it("reports native media pictures without a media capability as unsupported", async () => {
+    const original = await emit(
+      await resolveDocument(
+        deck({ width: 640, height: 360 }).append(
+          slide({ id: "page-1" }).append(
+            image({ src: samplePng, name: "Video poster" }),
+          ),
+        ),
+      ),
+    );
+    const files = unzipSync(original.pptx);
+    const slidePart = "ppt/slides/slide1.xml";
+    files[slidePart] = strToU8(
+      strFromU8(files[slidePart]!).replace(
+        "<p:nvPr/></p:nvPicPr>",
+        '<p:nvPr><a:videoFile r:link="rId99"/></p:nvPr></p:nvPicPr>',
+      ),
+    );
+    const importWithoutMedia = createImporter([imageCapability]);
+    const imported = await importWithoutMedia(zipSync(files));
+    assert.equal(firstSlideNode(imported.document).children.length, 0);
+    assert.ok(
+      imported.report.diagnostics.some(
+        (diagnostic) =>
+          diagnostic.code === "unsupported-mechanism" &&
+          diagnostic.location.objectName === "Video poster",
+      ),
+    );
+  });
+
+  it("recognizes slide-entry media playback while isolating media placed in a click step", async () => {
+    const emitted = await emit(
+      await resolveDocument(
+        deck({ width: 640, height: 360 }).append(
+          slide({ id: "media" }).append(
+            image({ src: samplePng, name: "Video poster" }),
+          ),
+        ),
+      ),
+    );
+    const files = unzipSync(emitted.pptx);
+    const slidePart = "ppt/slides/slide1.xml";
+    const relsPart = "ppt/slides/_rels/slide1.xml.rels";
+    files[slidePart] = strToU8(
+      strFromU8(files[slidePart]!)
+        .replace(
+          "<p:nvPr/></p:nvPicPr>",
+          '<p:nvPr><a:videoFile r:link="rId98"/><p:extLst><p:ext uri="{DAA4B4D4-6D71-4841-9C94-3DE7FCFB9230}"><p14:media xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main" r:embed="rId99"/></p:ext></p:extLst></p:nvPr></p:nvPicPr>',
+        )
+        .replace(
+          "</p:sld>",
+          '<p:timing><p:tnLst><p:par><p:cTn id="1" dur="indefinite" restart="never" nodeType="tmRoot"><p:childTnLst><p:seq concurrent="1" nextAc="seek"><p:cTn id="3" dur="indefinite" nodeType="mainSeq"><p:childTnLst><p:par><p:cTn id="4" fill="hold"><p:stCondLst><p:cond delay="indefinite"/><p:cond evt="onBegin" delay="0"><p:tn val="3"/></p:cond></p:stCondLst><p:childTnLst><p:par><p:cTn id="5" fill="hold"><p:stCondLst><p:cond delay="0"/></p:stCondLst><p:childTnLst><p:par><p:cTn id="6" presetID="1" presetClass="mediacall" nodeType="withEffect"><p:stCondLst><p:cond delay="0"/></p:stCondLst><p:childTnLst><p:cmd type="call" cmd="playFrom(0.0)"><p:cBhvr><p:cTn id="7" dur="1"/><p:tgtEl><p:spTgt spid="2"/></p:tgtEl></p:cBhvr></p:cmd></p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:seq><p:video><p:cMediaNode><p:cTn id="2"><p:stCondLst><p:cond delay="indefinite"/></p:stCondLst></p:cTn><p:tgtEl><p:spTgt spid="2"/></p:tgtEl></p:cMediaNode></p:video></p:childTnLst></p:cTn></p:par></p:tnLst></p:timing></p:sld>',
+        ),
+    );
+    files[relsPart] = strToU8(
+      strFromU8(files[relsPart]!).replace(
+        "</Relationships>",
+        '<Relationship Id="rId98" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/video" Target="../media/control.mp4"/><Relationship Id="rId99" Type="http://schemas.microsoft.com/office/2007/relationships/media" Target="../media/control.mp4"/></Relationships>',
+      ),
+    );
+    files["[Content_Types].xml"] = strToU8(
+      strFromU8(files["[Content_Types].xml"]!).replace(
+        "</Types>",
+        '<Default Extension="mp4" ContentType="video/mp4"/></Types>',
+      ),
+    );
+    files["ppt/media/control.mp4"] = Uint8Array.of(
+      0,
+      0,
+      0,
+      16,
+      102,
+      116,
+      121,
+      112,
+      105,
+      115,
+      111,
+      109,
+      0,
+      0,
+      0,
+      0,
+    );
+    const bytes = zipSync(files);
+
+    const result = await validatePptx(bytes, { allowedExtensions: ["p14"] });
+    assert.deepEqual(result.errors, []);
+    assert.equal(result.slides[0]?.objects[0]?.kind, "video");
+    assert.equal(result.slides[0]?.animations?.length ?? 0, 0);
+    const imported = await importDocument(bytes);
+    assert.ok(
+      !imported.report.diagnostics.some(
+        (entry) =>
+          entry.code === "unsupported-mechanism" &&
+          entry.mechanismHint === "media-in-main-sequence",
+      ),
+    );
+    const clickTiming = strFromU8(files[slidePart]!).replace(
+      '<p:cond evt="onBegin" delay="0"><p:tn val="3"/></p:cond>',
+      "",
+    );
+    const clickBytes = zipSync({ ...files, [slidePart]: strToU8(clickTiming) });
+    const clicked = await importDocument(clickBytes);
+    assert.ok(
+      clicked.report.diagnostics.some(
+        (entry) =>
+          entry.code === "unsupported-mechanism" &&
+          entry.mechanismHint === "media-in-main-sequence",
+      ),
+    );
+    assert.ok(
+      (await validatePptx(clickBytes)).errors.some(
+        (entry) => entry.code === "unsupported-animation",
+      ),
+    );
+    const disallowed = await validatePptx(bytes, { allowedExtensions: [] });
+    assert.ok(
+      disallowed.errors.some((issue) => issue.code === "forbidden-extension"),
+    );
+  });
+
+  it("isolates graphic motion on a media picture and preserves the adjacent shape effect", async () => {
+    const initial = await emit(
+      await resolveDocument(
+        deck({ width: 640, height: 360 }).append(
+          slide({ id: "mixed-motion" }).append(
+            image({ src: samplePng, name: "Media poster", enter: fade() }),
+            shape({
+              name: "Shape",
+              enter: fade(),
+              style: { width: 30, height: 30 },
+            }),
+          ),
+        ),
+      ),
+    );
+    const files = unzipSync(initial.pptx);
+    const slidePart = "ppt/slides/slide1.xml";
+    files[slidePart] = strToU8(
+      strFromU8(files[slidePart]!).replace(
+        "<p:nvPr/></p:nvPicPr>",
+        '<p:nvPr><a:audioFile r:link="rId99"/></p:nvPr></p:nvPicPr>',
+      ),
+    );
+    const imported = await importDocument(zipSync(files));
+    assert.ok(
+      imported.report.diagnostics.some(
+        (diagnostic) =>
+          diagnostic.code === "unsupported-mechanism" &&
+          diagnostic.mechanismHint === "graphic-motion-on-media" &&
+          diagnostic.location.objectId === 2,
+      ),
+    );
+    const rebuilt = await emit(await resolveDocument(imported.document));
+    const validated = await validatePptx(rebuilt.pptx);
+    assert.deepEqual(validated.errors, []);
+    const recovered = validated.slides[0]!;
+    const effects = recovered.animations?.flatMap((step) => step.effects);
+    assert.deepEqual(
+      effects?.map((effect) => effect.targetId),
+      [recovered.objects.find((object) => object.name === "Shape")?.id],
+    );
   });
 
   it("preserves external linked images (r:link) and external web links with zero network access during import and re-emit", async () => {

@@ -914,6 +914,32 @@ export const bcp47LangSchema = z
     }
   }, "Text language must be a valid BCP 47 language tag");
 
+/** A solid or gradient fill applied to the glyphs of a text run. */
+export type TextFillValue = ColorValue | LinearGradient | RadialGradient;
+
+const textFillSchema = z
+  .union([
+    rawColorValueSchema,
+    rawLinearGradientSchema,
+    rawRadialGradientSchema,
+  ])
+  .refine(
+    (value) =>
+      !isTextGradient(value) ||
+      (value.stops.length >= 2 &&
+        value.stops.every(({ position }) => position >= 0 && position <= 1)),
+    "Text gradients require at least two stops with positions between 0 and 1",
+  );
+
+export function isTextGradient(
+  value: unknown,
+): value is LinearGradient | RadialGradient {
+  return (
+    record(value) &&
+    (value["type"] === "linear-gradient" || value["type"] === "radial-gradient")
+  );
+}
+
 /** Inheritable text style fields shared across text objects and containers. */
 export type TextStyle = {
   readonly fontFamily?: FontReference | undefined;
@@ -921,7 +947,7 @@ export type TextStyle = {
   readonly fontSize?: FontSize | undefined;
   readonly fontWeight?: "normal" | "bold" | number | undefined;
   readonly fontStyle?: FontFaceStyle | undefined;
-  readonly color?: ColorValue | undefined;
+  readonly color?: TextFillValue | undefined;
   readonly lineHeight?: LineHeight | undefined;
   readonly verticalAlign?: "top" | "middle" | "bottom" | undefined;
   /** Paragraph alignment when not explicitly overridden. */
@@ -932,6 +958,8 @@ export type TextStyle = {
   readonly letterSpacing?: number | undefined;
   readonly textTransform?: "none" | "uppercase" | undefined;
   readonly textDecoration?: "none" | "underline" | "line-through" | undefined;
+  /** Glyph outline. Use "none" or a zero width to clear an inherited outline. */
+  readonly textStroke?: BorderValue | undefined;
   readonly textShadow?: Shadow | "none" | undefined;
   /** Whether the text box wraps normally or keeps each line on a single line. */
   readonly textWrap?: "normal" | "nowrap" | undefined;
@@ -945,7 +973,7 @@ const textStyleObjectSchema = z.strictObject({
   fontSize: validatedFontSizeSchema.optional(),
   fontWeight: fontWeightSchema.optional(),
   fontStyle: rawFontFaceStyleSchema.optional(),
-  color: rawColorValueSchema.optional(),
+  color: textFillSchema.optional(),
   lineHeight: validatedLineHeightSchema.optional(),
   verticalAlign: z.enum(["top", "middle", "bottom"]).optional(),
   /** Paragraph alignment when not explicitly overridden. */
@@ -971,6 +999,14 @@ const textStyleObjectSchema = z.strictObject({
     .optional(),
   textTransform: z.enum(["none", "uppercase"]).optional(),
   textDecoration: z.enum(["none", "underline", "line-through"]).optional(),
+  textStroke: rawBorderValueSchema
+    .refine((value) => {
+      if (value === "none" || value.width === undefined || value.width === 0)
+        return true;
+      const emu = Math.round(value.width * 9525);
+      return emu >= 1 && emu <= 20_116_800;
+    }, "textStroke width is outside the DrawingML line width range")
+    .optional(),
   textShadow: z.union([rawShadowSchema, z.literal("none")]).optional(),
   /** Whether the text box wraps normally or keeps each line on a single line. */
   textWrap: z.enum(["normal", "nowrap"]).optional(),
@@ -1637,7 +1673,15 @@ export function validateTextStyle(
       theme.resolveEastAsianFont(validated.eastAsianFontFamily);
     }
     if (validated.color !== undefined) {
-      theme.resolveColor(validated.color);
+      if (isTextGradient(validated.color)) {
+        for (const stop of validated.color.stops)
+          theme.resolveColor(stop.color);
+      } else {
+        theme.resolveColor(validated.color);
+      }
+    }
+    if (validated.textStroke !== undefined && validated.textStroke !== "none") {
+      theme.resolveColor(validated.textStroke.color);
     }
     if (
       validated.textShadow !== undefined &&

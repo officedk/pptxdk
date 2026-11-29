@@ -101,6 +101,10 @@ export type CapabilityScenario = {
   document(): CommonNode;
   assert(context: ScenarioAssertContext): void | Promise<void>;
   assertNative?(context: NativeRoundtripAssertContext): void | Promise<void>;
+  readonly assertRelocatedRebuild?: (
+    validation: ValidationResult,
+    pptx: Uint8Array,
+  ) => void;
 };
 
 export type CollectedScenarioArtifact = {
@@ -291,6 +295,7 @@ function assertNativeRoundtripEquivalence(
       is.notes?.text.text,
       `${label} slide[${s}] notes`,
     );
+    assert.deepEqual(rs.comments, is.comments, `${label} slide[${s}] comments`);
     assert.equal(
       rs.background?.type,
       is.background?.type,

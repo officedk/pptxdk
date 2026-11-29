@@ -221,6 +221,7 @@ process.stdout.write("ok");
       box: true,
       cell: true,
       chart: true,
+      comment: true,
       group: true,
       image: true,
       line: true,
@@ -232,11 +233,14 @@ process.stdout.write("ok");
       row: true,
       shape: true,
       "slide-number": true,
+      "date-time": true,
       span: true,
       sub: true,
       sup: true,
       table: true,
       text: true,
+      video: true,
+      audio: true,
     } satisfies Readonly<Record<ProductionDeclarationKind, boolean>>;
     type ScopeSlots<
       S extends ContainerScope,
@@ -246,7 +250,7 @@ process.stdout.write("ok");
         ? K
         : never;
     const expectedContainerSlots = {
-      deck: {},
+      deck: { notesHeaderFooter: true, handoutHeaderFooter: true },
       master: {
         advanceAfter: true,
         background: true,

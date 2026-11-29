@@ -40,6 +40,7 @@ export {
   type MotionScopeProps,
   type StepProps,
 } from "@pptxdk/react";
+export { Comment, type CommentProps } from "@pptxdk/react";
 export { Notes, type NotesProps } from "@pptxdk/react";
 export { Placeholder, type PlaceholderProps } from "@pptxdk/react";
 export { Shape, type ShapeProps } from "@pptxdk/react";
@@ -53,12 +54,14 @@ export {
 } from "@pptxdk/react";
 export {
   P,
+  DateTime,
   SlideNumber,
   Span,
   Sub,
   Sup,
   Text,
   type ParagraphProps,
+  type DateTimeProps,
   type SlideNumberProps,
   type SpanProps,
   type SubProps,
@@ -112,6 +115,7 @@ export type {
   FontSize,
   FontStyleDescriptor,
   FontUsage,
+  DateTimeFooterPlaceholderSpec,
   FooterPlaceholderSpec,
   FooterPlaceholders,
   FormatScheme,
@@ -140,6 +144,7 @@ export type {
   PlaceholderStyle,
   RadialGradient,
   Rect,
+  ResolvedComment,
   ResolvedFooter,
   ResolvedFooterSlot,
   ResolvedLayout,
@@ -157,6 +162,7 @@ export type {
   ScreenPoint,
   Shadow,
   SlideBackground,
+  SlideDateTimeValue,
   SlideFooterValue,
   SlideLayoutType,
   SlideLocator,
@@ -352,6 +358,7 @@ export type {
   TextAlignment,
   TextList,
   TextStyle,
+  TextFillValue,
   Transition,
   TransitionDirection,
   TransitionDuration,
@@ -363,3 +370,12 @@ export type { JsxPlaceholders, TypedElement } from "@pptxdk/react";
 export type { SlideLayoutDefinition } from "@pptxdk/core/document";
 
 export { isSlideLayoutDefinition } from "@pptxdk/core/document";
+
+export { Video, type VideoProps } from "@pptxdk/react";
+export { Audio, type AudioProps } from "@pptxdk/react";
+
+export type { DateTimeFormat } from "@pptxdk/core/document";
+export type {
+  PrintDateTimeValue,
+  PrintHeaderFooter,
+} from "@pptxdk/core/document";

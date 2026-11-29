@@ -1,4 +1,14 @@
 import {
+  hiddenPrintHeaderFooter,
+  notesMasterRelationshipType,
+  notesSlideContentType,
+  notesSlidePathTemplate,
+  notesSlideRelationshipType,
+  notesSlideXml,
+  registerPrintMaster,
+  slideRelationshipType,
+} from "#/capabilities/shared/print-xml.ts";
+import {
   emitTextBody,
   parseTextContent,
   resolveTextBody,
@@ -19,11 +29,7 @@ import {
   type ThemeContext,
 } from "#/kernel/capability.ts";
 import { defineShowMechanism } from "#/kernel/pptx-read/index.ts";
-import {
-  sectionListXml,
-  themeXml,
-  xmlEscape,
-} from "#/kernel/pptx-write/xml.ts";
+import { sectionListXml } from "#/kernel/pptx-write/xml.ts";
 
 import { notesCodegen } from "./notes-codegen.ts";
 import {
@@ -31,20 +37,6 @@ import {
   speakerNotesImportHandler,
 } from "./notes-import.ts";
 import { notesDeclarationPropsSchema } from "./notes-schemas.ts";
-import {
-  notesMasterContentType,
-  notesMasterPathTemplate,
-  notesMasterRelationshipType,
-  notesMasterXml,
-  notesSlideContentType,
-  notesSlidePathTemplate,
-  notesSlideRelationshipType,
-  notesSlideXml,
-  slideRelationshipType,
-  themeContentType,
-  themePathTemplate,
-  themeRelationshipType,
-} from "./notes-xml.ts";
 
 export {
   notesDeclarationPropsSchema,
@@ -87,6 +79,7 @@ function parseNotes(
   input: CapabilityInput,
   pageTheme: ThemeContext,
   slideNumber: number,
+  referenceDate: Date | string | undefined,
 ): BoundNotesEntry {
   const parsedProps = notesDeclarationPropsSchema.safeParse(input.props);
   if (!parsedProps.success) {
@@ -106,7 +99,7 @@ function parseNotes(
     input.children,
     input.props["style"],
     theme,
-    { slideNumber },
+    { slideNumber, referenceDate },
     "Notes.style",
   );
   return { ...parsed, theme };
@@ -126,36 +119,14 @@ function emitSpeakerNotes(
     createFieldId: emitContext.createTextFieldId,
     ...(embedFonts === undefined ? {} : { embedFonts }),
   });
-  // The notes master needs its own theme part: PowerPoint rejects a notes master that
-  // shares the slide master's theme. Register the theme first so the notes master
-  // relationship can resolve to this distinct OPC part, then serialize the same author
-  // theme values into it.
-  emitContext.registerSharedPart("notes-theme", {
-    part: {
-      pathTemplate: themePathTemplate,
-      contentType: themeContentType,
-    },
-    content: () => themeXml(emitContext.theme.theme),
-  });
-  emitContext.registerSharedPart("notes-master", {
-    part: {
-      pathTemplate: notesMasterPathTemplate,
-      contentType: notesMasterContentType,
-    },
-    presentationRelationshipType: notesMasterRelationshipType,
-    relationships: [
-      {
-        relationshipType: themeRelationshipType,
-        target: { kind: "part", key: "notes-theme" },
-      },
-    ],
-    presentationElement: {
-      position: "before-slides",
-      content: (relationshipId) =>
-        `<p:notesMasterIdLst><p:notesMasterId r:id="${xmlEscape(relationshipId)}"/></p:notesMasterIdLst>`,
-    },
-    content: () => notesMasterXml(),
-  });
+  const master = registerPrintMaster(
+    emitContext,
+    emitContext.theme.theme,
+    "notes",
+    hiddenPrintHeaderFooter,
+    "",
+  );
+  const corners = master.renderSlideFragment?.(emitContext) ?? "";
   emitContext.registerPackagePart({
     part: {
       pathTemplate: notesSlidePathTemplate,
@@ -172,7 +143,7 @@ function emitSpeakerNotes(
         target: { kind: "part", key: "notes-master" },
       },
     ],
-    content: () => notesSlideXml(body.xml),
+    content: () => notesSlideXml(body.xml, corners),
   });
   return {
     xml: "",
@@ -261,7 +232,12 @@ export const notesCapability: SlideCapabilityModule<
             "Notes declaration requires slide theme and number context",
           );
         }
-        const entry = parseNotes(input, context.theme, context.slideNumber);
+        const entry = parseNotes(
+          input,
+          context.theme,
+          context.slideNumber,
+          context.options?.referenceDate,
+        );
         const token = Object.freeze({});
         boundNotesEntries.set(token, entry);
         return [{ capability: "notes", value: token }];

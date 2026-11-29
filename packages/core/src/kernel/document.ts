@@ -9,6 +9,7 @@ export {
   sectionPropsSchema,
   slideBackgroundSchema,
   slideCorePropsSchema,
+  slideDateTimeValueSchema,
   slideFooterValueSchema,
   slideNumberValueSchema,
   slideStyleSchema,
@@ -20,6 +21,7 @@ export type {
   PlaceholderSize,
   SectionProps,
   SlideBackground,
+  SlideDateTimeValue,
   SlideFooterValue,
   SlideNumberValue,
   SlideCoreProps,
@@ -27,6 +29,7 @@ export type {
 } from "#/kernel/author-schemas.ts";
 import type { SlideCoreStyle, SlideStyle } from "#/kernel/author-schemas.ts";
 export {
+  dateTimeFooterPlaceholderSpecSchema,
   footerPlaceholderSpecSchema,
   footerPlaceholdersSchema,
   headerFooterSchema,
@@ -163,7 +166,7 @@ export class CommonNode<
 > implements DeclarationNode {
   readonly type: string;
   readonly kind: Kind;
-  /** Page-affiliated declarations are reached below hidden canvas parents by the formal build. */
+  /** Page-affiliated declarations must be direct children of a slide. */
   readonly pageAffiliated: boolean;
   #props: Readonly<Record<string, unknown>>;
   #children: DeclarationChild[] = [];

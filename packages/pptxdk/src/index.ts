@@ -134,6 +134,7 @@ export {
   borderValueSchema,
   boxShadowValueSchema,
   externalResourceSourceSchema,
+  dateTimeFooterPlaceholderSpecSchema,
   footerPlaceholderSpecSchema,
   footerPlaceholdersSchema,
   headerFooterSchema,
@@ -191,6 +192,7 @@ export {
   schemeColorSlots,
   sectionPropsSchema,
   slideBackgroundSchema,
+  slideDateTimeValueSchema,
   slideFooterValueSchema,
   slideNumberValueSchema,
   SlideContainer,
@@ -257,6 +259,7 @@ export type {
   FontStyleDescriptor,
   FontUsage,
   FontEmbeddingMode,
+  DateTimeFooterPlaceholderSpec,
   FooterPlaceholderSpec,
   FooterPlaceholders,
   FormatScheme,
@@ -298,9 +301,12 @@ export type {
   Resolution,
   ResolutionDimensionsSummary,
   ResolutionReport,
+  ResolvedComment,
   ResolvedFooter,
   ResolvedFooterSlot,
   ResolvedImage,
+  ResolvedVideo,
+  ResolvedAudio,
   ResolvedLayout,
   ResolvedMaster,
   ResolvedObject,
@@ -320,6 +326,7 @@ export type {
   SectionProps,
   Shadow,
   SlideBackground,
+  SlideDateTimeValue,
   SlideFooterValue,
   SlideNumberValue,
   SlideLayoutType,
@@ -503,6 +510,8 @@ export type {
   SpinOptions,
   SteppedEffect,
 } from "@pptxdk/core/capabilities/motion";
+export { commentCapability } from "@pptxdk/core/capabilities/comment";
+export type { CommentAuthorProps } from "@pptxdk/core/document";
 export { notesCapability } from "@pptxdk/core/capabilities/notes";
 export type { NotesDeclarationProps } from "@pptxdk/core/document";
 export {
@@ -544,6 +553,7 @@ export type {
   TextAlignment,
   TextList,
   TextStyle,
+  TextFillValue,
 } from "@pptxdk/core/capabilities/text";
 export {
   transitionCapability,
@@ -561,3 +571,21 @@ export type {
 } from "@pptxdk/core/capabilities/transition";
 
 export { isSlideLayoutDefinition } from "@pptxdk/core/document";
+
+export {
+  videoCapability,
+  type VideoSource,
+  type MediaPlaybackProps,
+  type MediaTrim,
+} from "@pptxdk/core/capabilities/video";
+
+export {
+  audioCapability,
+  type AudioSource,
+} from "@pptxdk/core/capabilities/audio";
+
+export type { DateTimeFormat } from "@pptxdk/core/document";
+export type {
+  PrintDateTimeValue,
+  PrintHeaderFooter,
+} from "@pptxdk/core/document";

@@ -187,6 +187,7 @@ export type ParsedChart = {
   readonly title?: ChartTitle;
   readonly displayBlanksAs?: ChartDisplayBlanksAs;
   readonly legend?: ChartProps["legend"];
+  readonly legendStyle?: ChartProps["legendStyle"];
   readonly plotArea?: ChartProps["plotArea"];
   readonly style?: TextStyle & LayoutStyle;
   readonly contract: CapabilityLayoutContract;

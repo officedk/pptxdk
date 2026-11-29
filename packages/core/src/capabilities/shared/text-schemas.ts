@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import type { DateTimeFormat } from "#/capabilities/shared/date-time.ts";
 import {
   motionPropsShape,
   type MotionProps,
@@ -84,6 +85,7 @@ export type RunTextStyle = Pick<
   | "textTransform"
   | "textDecoration"
   | "textShadow"
+  | "textStroke"
   | "lang"
 > & {
   /** Non-zero baseline offset percentage (e.g. `"30%"` for superscript, `"-25%"` for subscript). */
@@ -101,6 +103,7 @@ const runStyleObjectSchema = z.strictObject({
   textTransform: textStyleShape.textTransform,
   textDecoration: textStyleShape.textDecoration,
   textShadow: textStyleShape.textShadow,
+  textStroke: textStyleShape.textStroke,
   lang: textStyleShape.lang,
   baselineShift: baselineShiftSchema.optional(),
 });
@@ -307,6 +310,12 @@ export const spanAuthorPropsSchema: z.ZodType<SpanDeclarationProps> =
       ? SpanDeclarationProps
       : never
   >;
+
+export type DateTimeDeclarationProps = Readonly<{
+  id?: string | undefined;
+  format?: DateTimeFormat | undefined;
+  style?: SpanDeclarationProps["style"];
+}>;
 
 export type SlideNumberDeclarationProps = SpanDeclarationProps;
 export const slideNumberAuthorPropsKeys = spanAuthorPropsKeys;

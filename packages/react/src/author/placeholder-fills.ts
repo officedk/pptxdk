@@ -1,7 +1,9 @@
 import type {
   ChartNode,
+  DateTimeNode,
   ContentPlaceholderRole,
   ImageNode,
+  VideoNode,
   ParagraphNode,
   PlaceholderFillKindForRole,
   PlaceholderMap,
@@ -25,12 +27,14 @@ export type JsxTextPlaceholderValue =
   | TypedElement<"sup">
   | TypedElement<"sub">
   | TypedElement<"slide-number">
+  | TypedElement<"date-time">
   | TextNode
   | ParagraphNode
   | SpanNode
   | SupNode
   | SubNode
   | SlideNumberNode
+  | DateTimeNode
   | readonly (
       | string
       | UnbrandedElement
@@ -39,11 +43,13 @@ export type JsxTextPlaceholderValue =
       | TypedElement<"sup">
       | TypedElement<"sub">
       | TypedElement<"slide-number">
+      | TypedElement<"date-time">
       | ParagraphNode
       | SpanNode
       | SupNode
       | SubNode
       | SlideNumberNode
+      | DateTimeNode
     )[];
 
 type JsxPlaceholderFillByKind = {
@@ -55,6 +61,7 @@ type JsxPlaceholderFillByKind = {
     | TypedElement<"text">
     | SlideNumberNode
     | TextNode;
+  readonly video: UnbrandedElement | TypedElement<"video"> | VideoNode;
   readonly image: UnbrandedElement | TypedElement<"image"> | ImageNode;
   readonly table: UnbrandedElement | TypedElement<"table"> | TableNode;
   readonly chart: UnbrandedElement | TypedElement<"chart"> | ChartNode;

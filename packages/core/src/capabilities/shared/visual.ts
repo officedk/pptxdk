@@ -565,14 +565,23 @@ function isFiniteSingleZeroBox(box: ShapeBox): boolean {
 export function gradientDefSvg(
   id: string,
   gradient: ResolvedGradientSpec,
+  screenBox?: ShapeBox,
 ): string {
   const stops = gradientStopsSvg(gradient.stops);
   switch (gradient.kind) {
     case "linear-gradient": {
-      const angle = Number.isFinite(gradient.angle) ? gradient.angle : 0;
+      const angle = Number.isFinite(gradient.angle) ? gradient.angle % 360 : 0;
       const rad = (angle * Math.PI) / 180;
       const dx = Math.sin(rad);
       const dy = -Math.cos(rad);
+      if (screenBox !== undefined) {
+        const cx = screenBox.x + screenBox.width / 2;
+        const cy = screenBox.y + screenBox.height / 2;
+        const span =
+          (Math.abs(dx) * screenBox.width + Math.abs(dy) * screenBox.height) /
+          2;
+        return `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="${roundSvgNumber(cx - dx * span)}" y1="${roundSvgNumber(cy - dy * span)}" x2="${roundSvgNumber(cx + dx * span)}" y2="${roundSvgNumber(cy + dy * span)}">${stops}</linearGradient>`;
+      }
       const halfSpan = (Math.abs(dx) + Math.abs(dy)) / 2;
       const x1Val = 0.5 - dx * halfSpan;
       const y1Val = 0.5 - dy * halfSpan;
@@ -591,6 +600,10 @@ export function gradientDefSvg(
       return `<linearGradient id="${id}" gradientUnits="objectBoundingBox" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}">${stops}</linearGradient>`;
     }
     case "radial-gradient":
+      if (screenBox !== undefined) {
+        const transform = `translate(${roundSvgNumber(screenBox.x)} ${roundSvgNumber(screenBox.y)}) scale(${roundSvgNumber(screenBox.width)} ${roundSvgNumber(screenBox.height)})`;
+        return `<radialGradient id="${id}" gradientUnits="userSpaceOnUse" gradientTransform="${transform}" cx="0.5" cy="0.5" r="0.707107">${stops}</radialGradient>`;
+      }
       return `<radialGradient id="${id}" gradientUnits="objectBoundingBox" cx="0.5" cy="0.5" r="0.707107">${stops}</radialGradient>`;
     default: {
       const exhaustive: never = gradient;
@@ -831,6 +844,19 @@ export function resolveLineStroke(
     opacity,
     lineStrokeValueSchema,
     "stroke",
+  );
+}
+
+export function resolveTextStroke(
+  theme: ThemeContext,
+  value: unknown,
+): ResolvedBorder | undefined {
+  return resolveStrokeValue(
+    theme,
+    value,
+    undefined,
+    borderValueSchema,
+    "textStroke",
   );
 }
 
@@ -1428,7 +1454,7 @@ function shortenOpenSubpath(
   return next;
 }
 
-function borderAttributes(border: ResolvedBorder | undefined): string {
+export function borderAttributes(border: ResolvedBorder | undefined): string {
   if (border === undefined) {
     return 'stroke="none" stroke-width="0"';
   }

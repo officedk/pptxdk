@@ -17,12 +17,15 @@ import {
   type StageCounters,
 } from "./acceptance-runner.ts";
 import type { PreviewResult } from "./adapters.ts";
+import { audioMechanismVerifications } from "./capabilities/audio/test/mechanisms.ts";
 import { chartMechanismVerifications } from "./capabilities/chart/test/mechanisms.ts";
+import { commentMechanismVerifications } from "./capabilities/comment/test/mechanisms.tsx";
 import { groupMechanismVerifications } from "./capabilities/group/test/mechanisms.ts";
 import { imageMechanismVerifications } from "./capabilities/image/test/mechanisms.ts";
 import { lineMechanismVerifications } from "./capabilities/line/test/mechanisms.ts";
 import { footerPlaceholderMechanismVerifications } from "./capabilities/masters/test/footer-mechanisms.ts";
 import { masterOwnershipVerifications } from "./capabilities/masters/test/master-layout-mechanisms.ts";
+import { printHeaderFooterMechanismVerifications } from "./capabilities/masters/test/print-footer-mechanism.ts";
 import { masterSharedCanvasMechanismVerifications } from "./capabilities/masters/test/shared-canvas-mechanisms.ts";
 import { themeMechanismVerifications } from "./capabilities/masters/test/theme-mechanisms.ts";
 import { motionMechanismVerifications } from "./capabilities/motion/test/mechanisms.ts";
@@ -33,6 +36,7 @@ import { slideBackgroundMechanismVerifications } from "./capabilities/slide-back
 import { tableMechanismVerifications } from "./capabilities/table/test/mechanisms.ts";
 import { textMechanismVerifications } from "./capabilities/text/test/mechanisms.ts";
 import { transitionMechanismVerifications } from "./capabilities/transition/test/mechanisms.ts";
+import { videoMechanismVerifications } from "./capabilities/video/test/mechanisms.ts";
 import {
   verifyBatchGeneratedSourcesAndRelocatedRebuilds,
   type BatchCodegenCase,
@@ -82,6 +86,8 @@ export const productionMechanismVerifications: ExhaustiveMechanismVerificationMa
     ...groupMechanismVerifications,
     ...textMechanismVerifications,
     ...imageMechanismVerifications,
+    ...videoMechanismVerifications,
+    ...audioMechanismVerifications,
     ...lineMechanismVerifications,
     ...tableMechanismVerifications,
     ...chartMechanismVerifications,
@@ -89,9 +95,11 @@ export const productionMechanismVerifications: ExhaustiveMechanismVerificationMa
     ...themeMechanismVerifications,
     ...masterSharedCanvasMechanismVerifications,
     ...footerPlaceholderMechanismVerifications,
+    ...printHeaderFooterMechanismVerifications,
     ...slideBackgroundMechanismVerifications,
     ...placeholderMechanismVerifications,
     ...notesMechanismVerifications,
+    ...commentMechanismVerifications,
     ...transitionMechanismVerifications,
     ...motionMechanismVerifications,
   };
@@ -186,6 +194,7 @@ const vanillaCalleeByKind: Readonly<Record<string, RegExp>> = {
   box: /\bbox\(/gu,
   cell: /\bcell\(/gu,
   chart: /\bchart\(/gu,
+  comment: /\bcomment\(/gu,
   group: /\bgroup\(/gu,
   image: /\bimage\(/gu,
   line: /\bline\(/gu,
@@ -197,17 +206,21 @@ const vanillaCalleeByKind: Readonly<Record<string, RegExp>> = {
   row: /\brow\(/gu,
   shape: /\bshape\(/gu,
   "slide-number": /\bslideNumber\(/gu,
+  "date-time": /\bdateTime\(/gu,
   span: /\bspan\(/gu,
   sub: /\bsub\(/gu,
   sup: /\bsup\(/gu,
   table: /\btable\(/gu,
   text: /\btext\(/gu,
+  video: /\bvideo\(/gu,
+  audio: /\baudio\(/gu,
 };
 
 const reactTagByKind: Readonly<Record<string, RegExp>> = {
   box: /<Box[\s>]/gu,
   cell: /<Cell[\s>]/gu,
   chart: /<Chart[\s>]/gu,
+  comment: /<Comment[\s>]/gu,
   group: /<Group[\s>]/gu,
   image: /<Image[\s>]/gu,
   line: /<Line[\s/>]/gu,
@@ -219,11 +232,14 @@ const reactTagByKind: Readonly<Record<string, RegExp>> = {
   row: /<Row[\s>]/gu,
   shape: /<Shape[\s/>]/gu,
   "slide-number": /<SlideNumber[\s/>]/gu,
+  "date-time": /<DateTime[\s/>]/gu,
   span: /<Span[\s>]/gu,
   sub: /<Sub[\s>]/gu,
   sup: /<Sup[\s>]/gu,
   table: /<Table[\s>]/gu,
   text: /<Text[\s>]/gu,
+  video: /<Video[\s/>]/gu,
+  audio: /<Audio[\s/>]/gu,
 };
 
 function assertGeneratedSourceNonEmptyAndComplete(
@@ -403,6 +419,7 @@ export async function runProductionMechanismVerifications(
             scenarioId: entry.scenario.id,
             originLabel,
             result: generated,
+            assertRebuilt: entry.scenario.assertRelocatedRebuild,
           });
         }
       }
@@ -412,8 +429,15 @@ export async function runProductionMechanismVerifications(
   const batchSummary = await verifyBatchGeneratedSourcesAndRelocatedRebuilds(
     batchCases,
     [
+      "mechanism-text-box-roundtrip",
       "mechanism-image-roundtrip",
+      "mechanism-legacy-comments-roundtrip",
+      "mechanism-video-roundtrip",
+      "mechanism-audio-roundtrip",
+      "mechanism-video-placeholder-roundtrip",
       "mechanism-embedded-font-roundtrip",
+      "mechanism-text-field-datetime-roundtrip",
+      "mechanism-print-header-footer",
       "mechanism-master-layout-ownership",
       "mechanism-motion-roundtrip",
       "mechanism-chart-combo-roundtrip",

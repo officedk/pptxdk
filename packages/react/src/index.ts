@@ -172,6 +172,7 @@ export {
   type MotionScopeProps,
   type StepProps,
 } from "#/author/motion-elements.ts";
+export { Comment, type CommentProps } from "#/author/comment-elements.ts";
 export { Notes, type NotesProps } from "#/author/notes-elements.ts";
 export {
   Placeholder,
@@ -188,12 +189,14 @@ export {
 } from "#/author/table-elements.ts";
 export {
   P,
+  DateTime,
   SlideNumber,
   Span,
   Sub,
   Sup,
   Text,
   type ParagraphProps,
+  type DateTimeProps,
   type SlideNumberProps,
   type SpanProps,
   type SubProps,
@@ -202,3 +205,12 @@ export {
 } from "#/author/text-elements.ts";
 export type { TypedElement } from "#/author/typed-element.ts";
 export type { JsxPlaceholders } from "#/author/placeholder-fills.ts";
+
+export { Video, type VideoProps } from "#/author/video-elements.ts";
+export { Audio, type AudioProps } from "#/author/audio-elements.ts";
+
+export type { DateTimeFormat } from "@pptxdk/core/document";
+export type {
+  PrintDateTimeValue,
+  PrintHeaderFooter,
+} from "@pptxdk/core/document";

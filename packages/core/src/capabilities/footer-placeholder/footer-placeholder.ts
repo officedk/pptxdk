@@ -2,6 +2,10 @@ import { z } from "zod";
 
 import { footerSlots } from "#/capabilities/shared/container-slots.ts";
 import {
+  dateTimeFormatSchema,
+  type DateTimeFormat,
+} from "#/capabilities/shared/date-time.ts";
+import {
   emitTextBody,
   parseTextContent,
   renderTextOutlinesSvg,
@@ -9,6 +13,7 @@ import {
   type ResolvedTextBody,
 } from "#/capabilities/shared/text-service.ts";
 import {
+  CapabilityError,
   type BoundSlideCapability,
   type CapabilityInput,
   type ColorValue,
@@ -21,11 +26,12 @@ import {
   type ResolvedFooter,
   type ResolvedFooterSlot,
   type SealedCanvasMechanism,
+  type SealedShowMechanism,
   type SlideCapabilityModule,
   type SlideCapabilityParseContext,
   type SlideEmitContext,
   type SlideEmitOutput,
-  type SlideFooterValue,
+  type SlideDateTimeValue,
   type SlideMasterInheritanceContext,
   type SlideNumberValue,
   type SlidePaintContext,
@@ -35,6 +41,7 @@ import {
   type ThemeContext,
   footerPlaceholdersSchema,
   resolvePlaceholderBoxFromLayers,
+  slideDateTimeValueSchema,
   slideFooterValueSchema,
   slideNumberValueSchema,
   textStyleFrom,
@@ -48,9 +55,11 @@ import {
   ooxmlBoolSchema,
   ooxmlNonNegativeIntSchema,
   P_NS,
+  readGradientFill,
   readOoxmlBoxInsets,
   readOoxmlRunAttrStyles,
   readRunFontSlots,
+  readTextStroke,
   XML_NS,
   defineCanvasMechanism,
   emuToPx,
@@ -64,6 +73,11 @@ import {
 import { pxToEmu, xmlEscape } from "#/kernel/pptx-write/xml.ts";
 
 import { footerPlaceholderCodegen } from "./footer-placeholder-codegen.ts";
+import {
+  bindPrintHeaderFooter,
+  printHeaderFooterMechanism,
+} from "./print-header-footer.ts";
+export { printHeaderFooterMechanism } from "./print-header-footer.ts";
 
 export type FooterPlaceholderSlotKey = "dateTime" | "footer" | "slideNumber";
 
@@ -200,6 +214,7 @@ type ResolvedFooterItem = {
   readonly emitGeometry: boolean;
   readonly name: string;
   readonly text: ResolvedTextBody;
+  readonly format?: DateTimeFormat;
 };
 
 type ResolvedFooterPlaceholderModel = {
@@ -209,23 +224,36 @@ type ResolvedFooterPlaceholderModel = {
 function buildFooterTextBody(args: {
   readonly slot: FooterPlaceholderSlotKey;
   readonly content: string | undefined;
+  readonly format: DateTimeFormat | undefined;
+  readonly referenceDate: Date | string | undefined;
   readonly style: Readonly<Record<string, unknown>> | undefined;
   readonly box: Rect;
   readonly theme: ThemeContext;
   readonly slideNumber: number;
 }): ResolvedTextBody {
-  const { slot, content, style, box, theme, slideNumber } = args;
+  const {
+    slot,
+    content,
+    format,
+    referenceDate,
+    style,
+    box,
+    theme,
+    slideNumber,
+  } = args;
   const children: unknown[] =
     slot === "slideNumber"
       ? [{ type: "slide-number", props: {}, children: [] }]
-      : content === undefined || content === ""
-        ? []
-        : [{ type: "#text", text: content }];
+      : format !== undefined
+        ? [{ type: "date-time", props: { format }, children: [] }]
+        : content === undefined || content === ""
+          ? []
+          : [{ type: "#text", text: content }];
   const parsed = parseTextContent(
     children,
     style === undefined ? undefined : textStyleFrom(style, theme),
     theme,
-    { slideNumber },
+    { slideNumber, referenceDate },
     `footerPlaceholders.${slot}.style`,
   );
   return resolveTextBody(
@@ -313,8 +341,7 @@ function paintFooterPlaceholderModel(
 }
 
 function normalizeSlideSlotOverride(
-  slot: FooterPlaceholderSlotKey,
-  value: SlideFooterValue | SlideNumberValue | undefined,
+  value: SlideDateTimeValue | SlideNumberValue | undefined,
 ):
   | {
       readonly explicit: false;
@@ -323,6 +350,7 @@ function normalizeSlideSlotOverride(
       readonly explicit: true;
       readonly visible: boolean;
       readonly text?: string;
+      readonly format?: DateTimeFormat;
       readonly style?: Readonly<Record<string, unknown>>;
       readonly idx?: number;
       readonly size?: PlaceholderSize;
@@ -337,7 +365,10 @@ function normalizeSlideSlotOverride(
   return {
     explicit: true,
     visible: value.visible ?? true,
-    ...(typeof value === "object" && "text" in value && value.text !== undefined
+    ...("format" in value && value.format !== undefined
+      ? { format: value.format }
+      : {}),
+    ...("text" in value && value.text !== undefined
       ? { text: value.text }
       : {}),
     ...(value.style === undefined ? {} : { style: value.style }),
@@ -364,17 +395,33 @@ function resolveSlideFooterModel(args: {
   readonly dimensions: { readonly width: number; readonly height: number };
   readonly theme: ThemeContext;
   readonly slideNumber: number;
+  readonly referenceDate: Date | string | undefined;
 }): ResolvedFooterPlaceholderModel {
-  const { slideProps, inheritance, dimensions, theme, slideNumber } = args;
+  const {
+    slideProps,
+    inheritance,
+    dimensions,
+    theme,
+    slideNumber,
+    referenceDate,
+  } = args;
   const masterPlaceholders = inheritance?.master?.footerPlaceholders;
   const layoutPlaceholders = inheritance?.layout?.footerPlaceholders;
   const masterHf = inheritance?.master?.headerFooter;
   const layoutHf = inheritance?.layout?.headerFooter;
 
-  const parsedDateTime =
-    slideProps["dateTime"] === undefined
-      ? undefined
-      : slideFooterValueSchema.parse(slideProps["dateTime"]);
+  const dateTimeResult = slideDateTimeValueSchema
+    .optional()
+    .safeParse(slideProps["dateTime"]);
+  if (!dateTimeResult.success) {
+    throw new CapabilityError(
+      "invalid-date-time",
+      "Slide.dateTime must declare at most one of text and format and use a supported format",
+      undefined,
+      { field: "dateTime" },
+    );
+  }
+  const parsedDateTime = dateTimeResult.data;
   const parsedFooter =
     slideProps["footer"] === undefined
       ? undefined
@@ -392,7 +439,7 @@ function resolveSlideFooterModel(args: {
         : slot === "footer"
           ? parsedFooter
           : parsedSlideNumber;
-    const slideOverride = normalizeSlideSlotOverride(slot, rawSlideValue);
+    const slideOverride = normalizeSlideSlotOverride(rawSlideValue);
     const masterSpec = masterPlaceholders?.[slot];
     const layoutSpec = layoutPlaceholders?.[slot];
 
@@ -428,12 +475,29 @@ function resolveSlideFooterModel(args: {
       layoutSpec?.style,
       slideOverride.explicit ? slideOverride.style : undefined,
     );
-    const content =
-      slot === "slideNumber"
-        ? undefined
-        : ((slideOverride.explicit && slideOverride.text !== undefined
-            ? slideOverride.text
-            : (layoutSpec?.text ?? masterSpec?.text)) ?? "");
+    let content: string | undefined;
+    let format: DateTimeFormat | undefined;
+    if (slot === "dateTime") {
+      // A layer that declares content replaces the inherited text or field as a unit.
+      const contentSpec = [
+        slideOverride.explicit ? slideOverride : undefined,
+        layoutPlaceholders?.dateTime,
+        masterPlaceholders?.dateTime,
+      ].find(
+        (layer) => layer?.text !== undefined || layer?.format !== undefined,
+      );
+      content = contentSpec?.text;
+      format =
+        contentSpec?.format ??
+        (contentSpec === undefined && parsedDateTime === true
+          ? "datetimeFigureOut"
+          : undefined);
+    } else if (slot === "footer") {
+      content =
+        (slideOverride.explicit ? slideOverride.text : undefined) ??
+        layoutSpec?.text ??
+        masterSpec?.text;
+    }
     const idx =
       (slideOverride.explicit ? slideOverride.idx : undefined) ??
       layoutSpec?.idx ??
@@ -447,6 +511,8 @@ function resolveSlideFooterModel(args: {
     const text = buildFooterTextBody({
       slot,
       content,
+      format,
+      referenceDate,
       style,
       box,
       theme,
@@ -463,6 +529,7 @@ function resolveSlideFooterModel(args: {
         !hasExplicitGeometry(layoutSpec) || slideStyleSpec !== undefined,
       name: `${defaults.namePrefix} ${idx}`,
       text,
+      ...(format === undefined ? {} : { format }),
     });
   }
   return { items };
@@ -473,8 +540,10 @@ function resolveContainerFooterModel(args: {
   readonly footerPlaceholders: FooterPlaceholders;
   readonly dimensions: { readonly width: number; readonly height: number };
   readonly theme: ThemeContext;
+  readonly referenceDate: Date | string | undefined;
 }): ResolvedFooterPlaceholderModel {
-  const { targetType, footerPlaceholders, dimensions, theme } = args;
+  const { targetType, footerPlaceholders, dimensions, theme, referenceDate } =
+    args;
   const items: ResolvedFooterItem[] = [];
   for (const slot of slotOrder) {
     const spec = footerPlaceholders[slot];
@@ -483,9 +552,13 @@ function resolveContainerFooterModel(args: {
     const box = resolveBoxFromSpecs(slot, dimensions, spec);
     const idx = spec.idx ?? defaults.idx;
     const size = spec.size ?? defaults.size;
+    const format =
+      slot === "dateTime" ? footerPlaceholders.dateTime?.format : undefined;
     const text = buildFooterTextBody({
       slot,
       content: spec.text,
+      format,
+      referenceDate,
       style: spec.style,
       box,
       theme,
@@ -500,6 +573,7 @@ function resolveContainerFooterModel(args: {
       emitGeometry: targetType === "slide-master" || hasExplicitGeometry(spec),
       name: `${defaults.namePrefix} ${idx}`,
       text,
+      ...(format === undefined ? {} : { format }),
     });
   }
   return { items };
@@ -692,10 +766,14 @@ function readFooterRunStyle(
     diagnoseUnsupportedEnums: false,
   });
   const solidFill = rPrCursor.child(A_NS, "solidFill");
+  const gradient = rPrCursor.child(A_NS, "gradFill");
   const color =
-    solidFill === undefined
-      ? undefined
-      : readFooterXmlColor(solidFill, location, diagnostics);
+    gradient !== undefined
+      ? readGradientFill(gradient, location, diagnostics)
+      : solidFill === undefined
+        ? undefined
+        : readFooterXmlColor(solidFill, location, diagnostics);
+  const textStroke = readTextStroke(rPrCursor, location, diagnostics);
   const { fontFamily, eastAsianFontFamily } = readRunFontSlots(rPrCursor);
   return {
     ...(attrStyles.fontSize === undefined
@@ -712,6 +790,7 @@ function readFooterRunStyle(
       ? {}
       : { letterSpacing: attrStyles.letterSpacing }),
     ...(color === undefined ? {} : { color }),
+    ...(textStroke === undefined ? {} : { textStroke }),
     ...(fontFamily === undefined ? {} : { fontFamily }),
     ...(eastAsianFontFamily === undefined ? {} : { eastAsianFontFamily }),
   };
@@ -800,6 +879,7 @@ function readFooterPlaceholderImport(
       : readSpPrTransformBox(spPr, location, diagnostics);
 
   let style: TextStyle | undefined;
+  let format: DateTimeFormat | undefined;
   const textParts: string[] = [];
 
   const txBody = cursor.child(P_NS, "txBody");
@@ -897,7 +977,32 @@ function readFooterPlaceholderImport(
           }
         } else if (child.namespaceUri === A_NS && child.localName === "fld") {
           hasRunOrField = true;
-          FieldAttrSchema.safeParse(child.attrsObject(["id", "type"]));
+          const fieldType = FieldAttrSchema.safeParse(
+            child.attrsObject(["id", "type"]),
+          );
+          const parsedFormat = dateTimeFormatSchema.safeParse(
+            fieldType.data?.type,
+          );
+          if (
+            slot === "dateTime" &&
+            parsedFormat.success &&
+            format === undefined
+          ) {
+            format = parsedFormat.data;
+          } else if (
+            slot !== "slideNumber" ||
+            fieldType.data?.type !== "slidenum"
+          ) {
+            diagnostics.push({
+              code: "unsupported-mechanism",
+              category: "unsupported",
+              disposition: "omitted",
+              location: { ...location, xpath: child.xpath },
+              namespaceUri: A_NS,
+              localName: "fld",
+              mechanismHint: `text-field:${fieldType.data?.type ?? "unknown"}`,
+            });
+          }
           const rPr = child.child(A_NS, "rPr");
           if (rPr !== undefined) {
             style = mergeFooterStyle(
@@ -909,7 +1014,6 @@ function readFooterPlaceholderImport(
           const t = child.child(A_NS, "t");
           if (t !== undefined) {
             t.consumeAttr("space", XML_NS);
-            paragraphText += t.textContent;
           }
         } else if (
           child.namespaceUri === A_NS &&
@@ -952,9 +1056,11 @@ function readFooterPlaceholderImport(
     const spec: FooterPlaceholderSpec = {
       ...(parsedPh.data.idx === undefined ? {} : { idx: parsedPh.data.idx }),
       ...(parsedPh.data.sz === undefined ? {} : { size: parsedPh.data.sz }),
-      ...(slot !== "slideNumber" && combinedText !== ""
-        ? { text: combinedText }
-        : {}),
+      ...(format !== undefined
+        ? { format }
+        : slot !== "slideNumber" && combinedText !== ""
+          ? { text: combinedText }
+          : {}),
       ...(specStyle === undefined ? {} : { style: specStyle }),
       // Imported master/layout footer templates only appear on slides that explicitly realize them.
       visible: false,
@@ -982,14 +1088,30 @@ function readFooterPlaceholderImport(
             };
       containerNode.set({ slideNumber: value });
     } else {
-      const value: SlideFooterValue =
-        style === undefined &&
+      const slideStyle =
+        slot === "dateTime" && box !== undefined
+          ? {
+              ...style,
+              position: "absolute" as const,
+              left: box.x,
+              top: box.y,
+              width: box.width,
+              height: box.height,
+            }
+          : style;
+      const value: SlideDateTimeValue =
+        format === undefined &&
+        slideStyle === undefined &&
         parsedPh.data.idx === undefined &&
         parsedPh.data.sz === undefined
           ? combinedText
           : {
-              ...(combinedText !== "" ? { text: combinedText } : {}),
-              ...(style === undefined ? {} : { style }),
+              ...(format !== undefined
+                ? { format }
+                : slot === "dateTime" || combinedText !== ""
+                  ? { text: combinedText }
+                  : {}),
+              ...(slideStyle === undefined ? {} : { style: slideStyle }),
               ...(parsedPh.data.idx === undefined
                 ? {}
                 : { idx: parsedPh.data.idx }),
@@ -1008,7 +1130,16 @@ export const footerPlaceholderShapeImportHandler: ShapeTreeImportHandler = {
   target: "shape-tree",
   localName: "sp",
   matches(cursor: XmlElementCursor): boolean {
-    return readFooterPlaceholderOoxmlType(cursor) !== undefined;
+    const type = readFooterPlaceholderOoxmlType(cursor);
+    if (type === "dt") {
+      const nv = directDomChild(cursor.element, P_NS, "nvSpPr");
+      const props =
+        nv === undefined ? undefined : directDomChild(nv, P_NS, "cNvSpPr");
+      // The text capability marks authored dt fills as text boxes. They retain rich text and slot identity.
+      const textBox = props?.getAttribute("txBox");
+      if (textBox === "1" || textBox === "true") return false;
+    }
+    return type !== undefined;
   },
   read: readFooterPlaceholderImport,
 };
@@ -1025,13 +1156,17 @@ export const footerPlaceholderMechanism = defineCanvasMechanism({
 /** Slide capability resolving, painting, emitting, and importing `dateTime`, `footer`, `slideNumber`, and master/layout `footerPlaceholders`. */
 export const footerPlaceholderCapability: SlideCapabilityModule<
   BoundSlideCapability,
-  readonly [SealedCanvasMechanism<"footer-placeholder">]
+  readonly [
+    SealedCanvasMechanism<"footer-placeholder">,
+    SealedShowMechanism<"print-header-footer">,
+  ]
 > = {
   ...footerSlots,
   slot: "shape-tree",
   always: true,
-  mechanisms: [footerPlaceholderMechanism] as const,
+  mechanisms: [footerPlaceholderMechanism, printHeaderFooterMechanism] as const,
   codegen: footerPlaceholderCodegen,
+  bindDeck: bindPrintHeaderFooter,
   bindSlide(
     input: CapabilityInput,
     context: SlideCapabilityParseContext,
@@ -1045,6 +1180,7 @@ export const footerPlaceholderCapability: SlideCapabilityModule<
             ),
             dimensions: context.dimensions,
             theme: context.theme,
+            referenceDate: context.options.referenceDate,
           })
         : resolveSlideFooterModel({
             slideProps: input.props,
@@ -1053,6 +1189,7 @@ export const footerPlaceholderCapability: SlideCapabilityModule<
               : { inheritance: context.inheritance }),
             dimensions: context.dimensions,
             theme: context.theme,
+            referenceDate: context.options.referenceDate,
             slideNumber: context.slideNumber,
           });
     return {
@@ -1076,6 +1213,7 @@ export const footerPlaceholderCapability: SlideCapabilityModule<
             slots[item.slot] = {
               box: item.box,
               text: item.text.text,
+              ...(item.format === undefined ? {} : { format: item.format }),
               textMetrics: item.text.textMetrics,
             };
           }

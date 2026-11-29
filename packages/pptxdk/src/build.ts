@@ -18,6 +18,7 @@ import {
   targetSchema,
   targets,
   toBuildDiagnostic,
+  validateResolveOptions,
   type BuildOptions,
   type BuildResult,
   type CapabilityModule,
@@ -72,8 +73,10 @@ export { officialCapabilityNames };
 
 /** Official capability module names accepted by `@officedk/pptxdk/build`. */
 export type OfficialCapabilityName =
+  | "audio"
   | "box"
   | "chart"
+  | "comment"
   | "footer-placeholder"
   | "group"
   | "image"
@@ -86,7 +89,8 @@ export type OfficialCapabilityName =
   | "slide-background"
   | "table"
   | "text"
-  | "transition";
+  | "transition"
+  | "video";
 
 const rawOfficialCapabilityNameSchema = z.enum(officialCapabilityNames);
 export const officialCapabilityNameSchema: z.ZodType<OfficialCapabilityName> =
@@ -106,10 +110,14 @@ const capabilitiesSelectionSchema = z
 const capabilityLoaders: Readonly<
   Record<OfficialCapabilityName, () => Promise<CapabilityModule>>
 > = {
+  audio: async () =>
+    (await import("@pptxdk/core/capabilities/audio")).audioCapability,
   box: async () =>
     (await import("@pptxdk/core/capabilities/box")).boxCapability,
   chart: async () =>
     (await import("@pptxdk/core/capabilities/chart")).chartCapability,
+  comment: async () =>
+    (await import("@pptxdk/core/capabilities/comment")).commentCapability,
   "footer-placeholder": async () =>
     (await import("@pptxdk/core/capabilities/footer-placeholder"))
       .footerPlaceholderCapability,
@@ -137,6 +145,8 @@ const capabilityLoaders: Readonly<
     (await import("@pptxdk/core/capabilities/table")).tableCapability,
   text: async () =>
     (await import("@pptxdk/core/capabilities/text")).textCapability,
+  video: async () =>
+    (await import("@pptxdk/core/capabilities/video")).videoCapability,
   transition: async () =>
     (await import("@pptxdk/core/capabilities/transition")).transitionCapability,
 };
@@ -237,12 +247,14 @@ export async function selectCapabilities(
 async function resolveSelected(
   input: ReactNode | CommonNode,
   capabilities: readonly OfficialCapabilityName[],
-  signal?: AbortSignal,
+  options: ResolveOptions,
 ): Promise<Resolution> {
-  const signalOption = signal === undefined ? {} : { signal };
   const prepared = prepareDocumentInput(input);
-  const modules = await selectCapabilities(capabilities, signalOption);
-  return resolveDocumentInput(createResolver(modules), prepared, signalOption);
+  const modules = await selectCapabilities(
+    capabilities,
+    options.signal === undefined ? {} : { signal: options.signal },
+  );
+  return resolveDocumentInput(createResolver(modules), prepared, options);
 }
 
 /**
@@ -271,6 +283,9 @@ export async function resolve(
         ),
       ]);
     }
+    if (issue?.path[0] === "referenceDate") {
+      validateResolveOptions({ referenceDate: options.referenceDate });
+    }
     if (issue?.path[0] === "signal") {
       throw new BuildError([
         toBuildDiagnostic(
@@ -290,7 +305,8 @@ export async function resolve(
     ]);
   }
   const capabilities = validateCapabilityNames(parsed.data.capabilities);
-  return resolveSelected(input, capabilities, parsed.data.signal);
+  const { referenceDate, signal } = parsed.data;
+  return resolveSelected(input, capabilities, { referenceDate, signal });
 }
 
 /**
@@ -331,11 +347,11 @@ export async function build(
   }
   const capabilities = validateCapabilityNames(parsed.data.capabilities);
   const { capabilities: _capabilities, ...buildOptions } = parsed.data;
-  const resolution = await resolveSelected(
-    input,
-    capabilities,
-    buildOptions.signal,
-  );
+  const { referenceDate, signal } = buildOptions;
+  const resolution = await resolveSelected(input, capabilities, {
+    referenceDate,
+    signal,
+  });
   return emitBuildResult(resolution, buildOptions);
 }
 
@@ -422,6 +438,8 @@ export type {
   ResolvedFooter,
   ResolvedFooterSlot,
   ResolvedImage,
+  ResolvedVideo,
+  ResolvedAudio,
   ResolvedLayout,
   ResolvedMaster,
   ResolvedObject,

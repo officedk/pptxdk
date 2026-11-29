@@ -12,8 +12,10 @@ export * from "#/codegen/index.ts";
 
 /** Complete list of official capability names in canonical order. */
 export const officialCapabilityNames = Object.freeze([
+  "audio",
   "box",
   "chart",
+  "comment",
   "footer-placeholder",
   "group",
   "image",
@@ -27,4 +29,5 @@ export const officialCapabilityNames = Object.freeze([
   "table",
   "text",
   "transition",
+  "video",
 ] as const);

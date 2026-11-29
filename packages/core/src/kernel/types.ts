@@ -1,5 +1,6 @@
 import type { LinkTarget } from "#/kernel/author-schemas.ts";
 import type { ContainerSlots } from "#/kernel/container-slots.ts";
+import type { DateTimeFormat } from "#/kernel/date-time-format.ts";
 import type { LayoutStyle } from "#/kernel/layout-schemas.ts";
 import type {
   FooterPlaceholders,
@@ -14,6 +15,7 @@ import type {
   MasterTextStyles,
   PlaceholderResolutionContext,
 } from "#/kernel/placeholders.ts";
+import type { TimingContribution } from "#/kernel/pptx-write/timing.ts";
 import type { ResolveWork } from "#/kernel/resolve-work.ts";
 import {
   formatBaseline,
@@ -45,6 +47,7 @@ export type {
   PlaceholderSize,
   SectionProps,
   SlideBackground,
+  SlideDateTimeValue,
   SlideFooterValue,
   SlideNumberValue,
   SlideCoreProps,
@@ -95,6 +98,7 @@ export type {
 } from "#/kernel/theme.ts";
 
 export type {
+  DateTimeFooterPlaceholderSpec,
   FooterPlaceholderSpec,
   FooterPlaceholders,
   HeaderFooter,
@@ -190,6 +194,7 @@ export type FontUsage = {
 };
 
 export type ResolvedFooterSlot = {
+  readonly format?: DateTimeFormat;
   readonly box: Rect;
   readonly text: string;
   readonly textMetrics: TextMetrics;
@@ -219,6 +224,52 @@ export type ObjectTransform = {
   readonly flipH: boolean;
   readonly flipV: boolean;
 };
+
+/** Media playback interval in milliseconds. */
+export type MediaTrim = {
+  /** Start position measured from the beginning of the source. */
+  readonly start?: number | undefined;
+  /**
+   * End position from the beginning, or the amount to remove from the end.
+   * An absolute position requires a known source duration when looping.
+   */
+  readonly end?: number | { readonly fromEnd: number } | undefined;
+};
+
+export type ResolvedVideo = Readonly<
+  {
+    readonly contentType: "video/mp4";
+    readonly autoPlay: boolean;
+    readonly loop: boolean;
+    readonly muted: boolean;
+    readonly volume: number;
+    readonly trim?: MediaTrim;
+  } & (
+    | { readonly kind: "embedded" }
+    | { readonly kind: "external"; readonly url: string }
+  )
+>;
+
+export type AudioContentType = "audio/mpeg" | "audio/wav" | "audio/mp4";
+
+export type ResolvedAudio = Readonly<
+  {
+    readonly autoPlay: boolean;
+    readonly loop: boolean;
+    readonly muted: boolean;
+    readonly volume: number;
+    readonly trim?: MediaTrim;
+    readonly hideDuringShow: boolean;
+  } & (
+    | { readonly kind: "embedded"; readonly contentType: AudioContentType }
+    | {
+        readonly kind: "external";
+        readonly url: string;
+        /** Content type inferred from a recognized URL suffix when available. */
+        readonly contentType?: AudioContentType;
+      }
+  )
+>;
 
 export type ResolvedImage =
   | {
@@ -257,6 +308,8 @@ export type ResolvedObject = {
   readonly text?: string;
   readonly textMetrics?: TextMetrics;
   readonly image?: ResolvedImage;
+  readonly video?: ResolvedVideo;
+  readonly audio?: ResolvedAudio;
   readonly link?: string;
   readonly table?: ResolvedTable;
   readonly members?: readonly ResolvedObject[];
@@ -313,6 +366,18 @@ export type ResolvedTable = {
   }[];
 };
 
+/** Read-only review metadata in slide pixels, independent of the slide canvas. */
+export type ResolvedComment = {
+  readonly id?: string;
+  readonly path: string;
+  readonly author: string;
+  readonly initials: string;
+  readonly position: ScreenPoint;
+  /** XML date-time as written, including the timezone if one was supplied. */
+  readonly createdAt?: string;
+  readonly text: string;
+};
+
 export type ResolvedSlide = {
   /** Page author id; also the stable identifier written to the slide part. */
   readonly id: string;
@@ -326,6 +391,7 @@ export type ResolvedSlide = {
   readonly showMasterPlaceholderAnimations?: boolean;
   readonly objects: readonly ResolvedObject[];
   readonly layouts?: readonly ResolvedLayout[];
+  readonly comments?: readonly ResolvedComment[];
   readonly footer?: ResolvedFooter;
   readonly capabilities?: Readonly<Record<string, unknown>>;
 };
@@ -405,6 +471,8 @@ export type Locator = {
   readonly text?: string;
   readonly textMetrics?: TextMetrics;
   readonly image?: ResolvedImage;
+  readonly video?: ResolvedVideo;
+  readonly audio?: ResolvedAudio;
   readonly gridArea?: Rect;
   readonly objects: readonly ResolvedObject[];
   readonly resources?: readonly LocatorResource[];
@@ -429,7 +497,7 @@ export type CapabilityElement = {
   readonly type: string;
   readonly props: Readonly<Record<string, unknown>>;
   readonly children: readonly CapabilityChild[];
-  /** Page-affiliated declaration that remains part of the page below hidden canvas parents. */
+  /** Identifies a declaration that must be a direct child of a slide. */
   readonly pageAffiliated?: boolean;
 };
 
@@ -501,7 +569,7 @@ export type CapabilityResource =
 /** A slide native part and binary resources it references via part relationships. */
 export type CapabilityPackagePart = {
   readonly part: {
-    /** Relative package path template, which must contain exactly one `{n}` part sequence number. */
+    /** Fixed package-relative path or a template with one `{n}` sequence placeholder. */
     readonly pathTemplate: string;
     readonly contentType: string;
   };
@@ -532,7 +600,7 @@ export type CapabilityPartRelationship = {
 /** A slide-owned part whose content, content type, and relationship declarations stay with the capability. */
 export type CapabilitySlidePackagePart = {
   readonly part: {
-    /** Relative package path template, which must contain exactly one `{n}` part sequence number. */
+    /** Fixed package-relative path or a template with one `{n}` sequence placeholder. */
     readonly pathTemplate: string;
     readonly contentType: string;
   };
@@ -551,6 +619,7 @@ export type CapabilitySlidePackagePart = {
  */
 export type CapabilitySharedPackagePart = {
   readonly part: {
+    /** Fixed package-relative path or a template with one `{n}` sequence placeholder. */
     readonly pathTemplate: string;
     readonly contentType: string;
   };
@@ -564,9 +633,18 @@ export type CapabilitySharedPackagePart = {
   readonly presentationRelationshipType?: string;
   readonly relationships?: readonly CapabilityPartRelationship[];
   readonly presentationElement?: {
-    readonly position: "before-slides" | "after-notes-size";
+    readonly position:
+      | "before-slides"
+      | "after-notes-master"
+      | "after-notes-size";
     readonly content: (relationshipId: string) => string;
   };
+  /** Optional markup for dependent slide parts referencing this shared part. */
+  readonly renderSlideFragment?:
+    | ((
+        context: Pick<SlideEmitContext, "slideNumber" | "createTextFieldId">,
+      ) => string)
+    | undefined;
   readonly content: (relationshipIds: readonly string[]) => string | Uint8Array;
 };
 
@@ -820,6 +898,7 @@ export type EmitContext = {
 
 export type EmitOutput = {
   readonly xml: string;
+  readonly timing?: TimingContribution;
   readonly presentationContributions?: readonly CapabilityPresentationContribution[];
 };
 
@@ -896,6 +975,13 @@ export type BoundObjectCapability = {
   resolve(context: ObjectResolveContext): ObjectResolution;
 };
 
+/** Structural placement checked against the author tree before layout can remove hidden objects. */
+export type CapabilityPlacementContext = {
+  readonly insideSlide: boolean;
+  /** Outer to inner ancestor declarations within the canvas. */
+  readonly ancestors: readonly CapabilityElement[];
+};
+
 /**
  * Object capability module that binds per-build declaration state into a closed handle without exposing private parsed state.
  */
@@ -907,6 +993,10 @@ export type ObjectCapabilityModule<
   readonly declaration: string;
   readonly mechanisms?: Mechanisms;
   readonly codegen?: unknown;
+  validatePlacement?(
+    input: CapabilityInput,
+    context: CapabilityPlacementContext,
+  ): void;
   bind(
     input: CapabilityInput,
     context: CapabilityParseContext,
@@ -934,6 +1024,7 @@ export type TransparentCapabilityModule = {
       readonly path: string;
       readonly theme?: ThemeContext;
       readonly slideNumber?: number;
+      readonly options?: ResolveOptions;
     },
   ): readonly CapabilityAnnotation[];
 };
@@ -989,6 +1080,8 @@ export type SlideResolveContext = {
 
 export type SlideEmitContext = {
   readonly path: string;
+  /** Complete resolved page list for slide parts with document-wide metadata. */
+  readonly slides?: readonly ResolvedSlide[];
   readonly dimensions: { readonly width: number; readonly height: number };
   readonly theme: ThemeContext;
   readonly options: EmitOptions;
@@ -1000,11 +1093,23 @@ export type SlideEmitContext = {
   readonly registerSharedPart: (
     key: string,
     part: CapabilitySharedPackagePart,
-  ) => { readonly path: string; readonly relationshipId?: string };
+  ) => {
+    readonly path: string;
+    readonly relationshipId?: string;
+    readonly renderSlideFragment?: CapabilitySharedPackagePart["renderSlideFragment"];
+  };
 };
+
+export type DeckEmitContext = Pick<
+  SlideEmitContext,
+  "createTextFieldId" | "registerSharedPart"
+>;
+
+export type DeckCapabilityBinding = (context: DeckEmitContext) => void;
 
 export type SlideEmitOutput = {
   readonly xml: string;
+  readonly timing?: TimingContribution;
   readonly placeholderSpPrByKey?: Readonly<Record<string, string>>;
   readonly presentationContributions?: readonly CapabilityPresentationContribution[];
 };
@@ -1029,6 +1134,7 @@ export type SlidePaintOutput = {
 /** Internal capability protocol result returned by `BoundSlideCapability.resolveSlide()`. */
 export type SlideResolution = {
   readonly observation?: unknown;
+  readonly comments?: readonly ResolvedComment[];
   readonly footer?: ResolvedFooter;
   readonly extensions: readonly Extension[];
   readonly resourceClaims?: readonly CapabilityResourceClaim[];
@@ -1135,6 +1241,11 @@ export type SlideCapabilityModule<
     paintSharedObject(svg: string): PaintOutput;
   };
   readonly mastersEmitDriver?: MastersEmitDriver;
+  /** Binds owned Deck properties before the per-slide emitters run. */
+  bindDeck?(
+    props: Readonly<Record<string, unknown>>,
+    context: { readonly theme: ThemeContext; readonly options: ResolveOptions },
+  ): DeckCapabilityBinding;
   bindSections?(
     sections: readonly {
       readonly name: string;

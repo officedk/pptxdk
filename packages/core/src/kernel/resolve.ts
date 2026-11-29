@@ -109,6 +109,8 @@ import type {
   CapabilityModule,
   CapabilityResourceClaim,
   CapabilitySubPart,
+  ResolvedComment,
+  DeckCapabilityBinding,
   Extension,
   FontUsage,
   LayoutChildReference,
@@ -523,6 +525,16 @@ export function validateResolveOptions(options: ResolveOptions): void {
         "unknown-parameter",
         `Resolve options contain unknown parameter ${key}`,
         { prop: key, field: key, scope: "options" },
+      ),
+    ]);
+  }
+  if (issue.path[0] === "referenceDate") {
+    throw new BuildError([
+      diagnostic(
+        "resolve.referenceDate",
+        "invalid-options",
+        "referenceDate must be a valid Date or ISO date string",
+        { field: "referenceDate" },
       ),
     ]);
   }
@@ -1806,6 +1818,7 @@ function resolveChildrenPass(
           path,
           theme: context.theme,
           slideNumber: context.slideNumber,
+          options: context.options,
         })) {
           context.slide.contributions.push({
             ...annotation,
@@ -2676,6 +2689,7 @@ function collectOwnedContributions(
   hidden: WeakSet<CapabilityElement>,
   theme: ThemeContext,
   slideNumber: number,
+  options: ResolveOptions,
 ): void {
   children.forEach((child, index) => {
     if (!("props" in child)) return;
@@ -2691,6 +2705,7 @@ function collectOwnedContributions(
           path,
           theme,
           slideNumber,
+          options,
         })) {
           slide.contributions.push({
             ...annotation,
@@ -2730,8 +2745,7 @@ function collectOwnedContributions(
       }
       return;
     }
-    // Owned declarations are page-affiliated even below a hidden canvas parent, so this
-    // structure-only walk still reaches them.
+    // The declaration walk also reaches capability-owned nodes outside active canvas layout.
     collectOwnedContributions(
       child.children,
       modules,
@@ -2741,6 +2755,7 @@ function collectOwnedContributions(
       hidden,
       theme,
       slideNumber,
+      options,
     );
   });
 }
@@ -3030,6 +3045,65 @@ function isCustomColorMap(colorMap: ColorMap): boolean {
   );
 }
 
+function validateObjectPlacements(
+  children: readonly CapabilityChild[],
+  modules: BoundCapabilityRegistry,
+  parentPath: string,
+  diagnostics: BuildDiagnostic[],
+  insideSlide: boolean,
+  ancestors: readonly CapabilityElement[] = [],
+): void {
+  children.forEach((child, index) => {
+    if (!("props" in child)) return;
+    const path = `${parentPath}/${capabilityLabel(child, index)}`;
+    const module = modules.declarations.get(child.type);
+    if (
+      child.pageAffiliated === true &&
+      (!insideSlide || ancestors.length !== 0)
+    ) {
+      diagnostics.push(
+        module === undefined
+          ? diagnostic(
+              path,
+              "missing-capability",
+              `No capability module registered for ${child.type}`,
+            )
+          : diagnostic(
+              path,
+              "invalid-structure",
+              `${child.type} must be a direct child of Slide`,
+            ),
+      );
+      return;
+    }
+    if (module !== undefined && "bind" in module) {
+      try {
+        module.validatePlacement?.(child, { insideSlide, ancestors });
+      } catch (error) {
+        diagnostics.push(
+          error instanceof CapabilityError
+            ? capabilityErrorToDiagnostic(error, path)
+            : diagnostic(
+                path,
+                "capability-failure",
+                error instanceof Error ? error.message : String(error),
+              ),
+        );
+      }
+    }
+    if (child.children.length > 0) {
+      validateObjectPlacements(
+        child.children,
+        modules,
+        path,
+        diagnostics,
+        insideSlide,
+        [...ancestors, child],
+      );
+    }
+  });
+}
+
 function* resolveSlideDeclaration(
   parsed: ParsedSlideNode,
   modules: BoundCapabilityRegistry,
@@ -3078,6 +3152,7 @@ function* resolveSlideDeclaration(
     );
   }
   const children = node.children.map(capabilityChild);
+  validateObjectPlacements(children, modules, path, slide.diagnostics, true);
   const layoutSpec =
     layoutKey === undefined ? undefined : layoutByKey.get(layoutKey);
   const masterSpec =
@@ -3130,6 +3205,7 @@ function* resolveSlideDeclaration(
     layout.hidden,
     theme,
     index,
+    options,
   );
   const resolvedChildren = resolveChildrenPass(
     children,
@@ -3163,6 +3239,7 @@ function* resolveSlideDeclaration(
 
   const capabilities: Record<string, unknown> = {};
   let footer: ResolvedFooter | undefined;
+  let comments: readonly ResolvedComment[] | undefined;
   const slideCapabilities: ResolvedSlideCapabilityRecord[] = [];
   const input: CapabilityInput = {
     type: node.type,
@@ -3212,6 +3289,9 @@ function* resolveSlideDeclaration(
       });
       if (resolvedSlideCap.observation !== undefined) {
         capabilities[module.declaration] = resolvedSlideCap.observation;
+      }
+      if (resolvedSlideCap.comments !== undefined) {
+        comments = resolvedSlideCap.comments;
       }
       if (resolvedSlideCap.footer !== undefined) {
         footer = resolvedSlideCap.footer;
@@ -3300,6 +3380,7 @@ function* resolveSlideDeclaration(
     objects: projectedObjects,
     ...(sortedLayouts.length > 0 && { layouts: sortedLayouts }),
     ...(footer !== undefined && { footer }),
+    ...(comments !== undefined && { comments }),
     ...(Object.keys(capabilities).length > 0 && { capabilities }),
   };
 
@@ -3347,7 +3428,21 @@ function* resolveSlideDeclaration(
       ...(inheritedBackground === undefined ? {} : { inheritedBackground }),
       ...(masterLayers === undefined ? {} : { masterLayers }),
       ...(layoutLayers === undefined ? {} : { layoutLayers }),
-      content: resolvedChildren.content,
+      content: [
+        ...resolvedChildren.content,
+        ...(comments ?? []).map(
+          ({ id, path: commentPath, text }): QueryContentNode => ({
+            ...(id === undefined ? {} : { authorId: id }),
+            reference: {
+              kind: "part",
+              partKind: "comment",
+              path: commentPath,
+              text,
+            },
+            children: [],
+          }),
+        ),
+      ],
       layers: resolvedChildren.layers,
       slideCapabilities,
     },
@@ -3379,6 +3474,9 @@ function* resolveSharedCanvasLayers(args: {
     document,
     initialNextId = 2,
   } = args;
+  const diagnostics: BuildDiagnostic[] = [];
+  validateObjectPlacements(children, modules, path, diagnostics, false);
+  if (diagnostics.length > 0) throw new BuildError(diagnostics);
   if (children.length === 0) {
     if (style !== undefined) {
       yield* new LayoutPass(modules.declarations, dimensions, 1, options).run(
@@ -3742,6 +3840,23 @@ function* resolveDocument(
       diagnostic("deck", error.code, error.message, error.details),
     ]);
   }
+  const deckEmitters: DeckCapabilityBinding[] = [];
+  for (const module of new Set(modules.containerSlots.owners.deck.values())) {
+    const slots = (module.containerSlots?.deck ?? []).filter(
+      (slot) => readContainerSlot(deckProps, slot) !== undefined,
+    );
+    if (slots.length === 0 || module.bindDeck === undefined) continue;
+    try {
+      const props = Object.fromEntries(
+        slots.map((slot) => [slot, readContainerSlot(deckProps, slot)]),
+      );
+      deckEmitters.push(module.bindDeck(props, { theme, options }));
+    } catch (error) {
+      if (!(error instanceof CapabilityError)) throw error;
+      throw new BuildError([capabilityErrorToDiagnostic(error, "deck")]);
+    }
+  }
+
   const parsed = resolveSlides(container, modules, theme.theme);
   const { masters: parsedMasters, layoutIdByKey, slides, sections } = parsed;
 
@@ -4409,6 +4524,7 @@ function* resolveDocument(
       : { mastersEmitDriver: mastersModule.mastersEmitDriver }),
     sections,
     ...(boundSections === undefined ? {} : { sectionsEmitter: boundSections }),
+    ...(deckEmitters.length === 0 ? {} : { deckEmitters }),
     slides: resolvedSlides.map(({ internal: slideInternal }) => slideInternal),
     resourceClaims: document.resourceClaims,
   };

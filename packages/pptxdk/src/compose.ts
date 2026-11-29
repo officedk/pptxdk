@@ -45,7 +45,8 @@ export async function emitBuildResult(
   resolution: Resolution,
   options: BuildOptions = {},
 ): Promise<BuildResult> {
-  const emitted = await emit(resolution, options);
+  const { referenceDate: _referenceDate, ...emitOptions } = options;
+  const emitted = await emit(resolution, emitOptions);
   const query = emittedBuildQuery(emitted.report, resolution);
   return Object.freeze({
     pptx: emitted.pptx,
@@ -68,8 +69,8 @@ export function createStagePipeline(resolveDeclaration: ResolveDeclaration) {
     options: BuildOptions = {},
   ): Promise<BuildResult> {
     validateOptions(options);
-    const resolveOptions: ResolveOptions =
-      options.signal === undefined ? {} : { signal: options.signal };
+    const { referenceDate, signal } = options;
+    const resolveOptions: ResolveOptions = { referenceDate, signal };
     const resolution = await resolve(input, resolveOptions);
     return emitBuildResult(resolution, options);
   }

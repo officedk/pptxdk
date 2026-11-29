@@ -1,6 +1,10 @@
 import { z } from "zod";
 
 import {
+  dateTimeFormatSchema,
+  type DateTimeFormat,
+} from "#/capabilities/shared/date-time.ts";
+import {
   type ParagraphStyle,
   type TextList,
 } from "#/capabilities/shared/text-schemas.ts";
@@ -30,17 +34,23 @@ import {
   ooxmlWritableExtentEmuSchema,
   readOoxmlBoxInsets,
   readOoxmlRunAttrStyles,
+  readDrawingColor,
+  readGradientFill,
+  readTextStroke,
   readRunFontSlots,
   XML_NS,
   emuToPx,
   type ImportDiagnostic,
+  type ImportLocation,
   type TextInlineImportContext,
   type TextInlineImportHandler,
   type XmlElementCursor,
 } from "#/kernel/pptx-read/index.ts";
+import { isTextGradient } from "#/kernel/theme.ts";
 
 import {
   createParagraphNode,
+  createDateTimeNode,
   createSlideNumberNode,
   createSpanNode,
   createSubNode,
@@ -188,6 +198,60 @@ export function readColorElement(
 
 export type ParsedRunStyle = NonNullable<SpanDeclarationProps["style"]>;
 
+type TextEffects = Pick<ParsedRunStyle, "color" | "textStroke">;
+
+/** Reads the DrawingML body list defaults overlaid with each level's fill and stroke. */
+export function readListTextEffects(
+  body: XmlElementCursor,
+  location: ImportLocation,
+  diagnostics: ImportDiagnostic[],
+): readonly TextEffects[] | undefined {
+  if (body.ignoreEmptyChild(A_NS, "lstStyle")) return undefined;
+  const list = body.child(A_NS, "lstStyle");
+  if (list === undefined) return undefined;
+  const readEffects = (name: string): TextEffects => {
+    const properties = list.child(A_NS, name)?.child(A_NS, "defRPr");
+    if (properties === undefined) return {};
+    const fill = properties.child(A_NS, "gradFill");
+    const solid =
+      fill === undefined ? properties.child(A_NS, "solidFill") : undefined;
+    const color =
+      fill !== undefined
+        ? readGradientFill(fill, location, diagnostics)
+        : solid === undefined
+          ? undefined
+          : readDrawingColor(solid, location, diagnostics);
+    const textStroke = readTextStroke(properties, location, diagnostics);
+    return {
+      ...(color === undefined ? {} : { color }),
+      ...(textStroke === undefined ? {} : { textStroke }),
+    };
+  };
+  const defaults = readEffects("defPPr");
+  return Array.from({ length: 9 }, (_, level) => ({
+    ...defaults,
+    ...readEffects(`lvl${level + 1}pPr`),
+  }));
+}
+
+/** Folds inherited text effects into paragraph style while leaving each run's override intact. */
+export function resolveParagraphTextEffects(
+  inherited: TextEffects | undefined,
+  local: TextEffects | undefined,
+  runs: readonly { readonly style: TextEffects }[],
+): TextEffects {
+  const color = local?.color ?? inherited?.color;
+  const textStroke = local?.textStroke ?? inherited?.textStroke;
+  return {
+    // Office writes a default solid fill even for empty paragraphs and fully styled runs.
+    ...(color !== undefined &&
+    (isTextGradient(color) || runs.some((run) => run.style.color === undefined))
+      ? { color }
+      : {}),
+    ...(textStroke === undefined ? {} : { textStroke }),
+  };
+}
+
 function readRunProperties(
   rPrCursor: XmlElementCursor,
   part: string,
@@ -214,6 +278,11 @@ function readRunProperties(
     color = readColorElement(solidFill, part, slideIndex, diagnostics);
   }
 
+  const location = { part, slideIndex };
+  const gradient = rPrCursor.child(A_NS, "gradFill");
+  if (gradient !== undefined)
+    color = readGradientFill(gradient, location, diagnostics);
+  const textStroke = readTextStroke(rPrCursor, location, diagnostics);
   const textShadow = readOuterShadow(
     rPrCursor,
     part,
@@ -248,6 +317,7 @@ function readRunProperties(
         ? {}
         : { textDecoration: attrStyles.textDecoration }),
       ...(textShadow === undefined ? {} : { textShadow }),
+      ...(textStroke === undefined ? {} : { textStroke }),
       ...(attrStyles.lang === undefined ? {} : { lang: attrStyles.lang }),
       ...(attrStyles.baselineShift === undefined
         ? {}
@@ -300,7 +370,8 @@ export const textFieldSlideNumImportHandler: TextInlineImportHandler = {
       };
     }
 
-    if (parsedField.data.type !== "slidenum") {
+    const dateTime = dateTimeFormatSchema.safeParse(parsedField.data.type);
+    if (parsedField.data.type !== "slidenum" && !dateTime.success) {
       diagnostics.push({
         code: "unsupported-mechanism",
         category: "unsupported",
@@ -320,12 +391,22 @@ export const textFieldSlideNumImportHandler: TextInlineImportHandler = {
     }
 
     return {
-      kind: "slide-number",
-      fieldType: "slidenum",
+      ...(dateTime.success
+        ? { kind: "date-time" as const, fieldType: dateTime.data }
+        : { kind: "slide-number" as const, fieldType: "slidenum" as const }),
       ...(rPrCursor === undefined ? {} : { rPrCursor }),
       fallbackText,
       diagnostics,
     };
+  },
+};
+
+/** Import handler for the native date/time field mechanism. */
+export const textFieldDateTimeImportHandler: TextInlineImportHandler = {
+  ...textFieldSlideNumImportHandler,
+  matches(cursor: XmlElementCursor): boolean {
+    return dateTimeFormatSchema.safeParse(cursor.element.getAttribute("type"))
+      .success;
   },
 };
 
@@ -336,11 +417,13 @@ type ImportedRun =
       readonly style: ParsedRunStyle;
       readonly sizePt?: number;
     }
-  | {
-      readonly kind: "slide-number";
+  | ({
       readonly style: ParsedRunStyle;
       readonly sizePt?: number;
-    };
+    } & (
+      | { readonly kind: "slide-number" }
+      | { readonly kind: "date-time"; readonly format: DateTimeFormat }
+    ));
 
 export type ImportedParagraph = {
   readonly runs: readonly ImportedRun[];
@@ -354,6 +437,7 @@ function readParagraph(
   part: string,
   slideIndex: number,
   diagnostics: ImportDiagnostic[],
+  listTextEffects: readonly TextEffects[] | undefined,
   allowShadowNone = false,
 ): ImportedParagraph {
   const pPr = pCursor.child(A_NS, "pPr");
@@ -365,6 +449,7 @@ function readParagraph(
   let lnSpcNode: XmlElementCursor | undefined;
   let spcAftNode: XmlElementCursor | undefined;
   let defParaSizePt: number | undefined;
+  let defaultRunStyle: TextEffects | undefined;
 
   if (pPr !== undefined) {
     const rawPPr = pPr.attrsObject([
@@ -524,6 +609,7 @@ function readParagraph(
         allowShadowNone,
       );
       defParaSizePt = parsedDef.sizePt;
+      defaultRunStyle = parsedDef.style;
     }
   }
 
@@ -584,7 +670,7 @@ function readParagraph(
         slideIndex,
       });
       diagnostics.push(...outcome.diagnostics);
-      if (outcome.kind === "slide-number") {
+      if (outcome.kind !== "unsupported") {
         const parsedRPr =
           outcome.rPrCursor === undefined
             ? { style: {} }
@@ -603,7 +689,9 @@ function readParagraph(
                 baselineShift: parsedRPr.inlineKind === "sup" ? "30%" : "-25%",
               };
         runs.push({
-          kind: "slide-number",
+          ...(outcome.kind === "date-time"
+            ? { kind: "date-time" as const, format: outcome.fieldType }
+            : { kind: "slide-number" as const }),
           style: fieldStyle,
           ...(parsedRPr.sizePt === undefined
             ? {}
@@ -725,6 +813,11 @@ function readParagraph(
   }
 
   const style: ParagraphStyle = {
+    ...resolveParagraphTextEffects(
+      listTextEffects?.[lvl ?? 0],
+      defaultRunStyle,
+      runs,
+    ),
     ...(align === undefined ? {} : { align }),
     ...(lineHeight === undefined ? {} : { lineHeight }),
     ...(spacingAfter === undefined ? {} : { spacingAfter }),
@@ -817,7 +910,11 @@ export function readRichTextBody(
     normAutofit?.attrsObject(["fontScale", "lnSpcReduction"]);
   }
 
-  txBody.ignoreEmptyChild(A_NS, "lstStyle");
+  const listTextEffects = readListTextEffects(
+    txBody,
+    { part, slideIndex },
+    diagnostics,
+  );
 
   const importedParagraphs = txBody
     .children(A_NS, "p")
@@ -827,6 +924,7 @@ export function readRichTextBody(
         part,
         slideIndex,
         diagnostics,
+        listTextEffects,
         options?.allowShadowNone === true,
       ),
     );
@@ -863,13 +961,14 @@ export function populateRichTextNode(
     } else if (para.runs.length > 0) {
       pNode.content(
         ...para.runs.map((run) => {
-          if (run.kind === "slide-number") {
-            return createSlideNumberNode(
-              Object.keys(run.style).length === 0 ? {} : { style: run.style },
-            );
-          }
           const runProps =
             Object.keys(run.style).length === 0 ? {} : { style: run.style };
+          if (run.kind === "slide-number") {
+            return createSlideNumberNode(runProps);
+          }
+          if (run.kind === "date-time") {
+            return createDateTimeNode({ ...runProps, format: run.format });
+          }
           if (run.kind === "sup") {
             return createSupNode(runProps).content(run.text);
           }

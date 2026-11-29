@@ -16,6 +16,7 @@ export function imageXml(
     readonly nativeRef: NativePlaceholderRef;
     readonly spPrXml?: string;
   },
+  mediaProperties = "",
 ): string {
   const description = escapedAlt === undefined ? "" : ` descr="${escapedAlt}"`;
   const cropXml =
@@ -38,10 +39,12 @@ export function imageXml(
     placeholder === undefined
       ? '<p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr>'
       : '<p:cNvPicPr><a:picLocks noGrp="1" noChangeAspect="1"/></p:cNvPicPr>';
+  const nvProperties =
+    (placeholder === undefined
+      ? ""
+      : placeholderRefXml(placeholder.nativeRef)) + mediaProperties;
   const nvPr =
-    placeholder === undefined
-      ? "<p:nvPr/>"
-      : `<p:nvPr>${placeholderRefXml(placeholder.nativeRef)}</p:nvPr>`;
+    nvProperties === "" ? "<p:nvPr/>" : `<p:nvPr>${nvProperties}</p:nvPr>`;
   const spPr = placeholder?.spPrXml ?? properties;
   return `<p:pic><p:nvPicPr><p:cNvPr id="${id}" name="${escapedName}"${description}>${linkXml}</p:cNvPr>${cNvPicPr}${nvPr}</p:nvPicPr><p:blipFill><a:blip ${blipAttr}>${alpha}</a:blip>${cropXml}<a:stretch><a:fillRect/></a:stretch></p:blipFill>${spPr}</p:pic>`;
 }

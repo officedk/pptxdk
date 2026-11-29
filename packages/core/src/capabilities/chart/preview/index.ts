@@ -266,7 +266,7 @@ export function drawChartPreview(
         measured: layout.measuredLegend,
         position: parsed.legend,
         legendBox: layout.legendBox,
-        style: baseChartTextStyle,
+        style: mergeChartTextStyle(baseChartTextStyle, parsed.legendStyle),
         theme: context.theme,
         slideNumber: context.slideNumber,
         clipAllocator,

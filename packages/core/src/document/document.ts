@@ -1,6 +1,11 @@
 import { z } from "zod";
 
 import {
+  createAudioNode,
+  type AudioDeclarationProps,
+  type AudioNode,
+} from "#/capabilities/audio/audio-declaration.ts";
+import {
   createBoxNode,
   type BoxDeclarationProps,
 } from "#/capabilities/box/box-declaration.ts";
@@ -9,6 +14,7 @@ import {
   type ChartNode,
   type ChartProps,
 } from "#/capabilities/chart/chart-declaration.ts";
+import type { PrintHeaderFooter } from "#/capabilities/footer-placeholder/print-header-footer.ts";
 import {
   createGroupNode,
   type GroupDeclarationProps,
@@ -57,12 +63,14 @@ import {
 } from "#/capabilities/shared/shape-declaration.ts";
 import {
   createParagraphNode,
+  createDateTimeNode,
   createSlideNumberNode,
   createSpanNode,
   createSubNode,
   createSupNode,
   createTextNode,
   type ParagraphDeclarationProps,
+  type DateTimeDeclarationProps,
   type SlideNumberDeclarationProps,
   type SpanDeclarationProps,
   type SubDeclarationProps,
@@ -94,13 +102,20 @@ import {
   type TransitionSpeed,
 } from "#/capabilities/transition/transition-api.ts";
 import {
+  createVideoNode,
+  type VideoDeclarationProps,
+  type VideoNode,
+} from "#/capabilities/video/video-declaration.ts";
+import {
   slideBackgroundSchema,
   slideCorePropsObjectSchema,
+  slideDateTimeValueSchema,
   slideFooterValueSchema,
   slideNumberValueSchema,
   slideStyleSchema,
   type SlideBackground,
   type SlideCoreDataProps,
+  type SlideDateTimeValue,
   type SlideFooterValue,
   type SlideNumberValue,
   type SlideStyle,
@@ -115,7 +130,7 @@ import {
   createSlideNode,
   type CommonContainer,
   type DeckContainer,
-  type DeckProps,
+  type DeckProps as DeckCoreProps,
   type RichTextContainer,
   type RichTextItem,
   type SectionProps,
@@ -154,7 +169,18 @@ import {
  * and are loaded again by every formal build.
  */
 
-export type { DeckProps, SlideStyle };
+export type { SlideStyle };
+export type {
+  PrintDateTimeValue,
+  PrintHeaderFooter,
+} from "#/capabilities/footer-placeholder/print-header-footer.ts";
+
+export type DeckProps = DeckCoreProps & {
+  /** Header, date, footer and page number on the notes print master. */
+  readonly notesHeaderFooter?: PrintHeaderFooter | undefined;
+  /** Header, date, footer and page number on the handout print master. */
+  readonly handoutHeaderFooter?: PrintHeaderFooter | undefined;
+};
 export { slideStyleSchema };
 
 type AnimatedContainerProps = {
@@ -252,6 +278,7 @@ export type ImperativeTextPlaceholderValue =
   | SupNode
   | SubNode
   | SlideNumberNode
+  | DateTimeNode
   | readonly (
       | string
       | ParagraphNode
@@ -259,12 +286,14 @@ export type ImperativeTextPlaceholderValue =
       | SupNode
       | SubNode
       | SlideNumberNode
+      | DateTimeNode
     )[];
 
 type ImperativePlaceholderFillByKind = {
   readonly text: ImperativeTextPlaceholderValue;
   readonly "slide-number": string | SlideNumberNode | TextNode;
   readonly image: ImageNode;
+  readonly video: VideoNode;
   readonly table: TableNode;
   readonly chart: ChartNode;
   readonly placeholder: PlaceholderNode;
@@ -287,7 +316,7 @@ export type ImperativePlaceholders<P extends PlaceholderMap> = {
 export type SlidePropsBase = SlideCoreDataProps &
   AnimatedContainerProps & {
     readonly motion?: OwnerMotion | undefined;
-    readonly dateTime?: SlideFooterValue | undefined;
+    readonly dateTime?: SlideDateTimeValue | undefined;
     readonly footer?: SlideFooterValue | undefined;
     readonly slideNumber?: SlideNumberValue | undefined;
   };
@@ -324,7 +353,7 @@ export const slidePropsSchema: z.ZodType<SlideAuthorProps> =
     .extend({
       ...animatedContainerShape,
       motion: ownerMotionSchema.optional(),
-      dateTime: slideFooterValueSchema.optional(),
+      dateTime: slideDateTimeValueSchema.optional(),
       footer: slideFooterValueSchema.optional(),
       slideNumber: slideNumberValueSchema.optional(),
       placeholders: z
@@ -351,6 +380,7 @@ export type SpanAuthorProps = SpanDeclarationProps;
 export type SupAuthorProps = SupDeclarationProps;
 export type SubAuthorProps = SubDeclarationProps;
 export type SlideNumberAuthorProps = SlideNumberDeclarationProps;
+export type DateTimeAuthorProps = DateTimeDeclarationProps;
 export type ChartAuthorProps = ChartProps;
 export type TableAuthorProps = TableDeclarationProps;
 export type RowAuthorProps = RowDeclarationProps;
@@ -417,6 +447,11 @@ export type SubNode = RichTextContainer<
   "sub",
   SubAuthorProps,
   NonNullable<SubDeclarationProps["style"]>
+>;
+export type DateTimeNode = CommonNode<
+  "date-time",
+  DateTimeAuthorProps,
+  NonNullable<DateTimeDeclarationProps["style"]>
 >;
 export type SlideNumberNode = CommonNode<
   "slide-number",
@@ -523,7 +558,8 @@ export function slide<
         value.type === "span" ||
         value.type === "sup" ||
         value.type === "sub" ||
-        value.type === "slide-number"
+        value.type === "slide-number" ||
+        value.type === "date-time"
       ) {
         node.append(text(value, { placeholder: key }));
       } else {
@@ -692,6 +728,11 @@ export function sub(
   return node;
 }
 
+/** Creates a native date/time field that presentation applications can refresh. */
+export function dateTime(props: DateTimeAuthorProps = {}): DateTimeNode {
+  return createDateTimeNode(props);
+}
+
 /** Emits the native slide number field, resolved by the presentation application. */
 export function slideNumber(
   props: SlideNumberAuthorProps = {},
@@ -848,6 +889,7 @@ export type {
   TextAlignment,
   TextList,
   TextStyle,
+  TextFillValue,
 } from "#/capabilities/shared/text-service.ts";
 export type { ShapeTextStyle } from "#/capabilities/shared/text-declaration.ts";
 export type { MorphProps } from "#/capabilities/shared/morph-api.ts";
@@ -862,6 +904,12 @@ export type {
   TransitionDuration,
   TransitionSpeed,
 };
+export {
+  comment,
+  createCommentNode,
+  type CommentAuthorProps,
+  type CommentNode,
+} from "#/capabilities/comment/comment-declaration.ts";
 export type { NotesDeclarationProps } from "#/capabilities/notes/notes-declaration.ts";
 
 export type {
@@ -937,6 +985,7 @@ export {
   createPlaceholderNode,
   createRowNode,
   createShapeNode,
+  createDateTimeNode,
   createSlideNumberNode,
   createSpanNode,
   createSubNode,
@@ -952,6 +1001,7 @@ export {
   type PlaceholderDeclarationProps,
   type RowDeclarationProps,
   type ShapeDeclarationProps,
+  type DateTimeDeclarationProps,
   type SlideNumberDeclarationProps,
   type SpanDeclarationProps,
   type SubDeclarationProps,
@@ -960,3 +1010,21 @@ export {
   type TextDeclarationProps,
 };
 export type { PlaceholderFillKindForRole };
+
+/** Declares a native MP4 video or an external video link. */
+export function video(props: VideoDeclarationProps): VideoNode {
+  return createVideoNode(props);
+}
+
+export { createVideoNode, type VideoNode, type VideoDeclarationProps };
+export type { VideoSource } from "#/capabilities/video/video-declaration.ts";
+
+/** Declares a native audio clip or an external audio link. */
+export function audio(props: AudioDeclarationProps): AudioNode {
+  return createAudioNode(props);
+}
+
+export { createAudioNode, type AudioNode, type AudioDeclarationProps };
+export type { AudioSource } from "#/capabilities/audio/audio-declaration.ts";
+
+export type { DateTimeFormat } from "#/kernel/date-time-format.ts";

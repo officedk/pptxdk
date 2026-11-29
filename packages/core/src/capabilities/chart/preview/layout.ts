@@ -221,7 +221,7 @@ export function computeChartLayout(options: {
         position: parsed.legend,
         maxWidth: Math.max(20, box.width - 16),
         fontSizePx: baseFontSizePx,
-        style: baseChartTextStyle,
+        style: mergeChartTextStyle(baseChartTextStyle, parsed.legendStyle),
         theme,
         slideNumber,
       });
@@ -393,7 +393,7 @@ export function computeChartLayout(options: {
       position: pos,
       maxWidth: avail.width,
       fontSizePx: baseFontSizePx,
-      style: baseChartTextStyle,
+      style: mergeChartTextStyle(baseChartTextStyle, parsed.legendStyle),
       theme,
       slideNumber,
     });

@@ -1,8 +1,29 @@
 import assert from "node:assert/strict";
 
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { describe, it } from "vitest";
 
-import { createResolver } from "#/document/stages.ts";
+import { footerPlaceholderCapability } from "#/capabilities/footer-placeholder/footer-placeholder.ts";
+import { motionCapability } from "#/capabilities/motion/motion.ts";
+import { notesCapability } from "#/capabilities/notes/notes.ts";
+import { shapeCapability } from "#/capabilities/shape/shape.ts";
+import { validateMediaPlacement } from "#/capabilities/shared/media-placement.ts";
+import {
+  createMotionScopeHandle,
+  fade,
+} from "#/capabilities/shared/motion-api.ts";
+import { videoCapability } from "#/capabilities/video/entry.ts";
+import {
+  box,
+  deck,
+  motionScope,
+  notes,
+  shape,
+  slide,
+  step,
+  video,
+} from "#/document/document.ts";
+import { createImporter, createResolver } from "#/document/stages.ts";
 import {
   emit,
   assertXml10Characters,
@@ -18,7 +39,10 @@ import {
   xmlEscape,
 } from "#/emit/index.ts";
 import { targets } from "#/kernel/build.ts";
-import type { SlideCapabilityModule } from "#/kernel/capability.ts";
+import type {
+  ObjectCapabilityModule,
+  SlideCapabilityModule,
+} from "#/kernel/capability.ts";
 import {
   CommonNode,
   createDeckNode,
@@ -27,6 +51,107 @@ import {
 } from "#/kernel/document.ts";
 import { BuildError, defineTheme, isTheme } from "#/kernel/index.ts";
 import { createThemeContext } from "#/kernel/theme.ts";
+
+const testMediaTimingCapability: ObjectCapabilityModule = {
+  declaration: "video",
+  validatePlacement: validateMediaPlacement,
+  *bind(input, context) {
+    const bound = yield* shapeCapability.bind(input, context);
+    return {
+      ...bound,
+      resolve(resolveContext) {
+        const object = bound.resolve(resolveContext);
+        return {
+          ...object,
+          emit(emitContext) {
+            const output = object.emit(emitContext);
+            return {
+              ...output,
+              timing: (ids) => {
+                const media = `<p:video><p:cMediaNode><p:cTn id="${ids.take()}"/><p:tgtEl><p:spTgt spid="${emitContext.id}"/></p:tgtEl></p:cMediaNode></p:video>`;
+                const effectId = ids.take();
+                const commandId = ids.take();
+                const startupEffect = `<p:par><p:cTn id="${effectId}" nodeType="withEffect" presetClass="mediacall" presetID="1"><p:stCondLst><p:cond delay="0"/></p:stCondLst><p:childTnLst><p:cmd type="call" cmd="playFrom(0.0)"><p:cBhvr><p:cTn id="${commandId}" dur="1"/><p:tgtEl><p:spTgt spid="${emitContext.id}"/></p:tgtEl></p:cBhvr></p:cmd></p:childTnLst></p:cTn></p:par>`;
+                return {
+                  rootChildren: [media],
+                  startupEffects: [startupEffect],
+                };
+              },
+            };
+          },
+        };
+      },
+    };
+  },
+};
+
+describe("Shared slide timing", () => {
+  it("writes one timing root with unique IDs with or without the motion capability", async () => {
+    for (const includeMotion of [false, true]) {
+      const video = new CommonNode("video", "video", {
+        name: "Video",
+        style: { width: 80, height: 45 },
+      });
+      const page = createSlideNode({ id: "timing" }).append(video);
+      if (includeMotion)
+        page.append(shape({ enter: fade(), style: { width: 50, height: 30 } }));
+
+      const document = createDeckNode({ width: 640, height: 360 }).append(page);
+      const resolve = createResolver(
+        includeMotion
+          ? [testMediaTimingCapability, shapeCapability, motionCapability]
+          : [testMediaTimingCapability],
+      );
+      const { pptx } = await emit(await resolve(document));
+      const xml = strFromU8(unzipSync(pptx)["ppt/slides/slide1.xml"]!);
+      assert.equal([...xml.matchAll(/<p:timing>/gu)].length, 1);
+      assert.equal([...xml.matchAll(/nodeType="tmRoot"/gu)].length, 1);
+      assert.equal([...xml.matchAll(/nodeType="mainSeq"/gu)].length, 1);
+      const sequence =
+        /<p:cTn id="(\d+)" dur="indefinite" nodeType="mainSeq">/u.exec(xml);
+      assert.ok(sequence);
+      const mainSequenceId = sequence[1];
+      assert.ok(
+        xml.includes(
+          `<p:cond evt="onBegin" delay="0"><p:tn val="${mainSequenceId}"/></p:cond>`,
+        ),
+      );
+      assert.ok(
+        xml.indexOf('presetClass="mediacall"') < xml.indexOf("<p:video>"),
+      );
+      assert.match(xml, /<p:video>.*?<p:spTgt spid="2"\/>.*?<\/p:video>/u);
+      const ids = [...xml.matchAll(/<p:cTn id="(\d+)"/gu)].map((match) =>
+        Number(match[1]),
+      );
+      assert.equal(new Set(ids).size, ids.length);
+      assert.equal(ids[0], 1);
+    }
+  });
+
+  it("rejects media wrapped in a Step, MotionScope, or animated canvas container", async () => {
+    const resolve = createResolver([testMediaTimingCapability]);
+    for (const container of [
+      step(),
+      motionScope(createMotionScopeHandle()),
+      box({ enter: fade() }),
+    ]) {
+      const video = new CommonNode("video", "video");
+      const document = createDeckNode({ width: 640, height: 360 }).append(
+        createSlideNode({ id: "timing" }).append(container.append(video)),
+      );
+      await assert.rejects(
+        resolve(document),
+        (error: unknown) =>
+          error instanceof BuildError &&
+          error.diagnostics.some(
+            (entry) =>
+              entry.code === "invalid-structure" &&
+              entry.message.includes("cannot participate in graphic animation"),
+          ),
+      );
+    }
+  });
+});
 
 describe("Emit pure unit contract", () => {
   it("converts pixels to EMUs, escapes XML 1.0 strings, and formats color and document XML", () => {
@@ -315,4 +440,166 @@ describe("Emit pure unit contract", () => {
     assert.doesNotMatch(lXml, /<a:ea typeface="Helvetica"\/>/u);
     assert.match(lXml, /<a:ea typeface="SimSun"\/>/u);
   });
+});
+
+it("writes independent print masters and copies enabled notes corners only onto notes pages", async () => {
+  const document = deck({
+    style: { lang: "fr-FR" },
+    notesHeaderFooter: {
+      header: "Notes header",
+      dateTime: { format: "datetime3" },
+      footer: false,
+      pageNumber: true,
+    },
+    handoutHeaderFooter: { header: "Handout header", footer: "Handout footer" },
+  });
+  document.append(slide({ id: "annotated" }).append(notes("Cue")));
+  document.append(slide({ id: "unannotated" }));
+
+  const resolve = createResolver([
+    footerPlaceholderCapability,
+    notesCapability,
+  ]);
+  const entries = unzipSync((await emit(await resolve(document))).pptx);
+  const xml = (path: string) => strFromU8(entries["ppt/" + path]!);
+  assert.match(
+    xml("presentation.xml"),
+    /<\/p:sldMasterIdLst><p:notesMasterIdLst>.*?<\/p:notesMasterIdLst><p:handoutMasterIdLst>.*?<\/p:handoutMasterIdLst><p:sldIdLst>/u,
+  );
+  assert.match(
+    xml("presentation.xml"),
+    /<p:notesSz cx="7560000" cy="10692000"\/>/u,
+  );
+  assert.match(xml("notesMasters/notesMaster1.xml"), /Notes header/u);
+  assert.match(xml("handoutMasters/handoutMaster1.xml"), /Handout footer/u);
+  const page = xml("notesSlides/notesSlide1.xml");
+  assert.match(page, /Notes header/u);
+  assert.match(page, /type="datetime3"><a:rPr lang="fr-FR"\/>/u);
+  assert.match(page, /type="sldNum" sz="quarter" idx="5"/u);
+  assert.doesNotMatch(page, /type="ftr"/u);
+  assert.equal(entries["ppt/notesSlides/notesSlide2.xml"], undefined);
+
+  const noNotes = deck({ notesHeaderFooter: { header: "Standalone" } }).append(
+    slide({ id: "notes-slide" }),
+  );
+  const standalone = unzipSync(
+    (await emit(await createResolver([footerPlaceholderCapability])(noNotes)))
+      .pptx,
+  );
+  assert.match(
+    strFromU8(standalone["ppt/notesMasters/notesMaster1.xml"]!),
+    /Standalone/u,
+  );
+  assert.equal(standalone["ppt/notesSlides/notesSlide1.xml"], undefined);
+  await assert.rejects(
+    async () => createResolver([])(noNotes),
+    (error: unknown) =>
+      error instanceof BuildError &&
+      error.diagnostics[0]?.code === "missing-capability",
+  );
+});
+
+it("imports a standalone media click sequence without requiring the motion capability", async () => {
+  const capabilities = [videoCapability];
+  const document = deck({ width: 640, height: 360 }).append(
+    slide({ id: "page" }).append(
+      video({
+        id: "clip",
+        src: { externalUrl: "https://example.com/clip.mp4" },
+        loop: true,
+      }),
+    ),
+  );
+  const { pptx } = await emit(await createResolver(capabilities)(document));
+  const imported = await createImporter(capabilities)(pptx);
+  assert.deepEqual(imported.report.diagnostics, []);
+  const resolved = await createResolver(capabilities)(imported.document);
+  assert.equal(resolved.report.slides[0]?.objects[0]?.video?.autoPlay, false);
+  assert.equal(resolved.report.slides[0]?.objects[0]?.video?.loop, true);
+});
+
+it("keeps print master metadata when dropping custom decorations and conflicting page text", async () => {
+  const document = deck({
+    notesHeaderFooter: {
+      header: "Master text",
+      dateTime: { format: "datetime3", lang: "fr-FR" },
+    },
+    handoutHeaderFooter: {
+      header: true,
+      footer: "",
+      dateTime: "Edition",
+      pageNumber: false,
+    },
+  }).append(slide({ id: "notes-slide" }).append(notes("Cue")));
+  const capabilities = [footerPlaceholderCapability, notesCapability];
+  const entries = unzipSync(
+    (await emit(await createResolver(capabilities)(document))).pptx,
+  );
+  const notesPage = "ppt/notesSlides/notesSlide1.xml";
+  entries[notesPage] = strToU8(
+    strFromU8(entries[notesPage]!).replace("Master text", "Page-only text"),
+  );
+  const notesMaster = "ppt/notesMasters/notesMaster1.xml";
+  entries[notesMaster] = strToU8(
+    strFromU8(entries[notesMaster]!).replace(
+      '<p:bgRef idx="1001"><a:schemeClr val="bg1"/></p:bgRef>',
+      '<p:bgPr><a:solidFill><a:srgbClr val="FFFF00"/></a:solidFill><a:effectLst/></p:bgPr>',
+    ),
+  );
+  const handout = "ppt/handoutMasters/handoutMaster1.xml";
+  entries[handout] = strToU8(
+    strFromU8(entries[handout]!).replace(
+      "</p:spTree>",
+      '<p:sp><p:nvSpPr><p:cNvPr id="99" name="Print decoration"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr/></p:sp></p:spTree>',
+    ),
+  );
+  const bytes = zipSync(entries);
+  const imported = await createImporter(capabilities)(bytes);
+  assert.deepEqual(
+    structuredClone(imported.document.props["notesHeaderFooter"]),
+    {
+      header: "Master text",
+      dateTime: { format: "datetime3", lang: "fr-FR" },
+    },
+  );
+  assert.deepEqual(
+    structuredClone(imported.document.props["handoutHeaderFooter"]),
+    {
+      header: true,
+      footer: "",
+      dateTime: "Edition",
+      pageNumber: false,
+    },
+  );
+  const printDiagnostics = imported.report.diagnostics.filter(({ location }) =>
+    [notesMaster, handout, notesPage].includes(location.part),
+  );
+  assert.equal(printDiagnostics.length, 3);
+  assert.ok(
+    printDiagnostics.some(
+      ({ code, location }) =>
+        code === "compatibility-fallback" && location.part === notesPage,
+    ),
+  );
+  for (const part of [notesMaster, handout]) {
+    assert.ok(
+      printDiagnostics.some(
+        (entry) =>
+          entry.code === "unsupported-mechanism" &&
+          entry.location.part === part &&
+          entry.loss?.lost === "custom-print-layout",
+      ),
+    );
+  }
+  const trimmed = await createImporter([notesCapability])(bytes);
+  for (const part of [notesMaster, handout]) {
+    assert.ok(
+      trimmed.report.diagnostics.some(
+        (entry) =>
+          entry.code === "unsupported-mechanism" &&
+          entry.mechanismHint === "print-header-footer" &&
+          entry.location.part === part,
+      ),
+    );
+  }
 });

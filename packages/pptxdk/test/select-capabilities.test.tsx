@@ -198,7 +198,8 @@ describe("@officedk/pptxdk/build capability selection", () => {
   });
 
   it("validates capability names, deduplicates repeated selections, and respects AbortSignal", async () => {
-    assert.equal(officialCapabilityNames.length, 15);
+    assert.equal(officialCapabilityNames.length, 18);
+    assert.ok(officialCapabilityNames.includes("audio"));
     assert.ok(officialCapabilityNames.includes("line"));
     assert.ok(officialCapabilityNames.includes("footer-placeholder"));
     assert.ok(officialCapabilityNames.includes("masters"));

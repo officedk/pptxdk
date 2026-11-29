@@ -2,6 +2,8 @@ import {
   PreviewPageRangeError,
   previewErrorSchema,
   previewPlaceholderSchema,
+  resolveOptionsShape,
+  type ResolveOptions,
   type PreviewError,
   type PreviewPlaceholder,
 } from "@pptxdk/core/kernel";
@@ -21,7 +23,8 @@ export type PaintOptions = {
   readonly signal?: AbortSignal | undefined;
 };
 
-export type PreviewOptions = PaintOptions;
+export type PreviewOptions = PaintOptions &
+  Pick<ResolveOptions, "referenceDate">;
 
 export type ScreenPoint = {
   readonly x: number;
@@ -46,13 +49,12 @@ const rawPreviewPagesSchema = z.array(rawPreviewPageNumberSchema).readonly();
 export const previewPagesSchema: z.ZodType<readonly number[]> =
   rawPreviewPagesSchema;
 
-const rawPaintOptionsSchema = z
-  .strictObject({
-    /** 1-based page numbers to paint. Omit to draw all pages; an empty list draws none. */
-    pages: rawPreviewPagesSchema.optional(),
-    signal: z.instanceof(AbortSignal).optional(),
-  })
-  .readonly();
+const paintOptionsShape = {
+  /** 1-based page numbers to paint. Omit to draw all pages; an empty list draws none. */
+  pages: rawPreviewPagesSchema.optional(),
+  signal: z.instanceof(AbortSignal).optional(),
+};
+const rawPaintOptionsSchema = z.strictObject(paintOptionsShape).readonly();
 export const paintOptionsSchema: z.ZodType<PaintOptions> =
   rawPaintOptionsSchema satisfies z.ZodType<
     AssertExact<
@@ -63,8 +65,12 @@ export const paintOptionsSchema: z.ZodType<PaintOptions> =
       : never
   >;
 
-export const previewOptionsSchema: z.ZodType<PreviewOptions> =
-  paintOptionsSchema;
+export const previewOptionsSchema: z.ZodType<PreviewOptions> = z
+  .strictObject({
+    ...paintOptionsShape,
+    referenceDate: resolveOptionsShape.referenceDate,
+  })
+  .readonly();
 
 const rawScreenPointSchema = z
   .object({

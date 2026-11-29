@@ -1,5 +1,7 @@
+import { audioCapability } from "#/capabilities/audio/entry.ts";
 import { boxCapability } from "#/capabilities/box/box.ts";
 import { chartCapability } from "#/capabilities/chart/chart.ts";
+import { commentCapability } from "#/capabilities/comment/entry.ts";
 import { footerPlaceholderCapability } from "#/capabilities/footer-placeholder/footer-placeholder.ts";
 import { groupCapability } from "#/capabilities/group/group.ts";
 import { imageCapability } from "#/capabilities/image/image.ts";
@@ -13,11 +15,14 @@ import { slideBackgroundCapability } from "#/capabilities/slide-background/slide
 import { tableCapability } from "#/capabilities/table/table.ts";
 import { textCapability } from "#/capabilities/text/text.ts";
 import { transitionCapability } from "#/capabilities/transition/transition.ts";
+import { videoCapability } from "#/capabilities/video/entry.ts";
 import type { CapabilityModule } from "#/kernel/capability.ts";
 
 const baselineCapabilities = [
+  audioCapability,
   boxCapability,
   chartCapability,
+  commentCapability,
   footerPlaceholderCapability,
   groupCapability,
   imageCapability,
@@ -31,12 +36,15 @@ const baselineCapabilities = [
   tableCapability,
   textCapability,
   transitionCapability,
+  videoCapability,
 ] as const satisfies readonly CapabilityModule[];
 
 /** Baseline capabilities enabled by the public document build; factories never register capabilities. */
 export const documentCapabilities: readonly [
+  typeof audioCapability,
   typeof boxCapability,
   typeof chartCapability,
+  typeof commentCapability,
   typeof footerPlaceholderCapability,
   typeof groupCapability,
   typeof imageCapability,
@@ -50,4 +58,5 @@ export const documentCapabilities: readonly [
   typeof tableCapability,
   typeof textCapability,
   typeof transitionCapability,
+  typeof videoCapability,
 ] = Object.freeze(baselineCapabilities);

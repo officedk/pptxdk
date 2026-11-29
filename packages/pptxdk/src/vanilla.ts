@@ -45,6 +45,7 @@ export type {
   FontSize,
   FontStyleDescriptor,
   FontUsage,
+  DateTimeFooterPlaceholderSpec,
   FooterPlaceholderSpec,
   FooterPlaceholders,
   FormatScheme,
@@ -72,6 +73,7 @@ export type {
   PlaceholderStyle,
   RadialGradient,
   Rect,
+  ResolvedComment,
   ResolvedFooter,
   ResolvedFooterSlot,
   ResolvedLayout,
@@ -90,6 +92,7 @@ export type {
   ScreenPoint,
   Shadow,
   SlideBackground,
+  SlideDateTimeValue,
   SlideFooterValue,
   SlideLocator,
   SlideNumberValue,
@@ -135,6 +138,9 @@ export {
   linearGradient,
   motionScope,
   motionSchedule,
+  comment,
+  type CommentAuthorProps,
+  type CommentNode,
   notes,
   onStep,
   paragraph,
@@ -149,6 +155,7 @@ export {
   slide,
   slideLayout,
   slideMaster,
+  dateTime,
   slideNumber,
   span,
   spin,
@@ -336,6 +343,8 @@ export type {
   SlideMasterAuthorProps,
   SlideMasterNode,
   SlideNode,
+  DateTimeAuthorProps,
+  DateTimeNode,
   SlideNumberAuthorProps,
   SlideNumberNode,
   SpanAuthorProps,
@@ -364,6 +373,7 @@ export type {
   TextList,
   TextNode,
   TextStyle,
+  TextFillValue,
   Transition,
   TransitionDirection,
   TransitionDuration,
@@ -378,3 +388,20 @@ export type {
 } from "@pptxdk/core/document";
 
 export { isSlideLayoutDefinition } from "@pptxdk/core/document";
+
+export {
+  video,
+  type VideoDeclarationProps,
+  type VideoNode,
+  type VideoSource,
+  audio,
+  type AudioDeclarationProps,
+  type AudioNode,
+  type AudioSource,
+} from "@pptxdk/core/document";
+
+export type { DateTimeFormat } from "@pptxdk/core/document";
+export type {
+  PrintDateTimeValue,
+  PrintHeaderFooter,
+} from "@pptxdk/core/document";

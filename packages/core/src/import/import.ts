@@ -9,6 +9,7 @@ import {
   readShapeTreeItems,
   importMastersAndLayouts,
 } from "#/import/masters.ts";
+import { readMediaTiming } from "#/import/media-timing.ts";
 import { inspectNotesAndHandoutMasters } from "#/import/notes-masters.ts";
 import type {
   MasterPlaceholderMap,
@@ -104,6 +105,8 @@ const slideShowAttrSchema = z.object({
 
 type RegisteredImportHandlers = {
   readonly shapeTree: readonly ShapeTreeImportHandler[];
+  readonly readsFooterPlaceholders: boolean;
+  readonly literalMorphNames: ReadonlySet<string>;
   readonly slide: readonly SlideImportHandler[];
   readonly deck: readonly DeckImportHandler[];
 };
@@ -133,6 +136,8 @@ function collectHandlers(
   const shapeTree: ShapeTreeImportHandler[] = [];
   const slide: SlideImportHandler[] = [];
   const deck: DeckImportHandler[] = [];
+  let readsFooterPlaceholders = false;
+  const literalMorphNames = new Set<string>();
   for (const mod of capabilities) {
     if (!("mechanisms" in mod) || mod.mechanisms === undefined) continue;
     for (const mechanism of mod.mechanisms) {
@@ -141,6 +146,9 @@ function collectHandlers(
       switch (handler.target) {
         case "shape-tree":
           shapeTree.push(handler);
+          readsFooterPlaceholders ||= mechanism.key === "footer-placeholder";
+          if (handler.importsMorphName === false)
+            literalMorphNames.add(mod.declaration);
           break;
         case "slide":
           slide.push(handler);
@@ -160,7 +168,7 @@ function collectHandlers(
       }
     }
   }
-  return { shapeTree, slide, deck };
+  return { shapeTree, slide, deck, readsFooterPlaceholders, literalMorphNames };
 }
 
 function consumePresentationHeaderBoilerplate(
@@ -485,6 +493,18 @@ function readSlidePart(
 
   const spTree = cSld.child(P_NS, "spTree");
   const claimedPlaceholderKeys = new Set<string>();
+  const slideImportHandlers = handlers.slide.filter(
+    (handler) => handler.matches === undefined || handler.matches(slideCursor),
+  );
+  const mediaTiming = readMediaTiming(
+    slideCursor,
+    slideIndex,
+    diagnostics,
+    slideImportHandlers.some(
+      (handler) =>
+        handler.slot === "timing" && handler.readsGraphicMotion === true,
+    ),
+  );
   if (spTree !== undefined) {
     readShapeTreeItems({
       spTree,
@@ -497,19 +517,22 @@ function readSlidePart(
       registerImportedObject,
       omittedSpids,
       appendNode: (node) => {
-        applyNativeMorphToken(
-          node,
-          slidePartPath,
-          slideIndex,
-          morphScope,
-          morphHandleByToken,
-          usedSlideMorphTokens,
-          diagnostics,
-        );
+        if (!handlers.literalMorphNames.has(node.type)) {
+          applyNativeMorphToken(
+            node,
+            slidePartPath,
+            slideIndex,
+            morphScope,
+            morphHandleByToken,
+            usedSlideMorphTokens,
+            diagnostics,
+          );
+        }
         slideNode.append(node);
       },
       diagnostics,
       containerNode: slideNode,
+      mediaTiming: mediaTiming.bySpid,
       slideDimensions,
       claimedPlaceholderKeys,
       ...(layoutPlaceholders === undefined ? {} : { layoutPlaceholders }),
@@ -519,13 +542,7 @@ function readSlidePart(
     });
   }
 
-  for (const slideHandler of handlers.slide) {
-    if (
-      slideHandler.matches !== undefined &&
-      !slideHandler.matches(slideCursor)
-    ) {
-      continue;
-    }
+  for (const slideHandler of slideImportHandlers) {
     const outcome = slideHandler.read({
       slideCursor,
       slideNode,
@@ -534,6 +551,9 @@ function readSlidePart(
       package: pkg,
       objectBySpid,
       omittedSpids,
+      mediaTiming: mediaTiming.bySpid,
+      mediaSpids: mediaTiming.mediaSpids,
+      mediaTimingBranches: mediaTiming.rootBranches,
     });
     if (outcome.diagnostics !== undefined) {
       diagnostics.push(...outcome.diagnostics);
@@ -630,6 +650,7 @@ async function importPackage(
             registerDeferredSlideLink,
             clrMapByLayoutPartPath,
             visualReader,
+            handlers.readsFooterPlaceholders,
           );
           for (const [partPath, layout] of layouts) {
             layoutNodeByPartPath.set(partPath, layout);
@@ -781,11 +802,24 @@ async function importPackage(
     pending.apply(targetSlideId);
   }
 
-  inspectNotesAndHandoutMasters(presCursor, pkg, relById, diagnostics);
+  let printMastersInspected = false;
 
   for (const deckHandler of postSlideDeckHandlers) {
     const outcome = deckHandler.read({
       presentationCursor: presCursor,
+      readPrintMasters(reader) {
+        if (printMastersInspected) return {};
+        printMastersInspected = true;
+        const printDiagnostics: ImportDiagnostic[] = [];
+        inspectNotesAndHandoutMasters(
+          presCursor,
+          pkg,
+          relById,
+          printDiagnostics,
+          reader,
+        );
+        return { diagnostics: printDiagnostics };
+      },
       deckNode,
       package: pkg,
       relById,
@@ -803,6 +837,9 @@ async function importPackage(
     }
   }
 
+  if (!printMastersInspected) {
+    inspectNotesAndHandoutMasters(presCursor, pkg, relById, diagnostics);
+  }
   appendUnconsumedDiagnostics(presCursor, undefined, diagnostics);
 
   const report: ImportReport = Object.freeze({

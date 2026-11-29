@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { strToU8, zipSync } from "fflate";
 import { describe, it } from "vitest";
 
+import { footerPlaceholderCapability } from "#/capabilities/footer-placeholder/footer-placeholder.ts";
 import { importPresentationSections } from "#/capabilities/notes/sections-import.ts";
 import {
   createImporter,
@@ -341,7 +342,7 @@ describe("Presentation slide order, hidden state, sections, and notes/handout ma
       ),
     });
 
-    const importer = createImporter([]);
+    const importer = createImporter([footerPlaceholderCapability]);
     const result = await importer(pptx);
     const diags = result.report.diagnostics.map((d) =>
       importDiagnosticSchema.parse(d),
@@ -371,7 +372,10 @@ describe("Presentation slide order, hidden state, sections, and notes/handout ma
     );
     assert.equal(handoutDiags.length, 1);
     assert.equal(handoutDiags[0]?.loss?.lost, "custom-print-layout");
-    assert.equal(handoutDiags[0]?.loss?.retainedAs, "omitted");
+    assert.equal(
+      handoutDiags[0]?.loss?.retainedAs,
+      "handout-master-header-footer",
+    );
     assert.equal(handoutDiags[0]?.location.objectName, "Handout Banner");
   });
 
@@ -379,7 +383,7 @@ describe("Presentation slide order, hidden state, sections, and notes/handout ma
     const raw = new Uint8Array(
       readFileSync(new URL("./fixtures/prs-notes.pptx", import.meta.url)),
     );
-    const importer = createImporter([]);
+    const importer = createImporter([footerPlaceholderCapability]);
     const pendingImport = importer(raw);
     raw.fill(0);
     const result = await pendingImport;

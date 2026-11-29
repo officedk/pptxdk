@@ -220,6 +220,20 @@ export class XmlElementCursor {
     return this.attr(localName, namespaceUri) !== undefined;
   }
 
+  /** Returns a descendant's XPath without changing which XML has been consumed. */
+  descendantXpath(element: XmlElement): string {
+    if (element === this.element) return this.xpath;
+    const parent = element.parentNode;
+    if (parent === null || !isXmlElement(parent)) {
+      throw new Error("Expected an XML descendant of the current cursor");
+    }
+    return childXpathFor(
+      this.descendantXpath(parent),
+      elementChildrenOf(parent),
+      element,
+    );
+  }
+
   /** Returns the first matching child cursor and marks that child element consumed. */
   child(namespaceUri: string, localName: string): XmlElementCursor | undefined {
     for (const child of this.#elementChildren()) {

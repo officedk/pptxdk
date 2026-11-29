@@ -8,6 +8,7 @@ export {
   readEffectList,
   readGradientFill,
   readLineBorder,
+  readTextStroke,
   readPlaceholderSpPrVisuals,
   readPlaceholderTransform,
   readTransformXml,
@@ -83,6 +84,7 @@ export type {
   ShapeTreeImportOutcome,
   SlideImportContext,
   SlideImportHandler,
+  PrintMasterReader,
   SlideImportOutcome,
   TextInlineImportContext,
   TextInlineImportHandler,
@@ -198,3 +200,8 @@ export {
   XmlElementCursor,
   parseXmlPart,
 } from "#/kernel/pptx-read/xml-reader.ts";
+
+export {
+  mediaPictureKind,
+  type ImportedMediaTiming,
+} from "#/kernel/pptx-read/media.ts";

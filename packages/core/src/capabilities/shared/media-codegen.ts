@@ -2,7 +2,6 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { serializeGeometryProp } from "#/capabilities/shared/geometry-codegen.ts";
-import type { DeclarationText } from "#/kernel/build.ts";
 import {
   layoutStyleSchema,
   readInternalDeclarationProps,
@@ -13,12 +12,14 @@ import {
   type CodegenContext,
   type CodegenExpr,
 } from "#/kernel/codegen.ts";
-import { CommonNode } from "#/kernel/document.ts";
+import type { CommonNode } from "#/kernel/document.ts";
 import { markImmutableBytes } from "#/kernel/font-seal.ts";
 import type { MediaKind } from "#/kernel/pptx-read/media.ts";
 import { finishResolveWork } from "#/kernel/resolve-work.ts";
 
 import {
+  assertNoLeafDeclarationChildren,
+  isPlainObject,
   serializeImageSrcProp,
   serializeImageStyleProp,
 } from "./image-codegen.ts";
@@ -28,35 +29,9 @@ import {
   videoDeclarationPropsSchema,
 } from "./media-schemas.ts";
 import { readMediaSource, type DetectMedia } from "./media-source.ts";
+import { validateMediaTrimBounds } from "./media-trim.ts";
 
 const dummySourceBytes = new Uint8Array([0]);
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    return false;
-  }
-  const proto = Object.getPrototypeOf(value);
-  return proto === Object.prototype || proto === null;
-}
-
-function assertNoMediaChildren(
-  label: string,
-  node: CommonNode,
-  ctx: CodegenContext,
-): void {
-  for (const child of node.children) {
-    if (child instanceof CommonNode) {
-      ctx.fail(
-        "invalid-document",
-        `${label} does not accept child declarations`,
-      );
-    }
-    const leaf = child as DeclarationText;
-    if (leaf.type === "#text" && leaf.text.trim() !== "") {
-      ctx.fail("invalid-document", `${label} does not accept text children`);
-    }
-  }
-}
 
 function serializeAudioStyleProp(
   style: unknown,
@@ -99,11 +74,12 @@ export function defineMediaCodegen(kind: MediaKind, detectMedia: DetectMedia) {
     node: CommonNode,
     ctx: CodegenContext,
   ): [string, unknown][] {
-    assertNoMediaChildren(label, node, ctx);
+    assertNoLeafDeclarationChildren(label, node, ctx);
     const props = readInternalDeclarationProps(node);
     const entries: [string, unknown][] = [];
     const schemaCandidate: Record<string, unknown> = { src: dummySourceBytes };
     let sawSrc = false;
+    let loadedDuration: number | undefined;
 
     for (const [key, value] of Object.entries(props)) {
       if (value === undefined) continue;
@@ -124,6 +100,8 @@ export function defineMediaCodegen(kind: MediaKind, detectMedia: DetectMedia) {
                 readFileSync(file instanceof URL ? fileURLToPath(file) : file),
               ),
           );
+          loadedDuration =
+            loaded.kind === "embedded" ? loaded.format.duration : undefined;
           entries.push([
             key,
             loaded.kind === "external"
@@ -144,7 +122,10 @@ export function defineMediaCodegen(kind: MediaKind, detectMedia: DetectMedia) {
         continue;
       }
       if (key === "poster") {
-        entries.push([key, serializeImageSrcProp(value, ctx, "@poster")]);
+        entries.push([
+          key,
+          serializeImageSrcProp(value, ctx, "@poster", `${label}.poster`),
+        ]);
         continue;
       }
       if (key === "style") {
@@ -183,6 +164,18 @@ export function defineMediaCodegen(kind: MediaKind, detectMedia: DetectMedia) {
         "unexpressible-value",
         issue?.message ?? `${label} declaration cannot be expressed`,
         issuePath,
+      );
+    }
+    const trimIssue = validateMediaTrimBounds(
+      parsed.data.trim,
+      loadedDuration,
+      parsed.data.loop ?? false,
+    );
+    if (trimIssue !== undefined) {
+      ctx.fail(
+        "unexpressible-value",
+        trimIssue.message,
+        `@${trimIssue.field ?? "trim"}`,
       );
     }
 

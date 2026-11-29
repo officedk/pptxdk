@@ -1,4 +1,3 @@
-import { dateTimeFormatSchema } from "#/capabilities/shared/date-time.ts";
 import { serializeImageDescriptorValue } from "#/capabilities/shared/image-codegen.ts";
 import { motionPropKeySet } from "#/capabilities/shared/motion-schemas.ts";
 import type { DeclarationText } from "#/kernel/build.ts";
@@ -12,15 +11,14 @@ import {
   type CodegenExpr,
   type DeclarationCodegenHandler,
 } from "#/kernel/codegen.ts";
-import {
-  CommonNode,
-  inlineRichTextNodeTypes,
-  isInlineRichTextNodeType,
-  placeholderRichTextNodeTypes,
-} from "#/kernel/document.ts";
+import { CommonNode } from "#/kernel/document.ts";
 
 import {
+  dateTimeAuthorPropsSchema,
+  inlineRichTextNodeTypes,
+  isInlineRichTextNodeType,
   paragraphStyleSchema,
+  placeholderRichTextNodeTypes,
   runStyleSchema,
   textBoxStyleSchema,
 } from "./text-schemas.ts";
@@ -134,23 +132,28 @@ export function collectRichTextNodeProps(
       entries.push([key, serializeRichTextStyleProp(node.type, value, ctx)]);
       continue;
     }
+    if (node.type === "date-time" && (key === "id" || key === "format")) {
+      const parsedDateTime = dateTimeAuthorPropsSchema.safeParse({
+        [key]: value,
+      });
+      if (!parsedDateTime.success) {
+        ctx.fail(
+          "unexpressible-value",
+          key === "format"
+            ? "DateTime.format must be a supported date/time format"
+            : "date-time.id must be a valid AuthorId",
+          `@${key}`,
+        );
+      }
+      entries.push([key, value]);
+      continue;
+    }
     if (key === "id") {
       if (!authorIdSchema.safeParse(value).success) {
         ctx.fail(
           "unexpressible-value",
           `${node.type}.id must be a valid AuthorId`,
           "@id",
-        );
-      }
-      entries.push([key, value]);
-      continue;
-    }
-    if (key === "format") {
-      if (!dateTimeFormatSchema.safeParse(value).success) {
-        ctx.fail(
-          "unexpressible-value",
-          "DateTime.format must be a supported date/time format",
-          "@format",
         );
       }
       entries.push([key, value]);

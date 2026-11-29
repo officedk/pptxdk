@@ -4,11 +4,11 @@ import { strFromU8, unzipSync } from "fflate";
 import { describe, it } from "vitest";
 
 import { mastersCapability } from "#/capabilities/masters/masters.ts";
+import { dateTimeAuthorPropsSchema } from "#/capabilities/shared/text-schemas.ts";
 import { slideBackgroundCapability } from "#/capabilities/slide-background/slide-background.ts";
 import { createCodegen, defineSlideCodegen, expr } from "#/codegen/index.ts";
 import { deck, slide, slideLayout, slideMaster } from "#/document/document.ts";
 import {
-  dateTimeAuthorPropsSchema,
   deckPropsSchema,
   slidePropsSchema,
   type DeckProps,

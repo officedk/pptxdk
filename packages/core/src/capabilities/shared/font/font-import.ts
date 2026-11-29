@@ -1,3 +1,4 @@
+import { isInlineRichTextNodeType } from "#/capabilities/shared/text-schemas.ts";
 import {
   defaultTheme,
   defineTheme,
@@ -14,7 +15,7 @@ import {
   type ThemeInput,
   type ThemeOverride,
 } from "#/kernel/capability.ts";
-import { CommonNode, isInlineRichTextNodeType } from "#/kernel/document.ts";
+import { CommonNode } from "#/kernel/document.ts";
 import {
   P_NS,
   readEmbeddedFontList,

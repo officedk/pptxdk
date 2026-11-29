@@ -90,11 +90,54 @@ describe("video capability schema and codegen", () => {
     );
     const reactResult = generate(validDoc, { target: "react" });
     const reactSource = reactResult.files[reactResult.entry] as string;
-    assert.doesNotMatch(reactSource, /const Video\s*=/u);
+    assert.doesNotMatch(reactSource, /function Video\s*\(/u);
+    assert.match(reactSource, /function Video2\s*\(/u);
 
     const vanillaResult = generate(validDoc, { target: "vanilla" });
     const vanillaSource = vanillaResult.files[vanillaResult.entry] as string;
     assert.doesNotMatch(vanillaSource, /const video\s*=/u);
+    assert.match(vanillaSource, /const video2\s*=/u);
+
+    assert.throws(
+      () =>
+        generate(
+          deck().append(
+            slide({ id: "s1" }).append(
+              video({
+                id: "vLoopEnd",
+                src: { externalUrl: "https://example.com/clip.mp4" },
+                loop: true,
+                trim: { start: 0, end: 500 },
+              }),
+            ),
+          ),
+          { target: "vanilla" },
+        ),
+      (error: unknown) =>
+        error instanceof CodegenError &&
+        error.diagnostics[0]?.code === "unexpressible-value" &&
+        error.diagnostics[0]?.path ===
+          "deck/slide[s1]/video[vLoopEnd]@trim.end",
+    );
+
+    assert.throws(
+      () =>
+        generate(
+          deck().append(
+            slide({ id: "s1" }).append(
+              video({
+                id: "vPoster",
+                src: sampleMp4Bytes,
+                poster: { externalUrl: "" },
+              }),
+            ),
+          ),
+          { target: "vanilla" },
+        ),
+      (error: unknown) =>
+        error instanceof CodegenError &&
+        error.diagnostics[0]?.message.includes("Video.poster") === true,
+    );
 
     const withChildren = new CommonContainer("video", "video", {
       id: "v1",

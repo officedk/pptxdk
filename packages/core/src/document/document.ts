@@ -51,10 +51,6 @@ import {
 } from "#/capabilities/placeholder/placeholder-schemas.ts";
 import { font, fromFontCollection } from "#/capabilities/shared/font/font.ts";
 import {
-  audioDeclarationPropsSchema,
-  videoDeclarationPropsSchema,
-} from "#/capabilities/shared/media-schemas.ts";
-import {
   createMotionScopeNode,
   createMotionStepIdentity,
   createMotionStepNode,
@@ -85,7 +81,7 @@ import {
   type SupDeclarationProps,
   type TextDeclarationProps,
 } from "#/capabilities/shared/text-declaration.ts";
-import { dateTimeAuthorPropsSchema } from "#/capabilities/shared/text-schemas.ts";
+import { isPlaceholderRichTextNodeType } from "#/capabilities/shared/text-schemas.ts";
 import {
   createCellNode,
   createRowNode,
@@ -139,7 +135,6 @@ import {
   createSlideLayoutNode,
   createSlideMasterNode,
   createSlideNode,
-  isPlaceholderRichTextNodeType,
   type CommonContainer,
   type DeckContainer,
   type RichTextContainer,
@@ -208,12 +203,7 @@ export const deckPropsSchema: z.ZodType<DeckProps> =
       : never
   >;
 
-export {
-  audioDeclarationPropsSchema,
-  dateTimeAuthorPropsSchema,
-  slideStyleSchema,
-  videoDeclarationPropsSchema,
-};
+export { isPlaceholderRichTextNodeType, slideStyleSchema };
 
 type AnimatedContainerProps = {
   readonly background?: SlideBackground | undefined;

@@ -65,12 +65,6 @@ export {
   SlideContainer,
   SlideLayoutContainer,
   SlideMasterContainer,
-  inlineRichTextNodeTypes,
-  inlineTextFieldNodeTypes,
-  isInlineRichTextNodeType,
-  isInlineTextFieldNodeType,
-  isPlaceholderRichTextNodeType,
-  placeholderRichTextNodeTypes,
 } from "#/kernel/document.ts";
 export {
   dateTimeFooterPlaceholderSpecSchema,

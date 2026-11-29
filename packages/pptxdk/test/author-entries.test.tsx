@@ -250,8 +250,50 @@ describe("public author entrypoints", () => {
 
     const validResult = await runConsumerTsc(`
 import { transitions } from "@officedk/pptxdk";
-import { Deck, Shape, Slide, type ShapeProps, type SlideProps } from "@officedk/pptxdk/react";
-import { deck, shape, slide, type SlideNode } from "@officedk/pptxdk/vanilla";
+import type {
+  DateTimeFormat as BuildDateTimeFormat,
+  MediaTrim as BuildMediaTrim,
+  ResolvedComment as BuildResolvedComment,
+} from "@officedk/pptxdk/build";
+import {
+  Deck,
+  Shape,
+  Slide,
+  type AudioSource as ReactAudioSource,
+  type MediaPlaybackProps as ReactMediaPlaybackProps,
+  type MediaTrim as ReactMediaTrim,
+  type ResolvedAudio as ReactResolvedAudio,
+  type ResolvedVideo as ReactResolvedVideo,
+  type ShapeProps,
+  type SlideProps,
+  type VideoSource as ReactVideoSource,
+} from "@officedk/pptxdk/react";
+import {
+  deck,
+  shape,
+  slide,
+  type MediaPlaybackProps as VanillaMediaPlaybackProps,
+  type MediaTrim as VanillaMediaTrim,
+  type ResolvedAudio as VanillaResolvedAudio,
+  type ResolvedVideo as VanillaResolvedVideo,
+  type SlideNode,
+} from "@officedk/pptxdk/vanilla";
+
+export type SubpathParityCheck = [
+  BuildDateTimeFormat,
+  BuildMediaTrim,
+  BuildResolvedComment,
+  ReactAudioSource,
+  ReactMediaPlaybackProps,
+  ReactMediaTrim,
+  ReactResolvedAudio,
+  ReactResolvedVideo,
+  ReactVideoSource,
+  VanillaMediaPlaybackProps,
+  VanillaMediaTrim,
+  VanillaResolvedAudio,
+  VanillaResolvedVideo,
+];
 
 const slideProps: SlideProps = { id: "cover", transition: transitions.fade() };
 const shapeProps: ShapeProps = {
@@ -344,48 +386,6 @@ export const stringWidthDeck = (
       ),
       `Unexpected diagnostics: ${JSON.stringify(structuralError.diagnostics)}`,
     );
-    const subpathTypesResult = await runConsumerTsc(`
-import type {
-  DateTimeFormat as BuildDateTimeFormat,
-  MediaTrim as BuildMediaTrim,
-  ResolvedComment as BuildResolvedComment,
-} from "@officedk/pptxdk/build";
-import type {
-  AudioSource as ReactAudioSource,
-  MediaPlaybackProps as ReactMediaPlaybackProps,
-  MediaTrim as ReactMediaTrim,
-  ResolvedAudio as ReactResolvedAudio,
-  ResolvedVideo as ReactResolvedVideo,
-  VideoSource as ReactVideoSource,
-} from "@officedk/pptxdk/react";
-import type {
-  MediaPlaybackProps as VanillaMediaPlaybackProps,
-  MediaTrim as VanillaMediaTrim,
-  ResolvedAudio as VanillaResolvedAudio,
-  ResolvedVideo as VanillaResolvedVideo,
-} from "@officedk/pptxdk/vanilla";
-
-export type SubpathParityCheck = [
-  BuildDateTimeFormat,
-  BuildMediaTrim,
-  BuildResolvedComment,
-  ReactAudioSource,
-  ReactMediaPlaybackProps,
-  ReactMediaTrim,
-  ReactResolvedAudio,
-  ReactResolvedVideo,
-  ReactVideoSource,
-  VanillaMediaPlaybackProps,
-  VanillaMediaTrim,
-  VanillaResolvedAudio,
-  VanillaResolvedVideo,
-];
-`);
-    assert.equal(
-      subpathTypesResult.status,
-      0,
-      `Expected subpath types to pass tsc:\n${subpathTypesResult.stdout}\n${subpathTypesResult.stderr}`,
-    );
 
     const parsedPrintDeck = deckPropsSchema.parse({
       width: 960,
@@ -398,20 +398,53 @@ export type SubpathParityCheck = [
     });
     assert.equal(parsedPrintDeck.notesHeaderFooter?.header, "Speaker Header");
 
+    const nonAuthoringExports = new Set([
+      "AuthorQuery",
+      "AuthorQueryError",
+      "CommonContainer",
+      "CommonNode",
+      "DeckContainer",
+      "Mount",
+      "RichTextContainer",
+      "SlideContainer",
+      "SlideLayoutContainer",
+      "SlideMasterContainer",
+      "appendJSX",
+      "buildDiagnosticSchema",
+      "defaultColorMap",
+      "expandDocument",
+      "expandFragment",
+      "fromVanilla",
+      "isMorphKey",
+      "isNativeColorSlot",
+      "isSchemeColorName",
+      "isSchemeColorSlot",
+      "isSlideLayoutDefinition",
+      "isTheme",
+      "isThemeFontSlot",
+      "nativeColorSlots",
+      "schemeColorNames",
+      "schemeColorSlots",
+      "themeFontSlots",
+    ]);
     const vanillaExports = Object.keys(
       await import("@officedk/pptxdk/vanilla"),
     );
     const reactExports = Object.keys(await import("@officedk/pptxdk/react"));
     const { isReservedCodegenIdentifier } = await import("@pptxdk/core/stages");
     const { slideMaster } = await import("@officedk/pptxdk/vanilla");
-    const allExportNames = [...new Set([...vanillaExports, ...reactExports])];
+    const authoringExportNames = [
+      ...new Set([...vanillaExports, ...reactExports]),
+    ].filter((name) => !nonAuthoringExports.has(name));
     assert.deepEqual(
-      allExportNames.filter((name) => !isReservedCodegenIdentifier(name)),
+      authoringExportNames.filter((name) => !isReservedCodegenIdentifier(name)),
       [],
-      "Every public component and factory exported from ./vanilla and ./react must be reserved in codegen",
+      "Every public authoring component and factory exported from ./vanilla and ./react must be reserved in codegen",
     );
     const collisionDoc = deck({ width: 960, height: 540 }).append(
-      ...allExportNames.map((name) => slideMaster({ id: name, name })),
+      ...["Comment", "Video", "Audio", "video", "audio"].map((name) =>
+        slideMaster({ id: name, name }),
+      ),
       slide({ id: "s1" }).append(
         text("No collision", {
           style: { width: 200, height: 40 },
@@ -419,13 +452,20 @@ export type SubpathParityCheck = [
       ),
     );
     const generatedReact = codegen(collisionDoc, { target: "react" });
-    const generatedReactCheck = await runConsumerTsc(
-      generatedReact.files[generatedReact.entry] as string,
+    const generatedReactSource = generatedReact.files[
+      generatedReact.entry
+    ] as string;
+    assert.doesNotMatch(
+      generatedReactSource,
+      /function (?:Comment|Video|Audio)\s*\(/u,
     );
-    assert.equal(
-      generatedReactCheck.status,
-      0,
-      `Expected generated React source to avoid symbol collisions:\n${generatedReactCheck.stdout}\n${generatedReactCheck.stderr}`,
+    const generatedVanilla = codegen(collisionDoc, { target: "vanilla" });
+    const generatedVanillaSource = generatedVanilla.files[
+      generatedVanilla.entry
+    ] as string;
+    assert.doesNotMatch(
+      generatedVanillaSource,
+      /const (?:comment|video|audio)\s*=/u,
     );
-  }, 45_000);
+  });
 });

@@ -1,12 +1,13 @@
-import type {
-  DeckProps as CoreDeckProps,
-  InferPlaceholderMap,
-  PlaceholderMap,
-  SlideLayoutBinding,
-  SlideLayoutProps as CoreSlideLayoutProps,
-  SlideLayoutSource,
-  SlideMasterProps as CoreSlideMasterProps,
-  SlidePropsBase,
+import {
+  isPlaceholderRichTextNodeType,
+  type DeckProps as CoreDeckProps,
+  type InferPlaceholderMap,
+  type PlaceholderMap,
+  type SlideLayoutBinding,
+  type SlideLayoutProps as CoreSlideLayoutProps,
+  type SlideLayoutSource,
+  type SlideMasterProps as CoreSlideMasterProps,
+  type SlidePropsBase,
 } from "@pptxdk/core/document";
 import type { SectionProps as CoreSectionProps } from "@pptxdk/core/kernel";
 import {
@@ -17,7 +18,6 @@ import {
   createSlideLayoutNode,
   createSlideMasterNode,
   createSlideNode,
-  isPlaceholderRichTextNodeType,
 } from "@pptxdk/core/kernel";
 import { hostNodeCreator, type DocumentNodeCreator } from "@pptxdk/core/kernel";
 import {

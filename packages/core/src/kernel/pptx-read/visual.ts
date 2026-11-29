@@ -132,7 +132,6 @@ export function readDrawingColor(
         namespaceUri: child.namespaceUri,
         localName: child.localName,
       });
-      child.suppressUnconsumed();
       continue;
     }
     if (child.localName === "srgbClr" && colorCursor === undefined) {
@@ -659,7 +658,6 @@ export function readLineBorder(
         namespaceUri: child.namespaceUri,
         localName: child.localName,
       });
-      child.suppressUnconsumed();
       continue;
     }
     switch (child.localName) {
@@ -793,7 +791,6 @@ export function readEffectList(
         namespaceUri: child.namespaceUri,
         localName: child.localName,
       });
-      child.suppressUnconsumed();
       continue;
     }
     if (child.localName === "outerShdw") {

@@ -616,6 +616,7 @@ export function* bindPicture(
   context: CapabilityParseContext,
   options: {
     readonly label: "Image" | "Video" | "Audio";
+    readonly layoutOnlyStyle?: boolean;
     readonly externalSize?: { readonly width: number; readonly height: number };
     readSource(): ResolveWork<ResolvedImageSource>;
     resolve(
@@ -636,7 +637,7 @@ export function* bindPicture(
   const altValue = altParsed.data;
 
   const allowedStyleKeys = new Set<string>(
-    options.label === "Audio" ? layoutStyleKeys : imageStyleKeys,
+    options.layoutOnlyStyle === true ? layoutStyleKeys : imageStyleKeys,
   );
 
   const contract = parseCapabilityLayoutContract({

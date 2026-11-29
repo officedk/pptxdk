@@ -21,9 +21,10 @@ import { createImporter, createResolver, emit } from "#/document/stages.ts";
 import { CommonContainer, CommonNode } from "#/kernel/document.ts";
 import { BuildError, targets } from "#/kernel/index.ts";
 
+// 1000ms PCM WAV (sampleRate=4, byteRate=4, dataLength=4) for pure-memory trim duration checks.
 const sampleWavBytes = new Uint8Array(
   Buffer.from(
-    "524946462800000057415645666d74201000000001000100401f0000401f000001000800646174610400000080808080",
+    "524946462800000057415645666d74201000000001000100040000000400000001000800646174610400000080808080",
     "hex",
   ),
 );
@@ -93,19 +94,59 @@ describe("audio capability schema and codegen", () => {
           id: "bgm",
           src: sampleWavBytes,
           autoPlay: true,
-          trim: { start: 0, end: { fromEnd: 1 } },
+          trim: { start: 0, end: { fromEnd: 200 } },
           style: { position: "absolute", left: 12, top: 16 },
         }),
       ),
     );
     const reactResult = generate(validDoc, { target: "react" });
     const reactSource = reactResult.files[reactResult.entry] as string;
-    assert.doesNotMatch(reactSource, /const Audio\s*=/u);
-    assert.doesNotMatch(reactSource, /const Comment\s*=/u);
+    assert.doesNotMatch(reactSource, /function Audio\s*\(/u);
+    assert.match(reactSource, /function Audio2\s*\(/u);
 
     const vanillaResult = generate(validDoc, { target: "vanilla" });
     const vanillaSource = vanillaResult.files[vanillaResult.entry] as string;
     assert.doesNotMatch(vanillaSource, /const audio\s*=/u);
+    assert.match(vanillaSource, /const audio2\s*=/u);
+
+    assert.throws(
+      () =>
+        generate(
+          deck().append(
+            slide({ id: "s1" }).append(
+              audio({
+                id: "aTrim",
+                src: sampleWavBytes,
+                trim: { start: 0, end: { fromEnd: 2000 } },
+              }),
+            ),
+          ),
+          { target: "vanilla" },
+        ),
+      (error: unknown) =>
+        error instanceof CodegenError &&
+        error.diagnostics[0]?.code === "unexpressible-value" &&
+        error.diagnostics[0]?.path === "deck/slide[s1]/audio[aTrim]@trim",
+    );
+
+    assert.throws(
+      () =>
+        generate(
+          deck().append(
+            slide({ id: "s1" }).append(
+              audio({
+                id: "aPoster",
+                src: sampleWavBytes,
+                poster: { externalUrl: "" },
+              }),
+            ),
+          ),
+          { target: "vanilla" },
+        ),
+      (error: unknown) =>
+        error instanceof CodegenError &&
+        error.diagnostics[0]?.message.includes("Audio.poster") === true,
+    );
 
     const withChildren = new CommonContainer("audio", "audio", {
       id: "a1",

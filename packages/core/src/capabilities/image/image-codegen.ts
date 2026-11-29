@@ -1,41 +1,29 @@
 import { serializeGeometryProp } from "#/capabilities/shared/geometry-codegen.ts";
 import {
+  assertNoLeafDeclarationChildren,
   serializeImageDescriptorValue,
   serializeImageSrcProp,
   serializeImageStyleProp,
 } from "#/capabilities/shared/image-codegen.ts";
 import { imageAllowedParameters } from "#/capabilities/shared/image-schemas.ts";
 import { motionPropKeySet } from "#/capabilities/shared/motion-schemas.ts";
-import type { DeclarationText } from "#/kernel/build.ts";
 import { readInternalDeclarationProps } from "#/kernel/capability.ts";
 import {
   defineObjectCodegen,
   type CodegenContext,
   type CodegenExpr,
 } from "#/kernel/codegen.ts";
-import { CommonNode } from "#/kernel/document.ts";
+import type { CommonNode } from "#/kernel/document.ts";
 
 const objectMotionPropKeys = motionPropKeySet;
 
 const imageAllowedPropKeys = new Set(imageAllowedParameters);
 
-function assertNoImageChildren(node: CommonNode, ctx: CodegenContext): void {
-  for (const child of node.children) {
-    if (child instanceof CommonNode) {
-      ctx.fail("invalid-document", "Image does not accept child declarations");
-    }
-    const leaf = child as DeclarationText;
-    if (leaf.type === "#text" && leaf.text.trim() !== "") {
-      ctx.fail("invalid-document", "Image does not accept text children");
-    }
-  }
-}
-
 function collectImageProps(
   node: CommonNode,
   ctx: CodegenContext,
 ): readonly (readonly [string, unknown])[] {
-  assertNoImageChildren(node, ctx);
+  assertNoLeafDeclarationChildren("Image", node, ctx);
   const props = readInternalDeclarationProps(node);
   const extra: Readonly<Record<string, CodegenExpr>> =
     ctx.emitObjectExtraProps(props);

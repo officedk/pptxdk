@@ -35,6 +35,7 @@ import {
   createTextNode,
   type TextDeclarationProps,
 } from "#/capabilities/shared/text-declaration.ts";
+import { isInlineTextFieldNodeType } from "#/capabilities/shared/text-schemas.ts";
 import {
   paragraphStyleKeys,
   paragraphStyleSchema,
@@ -520,9 +521,8 @@ export function readTextPlaceholderSp(
     const hasText = imported?.importedParagraphs.some(({ runs }) =>
       runs.some(
         (run) =>
-          run.kind === "slide-number" ||
-          run.kind === "date-time" ||
-          run.text.length > 0,
+          isInlineTextFieldNodeType(run.kind) ||
+          ("text" in run && run.text.length > 0),
       ),
     );
     if (!hasText && !hasVisibleBoxStyle(freeVisualStyle)) {

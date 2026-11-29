@@ -417,8 +417,17 @@ process.stdout.write("ok");
       Object.keys(expectedObjectProps).toSorted(),
     );
 
-    const internalDocumentExports = new Set([
-      "audioDeclarationPropsSchema",
+    const nonFactoryDocumentExports = new Set([
+      "AuthorQuery",
+      "AuthorQueryError",
+      "CommonContainer",
+      "CommonNode",
+      "DeckContainer",
+      "RichTextContainer",
+      "SlideContainer",
+      "SlideLayoutContainer",
+      "SlideMasterContainer",
+      "buildDiagnosticSchema",
       "createAudioNode",
       "createBoxNode",
       "createCellNode",
@@ -443,22 +452,33 @@ process.stdout.write("ok");
       "createTableNode",
       "createTextNode",
       "createVideoNode",
-      "dateTimeAuthorPropsSchema",
       "deckPropsSchema",
+      "defaultColorMap",
+      "isMorphKey",
+      "isNativeColorSlot",
+      "isPlaceholderRichTextNodeType",
+      "isSchemeColorName",
+      "isSchemeColorSlot",
+      "isSlideLayoutDefinition",
+      "isTheme",
+      "isThemeFontSlot",
+      "nativeColorSlots",
+      "schemeColorNames",
+      "schemeColorSlots",
       "slideLayoutDataPropsSchema",
       "slideMasterDataPropsSchema",
       "slidePropsSchema",
       "slideStyleSchema",
-      "videoDeclarationPropsSchema",
+      "themeFontSlots",
     ]);
     assert.deepEqual(
       Object.keys(documentModule).filter(
         (name) =>
-          !internalDocumentExports.has(name) &&
+          !nonFactoryDocumentExports.has(name) &&
           !isReservedCodegenIdentifier(name),
       ),
       [],
-      "Every public imperative factory or helper in document.ts must be reserved in codegen",
+      "Every public imperative factory or authoring helper in document.ts must be reserved in codegen",
     );
   });
 

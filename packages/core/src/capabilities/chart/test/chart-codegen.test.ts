@@ -445,7 +445,7 @@ describe("chart capability codegen", () => {
     }
   });
 
-  it("propagates text gradient and textStroke diagnostics from chart txPr into ImportReport.diagnostics", async () => {
+  it("propagates text gradient, textStroke, and invalid run attribute diagnostics from chart txPr into ImportReport.diagnostics", async () => {
     const resolve = createResolver(documentCapabilities);
     const resolution = await resolve(
       deck({ width: 960, height: 540 }).append(
@@ -475,14 +475,12 @@ describe("chart capability codegen", () => {
     const { pptx } = await emit(resolution);
     const archive = unzipSync(pptx);
     const chartXml = strFromU8(archive["ppt/charts/chart1.xml"]!);
-    // Inject a gradient text stroke (<a:ln><a:gradFill>...) on <c:txPr>'s <a:defRPr>, which is unsupported
-    // and must record a diagnostic on ppt/charts/chart1.xml rather than being silently dropped.
+    // Inject an invalid @sz="-50" and an unsupported gradient text stroke (<a:ln><a:gradFill>...) on <c:txPr>.
     const gradientStrokeXml =
       '<a:ln w="12700"><a:gradFill><a:gsLst><a:gs pos="0"><a:srgbClr val="FF0000"/></a:gs><a:gs pos="100000"><a:srgbClr val="0000FF"/></a:gs></a:gsLst><a:lin ang="0"/></a:gradFill></a:ln>';
-    const mutatedChartXml = chartXml.replace(
-      /(<c:txPr>[\s\S]*?<a:defRPr[^>]*>)/u,
-      `$1${gradientStrokeXml}`,
-    );
+    const mutatedChartXml = chartXml
+      .replace(/(<c:txPr>[\s\S]*?<a:defRPr[^>]*)\bsz="\d+"/u, '$1sz="-50"')
+      .replace(/(<c:txPr>[\s\S]*?<a:defRPr[^>]*>)/u, `$1${gradientStrokeXml}`);
     assert.notEqual(mutatedChartXml, chartXml);
     archive["ppt/charts/chart1.xml"] = strToU8(mutatedChartXml);
 
@@ -500,5 +498,17 @@ describe("chart capability codegen", () => {
       `Expected unsupported-mechanism line:gradFill diagnostic on chart1.xml, got: ${JSON.stringify(imported.report.diagnostics)}`,
     );
     assert.equal(strokeDiag.location.slideIndex, 0);
+
+    const invalidSzDiag = imported.report.diagnostics.find(
+      (d) =>
+        d.location.part === "ppt/charts/chart1.xml" &&
+        d.code === "invalid-xml-value" &&
+        d.attributeOrElement === "@sz" &&
+        d.rawValue === "-50",
+    );
+    assert.ok(
+      invalidSzDiag,
+      `Expected invalid-xml-value @sz diagnostic on chart1.xml, got: ${JSON.stringify(imported.report.diagnostics)}`,
+    );
   });
 });

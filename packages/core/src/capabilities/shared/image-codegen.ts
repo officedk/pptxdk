@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
+import type { DeclarationText } from "#/kernel/build.ts";
 import { markImmutableBytes } from "#/kernel/capability.ts";
 import {
   externalResourceSourceSchema,
@@ -11,6 +12,7 @@ import {
   type CodegenContext,
   type CodegenExpr,
 } from "#/kernel/codegen.ts";
+import { CommonNode } from "#/kernel/document.ts";
 import { finishResolveWork } from "#/kernel/resolve-work.ts";
 
 import { readImage } from "./image-decode.ts";
@@ -27,7 +29,9 @@ function readCodegenImage(source: unknown) {
 
 const dummyImageBytes = new Uint8Array([0]);
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
+export function isPlainObject(
+  value: unknown,
+): value is Record<string, unknown> {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     return false;
   }
@@ -35,17 +39,37 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return proto === Object.prototype || proto === null;
 }
 
+export function assertNoLeafDeclarationChildren(
+  label: string,
+  node: CommonNode,
+  ctx: CodegenContext,
+): void {
+  for (const child of node.children) {
+    if (child instanceof CommonNode) {
+      ctx.fail(
+        "invalid-document",
+        `${label} does not accept child declarations`,
+      );
+    }
+    const leaf = child as DeclarationText;
+    if (leaf.type === "#text" && leaf.text.trim() !== "") {
+      ctx.fail("invalid-document", `${label} does not accept text children`);
+    }
+  }
+}
+
 export function serializeImageSrcProp(
   value: unknown,
   ctx: CodegenContext,
   field = "@src",
+  label = "Image.src",
 ): CodegenExpr {
   if (isPlainObject(value) && Object.hasOwn(value, "externalUrl")) {
     const parsedExternal = externalResourceSourceSchema.safeParse(value);
     if (!parsedExternal.success) {
       ctx.fail(
         "unexpressible-value",
-        `${field === "@poster" ? "Media.poster" : "Image.src"} externalUrl must be a non-empty string`,
+        `${label} externalUrl must be a non-empty string`,
         field,
       );
     }
@@ -65,7 +89,7 @@ export function serializeImageSrcProp(
       "unexpressible-value",
       error instanceof Error
         ? error.message
-        : `${field === "@poster" ? "Media.poster" : "Image.src"} could not be read or decoded`,
+        : `${label} could not be read or decoded`,
       field,
     );
   }

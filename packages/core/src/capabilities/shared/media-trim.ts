@@ -134,3 +134,37 @@ export function emitNativeTrimEnd(
 export function emitNativeTrimStart(start: number): string {
   return decimalTime.format(start);
 }
+
+/** Validates trim bounds against clip duration, loop constraints, and native ST_TLTime stop delay. */
+export function validateMediaTrimBounds(
+  trim: MediaTrim | undefined,
+  duration: number | undefined,
+  loop: boolean,
+): { readonly field?: "trim.end"; readonly message: string } | undefined {
+  if (typeof trim?.end === "number" && duration === undefined) {
+    if (loop) {
+      return {
+        field: "trim.end",
+        message:
+          "Media trim.end needs a known clip duration for looping. Use { fromEnd: milliseconds } to trim from the end.",
+      };
+    }
+    if (mediaStopDelay(trim.end, trim.start) > maxMediaStopDelay) {
+      return {
+        field: "trim.end",
+        message: `Media trim.end exceeds the native delay maximum of ${maxMediaStopDelay} milliseconds for media with unknown duration. Use { fromEnd: milliseconds } to trim from the end.`,
+      };
+    }
+  }
+  if (
+    trim !== undefined &&
+    duration !== undefined &&
+    !isMediaTrimWithinDuration(trim, duration)
+  ) {
+    return {
+      message:
+        "Media trim must describe a nonempty range within the clip duration",
+    };
+  }
+  return undefined;
+}

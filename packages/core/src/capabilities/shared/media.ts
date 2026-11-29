@@ -28,9 +28,8 @@ import {
 import {
   emitNativeTrimEnd,
   emitNativeTrimStart,
-  isMediaTrimWithinDuration,
-  maxMediaStopDelay,
   mediaStopDelay,
+  validateMediaTrimBounds,
 } from "./media-trim.ts";
 import {
   bindPicture,
@@ -152,32 +151,13 @@ export function* bindMediaPicture(
   const media = yield* readMediaSource(input.props["src"], options.detectMedia);
   const duration =
     media.kind === "embedded" ? media.format.duration : undefined;
-  if (typeof trim?.end === "number" && duration === undefined) {
-    if (loop) {
-      throw new CapabilityError(
-        "invalid-parameter",
-        "Media trim.end needs a known clip duration for looping. Use { fromEnd: milliseconds } to trim from the end.",
-        "trim.end",
-        { field: "trim.end" },
-      );
-    }
-    if (mediaStopDelay(trim.end, trim.start) > maxMediaStopDelay) {
-      throw new CapabilityError(
-        "invalid-parameter",
-        `Media trim.end exceeds the native delay maximum of ${maxMediaStopDelay} milliseconds for media with unknown duration. Use { fromEnd: milliseconds } to trim from the end.`,
-        "trim.end",
-        { field: "trim.end" },
-      );
-    }
-  }
-  if (
-    trim !== undefined &&
-    duration !== undefined &&
-    !isMediaTrimWithinDuration(trim, duration)
-  ) {
+  const trimIssue = validateMediaTrimBounds(trim, duration, loop);
+  if (trimIssue !== undefined) {
     throw new CapabilityError(
       "invalid-parameter",
-      "Media trim must describe a nonempty range within the clip duration",
+      trimIssue.message,
+      trimIssue.field,
+      trimIssue.field === undefined ? undefined : { field: trimIssue.field },
     );
   }
   if (typeof trim?.end === "object") Object.freeze(trim.end);
@@ -191,6 +171,7 @@ export function* bindMediaPicture(
   const poster = options.defaultPoster();
   return yield* bindPicture(input, context, {
     label,
+    layoutOnlyStyle: !isVideo,
     externalSize: { width: poster.width, height: poster.height },
     *readSource() {
       const source = input.props["poster"];

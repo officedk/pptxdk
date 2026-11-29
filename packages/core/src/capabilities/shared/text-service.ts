@@ -2,7 +2,6 @@
 import LineBreakerImplementation from "linebreak";
 
 import {
-  dateTimeFormatSchema,
   formatDateTime,
   type DateTimeFormat,
 } from "#/capabilities/shared/date-time.ts";
@@ -64,10 +63,6 @@ import {
   type UnmeasuredFontIssue,
 } from "#/kernel/capability.ts";
 import {
-  isInlineRichTextNodeType,
-  isInlineTextFieldNodeType,
-} from "#/kernel/document.ts";
-import {
   pxToEmu,
   textFillXml,
   textStrokeXml,
@@ -82,6 +77,10 @@ import {
   resolvePlaceholderLevelTextStyle,
 } from "./style-inheritance.ts";
 import {
+  dateTimeAuthorPropsKeys,
+  dateTimeAuthorPropsObjectSchema,
+  isInlineRichTextNodeType,
+  isInlineTextFieldNodeType,
   paragraphStyleSchema,
   parseBaselineShiftThousandths,
   parseParagraphStyle,
@@ -89,6 +88,7 @@ import {
   parseTextExtent,
   parseTextInsets,
   runStyleSchema,
+  spanAuthorPropsKeys,
   textListSchema,
   type ParagraphStyle,
   type RunTextStyle,
@@ -218,6 +218,10 @@ export type TextFieldContext = {
  * skip the field while resolving styles instead of reporting it as an unimplemented parameter.
  */
 const textAuthorMetadataKeys: ReadonlySet<string> = new Set(["id"]);
+const spanAllowedPropKeySet: ReadonlySet<string> = new Set(spanAuthorPropsKeys);
+const dateTimeAllowedPropKeySet: ReadonlySet<string> = new Set(
+  dateTimeAuthorPropsKeys,
+);
 
 export type ResolvedListIndent = {
   readonly marginLeft: number;
@@ -1417,11 +1421,12 @@ function collectRuns(
         `${child.type} cannot be used as text paragraph or run`,
       );
     }
+    const allowedInlineKeys =
+      child.type === "date-time"
+        ? dateTimeAllowedPropKeySet
+        : spanAllowedPropKeySet;
     const unknown = Object.keys(child.props).find(
-      (key) =>
-        key !== "style" &&
-        !(child.type === "date-time" && key === "format") &&
-        !textAuthorMetadataKeys.has(key),
+      (key) => !allowedInlineKeys.has(key),
     );
     if (unknown !== undefined) {
       throw new CapabilityError(
@@ -1501,10 +1506,8 @@ function collectRuns(
         );
       }
       const format = isDateTime
-        ? dateTimeFormatSchema.safeParse(
-            child.props["format"] === undefined
-              ? "datetimeFigureOut"
-              : child.props["format"],
+        ? dateTimeAuthorPropsObjectSchema.shape.format.safeParse(
+            child.props["format"],
           )
         : undefined;
       if (format?.success === false) {
@@ -1515,12 +1518,13 @@ function collectRuns(
           { field: "format" },
         );
       }
+      const resolvedFormat = format?.data ?? "datetimeFigureOut";
       runs.push({
         text:
           format === undefined
             ? String(fields.slideNumber)
             : formatDateTime(
-                format.data,
+                resolvedFormat,
                 referenceDateTimestamp(fields.referenceDate),
                 nextStyle.lang,
               ),
@@ -1533,7 +1537,7 @@ function collectRuns(
             fields.createId?.() ??
             // Table normalization used only for layout will not emit XML for this field.
             "00000000-0000-4000-8000-000000000001",
-          type: format?.data ?? "slidenum",
+          type: format === undefined ? "slidenum" : resolvedFormat,
         },
       });
       continue;
@@ -2379,14 +2383,7 @@ function normalizeParagraphs(
         "Text content tree contains invalid nodes",
       );
     }
-    if (
-      isHostText(child) ||
-      child.type === "span" ||
-      child.type === "sup" ||
-      child.type === "sub" ||
-      child.type === "slide-number" ||
-      child.type === "date-time"
-    ) {
+    if (isHostText(child) || isInlineRichTextNodeType(child.type)) {
       collectRuns(
         [child],
         baseRunStyle,

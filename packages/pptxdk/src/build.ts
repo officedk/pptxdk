@@ -73,6 +73,7 @@ export { officialCapabilityNames };
 
 /** Official capability module names accepted by `@officedk/pptxdk/build`. */
 export type OfficialCapabilityName =
+  | "audio"
   | "box"
   | "chart"
   | "comment"
@@ -89,8 +90,7 @@ export type OfficialCapabilityName =
   | "table"
   | "text"
   | "transition"
-  | "video"
-  | "audio";
+  | "video";
 
 const rawOfficialCapabilityNameSchema = z.enum(officialCapabilityNames);
 export const officialCapabilityNameSchema: z.ZodType<OfficialCapabilityName> =
@@ -110,6 +110,8 @@ const capabilitiesSelectionSchema = z
 const capabilityLoaders: Readonly<
   Record<OfficialCapabilityName, () => Promise<CapabilityModule>>
 > = {
+  audio: async () =>
+    (await import("@pptxdk/core/capabilities/audio")).audioCapability,
   box: async () =>
     (await import("@pptxdk/core/capabilities/box")).boxCapability,
   chart: async () =>
@@ -145,8 +147,6 @@ const capabilityLoaders: Readonly<
     (await import("@pptxdk/core/capabilities/text")).textCapability,
   video: async () =>
     (await import("@pptxdk/core/capabilities/video")).videoCapability,
-  audio: async () =>
-    (await import("@pptxdk/core/capabilities/audio")).audioCapability,
   transition: async () =>
     (await import("@pptxdk/core/capabilities/transition")).transitionCapability,
 };

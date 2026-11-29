@@ -23,9 +23,6 @@
       "source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
-    },
-    "./test/sync-stage": {
-      "source": "./test/sync-stage.ts"
     }
   },
   "scripts": {

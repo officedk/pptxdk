@@ -202,7 +202,7 @@ describe("Import recovery, resources, and mc:AlternateContent", () => {
     );
   });
 
-  it("resolves internal and external relationships cleanly and reports missing or broken targets", () => {
+  it("resolves internal and external relationships cleanly and reports missing or broken targets", async () => {
     const pptx = buildTestPptx(
       baseDeckEntries(
         `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -224,7 +224,7 @@ describe("Import recovery, resources, and mc:AlternateContent", () => {
       ),
     );
 
-    const pkg = openPptxPackage(pptx);
+    const pkg = await openPptxPackage(pptx);
     const { byId } = buildRelationshipIndex(pkg, "ppt/slides/slide1.xml");
     const loc = { part: "ppt/slides/slide1.xml", slideIndex: 0 };
 

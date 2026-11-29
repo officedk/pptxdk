@@ -1,6 +1,6 @@
 import { posix } from "node:path";
 
-import { strFromU8, unzip, unzipSync } from "fflate";
+import { strFromU8, unzip } from "fflate";
 import { z } from "zod";
 
 import {
@@ -150,20 +150,6 @@ function detectStrictBaselineIssue(
   return undefined;
 }
 
-/**
- * Unzips a PPTX archive into detached entries, validates OPC package entry points,
- * rejects ISO/IEC 29500 Strict OOXML with structured diagnostics, and loads `presentation.xml`.
- */
-export function openPptxPackage(input: Uint8Array): PptxPackage {
-  let rawEntries: Record<string, Uint8Array>;
-  try {
-    rawEntries = unzipSync(input);
-  } catch (error) {
-    throw archiveError(error);
-  }
-  return openPackageEntries(rawEntries);
-}
-
 function archiveError(error: unknown): ImportError {
   return new ImportError(
     {
@@ -175,8 +161,11 @@ function archiveError(error: unknown): ImportError {
   );
 }
 
-/** Decodes the archive after taking ownership of a copy of the caller's bytes. */
-export async function openPptxPackageAsync(
+/**
+ * Copies the caller's bytes before asynchronous decompression, validates OPC entry points,
+ * rejects ISO/IEC 29500 Strict OOXML with structured diagnostics, and loads `presentation.xml`.
+ */
+export async function openPptxPackage(
   input: Uint8Array,
   signal?: AbortSignal,
 ): Promise<PptxPackage> {

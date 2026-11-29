@@ -1,5 +1,3 @@
-import { createRequire } from "node:module";
-
 import {
   CapabilityError,
   isImmutableBytes,
@@ -20,9 +18,9 @@ type RasterDecoders = {
   readonly jpeg: typeof import("jpeg-js");
 };
 
-let cachedDecoders: RasterDecoders | undefined;
 let loadingDecoders: Promise<RasterDecoders> | undefined;
 
+/** Loads the pixel decoders on demand for embedded images that need normalization. */
 export function loadImageDecoders(): Promise<RasterDecoders> {
   loadingDecoders ??= Promise.all([import("pngjs"), import("jpeg-js")]).then(
     ([png, jpeg]) => ({ png, jpeg }),
@@ -38,18 +36,6 @@ const normalizedPngByImmutableBytes = new WeakMap<
     readonly pngBytes: Uint8Array;
   }
 >();
-
-// A paint without embedded images does not need the pixel decoders.
-export function loadImageDecodersSync(): RasterDecoders {
-  if (cachedDecoders === undefined) {
-    const require = createRequire(import.meta.url);
-    cachedDecoders = {
-      png: require("pngjs") as typeof import("pngjs"),
-      jpeg: require("jpeg-js") as typeof import("jpeg-js"),
-    };
-  }
-  return cachedDecoders;
-}
 
 /**
  * Decodes PNG, JPEG, or static first-frame GIF bytes into normalized PNG bytes for SVG embedding.

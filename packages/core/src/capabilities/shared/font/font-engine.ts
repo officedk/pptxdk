@@ -12,7 +12,7 @@ import {
 } from "#/kernel/capability.ts";
 
 import type {} from "./emscripten.d.ts";
-import { subsetFont, subsetFontSync } from "./font-subset.ts";
+import { subsetFont } from "./font-subset.ts";
 
 /** Normalizes a font family name for case-insensitive, whitespace-collapsed lookup. */
 export function fontFamilyKey(value: string): string {
@@ -1253,17 +1253,14 @@ function getEotNameUtf16Le(
   return field;
 }
 
-function* subsetTrueTypeAndVerify(
+async function subsetTrueTypeAndVerify(
   parsed: ParsedFontBinary,
   checked: CheckedEmbeddableTrueType,
   characters: string,
   context: FontEmbeddingContext,
   requiresVisibleGlyph: (character: string) => boolean,
-  options: {
-    readonly signal?: AbortSignal | undefined;
-    readonly synchronous: boolean;
-  },
-): Generator<Promise<Uint8Array>, Uint8Array, Uint8Array> {
+  signal?: AbortSignal,
+): Promise<Uint8Array> {
   const requiredCharacters = [...new Set(characters)];
   const missingCharacters = requiredCharacters.filter((character) => {
     const codePoint = character.codePointAt(0);
@@ -1286,11 +1283,9 @@ function* subsetTrueTypeAndVerify(
   let subsetBytes: Uint8Array;
   try {
     // Coverage check ignores non-glyph codepoints, but the original character stream is passed to HarfBuzz to retain layout closure.
-    subsetBytes = options.synchronous
-      ? subsetFontSync(parsed.bytes, characters)
-      : yield subsetFont(parsed.bytes, characters, options.signal);
+    subsetBytes = await subsetFont(parsed.bytes, characters, signal);
   } catch (error) {
-    if (options.signal?.aborted) throw options.signal.reason;
+    signal?.throwIfAborted();
     return failFont(
       context,
       "font-subsetting-failed",
@@ -1469,11 +1464,8 @@ export function buildEmbeddedEotPayload(
   characters: string,
   context: FontEmbeddingContext,
   requiresVisibleGlyph: (character: string) => boolean,
-  options: {
-    readonly signal?: AbortSignal | undefined;
-    readonly synchronous: boolean;
-  },
-): Uint8Array | Promise<Uint8Array>;
+  signal?: AbortSignal,
+): Promise<Uint8Array>;
 export function buildEmbeddedEotPayload(
   sourceBytes: Uint8Array,
   checked: CheckedEmbeddableTrueType,
@@ -1481,10 +1473,7 @@ export function buildEmbeddedEotPayload(
   characters: string | undefined,
   context: FontEmbeddingContext,
   requiresVisibleGlyph: (character: string) => boolean,
-  options: {
-    readonly signal?: AbortSignal | undefined;
-    readonly synchronous: boolean;
-  } = { synchronous: false },
+  signal?: AbortSignal,
 ): Uint8Array | Promise<Uint8Array> {
   const parsed = getOrParseFontBinary(sourceBytes, checked.identity);
   if (parsed.sfnt === undefined) {
@@ -1496,28 +1485,14 @@ export function buildEmbeddedEotPayload(
   }
   if (mode === "full")
     return packUncompressedEot(parsed, checked, parsed.bytes, context);
-  const work = subsetTrueTypeAndVerify(
+  return subsetTrueTypeAndVerify(
     parsed,
     checked,
     characters ?? "",
     context,
     requiresVisibleGlyph,
-    options,
-  );
-  const step = work.next();
-  if (step.done)
-    return packUncompressedEot(parsed, checked, step.value, context);
-  const finish = (
-    result: IteratorResult<Promise<Uint8Array>, Uint8Array>,
-  ): Uint8Array => {
-    if (!result.done)
-      throw new Error("Font subset requested a second initialization");
-    return packUncompressedEot(parsed, checked, result.value, context);
-  };
-  return step.value.then(
-    (bytes) => finish(work.next(bytes)),
-    (error: unknown) => finish(work.throw(error)),
-  );
+    signal,
+  ).then((bytes) => packUncompressedEot(parsed, checked, bytes, context));
 }
 
 /**

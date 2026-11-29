@@ -1,5 +1,4 @@
 import { addAbortListener } from "node:events";
-import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 
@@ -29,26 +28,9 @@ type HarfBuzzSubset = {
 
 const hbMemoryModeReadonly = 1;
 const require = createRequire(import.meta.url);
-let harfBuzzSubset: HarfBuzzSubset | undefined;
 let pendingHarfBuzzSubset: Promise<HarfBuzzSubset> | undefined;
 
-function loadHarfBuzzSubsetSync(): HarfBuzzSubset {
-  harfBuzzSubset ??= new WebAssembly.Instance(
-    new WebAssembly.Module(
-      readFileSync(require.resolve("harfbuzzjs/dist/harfbuzz-subset.wasm")),
-    ),
-  ).exports as unknown as HarfBuzzSubset;
-  return harfBuzzSubset;
-}
-
 /** Subsets font bytes to retain real TrueType glyphs and their layout closure according to a set of Unicode characters. */
-export function subsetFontSync(
-  fontBytes: Uint8Array,
-  characters: string,
-): Uint8Array {
-  return subsetWithHarfBuzz(loadHarfBuzzSubsetSync(), fontBytes, characters);
-}
-
 export async function subsetFont(
   fontBytes: Uint8Array,
   characters: string,

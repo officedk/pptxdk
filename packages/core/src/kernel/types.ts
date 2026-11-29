@@ -596,7 +596,6 @@ export type CapabilityPresentationContribution = {
       characters: string,
       options: {
         readonly signal?: AbortSignal | undefined;
-        readonly synchronous: boolean;
       },
     ) => Uint8Array | Promise<Uint8Array>;
     readonly content: (relationshipId: string) => string;

@@ -80,8 +80,8 @@ function makeRootTasks(
       name: "lint",
       fullName: "//#lint",
       tags: ["quality:entry"],
-      script: "turbo run '//#lint:root' '@pptxdk/core#lint'",
-      command: "turbo run '//#lint:root' '@pptxdk/core#lint'",
+      script: "turbo run '//#lint:root' && turbo run --filter=!// lint",
+      command: "turbo run '//#lint:root' && turbo run --filter=!// lint",
     },
     ...extraRootTasks,
   ];
@@ -342,6 +342,13 @@ describe("task-gates schema validation and task graph rules", () => {
               script: "oxlint .",
               command: "oxlint .",
             },
+            {
+              name: "lint",
+              fullName: "//#lint",
+              tags: ["quality:entry"],
+              script: "turbo run '//#lint:root' '@pptxdk/core#lint'",
+              command: "turbo run '//#lint:root' '@pptxdk/core#lint'",
+            },
           ],
         },
       },
@@ -417,6 +424,11 @@ describe("task-gates schema validation and task graph rules", () => {
     assert.ok(
       result.diagnostics.some((d) =>
         d.includes("//#lint:root is a protected verification task"),
+      ),
+    );
+    assert.ok(
+      result.diagnostics.some((d) =>
+        d.includes("//#lint root lint wiring error"),
       ),
     );
   });

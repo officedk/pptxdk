@@ -107,21 +107,21 @@ import {
 } from "#/kernel/author-schemas.ts";
 import type { LinkTarget, TextStyle } from "#/kernel/capability.ts";
 import {
-  CommonContainer,
   CommonNode,
-  DeckContainer,
-  RichTextContainer,
-  SlideContainer,
-  SlideLayoutContainer,
-  SlideMasterContainer,
   createDeckNode,
   createSectionNode,
   createSlideLayoutNode,
   createSlideMasterNode,
   createSlideNode,
+  type CommonContainer,
+  type DeckContainer,
   type DeckProps,
+  type RichTextContainer,
   type RichTextItem,
   type SectionProps,
+  type SlideContainer,
+  type SlideLayoutContainer,
+  type SlideMasterContainer,
 } from "#/kernel/document.ts";
 import {
   type ContentPlaceholderRole,

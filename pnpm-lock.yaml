@@ -409,15 +409,6 @@ importers:
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.6
-      '@types/pngjs':
-        specifier: 'catalog:'
-        version: 6.0.5
-      '@types/react':
-        specifier: 'catalog:'
-        version: 19.3.0
-      jpeg-js:
-        specifier: 'catalog:'
-        version: 0.4.4
       oxfmt:
         specifier: 'catalog:'
         version: 0.74.0
@@ -427,12 +418,6 @@ importers:
       oxlint-tsgolint:
         specifier: 'catalog:'
         version: 7.0.2005
-      pngjs:
-        specifier: 'catalog:'
-        version: 7.0.0
-      react:
-        specifier: 'catalog:'
-        version: 19.3.1
       typescript-7:
         specifier: 'catalog:'
         version: typescript@7.0.2

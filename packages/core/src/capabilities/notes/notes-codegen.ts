@@ -9,7 +9,7 @@ import { notesAllowedPropKeys } from "./notes-schemas.ts";
 /**
  * Source codegen contribution for page-affiliated `notes` (`notes()` / `<Notes>`) declarations.
  *
- * Registered via `declarations.notes` so `@pptxdk/codegen` resolves `Notes` child nodes inside
+ * Registered via `declarations.notes` so the codegen stage resolves `Notes` child nodes inside
  * `Slide` while preserving all rich-text children and speaker-note styles.
  */
 export const notesCodegen = defineObjectCodegen({

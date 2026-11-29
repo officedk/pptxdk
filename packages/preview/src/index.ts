@@ -299,7 +299,7 @@ function recordPaintPlaceholders(
 function paintLayer(
   layer: ResolvedObjectLayer,
   pageNumber: number,
-  errors: (PreviewError | RasterRequest)[],
+  pendingOutcomes: (PreviewError | RasterRequest)[],
   placeholders: PreviewPlaceholder[],
   nodePaths: Map<number, string>,
   transforms: Map<number, PreviewTransform>,
@@ -314,7 +314,7 @@ function paintLayer(
             paintLayer(
               child,
               pageNumber,
-              errors,
+              pendingOutcomes,
               placeholders,
               nodePaths,
               transforms,
@@ -330,7 +330,7 @@ function paintLayer(
               paintLayer(
                 child,
                 pageNumber,
-                errors,
+                pendingOutcomes,
                 placeholders,
                 nodePaths,
                 transforms,
@@ -386,13 +386,15 @@ function paintLayer(
         error instanceof CapabilityError && error.path !== undefined
           ? `${layer.path}/${error.path}`
           : layer.path;
-      errors.push(toPreviewError(error, errorPath, layer.declarationType));
+      pendingOutcomes.push(
+        toPreviewError(error, errorPath, layer.declarationType),
+      );
       return "";
     }
   }
 
   recordNodeIdentity();
-  errors.push(
+  pendingOutcomes.push(
     Object.freeze({
       code: "preview-unsupported-capability",
       path: layer.path,
@@ -450,7 +452,8 @@ export async function paint(
       throw new Error("Missing resolved slide observation for paint");
     }
 
-    const errors: (PreviewError | RasterRequest)[] = [];
+    // Keep synchronous paint errors and deferred raster decode requests in one queue to preserve traversal order.
+    const pendingOutcomes: (PreviewError | RasterRequest)[] = [];
     const placeholders: PreviewPlaceholder[] = [];
     const nodePaths = new Map<number, string>();
     const transforms = new Map<number, PreviewTransform>();
@@ -466,7 +469,7 @@ export async function paint(
         if (options?.normalizeToPng !== true)
           return rasterRegistry.register(resource);
         const token = `urn:pptxdk-pending-raster:${rasterCount++}`;
-        errors.push({
+        pendingOutcomes.push({
           resource,
           path: options.diagnostic?.path ?? path,
           ...(options.diagnostic === undefined
@@ -491,7 +494,7 @@ export async function paint(
         paintLayer(
           layer,
           pageNumber,
-          errors,
+          pendingOutcomes,
           placeholders,
           nodePaths,
           transforms,
@@ -512,7 +515,7 @@ export async function paint(
         paintLayer(
           layer,
           pageNumber,
-          errors,
+          pendingOutcomes,
           placeholders,
           nodePaths,
           transforms,
@@ -532,7 +535,7 @@ export async function paint(
         paintLayer(
           layer,
           pageNumber,
-          errors,
+          pendingOutcomes,
           placeholders,
           nodePaths,
           transforms,
@@ -580,10 +583,12 @@ export async function paint(
             error instanceof CapabilityError && error.path !== undefined
               ? error.path
               : slideCap.path;
-          errors.push(toPreviewError(error, errorPath, slideCap.declaration));
+          pendingOutcomes.push(
+            toPreviewError(error, errorPath, slideCap.declaration),
+          );
         }
       } else if (slideCap.slot === "background" && slideCap.hasSlideProps) {
-        errors.push(
+        pendingOutcomes.push(
           Object.freeze({
             code: "preview-unsupported-capability",
             path: slideCap.path,
@@ -621,7 +626,7 @@ export async function paint(
           error instanceof CapabilityError && error.path !== undefined
             ? error.path
             : slide.inheritedBackground.path;
-        errors.push(
+        pendingOutcomes.push(
           toPreviewError(
             error,
             errorPath,
@@ -671,7 +676,7 @@ export async function paint(
         signal?.throwIfAborted();
       }
     }
-    for (const entry of errors) {
+    for (const entry of pendingOutcomes) {
       if (!("resource" in entry)) {
         pageErrors.push(entry);
         continue;

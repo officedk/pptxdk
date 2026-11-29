@@ -8,10 +8,10 @@ export const lightTestFiles = [
   "src/capabilities/line/test/line-codegen.test.ts",
   "src/capabilities/line/test/line-schemas.test.ts",
   "src/capabilities/masters/test/masters-codegen.test.ts",
+  "src/capabilities/motion/test/motion-schemas.test.ts",
   "src/capabilities/notes/test/notes-codegen.test.ts",
   "src/capabilities/shape/test/shape-codegen.test.ts",
   "src/capabilities/shared/test/import-invariants.test.ts",
-  "src/capabilities/shared/test/text-dual-script.test.ts",
   "src/capabilities/slide-background/test/slide-background-codegen.test.ts",
   "src/capabilities/table/test/table-schemas.test.ts",
   "src/capabilities/text/test/text-codegen.test.ts",
@@ -29,4 +29,11 @@ export const lightTestFiles = [
   "test/import/themes.test.ts",
   "test/scope-target-and-layout.test.ts",
   "test/theme-schemas.test.ts",
+] as const;
+
+export const heavyTestFiles = [
+  "src/capabilities/chart/test/chart-empty-native.test.ts",
+  "src/capabilities/line/test/line-import.test.ts",
+  "src/capabilities/shared/test/text-dual-script.test.ts",
+  "test/production-closure.test.ts",
 ] as const;

@@ -36,7 +36,7 @@ export async function resolveDocumentInput(
   }
   const { expandDocument } = await import("@pptxdk/react");
   options.signal?.throwIfAborted();
-  const document = await expandDocument(input as ReactNode, options);
+  const document = await expandDocument(input, options);
   return resolveDeclaration(document, options);
 }
 

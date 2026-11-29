@@ -68,7 +68,7 @@ export function formatPanoseHex(
 
 /**
  * Extracts `OS/2` `panose` and `pitchFamily` from raw SFNT (`.ttf`/`.otf`) bytes using pure
- * `DataView` reads so `@pptxdk/core` and `@pptxdk/emit` stay free of `fontkit`.
+ * `DataView` reads so the kernel layer stays free of `fontkit`.
  */
 function parseSfntClassificationUncached(
   bytes: Uint8Array,

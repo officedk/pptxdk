@@ -85,6 +85,8 @@ const turboTaskQuery =
   "{ packages { items { name tasks { items { name fullName tags script command } } } } }";
 
 const defaultEntryCommand = "node --conditions=source scripts/task-gates.ts";
+const expectedRootLintCommand =
+  "turbo run '//#lint:root' && turbo run --filter=!// lint";
 const maxTurboOutputBytes = 16 * 1024 * 1024;
 
 function hasCommand(value: string | null | undefined): boolean {
@@ -350,6 +352,15 @@ function readTaskDirectory(
         if (script !== expectedCommand || command !== expectedCommand) {
           diagnostics.push(
             `${fullName} public entrypoint wiring error; package.json script and effective command must be ${expectedCommand}`,
+          );
+        }
+      } else if (packageItem.name === "//" && name === "lint") {
+        if (
+          script !== expectedRootLintCommand ||
+          command !== expectedRootLintCommand
+        ) {
+          diagnostics.push(
+            `${fullName} root lint wiring error; package.json script and effective command must be ${expectedRootLintCommand}`,
           );
         }
       }

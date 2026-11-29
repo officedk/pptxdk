@@ -379,4 +379,67 @@ describe("Container capability slots", () => {
         error.diagnostics[0]?.code === "unknown-prop",
     );
   });
+
+  it("propagates dotted container slots across SlideMaster, SlideLayout, and Slide while stripping them from core style schemas", async () => {
+    const observed: Array<{ readonly type: string; readonly tag: unknown }> =
+      [];
+    const dottedModule: SlideCapabilityModule = {
+      declaration: "fixture-dotted-style",
+      containerSlots: {
+        master: ["style.fixtureTag"],
+        layout: ["style.fixtureTag"],
+        slide: ["style.fixtureTag"],
+      },
+      slot: "shape-tree",
+      bindSlide(input) {
+        const style = input.props["style"] as
+          | Readonly<Record<string, unknown>>
+          | undefined;
+        observed.push({ type: input.type, tag: style?.["fixtureTag"] });
+        return {
+          resolveSlide: () => ({
+            extensions: [],
+            observation: { tag: style?.["fixtureTag"] },
+            emit: () => ({ xml: "" }),
+          }),
+        };
+      },
+    };
+
+    const masterNode = slideMaster({
+      id: "m1",
+      style: { fontSize: 20, fixtureTag: "master-tag" } as never,
+    }).append(
+      slideLayout({
+        id: "l1",
+        style: { fontSize: 18, fixtureTag: "layout-tag" } as never,
+      }),
+    );
+    const doc = deck().append(
+      masterNode,
+      slide({
+        id: "s1",
+        style: { width: 100, fixtureTag: "slide-tag" } as never,
+      }),
+    );
+
+    const resolution = await createResolver([mastersCapability, dottedModule])(
+      doc,
+    );
+    assert.equal(resolution.slides.length, 1);
+    assert.deepEqual(observed, [
+      { type: "slide-master", tag: "master-tag" },
+      { type: "slide-layout", tag: "layout-tag" },
+      { type: "slide", tag: "slide-tag" },
+    ]);
+
+    await assert.rejects(
+      async () => createResolver([mastersCapability])(doc),
+      (error) =>
+        error instanceof BuildError &&
+        error.diagnostics[0]?.code === "unknown-prop" &&
+        error.diagnostics[0]?.field === "style.fixtureTag" &&
+        error.diagnostics[0]?.path === "deck/slide-master[m1]",
+    );
+  });
 });

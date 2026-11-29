@@ -94,8 +94,17 @@ export default defineConfig({
     { files: ["**/src/index.ts"], rules: { "unicorn/no-empty-file": "off" } },
     {
       files: ["**/src/**"],
-      rules: { "no-restricted-imports": ["error", { patterns: [validation] }] },
+      rules: {
+        "no-restricted-imports": ["error", { patterns: [validation] }],
+        "pptxdk/quote-static-import": "error",
+        "typescript/no-require-imports": "error",
+      },
     },
+    layerRules(
+      coreGroups.map((root) => `${root}/index.ts`),
+      [],
+    ),
+    layerRules(coreFiles("document"), []),
     layerRules(coreFiles("kernel"), [
       layerImport(coreLayers),
       {

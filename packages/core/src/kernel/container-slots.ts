@@ -81,6 +81,72 @@ export function createContainerSlotRegistry(
   }
   return {
     owners,
+    extractCoreProps(
+      scope: ContainerScope,
+      props: Readonly<Record<string, unknown>>,
+    ): Record<string, unknown> {
+      const core = Object.fromEntries(
+        Object.entries(props).filter(([key]) =>
+          Object.hasOwn(containerCoreShapes[scope], key),
+        ),
+      );
+      const dottedKeys = new Set<string>();
+      for (const slot of catalogOwners[scope].keys()) {
+        if (slot.includes(".")) dottedKeys.add(slot);
+      }
+      for (const slot of owners[scope].keys()) {
+        if (slot.includes(".")) dottedKeys.add(slot);
+      }
+      for (const slot of dottedKeys) {
+        const separator = slot.indexOf(".");
+        const parentKey = slot.slice(0, separator);
+        const childKey = slot.slice(separator + 1);
+        const parentVal = core[parentKey];
+        if (
+          typeof parentVal === "object" &&
+          parentVal !== null &&
+          !Array.isArray(parentVal) &&
+          Object.hasOwn(parentVal, childKey)
+        ) {
+          const copy = { ...(parentVal as Readonly<Record<string, unknown>>) };
+          delete copy[childKey];
+          core[parentKey] = copy;
+        }
+      }
+      return core;
+    },
+    collectCapabilityProps(
+      scope: ContainerScope,
+      props: Readonly<Record<string, unknown>>,
+      exclude?: ReadonlySet<string>,
+    ): Record<string, unknown> {
+      const collected: Record<string, unknown> = {};
+      for (const slot of owners[scope].keys()) {
+        if (exclude?.has(slot) === true) continue;
+        const separator = slot.indexOf(".");
+        if (separator === -1) {
+          if (Object.hasOwn(props, slot)) {
+            collected[slot] = props[slot];
+          }
+          continue;
+        }
+        const value = readContainerSlot(props, slot);
+        if (value === undefined) continue;
+        const parentKey = slot.slice(0, separator);
+        const childKey = slot.slice(separator + 1);
+        const existing = collected[parentKey];
+        collected[parentKey] =
+          typeof existing === "object" &&
+          existing !== null &&
+          !Array.isArray(existing)
+            ? {
+                ...(existing as Readonly<Record<string, unknown>>),
+                [childKey]: value,
+              }
+            : { [childKey]: value };
+      }
+      return collected;
+    },
     validate(
       scope: ContainerScope,
       path: string,

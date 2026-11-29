@@ -353,6 +353,7 @@ async function loadDeck(
 ): Promise<ReactNode | CommonNode> {
   const filePath = fileURLToPath(url);
   const deckModule = await awaitSourcePromise<Record<string, unknown>>(
+    // oxlint-disable-next-line pptxdk/quote-static-import -- Host source loader dynamically imports the caller-supplied deck file URL.
     import(url.href),
     filePath,
     signal,

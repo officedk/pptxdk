@@ -397,8 +397,16 @@ function ooxmlAlign(value: TextAlignment): string {
   }
 }
 
+const ooxmlTextAnchors = {
+  top: "t",
+  middle: "ctr",
+  bottom: "b",
+} as const satisfies Readonly<
+  Record<NonNullable<TextStyle["verticalAlign"]>, string>
+>;
+
 function ooxmlAnchor(value: NonNullable<TextStyle["verticalAlign"]>): string {
-  return value === "middle" ? "ctr" : value === "bottom" ? "b" : "t";
+  return ooxmlTextAnchors[value];
 }
 
 export function placeholderRefXml(ref: NativePlaceholderRef): string {

@@ -8,7 +8,14 @@ export default defineConfig({
     // Allow cold font, WASM and PPTX validation startup on hosted runners.
     testTimeout: 15_000,
     projects: [
-      { ...shared, test: { ...shared.test, name: "development" } },
+      {
+        ...shared,
+        test: {
+          ...shared.test,
+          name: "development",
+          exclude: ["**/node_modules/**", "**/dist/**", "test/acceptance/**"],
+        },
+      },
       // React adaptation reads private reconciler state; ADR-0018 requires real integration acceptance against the production build users run.
       {
         ...shared,

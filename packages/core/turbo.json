@@ -52,12 +52,12 @@
       "tags": ["quality:light"]
     },
     "test:acceptance": {
-      "dependsOn": ["@officedk/pptxdk#build"],
+      "dependsOn": ["build", "^build"],
       "inputs": [
         "src/**",
         "test/**",
         "package.json",
-        "vitest.config.ts",
+        "vitest.acceptance.config.ts",
         "tsconfig.node.json"
       ],
       "outputs": [],

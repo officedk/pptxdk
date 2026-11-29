@@ -795,14 +795,14 @@ function validatedEffect(
     effectValue = value["effect"];
   }
   if (!isRecord(effectValue) || effectValue["type"] !== "effect") {
-    return fail(
-      "invalid-motion",
-      expected === "entrance"
-        ? "enter must be an entrance effect declaration such as fade() or wipe()"
-        : expected === "emphasis"
-          ? "emphasis must be an emphasis effect declaration such as spin()"
-          : "exit must be an exit effect declaration such as fadeOut() or disappear()",
-    );
+    const invalidEffectKindMessages = {
+      entrance:
+        "enter must be an entrance effect declaration such as fade() or wipe()",
+      emphasis:
+        "emphasis must be an emphasis effect declaration such as spin()",
+      exit: "exit must be an exit effect declaration such as fadeOut() or disappear()",
+    } as const satisfies Readonly<Record<Effect["kind"], string>>;
+    return fail("invalid-motion", invalidEffectKindMessages[expected]);
   }
   const unsupportedBreatheParameters = (
     effectValue as {

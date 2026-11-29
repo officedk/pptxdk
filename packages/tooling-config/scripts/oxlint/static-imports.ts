@@ -1,6 +1,6 @@
 type ImportSource = {
   readonly type: string;
-  readonly expressions?: readonly unknown[];
+  readonly value?: unknown;
 };
 
 type RuleContext = {
@@ -18,14 +18,11 @@ export default {
         return {
           ImportExpression({ source }: { readonly source: ImportSource }) {
             // Oxlint's native import restrictions only inspect string literals.
-            if (
-              source.type === "TemplateLiteral" &&
-              source.expressions?.length === 0
-            ) {
+            if (source.type !== "Literal" || typeof source.value !== "string") {
               context.report({
                 node: source,
                 message:
-                  "Use a quoted string so the static import is checked against layer boundaries.",
+                  "Use a quoted string literal so dynamic import() is checked against layer boundaries.",
               });
             }
           },

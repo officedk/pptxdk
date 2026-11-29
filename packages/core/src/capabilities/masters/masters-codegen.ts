@@ -7,6 +7,7 @@ import {
 import {
   defineSlideCodegen,
   expr,
+  serializeValidatedValue,
   type CodegenContext,
   type CodegenExpr,
 } from "#/kernel/codegen.ts";
@@ -82,27 +83,6 @@ function serializeMasterOrLayoutPlaceholderSpec(
   }
 
   return expr(ctx.formatProps(specEntries));
-}
-
-function serializeValidatedValue(
-  label: string,
-  validate: (value: unknown) => {
-    readonly success: boolean;
-    readonly error?: {
-      readonly issues: readonly { readonly message: string }[];
-    };
-  },
-  value: unknown,
-  ctx: CodegenContext,
-): CodegenExpr {
-  const parsed = validate(value);
-  if (!parsed.success) {
-    return ctx.fail(
-      "unexpressible-value",
-      `Invalid ${label} declaration: ${parsed.error?.issues[0]?.message ?? "invalid value"}`,
-    );
-  }
-  return expr(ctx.emitValueExpr(value));
 }
 
 /** Source codegen contribution for `SlideMaster` and `SlideLayout` `headerFooter` and placeholder specs. */

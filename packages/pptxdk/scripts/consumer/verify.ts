@@ -49,7 +49,8 @@ function patchTtfWeightClass(
       } else {
         let word = 0;
         for (let b = 0; b < 4; b += 1) {
-          word = (word << 8) | (o + b < bytes.byteLength ? bytes[o + b]! : 0);
+          word =
+            (word << 8) | (o + b < bytes.byteLength ? (bytes[o + b] ?? 0) : 0);
         }
         sum = (sum + (word >>> 0)) >>> 0;
       }
@@ -69,8 +70,7 @@ function patchTtfWeightClass(
 
   let dataOff = headerSize;
   let headOff: number | undefined;
-  for (let i = 0; i < sorted.length; i += 1) {
-    const [tag, raw] = sorted[i]!;
+  for (const [i, [tag, raw]] of sorted.entries()) {
     const bytes =
       tag === "head" && raw.byteLength >= 12 ? new Uint8Array(raw) : raw;
     if (tag === "head" && bytes.byteLength >= 12) {

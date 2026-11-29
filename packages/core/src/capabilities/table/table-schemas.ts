@@ -656,15 +656,17 @@ export function parseTableBorderValue(
     }
     throw error;
   }
+  const dashByBorderStyle = {
+    solid: "solid",
+    dashed: "dash",
+    dotted: "dot",
+  } as const satisfies Readonly<
+    Record<NonNullable<typeof parsed.data.style>, TableCellBorder["dash"]>
+  >;
   return {
     color: resolvedColor,
     width,
-    dash:
-      parsed.data.style === "dashed"
-        ? "dash"
-        : parsed.data.style === "dotted"
-          ? "dot"
-          : "solid",
+    dash: dashByBorderStyle[parsed.data.style ?? "solid"],
   };
 }
 

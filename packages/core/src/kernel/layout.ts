@@ -468,7 +468,7 @@ export class LayoutPass {
       parentPath,
       true,
       true,
-      new Set([...textStyleKeys, "background"]),
+      new Set(textStyleKeys),
     );
     const root = this.#solver.createRoot({
       path: parentPath,

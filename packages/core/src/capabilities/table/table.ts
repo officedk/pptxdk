@@ -254,17 +254,21 @@ function trackStyle(
   readonly textStyle: Record<string, unknown>;
   readonly style: Record<string, unknown>;
 } {
-  const additional =
-    type === "table"
-      ? tableStyleKeys
-      : type === "row"
-        ? rowStyleKeys
-        : cellStyleKeys;
+  const additionalByType = {
+    table: tableStyleKeys,
+    row: rowStyleKeys,
+    cell: cellStyleKeys,
+  } as const satisfies Readonly<Record<typeof type, readonly string[]>>;
+  const labelByType = {
+    table: "Table",
+    row: "Row",
+    cell: "Cell",
+  } as const satisfies Readonly<Record<typeof type, string>>;
   return textStyle(
     input.props["style"],
-    type === "table" ? "Table" : type === "row" ? "Row" : "Cell",
+    labelByType[type],
     path,
-    additional,
+    additionalByType[type],
   );
 }
 

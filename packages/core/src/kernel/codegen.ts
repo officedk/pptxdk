@@ -272,6 +272,28 @@ export function defineSlideCodegen(
   return Object.freeze(contribution);
 }
 
+/** Validates a container or object property value before emitting it as a TypeScript expression. */
+export function serializeValidatedValue(
+  label: string,
+  validate: (value: unknown) => {
+    readonly success: boolean;
+    readonly error?: {
+      readonly issues: readonly { readonly message: string }[];
+    };
+  },
+  value: unknown,
+  ctx: CodegenContext,
+): CodegenExpr {
+  const parsed = validate(value);
+  if (!parsed.success) {
+    return ctx.fail(
+      "unexpressible-value",
+      `Invalid ${label} declaration: ${parsed.error?.issues[0]?.message ?? "invalid value"}`,
+    );
+  }
+  return expr(ctx.emitValueExpr(value));
+}
+
 /** Complete set of production declaration kinds owned by capabilities. */
 export type ProductionDeclarationKind =
   | "placeholder"

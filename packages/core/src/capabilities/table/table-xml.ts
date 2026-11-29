@@ -53,6 +53,12 @@ function lineXml(
   return `<a:ln${side} w="${width}"><a:solidFill>${resolvedColorXml(border.color)}</a:solidFill>${dash}</a:ln${side}>`;
 }
 
+const tableCellVerticalAnchors = {
+  top: "t",
+  middle: "ctr",
+  bottom: "b",
+} as const satisfies Readonly<Record<TableCellAlignment, string>>;
+
 /** Writes the resolved cell margins, vertical anchor, borders, and fill into a:tcPr. */
 export function tableCellPropertiesXml(
   padding: TableCellPadding,
@@ -67,8 +73,7 @@ export function tableCellPropertiesXml(
     lineXml("R", borders.right) +
     lineXml("T", borders.top) +
     lineXml("B", borders.bottom);
-  const anchor =
-    vertical === "middle" ? "ctr" : vertical === "bottom" ? "b" : "t";
+  const anchor = tableCellVerticalAnchors[vertical];
   return `<a:tcPr marL="${pxToEmu(padding.left)}" marR="${pxToEmu(padding.right)}" marT="${pxToEmu(padding.top)}" marB="${pxToEmu(padding.bottom)}" anchor="${anchor}">${lines}${emitFillXml(fill, registerResource, box)}</a:tcPr>`;
 }
 

@@ -167,6 +167,7 @@ export type {
   MotionTiming,
   RepeatCount,
   RepeatedEffect,
+  ResolvedMotion,
   ResolvedMotionEffect,
   ResolvedMotionScope,
   ResolvedMotionStep,

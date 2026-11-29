@@ -19,6 +19,49 @@ import type { ContainerScope } from "#/kernel/container-slots.ts";
 
 const packageRoot = fileURLToPath(new URL("../", import.meta.url));
 
+function forbiddenModuleHook(contextPrefix: string): string {
+  return `
+import { registerHooks } from "node:module";
+
+function checkForbidden(target, label) {
+  if (
+    target === "react" ||
+    target.startsWith("react/") ||
+    target === "react-reconciler" ||
+    target.startsWith("react-reconciler/") ||
+    target.includes("/react-reconciler/") ||
+    target === "@pptxdk/preview" ||
+    target.startsWith("@pptxdk/preview/") ||
+    target.includes("/packages/preview/") ||
+    target === "@pptxdk/react" ||
+    target.startsWith("@pptxdk/react/") ||
+    target.includes("/packages/react/") ||
+    target === "@pptxdk/validation" ||
+    target.startsWith("@pptxdk/validation/") ||
+    target.includes("/packages/validation/") ||
+    target.includes("@resvg/resvg-js") ||
+    target === "pngjs" ||
+    target.startsWith("pngjs/") ||
+    target.includes("/pngjs/") ||
+    target === "jpeg-js" ||
+    target.startsWith("jpeg-js/") ||
+    target.includes("/jpeg-js/")
+  ) {
+    throw new Error(${JSON.stringify(contextPrefix)} + " (" + label + "): " + target);
+  }
+}
+
+registerHooks({
+  resolve(specifier, context, nextResolve) {
+    checkForbidden(specifier, "specifier");
+    const resolved = nextResolve(specifier, context);
+    checkForbidden(resolved.url, "resolved.url");
+    return resolved;
+  },
+});
+`;
+}
+
 function runIsolatedNode(
   script: string,
   conditions: "source" | "dist",
@@ -50,44 +93,7 @@ describe("@pptxdk/core production runtime closure", () => {
 
     const script = `
 import assert from "node:assert/strict";
-import { registerHooks } from "node:module";
-
-function checkForbidden(target, label) {
-  if (
-    target === "@pptxdk/preview" ||
-    target.startsWith("@pptxdk/preview/") ||
-    target.includes("/packages/preview/") ||
-    target === "react" ||
-    target.startsWith("react/") ||
-    target === "@pptxdk/react" ||
-    target.startsWith("@pptxdk/react/") ||
-    target.includes("/packages/react/") ||
-    target === "@pptxdk/validation" ||
-    target.startsWith("@pptxdk/validation/") ||
-    target.includes("/packages/validation/") ||
-    target.includes("@resvg/resvg-js") ||
-    target === "react-reconciler" ||
-    target.startsWith("react-reconciler/") ||
-    target.includes("/react-reconciler/") ||
-    target === "pngjs" ||
-    target.startsWith("pngjs/") ||
-    target.includes("/pngjs/") ||
-    target === "jpeg-js" ||
-    target.startsWith("jpeg-js/") ||
-    target.includes("/jpeg-js/")
-  ) {
-    throw new Error("Loaded forbidden dependency (" + label + "): " + target);
-  }
-}
-
-registerHooks({
-  resolve(specifier, context, nextResolve) {
-    checkForbidden(specifier, "specifier");
-    const resolved = nextResolve(specifier, context);
-    checkForbidden(resolved.url, "resolved.url");
-    return resolved;
-  },
-});
+${forbiddenModuleHook("Loaded forbidden dependency")}
 
 const specifiers = ${JSON.stringify(specifiers)};
 for (const specifier of specifiers) {
@@ -111,46 +117,7 @@ process.stdout.write("ok");
       "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////2wBDAf//////////////////////////////////////////////////////////////////////////////////////wAARCAABAAEDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAX/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIQAxAAAAFR/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABBQJ//8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAwEBPwF//8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAgEBPwF//8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQAGPwJ//8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPyF//9oADAMBAAIRAxEAPwD/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/9oACAEBAAE/IV//2Q==";
 
     const script = `
-import { registerHooks } from "node:module";
-
-function checkForbidden(target, label) {
-  if (
-    target === "react" ||
-    target.startsWith("react/") ||
-    target === "react-reconciler" ||
-    target.startsWith("react-reconciler/") ||
-    target.includes("/react-reconciler/") ||
-    target === "@pptxdk/preview" ||
-    target.startsWith("@pptxdk/preview/") ||
-    target.includes("/packages/preview/") ||
-    target === "react" ||
-    target.startsWith("react/") ||
-    target === "@pptxdk/react" ||
-    target.startsWith("@pptxdk/react/") ||
-    target.includes("/packages/react/") ||
-    target === "@pptxdk/validation" ||
-    target.startsWith("@pptxdk/validation/") ||
-    target.includes("/packages/validation/") ||
-    target.includes("@resvg/resvg-js") ||
-    target === "pngjs" ||
-    target.startsWith("pngjs/") ||
-    target.includes("/pngjs/") ||
-    target === "jpeg-js" ||
-    target.startsWith("jpeg-js/") ||
-    target.includes("/jpeg-js/")
-  ) {
-    throw new Error("resolve + emit loaded forbidden dependency (" + label + "): " + target);
-  }
-}
-
-registerHooks({
-  resolve(specifier, context, nextResolve) {
-    checkForbidden(specifier, "specifier");
-    const resolved = nextResolve(specifier, context);
-    checkForbidden(resolved.url, "resolved.url");
-    return resolved;
-  },
-});
+${forbiddenModuleHook("resolve + emit loaded forbidden dependency")}
 
 const { createResolver } = await import("#/kernel/build.ts");
 const { emit } = await import("#/emit/index.ts");
@@ -449,46 +416,7 @@ process.stdout.write("ok");
     const pngBase64 =
       "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/n1sAAAAASUVORK5CYII=";
     const script = `
-import { registerHooks } from "node:module";
-
-function checkForbidden(target, label) {
-  if (
-    target === "react" ||
-    target.startsWith("react/") ||
-    target === "react-reconciler" ||
-    target.startsWith("react-reconciler/") ||
-    target.includes("/react-reconciler/") ||
-    target === "@pptxdk/preview" ||
-    target.startsWith("@pptxdk/preview/") ||
-    target.includes("/packages/preview/") ||
-    target === "react" ||
-    target.startsWith("react/") ||
-    target === "@pptxdk/react" ||
-    target.startsWith("@pptxdk/react/") ||
-    target.includes("/packages/react/") ||
-    target === "@pptxdk/validation" ||
-    target.startsWith("@pptxdk/validation/") ||
-    target.includes("/packages/validation/") ||
-    target.includes("@resvg/resvg-js") ||
-    target === "pngjs" ||
-    target.startsWith("pngjs/") ||
-    target.includes("/pngjs/") ||
-    target === "jpeg-js" ||
-    target.startsWith("jpeg-js/") ||
-    target.includes("/jpeg-js/")
-  ) {
-    throw new Error("codegen loaded forbidden dependency (" + label + "): " + target);
-  }
-}
-
-registerHooks({
-  resolve(specifier, context, nextResolve) {
-    checkForbidden(specifier, "specifier");
-    const resolved = nextResolve(specifier, context);
-    checkForbidden(resolved.url, "resolved.url");
-    return resolved;
-  },
-});
+${forbiddenModuleHook("codegen loaded forbidden dependency")}
 
 const { createCodegen } = await import("#/codegen/index.ts");
 const { documentCapabilities } = await import("#/document/all.ts");

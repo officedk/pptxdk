@@ -16,9 +16,9 @@ export function* completeBinding<T>(
     binding !== null &&
     Symbol.iterator in binding
   ) {
-    return yield* binding as ResolveWork<T>;
+    return yield* binding;
   }
-  return binding as T;
+  return binding;
 }
 
 /** Runs a part of resolution after its resource bytes have been prepared. */

@@ -10,7 +10,6 @@ import {
   xml10StringSchema,
 } from "#/kernel/author-schemas.ts";
 import {
-  containerCoreShapes,
   createContainerSlotRegistry,
   readContainerSlot,
   type ContainerSlotRegistry,
@@ -549,24 +548,12 @@ export function validateResolveOptions(options: ResolveOptions): void {
 
 // Deck dimensions and props validated via parseDeckProps(readInternalDeclarationProps(deck)).
 
-function coreProps(
-  scope: "master" | "layout",
-  props: Readonly<Record<string, unknown>>,
-): Record<string, unknown> {
-  const core = Object.fromEntries(
-    Object.entries(props).filter(([key]) =>
-      Object.hasOwn(containerCoreShapes[scope], key),
-    ),
-  );
-  const style = core["style"];
-  if (typeof style === "object" && style !== null && !Array.isArray(style)) {
-    const { background: _background, ...coreStyle } = style as Readonly<
-      Record<string, unknown>
-    >;
-    core["style"] = coreStyle;
-  }
-  return core;
-}
+const dedicatedMasterLayoutSlots: ReadonlySet<string> = new Set([
+  "background",
+  "style.background",
+  "headerFooter",
+  "footerPlaceholders",
+]);
 
 function readOwnerSlot<T>(
   props: Readonly<Record<string, unknown>>,
@@ -670,7 +657,10 @@ function resolveSlides(
     const masterId = masterAuthorId ?? masterKey;
     const masterPath = `deck/slide-master[${masterAuthorId ?? masterIndex + 1}]`;
     modules.containerSlots.validate("master", masterPath, masterProps);
-    const masterDataInput = coreProps("master", masterProps);
+    const masterDataInput = modules.containerSlots.extractCoreProps(
+      "master",
+      masterProps,
+    );
     // Theme validation below preserves diagnostics for author-provided theme values.
     delete masterDataInput["theme"];
     const parsedMaster = slideMasterCorePropsSchema.safeParse(masterDataInput);
@@ -835,7 +825,7 @@ function resolveSlides(
         effectiveLayoutProps,
       );
       const parsedLayout = slideLayoutCoreDataPropsSchema.safeParse(
-        coreProps("layout", effectiveLayoutProps),
+        modules.containerSlots.extractCoreProps("layout", effectiveLayoutProps),
       );
       const layoutFooter = readOwnerSlot(
         effectiveLayoutProps,
@@ -990,21 +980,16 @@ function resolveSlides(
         parsedLayout.data.placeholders,
         reservedFooterIndices,
       );
-      const layoutSlideProps: Record<string, unknown> =
-        normalizedLayoutPlaceholders === undefined
+      const layoutSlideProps: Record<string, unknown> = {
+        ...(normalizedLayoutPlaceholders === undefined
           ? {}
-          : { placeholders: normalizedLayoutPlaceholders };
-      for (const prop of modules.containerSlots.owners.layout.keys()) {
-        if (
-          prop === "background" ||
-          prop === "headerFooter" ||
-          prop === "footerPlaceholders"
-        )
-          continue;
-        if (Object.hasOwn(effectiveLayoutProps, prop)) {
-          layoutSlideProps[prop] = effectiveLayoutProps[prop];
-        }
-      }
+          : { placeholders: normalizedLayoutPlaceholders }),
+        ...modules.containerSlots.collectCapabilityProps(
+          "layout",
+          effectiveLayoutProps,
+          dedicatedMasterLayoutSlots,
+        ),
+      };
       const effectiveLayoutBackground =
         readOwnerSlot(
           effectiveLayoutProps,
@@ -1058,22 +1043,16 @@ function resolveSlides(
       );
     }
 
-    const masterSlideProps: Record<string, unknown> =
-      parsedMaster.data.placeholders === undefined
+    const masterSlideProps: Record<string, unknown> = {
+      ...(parsedMaster.data.placeholders === undefined
         ? {}
-        : { placeholders: parsedMaster.data.placeholders };
-    for (const prop of modules.containerSlots.owners.master.keys()) {
-      if (
-        prop === "background" ||
-        prop === "headerFooter" ||
-        prop === "footerPlaceholders"
-      )
-        continue;
-      if (Object.hasOwn(masterProps, prop)) {
-        masterSlideProps[prop] = masterProps[prop];
-      }
-    }
-    const masterStyleProp = masterProps["style"];
+        : { placeholders: parsedMaster.data.placeholders }),
+      ...modules.containerSlots.collectCapabilityProps(
+        "master",
+        masterProps,
+        dedicatedMasterLayoutSlots,
+      ),
+    };
     const effectiveMasterBackground =
       readOwnerSlot(
         masterProps,
@@ -1106,12 +1085,9 @@ function resolveSlides(
       ...(parsedMaster.data.colorMap === undefined
         ? {}
         : { explicitColorMap: parsedMaster.data.colorMap }),
-      ...(masterStyleProp !== undefined &&
-      typeof masterStyleProp === "object" &&
-      masterStyleProp !== null &&
-      !Array.isArray(masterStyleProp)
-        ? { style: masterStyleProp as Readonly<Record<string, unknown>> }
-        : {}),
+      ...(parsedMaster.data.style === undefined
+        ? {}
+        : { style: parsedMaster.data.style }),
       ...(parsedMaster.data.placeholders === undefined
         ? {}
         : { placeholders: parsedMaster.data.placeholders }),
@@ -1215,7 +1191,10 @@ function resolveSlides(
       showMasterShapes,
       colorMapOverride,
       themeOverride,
-    } = parseSlideCoreProps(slideProps, index);
+    } = parseSlideCoreProps(
+      modules.containerSlots.extractCoreProps("slide", slideProps),
+      index,
+    );
     const authorId = id;
     if (authorIds.has(authorId)) {
       throw new BuildError([
@@ -2972,8 +2951,8 @@ function* resolveOwnerSlideCapabilities(args: {
     const slots =
       module.containerSlots?.[type === "slide-master" ? "master" : "layout"] ??
       [];
-    const hasSlideProps = slots.some((property) =>
-      Object.hasOwn(props, property),
+    const hasSlideProps = slots.some(
+      (property) => readContainerSlot(props, property) !== undefined,
     );
     if (!hasSlideProps) continue;
     try {
@@ -3122,9 +3101,13 @@ function* resolveSlideDeclaration(
   if (slide.diagnostics.length > 0) {
     throw new BuildError(slide.diagnostics);
   }
+  const coreSlideStyle = modules.containerSlots.extractCoreProps(
+    "slide",
+    nodeProps,
+  )["style"];
   let theme: ThemeContext;
   try {
-    theme = documentTheme.with(textStyleFrom(nodeProps["style"]));
+    theme = documentTheme.with(textStyleFrom(coreSlideStyle));
   } catch (error) {
     if (!(error instanceof CapabilityError)) throw error;
     throw new BuildError([diagnostic(path, error.code, error.message)]);
@@ -3134,7 +3117,7 @@ function* resolveSlideDeclaration(
     dimensions,
     index,
     options,
-  ).run(children, path, theme, nodeProps["style"], (element) =>
+  ).run(children, path, theme, coreSlideStyle, (element) =>
     placeholderContexts.get(element),
   );
   const ownedOrder = { value: 0 };
@@ -3947,7 +3930,7 @@ function* resolveDocument(
     const masterShared = yield* resolveSharedCanvasLayers({
       children: parsedMaster.canvasChildren.map(capabilityChild),
       path: parsedMaster.path,
-      style: readInternalDeclarationProps(parsedMaster.node)["style"],
+      style: parsedMaster.style,
       modules,
       dimensions: size,
       options,

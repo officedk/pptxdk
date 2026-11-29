@@ -3,23 +3,49 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { crc32, deflateSync } from "node:zlib";
 
-import { PNG } from "pngjs";
 import { describe, it } from "vitest";
 
 import { CodegenError, createCodegen } from "#/codegen/index.ts";
 import { documentCapabilities } from "#/document/all.ts";
 import { deck, image, preset, slide, text } from "#/document/document.ts";
 
+function pngChunk(type: string, data: Uint8Array): Buffer {
+  const typeBytes = Buffer.from(type, "ascii");
+  const length = Buffer.alloc(4);
+  length.writeUInt32BE(data.byteLength, 0);
+  const crc = Buffer.alloc(4);
+  crc.writeUInt32BE(crc32(Buffer.concat([typeBytes, data])) >>> 0, 0);
+  return Buffer.concat([length, typeBytes, data, crc]);
+}
+
 function createSamplePngBytes(): Uint8Array {
-  const png = new PNG({ width: 4, height: 4 });
-  for (let i = 0; i < png.data.length; i += 4) {
-    png.data[i] = 0x10;
-    png.data[i + 1] = 0x70;
-    png.data[i + 2] = 0xc0;
-    png.data[i + 3] = 255;
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(4, 0);
+  ihdr.writeUInt32BE(4, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 6;
+  const scanlines = Buffer.alloc(4 * (1 + 4 * 4));
+  for (let y = 0; y < 4; y += 1) {
+    const rowOffset = y * 17;
+    scanlines[rowOffset] = 0;
+    for (let x = 0; x < 4; x += 1) {
+      const px = rowOffset + 1 + x * 4;
+      scanlines[px] = 0x10;
+      scanlines[px + 1] = 0x70;
+      scanlines[px + 2] = 0xc0;
+      scanlines[px + 3] = 255;
+    }
   }
-  return new Uint8Array(PNG.sync.write(png));
+  return new Uint8Array(
+    Buffer.concat([
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+      pngChunk("IHDR", ihdr),
+      pngChunk("IDAT", deflateSync(scanlines)),
+      pngChunk("IEND", new Uint8Array(0)),
+    ]),
+  );
 }
 
 const sampleGifBytes = new Uint8Array(

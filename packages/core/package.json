@@ -48,9 +48,6 @@
       "source": "./src/capabilities/*/entry.ts",
       "types": "./dist/capabilities/*/entry.d.ts",
       "default": "./dist/capabilities/*/entry.js"
-    },
-    "./test/acceptance": {
-      "pptxdk-acceptance": "./test/support.ts"
     }
   },
   "scripts": {
@@ -61,7 +58,7 @@
     "typecheck": "tsc -p tsconfig.node.json --noEmit --pretty false",
     "build": "rm -rf dist && tsc -p tsconfig.build.json --pretty false",
     "test": "NODE_OPTIONS=--conditions=source vitest run",
-    "test:acceptance": "NODE_OPTIONS='--conditions=source --conditions=pptxdk-acceptance' pnpm --filter @officedk/pptxdk exec vitest run --configLoader native --config vitest.core-acceptance.config.ts"
+    "test:acceptance": "NODE_OPTIONS=--conditions=source vitest run --config vitest.acceptance.config.ts"
   },
   "dependencies": {
     "@xmldom/xmldom": "catalog:",
@@ -77,14 +74,9 @@
     "@pptxdk/validation": "workspace:*",
     "@types/fontkit": "catalog:",
     "@types/node": "catalog:",
-    "@types/pngjs": "catalog:",
-    "@types/react": "catalog:",
-    "jpeg-js": "catalog:",
     "oxfmt": "catalog:",
     "oxlint": "catalog:",
     "oxlint-tsgolint": "catalog:",
-    "pngjs": "catalog:",
-    "react": "catalog:",
     "typescript-7": "catalog:",
     "vite": "catalog:",
     "vitest": "catalog:"

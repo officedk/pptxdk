@@ -1026,7 +1026,7 @@ export const textMechanismVerifications = {
         )?.[0];
       assert.ok(field);
       assert.match(field, /<a:ln\b/u);
-      assert.match(field, /<a:gradFill>/u);
+      assert.match(field, /<a:gradFill\b/u);
     },
     assertPaint({ initial, roundtrip }) {
       assert.deepEqual(initial.pages[0]?.errors, []);

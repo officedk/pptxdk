@@ -14,7 +14,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import type { CodegenResult } from "@pptxdk/core/stages";
-import { validatePptx } from "@pptxdk/validation";
+import { validatePptx, type ValidationResult } from "@pptxdk/validation";
 
 import { prepareConsumerNodeModules } from "./adapters.ts";
 
@@ -25,6 +25,7 @@ export type BatchCodegenCase = {
   readonly scenarioId: string;
   readonly originLabel: "direct" | "roundtrip-imported";
   readonly result: CodegenResult;
+  readonly assertRebuilt?: ((validation: ValidationResult) => void) | undefined;
 };
 
 async function writeCodegenFiles(
@@ -173,13 +174,14 @@ for (const entry of targets) {
       `Relocated rebuild failed:\n${rebuildResult.stdout}\n${rebuildResult.stderr}`,
     );
 
-    for (const entry of manifestEntries) {
+    for (const [index, entry] of manifestEntries.entries()) {
       const validated = await validatePptx(await readFile(entry.output));
       assert.deepEqual(
         validated.errors,
         [],
         `Relocated rebuild validation errors for ${entry.scenarioId} (${entry.target})`,
       );
+      relocatedTargets[index]?.item.assertRebuilt?.(validated);
     }
 
     return {

@@ -24,6 +24,7 @@ import {
   text,
 } from "@pptxdk/core/document";
 import { defineTheme } from "@pptxdk/core/kernel";
+import type { ValidationResult } from "@pptxdk/validation";
 import { strFromU8, unzipSync } from "fflate";
 import { createElement } from "react";
 
@@ -306,6 +307,31 @@ const dynamicDateBox = {
   style: { position: "absolute", left: 24, top: 24, width: 170, height: 40 },
 } as const;
 
+function assertDynamicDateFields(validation: ValidationResult): void {
+  const page = validation.slides[0];
+  const stamp = page?.objects.find((object) => object.name === "Stamp");
+  const slot = page?.objects.find((object) => object.placeholder?.idx === 12);
+  assert.equal(stamp?.text?.paragraphs[0]?.runs[1]?.field, "datetime13");
+  assert.equal(slot?.text?.paragraphs[0]?.runs[0]?.field, "datetime7");
+  const body = page?.objects.find((object) => object.placeholder?.idx === 13);
+  assert.equal(body?.text?.paragraphs[0]?.runs[0]?.field, "datetime4");
+  const master = validation.masters?.[0];
+  assert.equal(
+    master?.footerPlaceholders?.find((item) => item.kind === "dt")
+      ?.dateTimeFormat,
+    "datetime3",
+  );
+  assert.equal(
+    master?.layouts[0]?.footerPlaceholders?.find(
+      (item) => item.kind === "dt" && item.idx !== 12,
+    )?.dateTimeFormat,
+    "datetime5",
+  );
+  const footer = page?.footerPlaceholders?.find((item) => item.kind === "dt");
+  assert.equal(footer?.dateTimeFormat, "datetime5");
+  assert.equal(footer?.text, "2-janv.-26");
+}
+
 export const dynamicDateRoundtripScenario: CapabilityScenario = {
   id: "mechanism-text-field-datetime-roundtrip",
   capability: "text",
@@ -317,6 +343,7 @@ export const dynamicDateRoundtripScenario: CapabilityScenario = {
   nativeCheckpoints: [
     "PowerPoint and WPS can refresh the inline and footer fields using their individual date formats.",
   ],
+  assertRelocatedRebuild: assertDynamicDateFields,
   emitOptions: { embedFonts: "full" },
   jsx() {
     return createElement(
@@ -696,34 +723,7 @@ export const textMechanismVerifications = {
   "text-field-datetime": {
     scenario: dynamicDateRoundtripScenario,
     assertNative({ validation }) {
-      const page = validation.slides[0];
-      const stamp = page?.objects.find((object) => object.name === "Stamp");
-      const slot = page?.objects.find(
-        (object) => object.placeholder?.idx === 12,
-      );
-      assert.equal(stamp?.text?.paragraphs[0]?.runs[1]?.field, "datetime13");
-      assert.equal(slot?.text?.paragraphs[0]?.runs[0]?.field, "datetime7");
-      const body = page?.objects.find(
-        (object) => object.placeholder?.idx === 13,
-      );
-      assert.equal(body?.text?.paragraphs[0]?.runs[0]?.field, "datetime4");
-      const master = validation.masters?.[0];
-      assert.equal(
-        master?.footerPlaceholders?.find((item) => item.kind === "dt")
-          ?.dateTimeFormat,
-        "datetime3",
-      );
-      assert.equal(
-        master?.layouts[0]?.footerPlaceholders?.find(
-          (item) => item.kind === "dt" && item.idx !== 12,
-        )?.dateTimeFormat,
-        "datetime5",
-      );
-      const footer = page?.footerPlaceholders?.find(
-        (item) => item.kind === "dt",
-      );
-      assert.equal(footer?.dateTimeFormat, "datetime5");
-      assert.equal(footer?.text, "2-janv.-26");
+      assertDynamicDateFields(validation);
     },
     assertPaint({ initial, roundtrip }) {
       assert.deepEqual(initial.pages[0]?.errors, []);

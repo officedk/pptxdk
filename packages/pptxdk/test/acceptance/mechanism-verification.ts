@@ -405,6 +405,7 @@ export async function runProductionMechanismVerifications(
             scenarioId: entry.scenario.id,
             originLabel,
             result: generated,
+            assertRebuilt: entry.scenario.assertRelocatedRebuild,
           });
         }
       }

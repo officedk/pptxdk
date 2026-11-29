@@ -10,6 +10,10 @@ import {
   defineSlideLayout,
 } from "@officedk/pptxdk";
 import {
+  build as buildTrimmed,
+  resolve as resolveTrimmed,
+} from "@officedk/pptxdk/build";
+import {
   cell,
   dateTime,
   deck,
@@ -76,9 +80,9 @@ it("caches all fourteen inline field types in UTC and uses the effective text la
     }),
   );
   const document = deck({ width: 400, height: 200 }).append(page);
-  const resolution = await resolve(document, {
-    referenceDate: "2007-10-13T01:28:34+09:00",
-  });
+  const referenceDate = "2007-10-13T01:28:34+09:00";
+  const capabilities = ["text", "slide-background"] as const;
+  const resolution = await resolve(document, { referenceDate });
   assert.deepEqual(
     resolution.slide("fields").get("english").text?.split("\n"),
     [
@@ -100,6 +104,30 @@ it("caches all fourteen inline field types in UTC and uses the effective text la
   );
   assert.equal(
     resolution.slide("fields").get("french").text,
+    "vendredi 12 octobre 2007",
+  );
+  const trimmed = await resolveTrimmed(document, {
+    capabilities,
+    referenceDate,
+  });
+  assert.equal(
+    trimmed.slide("fields").get("english").text,
+    resolution.slide("fields").get("english").text,
+  );
+  const { pptx } = await buildTrimmed(document, {
+    capabilities,
+    referenceDate,
+  });
+  const artifact = await validatePptx(pptx);
+  assert.deepEqual(artifact.errors, []);
+  assert.deepEqual(
+    artifact.slides[0]?.objects[0]?.text?.paragraphs.map(
+      (paragraph) => paragraph.runs[0]?.field,
+    ),
+    formats,
+  );
+  assert.equal(
+    artifact.slides[0]?.objects[1]?.text?.text,
     "vendredi 12 octobre 2007",
   );
 });
@@ -241,14 +269,14 @@ it("uses one UTC reference for native shape, cell, and speaker notes fields", as
   const document = deck({ width: 320, height: 180 }).append(
     slide({ id: "date" }).append(
       shape(dateTime({ format: "datetime10" }), {
-        style: { width: 140, height: 30 },
+        style: { width: 140, height: 30, fontFamily },
       }),
       table({ columns: [120], style: { fontFamily } }).append(
         row({ style: { height: 35 } }).append(
           cell(dateTime({ format: "datetime11" })),
         ),
       ),
-      notes(dateTime({ format: "datetime13" })),
+      notes(dateTime({ format: "datetime13" }), { style: { fontFamily } }),
     ),
   );
   const options = {
@@ -262,7 +290,11 @@ it("uses one UTC reference for native shape, cell, and speaker notes fields", as
   for (const result of [initial, roundtrip]) {
     const parts = unzipSync(result.pptx);
     const slideXml = strFromU8(parts["ppt/slides/slide1.xml"]!);
-    const notesXml = strFromU8(parts["ppt/notesSlides/notesSlide1.xml"]!);
+    const notesPart = Object.keys(parts).find((name) =>
+      /^ppt\/notesSlides\/notesSlide\d+\.xml$/u.test(name),
+    );
+    assert.ok(notesPart);
+    const notesXml = strFromU8(parts[notesPart]!);
     assert.match(slideXml, /type="datetime10"[^]*?<a:t>17:45<\/a:t>/u);
     assert.match(slideXml, /type="datetime11"[^]*?<a:t>17:45:10<\/a:t>/u);
     assert.match(notesXml, /type="datetime13"[^]*?<a:t>5:45:10 PM<\/a:t>/u);

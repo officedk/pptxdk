@@ -370,5 +370,6 @@ export type { SlideLayoutDefinition } from "@pptxdk/core/document";
 export { isSlideLayoutDefinition } from "@pptxdk/core/document";
 
 export { Video, type VideoProps } from "@pptxdk/react";
+export { Audio, type AudioProps } from "@pptxdk/react";
 
 export type { DateTimeFormat } from "@pptxdk/core/document";

@@ -88,7 +88,8 @@ export type OfficialCapabilityName =
   | "table"
   | "text"
   | "transition"
-  | "video";
+  | "video"
+  | "audio";
 
 const rawOfficialCapabilityNameSchema = z.enum(officialCapabilityNames);
 export const officialCapabilityNameSchema: z.ZodType<OfficialCapabilityName> =
@@ -141,6 +142,8 @@ const capabilityLoaders: Readonly<
     (await import("@pptxdk/core/capabilities/text")).textCapability,
   video: async () =>
     (await import("@pptxdk/core/capabilities/video")).videoCapability,
+  audio: async () =>
+    (await import("@pptxdk/core/capabilities/audio")).audioCapability,
   transition: async () =>
     (await import("@pptxdk/core/capabilities/transition")).transitionCapability,
 };
@@ -433,6 +436,7 @@ export type {
   ResolvedFooterSlot,
   ResolvedImage,
   ResolvedVideo,
+  ResolvedAudio,
   ResolvedLayout,
   ResolvedMaster,
   ResolvedObject,

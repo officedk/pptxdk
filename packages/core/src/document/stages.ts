@@ -28,4 +28,5 @@ export const officialCapabilityNames = Object.freeze([
   "text",
   "transition",
   "video",
+  "audio",
 ] as const);

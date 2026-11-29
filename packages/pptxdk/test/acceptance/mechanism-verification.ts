@@ -17,6 +17,7 @@ import {
   type StageCounters,
 } from "./acceptance-runner.ts";
 import type { PreviewResult } from "./adapters.ts";
+import { audioMechanismVerifications } from "./capabilities/audio/test/mechanisms.ts";
 import { chartMechanismVerifications } from "./capabilities/chart/test/mechanisms.ts";
 import { groupMechanismVerifications } from "./capabilities/group/test/mechanisms.ts";
 import { imageMechanismVerifications } from "./capabilities/image/test/mechanisms.ts";
@@ -84,6 +85,7 @@ export const productionMechanismVerifications: ExhaustiveMechanismVerificationMa
     ...textMechanismVerifications,
     ...imageMechanismVerifications,
     ...videoMechanismVerifications,
+    ...audioMechanismVerifications,
     ...lineMechanismVerifications,
     ...tableMechanismVerifications,
     ...chartMechanismVerifications,
@@ -206,6 +208,7 @@ const vanillaCalleeByKind: Readonly<Record<string, RegExp>> = {
   table: /\btable\(/gu,
   text: /\btext\(/gu,
   video: /\bvideo\(/gu,
+  audio: /\baudio\(/gu,
 };
 
 const reactTagByKind: Readonly<Record<string, RegExp>> = {
@@ -230,6 +233,7 @@ const reactTagByKind: Readonly<Record<string, RegExp>> = {
   table: /<Table[\s>]/gu,
   text: /<Text[\s>]/gu,
   video: /<Video[\s/>]/gu,
+  audio: /<Audio[\s/>]/gu,
 };
 
 function assertGeneratedSourceNonEmptyAndComplete(
@@ -422,6 +426,7 @@ export async function runProductionMechanismVerifications(
       "mechanism-text-box-roundtrip",
       "mechanism-image-roundtrip",
       "mechanism-video-roundtrip",
+      "mechanism-audio-roundtrip",
       "mechanism-video-placeholder-roundtrip",
       "mechanism-embedded-font-roundtrip",
       "mechanism-text-field-datetime-roundtrip",

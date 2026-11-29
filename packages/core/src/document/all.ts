@@ -1,3 +1,4 @@
+import { audioCapability } from "#/capabilities/audio/entry.ts";
 import { boxCapability } from "#/capabilities/box/box.ts";
 import { chartCapability } from "#/capabilities/chart/chart.ts";
 import { footerPlaceholderCapability } from "#/capabilities/footer-placeholder/footer-placeholder.ts";
@@ -17,6 +18,7 @@ import { videoCapability } from "#/capabilities/video/entry.ts";
 import type { CapabilityModule } from "#/kernel/capability.ts";
 
 const baselineCapabilities = [
+  audioCapability,
   boxCapability,
   chartCapability,
   footerPlaceholderCapability,
@@ -37,6 +39,7 @@ const baselineCapabilities = [
 
 /** Baseline capabilities enabled by the public document build; factories never register capabilities. */
 export const documentCapabilities: readonly [
+  typeof audioCapability,
   typeof boxCapability,
   typeof chartCapability,
   typeof footerPlaceholderCapability,

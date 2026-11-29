@@ -21,3 +21,4 @@ export { textCapability } from "#/capabilities/text/entry.ts";
 export { transitionCapability } from "#/capabilities/transition/entry.ts";
 
 export { videoCapability } from "#/capabilities/video/entry.ts";
+export { audioCapability } from "#/capabilities/audio/entry.ts";

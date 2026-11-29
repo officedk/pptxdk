@@ -390,6 +390,10 @@ export {
   type VideoDeclarationProps,
   type VideoNode,
   type VideoSource,
+  audio,
+  type AudioDeclarationProps,
+  type AudioNode,
+  type AudioSource,
 } from "@pptxdk/core/document";
 
 export type { DateTimeFormat } from "@pptxdk/core/document";

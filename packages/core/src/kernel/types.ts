@@ -245,6 +245,27 @@ export type ResolvedVideo = Readonly<
   )
 >;
 
+export type AudioContentType = "audio/mpeg" | "audio/wav" | "audio/mp4";
+
+export type ResolvedAudio = Readonly<
+  {
+    readonly autoPlay: boolean;
+    readonly loop: boolean;
+    readonly muted: boolean;
+    readonly volume: number;
+    readonly trim?: MediaTrim;
+    readonly hideDuringShow: boolean;
+  } & (
+    | { readonly kind: "embedded"; readonly contentType: AudioContentType }
+    | {
+        readonly kind: "external";
+        readonly url: string;
+        /** Content type inferred from a recognized URL suffix when available. */
+        readonly contentType?: AudioContentType;
+      }
+  )
+>;
+
 export type ResolvedImage =
   | {
       readonly kind: "embedded";
@@ -283,6 +304,7 @@ export type ResolvedObject = {
   readonly textMetrics?: TextMetrics;
   readonly image?: ResolvedImage;
   readonly video?: ResolvedVideo;
+  readonly audio?: ResolvedAudio;
   readonly link?: string;
   readonly table?: ResolvedTable;
   readonly members?: readonly ResolvedObject[];
@@ -432,6 +454,7 @@ export type Locator = {
   readonly textMetrics?: TextMetrics;
   readonly image?: ResolvedImage;
   readonly video?: ResolvedVideo;
+  readonly audio?: ResolvedAudio;
   readonly gridArea?: Rect;
   readonly objects: readonly ResolvedObject[];
   readonly resources?: readonly LocatorResource[];

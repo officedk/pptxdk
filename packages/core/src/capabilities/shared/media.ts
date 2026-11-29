@@ -171,21 +171,7 @@ export function* bindMediaPicture(
     ...(trim === undefined ? {} : { trim: Object.freeze(trim) }),
   });
   const poster = options.defaultPoster();
-  const pictureInput = isVideo
-    ? input
-    : {
-        ...input,
-        props: {
-          ...input.props,
-          // Audio has independent default axes, even with a non-square custom poster.
-          style: {
-            width: 40,
-            height: 40,
-            ...(input.props["style"] as object | undefined),
-          },
-        },
-      };
-  return yield* bindPicture(pictureInput, context, {
+  return yield* bindPicture(input, context, {
     label,
     externalSize: { width: poster.width, height: poster.height },
     *readSource() {

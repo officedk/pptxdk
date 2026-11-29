@@ -239,6 +239,7 @@ process.stdout.write("ok");
       table: true,
       text: true,
       video: true,
+      audio: true,
     } satisfies Readonly<Record<ProductionDeclarationKind, boolean>>;
     type ScopeSlots<
       S extends ContainerScope,

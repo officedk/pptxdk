@@ -1,0 +1,203 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+
+import { Audio, fade } from "@officedk/pptxdk/react";
+import {
+  audio,
+  deck,
+  shape,
+  slide,
+  type AudioDeclarationProps,
+} from "@pptxdk/core/document";
+import { strFromU8, unzipSync } from "fflate";
+import { PNG } from "pngjs";
+import { createElement } from "react";
+
+import type { CapabilityScenario } from "../../../acceptance-runner.ts";
+import { Deck, Shape, Slide } from "../../../adapters.ts";
+import type { ExhaustiveMechanismVerificationMap } from "../../../mechanism-verification.ts";
+
+const source = new Uint8Array(128044);
+source.set(
+  Buffer.from(
+    "5249464624f4010057415645666d74201000000001000100803e0000007d0000020010006461746100f40100",
+    "hex",
+  ),
+);
+const poster = new PNG({ width: 24, height: 12 });
+poster.data.fill(160);
+const clips = [
+  {
+    id: "automatic",
+    name: "Automatic WAV",
+    src: source,
+    style: { position: "absolute", left: 20, top: 20 },
+    autoPlay: true,
+    loop: true,
+    muted: true,
+    volume: 0.42,
+    trim: { start: 250, end: 2800 },
+  },
+  {
+    id: "custom",
+    name: "Custom poster",
+    src: source,
+    poster: new Uint8Array(PNG.sync.write(poster)),
+    style: { position: "absolute", left: 80, top: 20 },
+    hideDuringShow: false,
+  },
+  {
+    id: "linked",
+    name: "Linked audio",
+    src: { externalUrl: "https://example.com/clip.mp3" },
+    poster: { externalUrl: "https://example.com/poster.png" },
+    style: { position: "absolute", left: 140, top: 20 },
+    autoPlay: true,
+    hideDuringShow: false,
+    trim: { start: 80, end: 500 },
+  },
+] as const satisfies readonly AudioDeclarationProps[];
+
+const animatedShape = {
+  id: "card",
+  name: "Animated card",
+  style: {
+    position: "absolute",
+    left: 20,
+    top: 130,
+    width: 40,
+    height: 40,
+    background: "#375ba9",
+  },
+  enter: fade(),
+} as const;
+
+const audioScenario: CapabilityScenario = {
+  id: "mechanism-audio-roundtrip",
+  capability: "audio",
+  description:
+    "Embedded and linked audio, visible and hidden posters, and independent media and graphic timing.",
+  visualCheckpoints: [
+    "Page 1 shows a custom audio poster and an offline poster placeholder beside the animated card.",
+  ],
+  nativeCheckpoints: [
+    "Both embedded objects share one WAV asset. Automatic and separately triggered audio share a timing root with the animated card.",
+  ],
+  jsx() {
+    return createElement(
+      Deck,
+      { width: 640, height: 360 },
+      createElement(
+        Slide,
+        { id: "clips" },
+        ...clips.map((props) =>
+          createElement(Audio, { ...props, key: props.id }),
+        ),
+        createElement(Shape, animatedShape),
+      ),
+    );
+  },
+  document() {
+    return deck({ width: 640, height: 360 }).append(
+      slide({ id: "clips" }).append(...clips.map(audio), shape(animatedShape)),
+    );
+  },
+  assert({ preview, resolution }) {
+    const page = resolution.slide("clips");
+    assert.deepEqual(page.get("automatic").box, {
+      x: 20,
+      y: 20,
+      width: 40,
+      height: 40,
+    });
+    assert.deepEqual(page.get("automatic").audio, {
+      kind: "embedded",
+      contentType: "audio/wav",
+      autoPlay: true,
+      hideDuringShow: true,
+      loop: true,
+      muted: true,
+      volume: 0.42,
+      trim: { start: 250, end: 2800 },
+    });
+    assert.equal(page.get("custom").box?.height, 40);
+    assert.equal(page.get("linked").audio?.contentType, "audio/mpeg");
+    assert.deepEqual(
+      preview.pages[0]?.nodes.map((item) => item.authorId),
+      ["custom", "linked", "card"],
+    );
+    assert.deepEqual(
+      preview.pages[0]?.placeholders.map((item) => item.url),
+      ["https://example.com/poster.png"],
+    );
+  },
+  assertRelocatedRebuild(validation) {
+    assert.deepEqual(
+      validation.slides[0]?.objects.map(({ kind }) => kind),
+      ["audio", "audio", "audio", "shape"],
+    );
+    assert.equal(
+      validation.slides[0]?.objects[2]?.media?.externalTarget,
+      "https://example.com/clip.mp3",
+    );
+  },
+};
+
+export const audioMechanismVerifications = {
+  audio: {
+    scenario: audioScenario,
+    assertNative({ pptx, importedDocument }) {
+      const files = unzipSync(pptx);
+      const xml = strFromU8(files["ppt/slides/slide1.xml"]!);
+      assert.equal((xml.match(/<p:timing>/gu) ?? []).length, 1);
+      assert.equal((xml.match(/nodeType="mainSeq"/gu) ?? []).length, 1);
+      assert.equal((xml.match(/nodeType="interactiveSeq"/gu) ?? []).length, 1);
+      assert.equal((xml.match(/<a:audioFile /gu) ?? []).length, 3);
+      assert.equal(
+        (xml.match(/action="ppaction:\/\/media"/gu) ?? []).length,
+        3,
+      );
+      assert.equal((xml.match(/cmd="playFrom\(0\.0\)"/gu) ?? []).length, 2);
+      assert.match(
+        xml,
+        /<p:cMediaNode vol="42000" mute="1" showWhenStopped="0"><p:cTn [^>]*repeatCount="indefinite"/u,
+      );
+      assert.match(xml, /<p14:trim st="250" end="1200"\/>/u);
+      assert.equal(
+        Object.keys(files).filter((path) => path.endsWith(".wav")).length,
+        1,
+      );
+      const posters = Object.entries(files)
+        .filter(
+          ([path]) => path.startsWith("ppt/media/") && path.endsWith(".png"),
+        )
+        .map(([, bytes]) => createHash("sha256").update(bytes).digest("hex"));
+      assert.ok(
+        posters.includes(
+          "d1ea6c216ec1f7d96e157cf9d2353180979ecf92abf76e80189bee5c35491556",
+        ),
+      );
+      if (importedDocument !== undefined) {
+        const audios = importedDocument.children
+          .flatMap((node) => ("children" in node ? node.children : []))
+          .filter((node) => "props" in node && node.type === "audio");
+        assert.equal(audios.length, 3);
+        const [automatic, custom, linked] = audios;
+        assert.ok(automatic && "props" in automatic);
+        assert.equal(automatic.props["poster"], undefined);
+        assert.ok(custom && "props" in custom);
+        assert.deepEqual(custom.props["poster"], clips[1].poster);
+        assert.ok(linked && "props" in linked);
+        const trim = linked.props["trim"] as {
+          readonly start: number;
+          readonly end: number;
+        };
+        assert.equal(trim.start, 80);
+        assert.equal(trim.end, 500);
+      }
+    },
+    assertPaint({ initial, roundtrip }) {
+      assert.deepEqual(initial.pages[0]?.png, roundtrip.pages[0]?.png);
+    },
+  },
+} satisfies Pick<ExhaustiveMechanismVerificationMap, "audio">;

@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 
 import {
+  emit,
+  resolve,
   BuildError,
   build,
   buildDiagnosticSchema,
@@ -35,6 +37,7 @@ import {
   resolveFromSourceOptionsSchema,
 } from "@officedk/pptxdk/node";
 import {
+  paint,
   paintOptionsSchema,
   preview,
   previewErrorSchema as previewSubpathErrorSchema,
@@ -76,9 +79,6 @@ import {
   validatePaintOptions,
 } from "@pptxdk/preview";
 import { describe, it } from "vitest";
-
-import { emit, resolve } from "./sync-stages.ts";
-import { paint } from "./sync-stages.ts";
 
 describe("stage option schemas (core + emit)", () => {
   it("exposes shared stage option schemas across @pptxdk/core and @officedk/pptxdk", () => {
@@ -140,12 +140,12 @@ describe("stage option schemas (core + emit)", () => {
     );
   });
 
-  it("validates resolve options via schema with exact BuildError codes and paths", () => {
+  it("validates resolve options via schema with exact BuildError codes and paths", async () => {
     const doc = deck({ width: 320, height: 180 }).append(slide({ id: "s1" }));
 
     for (const invalidOptions of [null, [], "bad"]) {
-      assert.throws(
-        () => resolve(doc, invalidOptions as never),
+      await assert.rejects(
+        async () => resolve(doc, invalidOptions as never),
         (error: unknown) =>
           error instanceof BuildError &&
           error.diagnostics[0]?.path === "resolve" &&
@@ -153,16 +153,16 @@ describe("stage option schemas (core + emit)", () => {
       );
     }
 
-    assert.throws(
-      () => resolve(doc, { target: targets.baselineOnly } as never),
+    await assert.rejects(
+      async () => resolve(doc, { target: targets.baselineOnly } as never),
       (error: unknown) =>
         error instanceof BuildError &&
         error.diagnostics[0]?.path === "resolve" &&
         error.diagnostics[0]?.code === "unknown-prop",
     );
 
-    assert.throws(
-      () => resolve(doc, { signal: "not-a-signal" } as never),
+    await assert.rejects(
+      async () => resolve(doc, { signal: "not-a-signal" } as never),
       (error: unknown) =>
         error instanceof BuildError &&
         error.diagnostics[0]?.path === "resolve.signal" &&
@@ -170,13 +170,13 @@ describe("stage option schemas (core + emit)", () => {
     );
 
     const controller = new AbortController();
-    const resolution = resolve(doc, { signal: controller.signal });
+    const resolution = await resolve(doc, { signal: controller.signal });
     assert.equal(resolution.report.slides.length, 1);
   });
 
-  it("validates emit/build options and targets via schema with exact BuildError codes and paths", () => {
+  it("validates emit/build options and targets via schema with exact BuildError codes and paths", async () => {
     const doc = deck({ width: 320, height: 180 }).append(slide({ id: "s1" }));
-    const resolution = resolve(doc);
+    const resolution = await resolve(doc);
 
     const cases: readonly {
       readonly input: unknown;
@@ -271,8 +271,8 @@ describe("stage option schemas (core + emit)", () => {
           error.diagnostics[0]?.code === testCase.code,
         `Expected ${testCase.path} [${testCase.code}]`,
       );
-      assert.throws(
-        () => emit(resolution, testCase.input as never),
+      await assert.rejects(
+        async () => emit(resolution, testCase.input as never),
         (error: unknown) =>
           error instanceof BuildError &&
           error.diagnostics[0]?.path === testCase.path &&
@@ -362,7 +362,7 @@ describe("preview schemas and lazy resvg loading", () => {
     );
 
     const doc = deck({ width: 320, height: 180 }).append(slide({ id: "s1" }));
-    const resolution = resolve(doc);
+    const resolution = await resolve(doc);
     assert.equal(resolution.report.evidence, "generation");
     assert.equal(resolution.slides.length, 1);
     assert.equal(resolution.slide("s1").id, "s1");
@@ -381,15 +381,15 @@ describe("preview schemas and lazy resvg loading", () => {
 
   it("validates paint and preview options including invalid pages, non-object options, and empty pages", async () => {
     const doc = deck({ width: 320, height: 180 }).append(slide({ id: "s1" }));
-    const resolution = resolve(doc);
+    const resolution = await resolve(doc);
 
     for (const invalidPages of [[0], [-1], [1.5], [Number.NaN], "1"]) {
       assert.throws(
         () => validatePaintOptions({ pages: invalidPages }),
         RangeError,
       );
-      assert.throws(
-        () => paint(resolution, { pages: invalidPages as never }),
+      await assert.rejects(
+        async () => paint(resolution, { pages: invalidPages as never }),
         RangeError,
       );
       await assert.rejects(
@@ -400,11 +400,14 @@ describe("preview schemas and lazy resvg loading", () => {
 
     for (const badOptions of [null, [], { unknown: true }, { signal: "bad" }]) {
       assert.throws(() => validatePaintOptions(badOptions), TypeError);
-      assert.throws(() => paint(resolution, badOptions as never), TypeError);
+      await assert.rejects(
+        async () => paint(resolution, badOptions as never),
+        TypeError,
+      );
       await assert.rejects(() => preview(doc, badOptions as never), TypeError);
     }
 
-    const emptyPaint = paint(resolution, { pages: [] });
+    const emptyPaint = await paint(resolution, { pages: [] });
     assert.equal(emptyPaint.pages.length, 0);
 
     const emptyPreview = await preview(doc, { pages: [] });

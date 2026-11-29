@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { build, codegen, defineTheme } from "@officedk/pptxdk";
+import { importPptx, build, codegen, defineTheme } from "@officedk/pptxdk";
 import { buildFromSource } from "@officedk/pptxdk/node";
 import {
   cell,
@@ -49,8 +49,6 @@ import {
 import { validatePptx } from "@pptxdk/validation";
 import { strFromU8, unzipSync } from "fflate";
 import { describe, expect, it } from "vitest";
-
-import { importPptx } from "../sync-stages.ts";
 
 const packageRoot = fileURLToPath(new URL("../../", import.meta.url));
 const cliBin = join(packageRoot, "dist/cli.js");
@@ -459,7 +457,7 @@ describe("pptxdk CLI combined release directory and ZIP relocated rebuild", () =
       const { pptx } = await build(combinedDeck, { embedFonts: "full" });
       await writeFile(inputPptx, pptx);
 
-      const importedCheck = importPptx(new Uint8Array(pptx));
+      const importedCheck = await importPptx(new Uint8Array(pptx));
       expect(importedCheck.report.diagnostics).toEqual([]);
 
       const deliveries: {

@@ -5,6 +5,7 @@ import { strToU8, zipSync } from "fflate";
 import { describe, it } from "vitest";
 
 import {
+  createImporter,
   A_NS,
   ImportError,
   OPC_REL_NS,
@@ -16,8 +17,6 @@ import {
   importDiagnosticSchema,
   importReportSchema,
 } from "#/import/index.ts";
-
-import { createImporter } from "../sync-stages.ts";
 
 function minimalTransitionalPptx(options?: {
   readonly slideContent?: string;
@@ -84,7 +83,7 @@ function minimalTransitionalPptx(options?: {
 }
 
 describe("Import package entry and diagnostics", () => {
-  it("rejects the real Strict OOXML fixture with structured unsupported-format-baseline diagnostics", () => {
+  it("rejects the real Strict OOXML fixture with structured unsupported-format-baseline diagnostics", async () => {
     const strictBytes = new Uint8Array(
       readFileSync(
         new URL("./fixtures/strict-anchorModified.pptx", import.meta.url),
@@ -94,7 +93,7 @@ describe("Import package entry and diagnostics", () => {
 
     let caught: unknown;
     try {
-      importer(strictBytes);
+      await importer(strictBytes);
     } catch (error) {
       caught = error;
     }
@@ -114,7 +113,7 @@ describe("Import package entry and diagnostics", () => {
     }
   });
 
-  it("also detects Strict OOXML when presentation.xml uses Strict namespace despite Transitional rels", () => {
+  it("also detects Strict OOXML when presentation.xml uses Strict namespace despite Transitional rels", async () => {
     const importer = createImporter([]);
     const hybridStrict = minimalTransitionalPptx({
       presentationXml: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -123,8 +122,8 @@ describe("Import package entry and diagnostics", () => {
 </p:presentation>`,
     });
 
-    assert.throws(
-      () => importer(hybridStrict),
+    await assert.rejects(
+      async () => importer(hybridStrict),
       (error: unknown) =>
         error instanceof ImportError &&
         error.issue.code === "unsupported-format-baseline" &&
@@ -135,27 +134,27 @@ describe("Import package entry and diagnostics", () => {
     );
   });
 
-  it("distinguishes corrupt archive, missing entry, malformed XML, broken entry rels, and invalid presentation root", () => {
+  it("distinguishes corrupt archive, missing entry, malformed XML, broken entry rels, and invalid presentation root", async () => {
     const importer = createImporter([]);
 
-    assert.throws(
-      () => importer(new Uint8Array([1, 2, 3, 4])),
+    await assert.rejects(
+      async () => importer(new Uint8Array([1, 2, 3, 4])),
       (error: unknown) =>
         error instanceof ImportError &&
         error.issue.code === "corrupt-archive" &&
         error.issue.category === "corrupt-input",
     );
 
-    assert.throws(
-      () => importer(minimalTransitionalPptx({ omitRootRels: true })),
+    await assert.rejects(
+      async () => importer(minimalTransitionalPptx({ omitRootRels: true })),
       (error: unknown) =>
         error instanceof ImportError &&
         error.issue.code === "missing-entry" &&
         error.issue.location.part === "_rels/.rels",
     );
 
-    assert.throws(
-      () =>
+    await assert.rejects(
+      async () =>
         importer(
           minimalTransitionalPptx({
             rootRelsXml: "<Relationships><broken",
@@ -167,8 +166,8 @@ describe("Import package entry and diagnostics", () => {
         error.issue.location.part === "_rels/.rels",
     );
 
-    assert.throws(
-      () => importer(minimalTransitionalPptx({ omitPresentation: true })),
+    await assert.rejects(
+      async () => importer(minimalTransitionalPptx({ omitPresentation: true })),
       (error: unknown) =>
         error instanceof ImportError &&
         error.issue.code === "broken-entry-relationship" &&
@@ -176,8 +175,8 @@ describe("Import package entry and diagnostics", () => {
         error.issue.target === "ppt/presentation.xml",
     );
 
-    assert.throws(
-      () =>
+    await assert.rejects(
+      async () =>
         importer(
           minimalTransitionalPptx({
             presentationXml: `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"/>`,
@@ -190,7 +189,7 @@ describe("Import package entry and diagnostics", () => {
     );
   });
 
-  it("imports a Transitional deck with unique slide IDs, isolates unsupported items, tracks unconsumed XML locations, and detaches from input bytes", () => {
+  it("imports a Transitional deck with unique slide IDs, isolates unsupported items, tracks unconsumed XML locations, and detaches from input bytes", async () => {
     const importer = createImporter([]);
     const input = minimalTransitionalPptx({
       slideContent: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -206,8 +205,9 @@ describe("Import package entry and diagnostics", () => {
 </p:sld>`,
     });
 
-    const result = importer(input);
+    const pendingImport = importer(input);
     input.fill(0);
+    const result = await pendingImport;
 
     const parsedReport = importReportSchema.parse(result.report);
     assert.equal(parsedReport.evidence, "import");
@@ -243,7 +243,7 @@ describe("Import package entry and diagnostics", () => {
     assert.equal(unconsumed.location.xpath, "/p:sld/@customAttr");
   });
 
-  it("does not run master or section import when masters and section capabilities are omitted", () => {
+  it("does not run master or section import when masters and section capabilities are omitted", async () => {
     const pptx = zipSync({
       "_rels/.rels": strToU8(
         `<Relationships xmlns="${OPC_REL_NS}"><Relationship Id="rId1" Type="${REL_OFFICE_DOCUMENT}" Target="ppt/presentation.xml"/></Relationships>`,
@@ -286,7 +286,7 @@ describe("Import package entry and diagnostics", () => {
     });
 
     const importer = createImporter([]);
-    const result = importer(pptx);
+    const result = await importer(pptx);
     assert.equal(result.document.kind, "deck");
     assert.equal(
       result.document.children.some(

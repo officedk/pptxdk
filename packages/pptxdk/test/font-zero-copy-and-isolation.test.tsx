@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 import {
+  emit,
+  resolve,
   BuildError,
   CapabilityError,
   codegen,
@@ -10,9 +12,12 @@ import {
   font,
 } from "@officedk/pptxdk";
 import {
+  createResolver,
+  emit as buildEmit,
   selectCapabilities,
   type DeclarationNode,
 } from "@officedk/pptxdk/build";
+import { paint } from "@officedk/pptxdk/preview";
 import {
   Cell,
   Chart,
@@ -47,10 +52,6 @@ import { validatePptx } from "@pptxdk/validation";
 import { unzipSync } from "fflate";
 import { createElement } from "react";
 import { describe, it } from "vitest";
-
-import { emit, resolve } from "./sync-stages.ts";
-import { createResolver, emit as buildEmit } from "./sync-stages.ts";
-import { paint } from "./sync-stages.ts";
 
 const jostBookBytes = new Uint8Array(
   readFileSync(new URL("./assets/fonts/Jost-400-Book.ttf", import.meta.url)),
@@ -117,18 +118,18 @@ describe("sealed font zero-copy sharing and digest memoization", () => {
         ),
       );
 
-    const resolution = resolve(buildDoc());
+    const resolution = await resolve(buildDoc());
     assert.equal(resolution.report.fonts[0]?.hasResource, true);
     assert.equal(resolution.report.fonts[0]?.embeddable, true);
 
-    const unembedded = emit(resolution);
-    const full = emit(resolution, { embedFonts: "full" });
-    const subset = emit(resolution, { embedFonts: "subset" });
+    const unembedded = await emit(resolution);
+    const full = await emit(resolution, { embedFonts: "full" });
+    const subset = await emit(resolution, { embedFonts: "subset" });
     assert.deepEqual((await validatePptx(unembedded.pptx)).errors, []);
     assert.deepEqual((await validatePptx(full.pptx)).errors, []);
     assert.deepEqual((await validatePptx(subset.pptx)).errors, []);
 
-    const painted = paint(resolution);
+    const painted = await paint(resolution);
     assert.deepEqual(painted.pages[0]?.errors, []);
     assert.ok(painted.pages[0]?.png instanceof Uint8Array);
 
@@ -359,11 +360,11 @@ describe("sealed font zero-copy sharing and digest memoization", () => {
     }
 
     assert.deepEqual(
-      (await validatePptx(emit(resolve(vanillaDoc)).pptx)).errors,
+      (await validatePptx((await emit(await resolve(vanillaDoc))).pptx)).errors,
       [],
     );
     assert.deepEqual(
-      (await validatePptx(emit(resolve(reactDoc)).pptx)).errors,
+      (await validatePptx((await emit(await resolve(reactDoc))).pptx)).errors,
       [],
     );
 
@@ -382,8 +383,8 @@ describe("sealed font zero-copy sharing and digest memoization", () => {
         }),
       ),
     );
-    assert.throws(
-      () => resolve(badFaceDoc),
+    await assert.rejects(
+      async () => resolve(badFaceDoc),
       (error: unknown) =>
         error instanceof BuildError &&
         error.diagnostics[0]?.code === "invalid-prop" &&
@@ -475,17 +476,17 @@ describe("sealed font zero-copy sharing and digest memoization", () => {
     const doc = deck({ width: 640, height: 360 }).append(
       slide({ id: "s1" }).append(textNode, imageNode, imageNodeDuplicate),
     );
-    const resolution = resolve(doc);
+    const resolution = await resolve(doc);
     assert.equal(resolution.report.fonts[0]?.hasResource, true);
 
-    const emitted = emit(resolution, { embedFonts: "full" });
+    const emitted = await emit(resolution, { embedFonts: "full" });
     assert.deepEqual((await validatePptx(emitted.pptx)).errors, []);
     const mediaParts = Object.keys(unzipSync(emitted.pptx)).filter((name) =>
       name.startsWith("ppt/media/"),
     );
     assert.equal(mediaParts.length, 1);
 
-    const painted = paint(resolution);
+    const painted = await paint(resolution);
     assert.deepEqual(painted.pages[0]?.errors, []);
 
     for (const target of ["vanilla", "react"] as const) {
@@ -582,17 +583,17 @@ describe("sealed font zero-copy sharing and digest memoization", () => {
       ),
     );
 
-    const resolution = resolve(doc);
+    const resolution = await resolve(doc);
     assert.equal(resolution.slides.length, 5);
     assert.equal(resolution.report.fonts.length, 1);
     assert.equal(resolution.report.fonts[0]?.hasResource, true);
 
-    const unembedded = emit(resolution);
-    const full = emit(resolution, { embedFonts: "full" });
+    const unembedded = await emit(resolution);
+    const full = await emit(resolution, { embedFonts: "full" });
     assert.deepEqual((await validatePptx(unembedded.pptx)).errors, []);
     assert.deepEqual((await validatePptx(full.pptx)).errors, []);
 
-    const painted = paint(resolution);
+    const painted = await paint(resolution);
     assert.equal(painted.pages.length, 5);
     for (const page of painted.pages) {
       assert.deepEqual(page.errors, []);
@@ -657,11 +658,11 @@ describe("sealed font zero-copy sharing and digest memoization", () => {
       );
 
     const firstDoc = buildDoc();
-    const firstResolution = resolve(firstDoc);
+    const firstResolution = await resolve(firstDoc);
     assert.equal(firstResolution.report.fonts[0]?.hasResource, true);
-    const firstEmitted = emit(firstResolution, { embedFonts: "full" });
+    const firstEmitted = await emit(firstResolution, { embedFonts: "full" });
     assert.deepEqual((await validatePptx(firstEmitted.pptx)).errors, []);
-    const firstPaint = paint(firstResolution);
+    const firstPaint = await paint(firstResolution);
     assert.deepEqual(firstPaint.pages[0]?.errors, []);
 
     // Mutate caller buffers again after the first resolve/emit/paint run.
@@ -669,10 +670,10 @@ describe("sealed font zero-copy sharing and digest memoization", () => {
     layoutBgBytes.fill(0x22, 0, 32);
 
     const secondDoc = buildDoc();
-    const secondResolution = resolve(secondDoc);
-    const secondEmitted = emit(secondResolution, { embedFonts: "full" });
+    const secondResolution = await resolve(secondDoc);
+    const secondEmitted = await emit(secondResolution, { embedFonts: "full" });
     assert.deepEqual((await validatePptx(secondEmitted.pptx)).errors, []);
-    const secondPaint = paint(secondResolution);
+    const secondPaint = await paint(secondResolution);
     assert.deepEqual(secondPaint.pages[0]?.errors, []);
     assert.deepEqual(secondPaint.pages[0]?.png, firstPaint.pages[0]?.png);
 
@@ -749,10 +750,12 @@ describe("sealed font zero-copy sharing and digest memoization", () => {
     const modules = await selectCapabilities(["text", "image"]);
     const customResolve = createResolver(modules);
 
-    const firstResolution = customResolve(plainDeck);
+    const firstResolution = await customResolve(plainDeck);
     assert.equal(firstResolution.report.fonts[0]?.weight, 400);
     assert.equal(firstResolution.report.fonts[0]?.hasResource, true);
-    const firstEmitted = buildEmit(firstResolution, { embedFonts: "full" });
+    const firstEmitted = await buildEmit(firstResolution, {
+      embedFonts: "full",
+    });
     assert.deepEqual((await validatePptx(firstEmitted.pptx)).errors, []);
     const firstZip = unzipSync(firstEmitted.pptx);
     assert.deepEqual(firstZip["ppt/media/resource1.png"], png1x1BlackBytes);
@@ -765,10 +768,12 @@ describe("sealed font zero-copy sharing and digest memoization", () => {
     mutableFontBuf[jostBookBytes.byteLength] = 0x02;
     mutableImageBuf.set(png1x1WhiteBytes);
 
-    const secondResolution = customResolve(plainDeck);
+    const secondResolution = await customResolve(plainDeck);
     assert.equal(secondResolution.report.fonts[0]?.weight, 400);
     assert.equal(secondResolution.report.fonts[0]?.hasResource, true);
-    const secondEmitted = buildEmit(secondResolution, { embedFonts: "full" });
+    const secondEmitted = await buildEmit(secondResolution, {
+      embedFonts: "full",
+    });
     assert.deepEqual((await validatePptx(secondEmitted.pptx)).errors, []);
     const secondZip = unzipSync(secondEmitted.pptx);
     assert.deepEqual(secondZip["ppt/media/resource1.png"], png1x1WhiteBytes);
@@ -853,9 +858,9 @@ describe("sealed font zero-copy sharing and digest memoization", () => {
       .image;
     readBg.fill(0xee, 0, 16);
 
-    const resolution = resolve(doc);
+    const resolution = await resolve(doc);
     assert.equal(resolution.report.fonts[0]?.hasResource, true);
-    const emitted = emit(resolution, { embedFonts: "full" });
+    const emitted = await emit(resolution, { embedFonts: "full" });
     assert.deepEqual((await validatePptx(emitted.pptx)).errors, []);
     const zip = unzipSync(emitted.pptx);
     const mediaEntries = Object.keys(zip)

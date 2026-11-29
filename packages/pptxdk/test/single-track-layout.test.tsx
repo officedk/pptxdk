@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 import {
+  resolve,
   build,
   defineSlideLayout,
   font,
@@ -42,8 +43,6 @@ import {
 import { validatePptx } from "@pptxdk/validation";
 import { createElement } from "react";
 import { describe, it } from "vitest";
-
-import { resolve } from "./sync-stages.ts";
 
 const jostBookBytes = new Uint8Array(
   readFileSync(new URL("./assets/fonts/Jost-400-Book.ttf", import.meta.url)),
@@ -309,7 +308,7 @@ describe("Ticket 03: single-track layout and containers", () => {
     );
 
     const jsxBuilt = await build(await expandDocument(jsxDoc));
-    const vanillaRes = resolve(vanillaDoc);
+    const vanillaRes = await resolve(vanillaDoc);
 
     // Block root defaults: vertical stacking, width stretched to 640
     const plain = jsxBuilt.slide("plain-slide");

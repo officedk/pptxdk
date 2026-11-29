@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 import { strToU8, zipSync } from "fflate";
 import { describe, it } from "vitest";
 
+import { createResolver } from "#/document/stages.ts";
 import {
+  createImporter,
   A_NS,
   OPC_REL_NS,
   P_NS,
@@ -26,14 +28,12 @@ import {
   type ResolvedSlideLayout,
 } from "#/kernel/index.ts";
 
-import { createResolver } from "../sync-stages.ts";
-import { createImporter } from "../sync-stages.ts";
 import { testMastersCap } from "./test-masters-cap.ts";
 
 const minimalThemeXml = `<a:theme xmlns:a="${A_NS}" name="T"><a:themeElements><a:clrScheme name="C"><a:dk1><a:srgbClr val="111111"/></a:dk1><a:lt1><a:srgbClr val="FFFFFF"/></a:lt1><a:dk2><a:srgbClr val="222222"/></a:dk2><a:lt2><a:srgbClr val="EEEEEE"/></a:lt2><a:accent1><a:srgbClr val="2563EB"/></a:accent1><a:accent2><a:srgbClr val="10B981"/></a:accent2><a:accent3><a:srgbClr val="F59E0B"/></a:accent3><a:accent4><a:srgbClr val="EF4444"/></a:accent4><a:accent5><a:srgbClr val="8B5CF6"/></a:accent5><a:accent6><a:srgbClr val="06B6D4"/></a:accent6><a:hlink><a:srgbClr val="0000FF"/></a:hlink><a:folHlink><a:srgbClr val="800080"/></a:folHlink></a:clrScheme><a:fontScheme name="F"><a:majorFont><a:latin typeface="Arial"/></a:majorFont><a:minorFont><a:latin typeface="Arial"/></a:minorFont></a:fontScheme><a:fmtScheme name="O"><a:fillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:fillStyleLst><a:lnStyleLst><a:ln w="6350"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln></a:lnStyleLst><a:effectStyleLst><a:effectStyle><a:effectLst/></a:effectStyle></a:effectStyleLst><a:bgFillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:bgFillStyleLst></a:fmtScheme></a:themeElements></a:theme>`;
 
 describe("SlideMaster and SlideLayout import", () => {
-  it("imports a 0-slide multi-master deck with preserve distinction and idle layouts", () => {
+  it("imports a 0-slide multi-master deck with preserve distinction and idle layouts", async () => {
     const bytes = zipSync({
       "_rels/.rels": strToU8(
         `<Relationships xmlns="${OPC_REL_NS}"><Relationship Id="rId1" Type="${REL_OFFICE_DOCUMENT}" Target="ppt/presentation.xml"/></Relationships>`,
@@ -71,8 +71,9 @@ describe("SlideMaster and SlideLayout import", () => {
       ),
     });
     const importer = createImporter([testMastersCap]);
-    const result = importer(bytes);
+    const pendingImport = importer(bytes);
     bytes.fill(0);
+    const result = await pendingImport;
 
     assert.equal(result.report.slideCount, 0);
     assert.ok(result.document instanceof DeckContainer);
@@ -101,7 +102,7 @@ describe("SlideMaster and SlideLayout import", () => {
 
     // Resolve the 0-slide deck as-is.
     const resolve = createResolver([testMastersCap]);
-    const zeroSlideResolution = resolve(result.document);
+    const zeroSlideResolution = await resolve(result.document);
     assert.equal(zeroSlideResolution.report.slides.length, 0);
     assert.equal(zeroSlideResolution.report.masters?.length, 2);
     assert.equal(zeroSlideResolution.report.masters?.[0]?.preserve, undefined);
@@ -112,13 +113,13 @@ describe("SlideMaster and SlideLayout import", () => {
     result.document.append(
       createSlideNode({ id: "cover", layout: idleLayout }),
     );
-    const withSlideResolution = resolve(result.document);
+    const withSlideResolution = await resolve(result.document);
     assert.equal(withSlideResolution.report.slides.length, 1);
     assert.equal(withSlideResolution.report.slides[0]?.id, "cover");
     assert.equal(withSlideResolution.report.slides[0]?.layout, "Blank");
   });
 
-  it("imports used and idle vertical layouts and disambiguates Comparison placeholder keys", () => {
+  it("imports used and idle vertical layouts and disambiguates Comparison placeholder keys", async () => {
     const bytes = zipSync({
       "_rels/.rels": strToU8(
         `<Relationships xmlns="${OPC_REL_NS}"><Relationship Id="rId1" Type="${REL_OFFICE_DOCUMENT}" Target="ppt/presentation.xml"/></Relationships>`,
@@ -162,8 +163,9 @@ describe("SlideMaster and SlideLayout import", () => {
       ),
     });
     const importer = createImporter([testMastersCap]);
-    const result = importer(bytes);
+    const pendingImport = importer(bytes);
     bytes.fill(0);
+    const result = await pendingImport;
 
     assert.equal(result.report.slideCount, 1);
     assert.ok(result.document instanceof DeckContainer);
@@ -192,7 +194,7 @@ describe("SlideMaster and SlideLayout import", () => {
     assert.equal(slides[0]?.props["layout"], master.layouts[0]);
 
     const resolve = createResolver([testMastersCap]);
-    const resolved = resolve(result.document);
+    const resolved = await resolve(result.document);
     const resolvedLayouts: readonly ResolvedSlideLayout[] =
       resolved.report.masters?.[0]?.layouts ?? [];
     assert.equal(resolvedLayouts.length, 3);
@@ -227,7 +229,7 @@ describe("SlideMaster and SlideLayout import", () => {
     assert.equal(comparisonPlaceholders["content-4"]?.idx, 4);
   });
 
-  it("imports layout listStyles, disambiguated duplicate title keys, hasCustomPrompt, and master headerFooter flags", () => {
+  it("imports layout listStyles, disambiguated duplicate title keys, hasCustomPrompt, and master headerFooter flags", async () => {
     const bytes = zipSync({
       "_rels/.rels": strToU8(
         `<Relationships xmlns="${OPC_REL_NS}"><Relationship Id="rId1" Type="${REL_OFFICE_DOCUMENT}" Target="ppt/presentation.xml"/></Relationships>`,
@@ -259,8 +261,9 @@ describe("SlideMaster and SlideLayout import", () => {
       ),
     });
     const importer = createImporter([testMastersCap]);
-    const result = importer(bytes);
+    const pendingImport = importer(bytes);
     bytes.fill(0);
+    const result = await pendingImport;
 
     assert.equal(result.report.slideCount, 1);
     assert.ok(result.document instanceof DeckContainer);
@@ -324,7 +327,7 @@ describe("SlideMaster and SlideLayout import", () => {
     );
   });
 
-  it("disambiguates duplicate display names deterministically within a master while preserving display names", () => {
+  it("disambiguates duplicate display names deterministically within a master while preserving display names", async () => {
     const pptx = zipSync({
       "_rels/.rels": strToU8(
         `<Relationships xmlns="${OPC_REL_NS}"><Relationship Id="rId1" Type="${REL_OFFICE_DOCUMENT}" Target="ppt/presentation.xml"/></Relationships>`,
@@ -356,7 +359,7 @@ describe("SlideMaster and SlideLayout import", () => {
     });
 
     const importer = createImporter([testMastersCap]);
-    const result = importer(pptx);
+    const result = await importer(pptx);
     assert.deepEqual(result.report.diagnostics, []);
     assert.ok(result.document instanceof DeckContainer);
     const master = result.document.masters[0]!;
@@ -373,7 +376,7 @@ describe("SlideMaster and SlideLayout import", () => {
     assert.equal(second?.props["preserve"], true);
   });
 
-  it("imports placeholder geometry, flipH/flipV, background, border, and size onto unified style and size", () => {
+  it("imports placeholder geometry, flipH/flipV, background, border, and size onto unified style and size", async () => {
     const pptx = zipSync({
       "_rels/.rels": strToU8(
         `<Relationships xmlns="${OPC_REL_NS}"><Relationship Id="rId1" Type="${REL_OFFICE_DOCUMENT}" Target="ppt/presentation.xml"/></Relationships>`,
@@ -436,7 +439,7 @@ describe("SlideMaster and SlideLayout import", () => {
     });
 
     const importer = createImporter([testMastersCap]);
-    const result = importer(pptx);
+    const result = await importer(pptx);
     assert.deepEqual(result.report.diagnostics, []);
     assert.ok(result.document instanceof DeckContainer);
     const master = result.document.masters[0]!;
@@ -516,7 +519,7 @@ describe("SlideMaster and SlideLayout import", () => {
     );
   });
 
-  it("reads orthogonal eastAsianFontFamily and differential <a:ea>-only slots in master defRPr without polluting equal single-script styles", () => {
+  it("reads orthogonal eastAsianFontFamily and differential <a:ea>-only slots in master defRPr without polluting equal single-script styles", async () => {
     const pptx = zipSync({
       "_rels/.rels": strToU8(
         `<Relationships xmlns="${OPC_REL_NS}"><Relationship Id="rId1" Type="${REL_OFFICE_DOCUMENT}" Target="ppt/presentation.xml"/></Relationships>`,
@@ -542,7 +545,7 @@ describe("SlideMaster and SlideLayout import", () => {
     });
 
     const importer = createImporter([testMastersCap]);
-    const result = importer(pptx);
+    const result = await importer(pptx);
     assert.ok(result.document instanceof DeckContainer);
     const textStyles = result.document.masters[0]?.props["textStyles"] as {
       titleStyle?: Record<

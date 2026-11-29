@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 import {
+  importPptx,
   build,
   DeckContainer,
   defaultColorMap,
@@ -31,8 +32,6 @@ import { validatePptx } from "@pptxdk/validation";
 import { strFromU8, unzipSync } from "fflate";
 import { PNG } from "pngjs";
 import { describe, it } from "vitest";
-
-import { importPptx } from "./sync-stages.ts";
 
 const jostFont = font("Jost*", [
   {
@@ -410,8 +409,9 @@ describe("Slice 2: multi-master theme identity, clrMap, clrMapOvr, and themeOver
       </Deck>,
     );
     const sharedBytes = new Uint8Array(sharedBuilt.pptx);
-    const importedShared = importPptx(sharedBytes);
+    const pendingSharedImport = importPptx(sharedBytes);
     sharedBytes.fill(0);
+    const importedShared = await pendingSharedImport;
     assert.ok(importedShared.document instanceof DeckContainer);
     const [sm1, sm2] = importedShared.document.masters;
     assert.ok(sm1?.theme && isTheme(sm1.theme));
@@ -484,8 +484,9 @@ describe("Slice 2: multi-master theme identity, clrMap, clrMapOvr, and themeOver
       </Deck>,
     );
     const indBytes = new Uint8Array(indBuilt.pptx);
-    const importedInd = importPptx(indBytes);
+    const pendingIndependentImport = importPptx(indBytes);
     indBytes.fill(0);
+    const importedInd = await pendingIndependentImport;
     assert.ok(importedInd.document instanceof DeckContainer);
     const [im1, im2] = importedInd.document.masters;
     assert.ok(im1?.theme && im2?.theme);
@@ -616,7 +617,7 @@ describe("Slice 2: multi-master theme identity, clrMap, clrMapOvr, and themeOver
       "Expected initial dark layout inherited title color to resolve through colorMapOverride to lt1 (#F8FAFC)",
     );
 
-    const imported = importPptx(new Uint8Array(built.pptx));
+    const imported = await importPptx(new Uint8Array(built.pptx));
     assert.deepEqual(imported.report.diagnostics, []);
     assert.ok(imported.document instanceof DeckContainer);
     const importedTextStyles = imported.document.masters[0]?.props[

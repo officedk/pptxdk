@@ -6,6 +6,7 @@ import { describe, it } from "vitest";
 
 import { importPresentationSections } from "#/capabilities/notes/sections-import.ts";
 import {
+  createImporter,
   A_NS,
   OPC_REL_NS,
   P14_NS,
@@ -29,8 +30,6 @@ import {
   sectionPropsSchema,
   slideCorePropsSchema,
 } from "#/kernel/index.ts";
-
-import { createImporter } from "../sync-stages.ts";
 
 const testSectionsCap = {
   declaration: "test-sections",
@@ -131,7 +130,7 @@ function buildMasterLayoutEntries(): Record<string, Uint8Array> {
 }
 
 describe("Presentation slide order, hidden state, sections, and notes/handout master inspection", () => {
-  it("preserves non-sequential sldIdLst order, show='0'/'false' hidden flags, and p14:sectionLst grouping", () => {
+  it("preserves non-sequential sldIdLst order, show='0'/'false' hidden flags, and p14:sectionLst grouping", async () => {
     assert.equal(sectionPropsSchema.safeParse({ name: "Intro" }).success, true);
     assert.equal(
       slideCorePropsSchema.safeParse({ id: "s1", hidden: true }).success,
@@ -203,7 +202,7 @@ describe("Presentation slide order, hidden state, sections, and notes/handout ma
     });
 
     const importer = createImporter([testSectionsCap]);
-    const result = importer(pptx);
+    const result = await importer(pptx);
     assert.deepEqual(result.report.diagnostics, []);
     assert.equal(result.report.slideCount, 3);
     assert.ok(result.document instanceof DeckContainer);
@@ -241,7 +240,7 @@ describe("Presentation slide order, hidden state, sections, and notes/handout ma
     );
   });
 
-  it("imports standard baseline notesMaster1.xml with zero false loss diagnostics", () => {
+  it("imports standard baseline notesMaster1.xml with zero false loss diagnostics", async () => {
     const pptx = zipSync({
       "_rels/.rels": strToU8(
         `<Relationships xmlns="${OPC_REL_NS}"><Relationship Id="rId1" Type="${REL_OFFICE_DOCUMENT}" Target="ppt/presentation.xml"/></Relationships>`,
@@ -276,11 +275,11 @@ describe("Presentation slide order, hidden state, sections, and notes/handout ma
     });
 
     const importer = createImporter([testSectionsCap]);
-    const result = importer(pptx);
+    const result = await importer(pptx);
     assert.deepEqual(result.report.diagnostics, []);
   });
 
-  it("reports structured custom-print-layout loss for custom notesMaster graphics/bgPr and handoutMaster1.xml", () => {
+  it("reports structured custom-print-layout loss for custom notesMaster graphics/bgPr and handoutMaster1.xml", async () => {
     const pptx = zipSync({
       "_rels/.rels": strToU8(
         `<Relationships xmlns="${OPC_REL_NS}"><Relationship Id="rId1" Type="${REL_OFFICE_DOCUMENT}" Target="ppt/presentation.xml"/></Relationships>`,
@@ -343,7 +342,7 @@ describe("Presentation slide order, hidden state, sections, and notes/handout ma
     });
 
     const importer = createImporter([]);
-    const result = importer(pptx);
+    const result = await importer(pptx);
     const diags = result.report.diagnostics.map((d) =>
       importDiagnosticSchema.parse(d),
     );
@@ -376,13 +375,14 @@ describe("Presentation slide order, hidden state, sections, and notes/handout ma
     assert.equal(handoutDiags[0]?.location.objectName, "Handout Banner");
   });
 
-  it("reads prs-notes.pptx fixture, zero false loss on standard placeholders, and flags Picture 7 on notesMaster1.xml", () => {
+  it("reads prs-notes.pptx fixture, zero false loss on standard placeholders, and flags Picture 7 on notesMaster1.xml", async () => {
     const raw = new Uint8Array(
       readFileSync(new URL("./fixtures/prs-notes.pptx", import.meta.url)),
     );
     const importer = createImporter([]);
-    const result = importer(raw);
+    const pendingImport = importer(raw);
     raw.fill(0);
+    const result = await pendingImport;
 
     assert.equal(result.report.slideCount, 1);
     const notesMasterLosses = result.report.diagnostics.filter(
@@ -414,7 +414,7 @@ describe("Presentation slide order, hidden state, sections, and notes/handout ma
         `<p:notesMaster xmlns:a="${A_NS}" xmlns:r="${R_NS}" xmlns:p="${P_NS}"><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/><p:sp><p:nvSpPr><p:cNvPr id="2" name="Slide Image"/><p:cNvSpPr/><p:nvPr><p:ph type="sldImg"/></p:nvPr></p:nvSpPr><p:spPr/></p:sp><p:sp><p:nvSpPr><p:cNvPr id="3" name="Notes"/><p:cNvSpPr/><p:nvPr><p:ph type="body" idx="1"/></p:nvPr></p:nvSpPr><p:spPr/></p:sp><p:sp><p:nvSpPr><p:cNvPr id="4" name="Slide Number"/><p:cNvSpPr/><p:nvPr><p:ph type="sldNum" idx="10"/></p:nvPr></p:nvSpPr><p:spPr/></p:sp></p:spTree></p:cSld><p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/><p:notesStyle/></p:notesMaster>`,
       ),
     });
-    const cleanResult = importer(cleanNotesMasterPptx);
+    const cleanResult = await importer(cleanNotesMasterPptx);
     assert.deepEqual(
       cleanResult.report.diagnostics.filter((d) =>
         d.location.part.startsWith("ppt/notesMasters/"),

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-import { CodegenError, build, codegen } from "@officedk/pptxdk";
+import { importPptx, CodegenError, build, codegen } from "@officedk/pptxdk";
 import { createCodegen } from "@officedk/pptxdk/build";
 import {
   Deck,
@@ -32,7 +32,6 @@ import {
   rebuildGeneratedSourceRelocated,
   verifyGeneratedSourcesTypecheck,
 } from "./helpers/codegen-acceptance.ts";
-import { importPptx } from "./sync-stages.ts";
 
 function createSampleVanillaDeck() {
   return deck({ width: 960, height: 540 }).append(
@@ -184,7 +183,7 @@ describe("pptxdk public codegen acceptance", () => {
     const reactInput = await createSampleReactDeck();
 
     const originalBuilt = await build(vanillaInput);
-    const importedResult = importPptx(originalBuilt.pptx);
+    const importedResult = await importPptx(originalBuilt.pptx);
     assert.deepEqual(importedResult.report.diagnostics, []);
 
     const sources = [

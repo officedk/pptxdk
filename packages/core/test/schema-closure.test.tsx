@@ -50,6 +50,7 @@ import {
   textCapability,
   transitionCapability,
 } from "#/document/index.ts";
+import { createResolver } from "#/document/stages.ts";
 import {
   BuildError,
   backgroundValueSchema,
@@ -73,7 +74,6 @@ import { Shape } from "./adapters.ts";
 import { Cell, Row, Table } from "./adapters.ts";
 import { Text } from "./adapters.ts";
 import { Deck, Slide, expandDocument } from "./adapters.ts";
-import { createResolver } from "./sync-stages.ts";
 
 const png1x1 = new Uint8Array(
   Buffer.from(
@@ -156,7 +156,7 @@ describe("Capability pure-data schema closure: Box, Group, and Shape", () => {
         ),
       ),
     );
-    assert.equal(resolveAll(validDoc).slides.length, 1);
+    assert.equal((await resolveAll(validDoc)).slides.length, 1);
 
     const resolveSubset = createResolver([
       slideBackgroundCapability,
@@ -359,8 +359,8 @@ describe("Capability pure-data schema closure: Box, Group, and Shape", () => {
         ["jsx", jsxDoc],
         ["vanilla", vanillaDoc],
       ] as const) {
-        assert.throws(
-          () => resolveSubset(doc),
+        await assert.rejects(
+          async () => resolveSubset(doc),
           (error: unknown) =>
             error instanceof BuildError &&
             error.diagnostics.some((d) => d.code === item.expectedCode),
@@ -464,7 +464,7 @@ describe("Capability pure-data schema closure: Text, Image, Table, Chart, Notes,
         notes("Valid note", { id: "n1" }),
       ),
     );
-    assert.equal(resolveAll(validDoc).slides.length, 1);
+    assert.equal((await resolveAll(validDoc)).slides.length, 1);
 
     const resolve = createResolver([
       slideBackgroundCapability,
@@ -569,8 +569,8 @@ describe("Capability pure-data schema closure: Text, Image, Table, Chart, Notes,
         "invalid-prop",
       ],
     ] as const) {
-      assert.throws(
-        () => resolve(invalidDoc),
+      await assert.rejects(
+        async () => resolve(invalidDoc),
         (error: unknown) =>
           error instanceof BuildError &&
           error.diagnostics.some((d) => d.code === expectedCode),
@@ -761,8 +761,8 @@ describe("Capability pure-data schema closure: Text, Image, Table, Chart, Notes,
         ["jsx", jsxDoc],
         ["vanilla", vanillaDoc],
       ] as const) {
-        assert.throws(
-          () => resolve(doc),
+        await assert.rejects(
+          async () => resolve(doc),
           (error: unknown) =>
             error instanceof BuildError &&
             error.diagnostics.some((d) => d.code === item.expectedCode),
@@ -789,8 +789,8 @@ describe("Capability pure-data schema closure: Transition and Motion", () => {
       motionCapability,
       transitionCapability,
     ]);
-    assert.throws(
-      () =>
+    await assert.rejects(
+      async () =>
         resolve(
           deck({ width: 480, height: 270 }).append(
             slide({
@@ -807,8 +807,8 @@ describe("Capability pure-data schema closure: Transition and Motion", () => {
         error instanceof BuildError &&
         error.diagnostics.some((d) => d.code === "invalid-prop"),
     );
-    assert.throws(
-      () =>
+    await assert.rejects(
+      async () =>
         resolve(
           deck({ width: 480, height: 270 }).append(
             slide({ id: "s1" }).append(
@@ -1046,8 +1046,8 @@ describe("Capability pure-data schema closure: Transition and Motion", () => {
         ["jsx", jsxDoc],
         ["vanilla", vanillaDoc],
       ] as const) {
-        assert.throws(
-          () => resolve(doc),
+        await assert.rejects(
+          async () => resolve(doc),
           (error: unknown) =>
             error instanceof BuildError &&
             error.diagnostics.some((d) => d.code === item.expectedCode),
@@ -1157,7 +1157,7 @@ describe("Capability pure-data schema closure: Transition and Motion", () => {
     assert.equal(codegenDiagnosticSchema.safeParse(codegenDiag).success, true);
   });
 
-  it("shares readonly non-negative padding tuples across Box, Text, Shape, Table Cell, and validates Placeholder schemas", () => {
+  it("shares readonly non-negative padding tuples across Box, Text, Shape, Table Cell, and validates Placeholder schemas", async () => {
     const pad2 = [9, 12] as const;
     const pad4 = [9, 12, 9, 12] as const;
     const layoutDef = defineSlideLayout({
@@ -1193,11 +1193,11 @@ describe("Capability pure-data schema closure: Transition and Motion", () => {
         }),
       ),
     );
-    assert.equal(resolveAll(validDoc).slides.length, 1);
+    assert.equal((await resolveAll(validDoc)).slides.length, 1);
 
     const resolveTable = createResolver([tableCapability]);
-    assert.throws(
-      () =>
+    await assert.rejects(
+      async () =>
         resolveTable(
           deck({ width: 960, height: 540 }).append(
             slide({ id: "s1" }).append(
@@ -1216,8 +1216,8 @@ describe("Capability pure-data schema closure: Transition and Motion", () => {
       slideBackgroundCapability,
       placeholderCapability,
     ]);
-    assert.throws(
-      () =>
+    await assert.rejects(
+      async () =>
         resolvePlaceholder(
           deck({ width: 960, height: 540 }).append(
             slide({ id: "s1" }).append(

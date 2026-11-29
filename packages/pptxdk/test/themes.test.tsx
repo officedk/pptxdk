@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 import {
+  importPptx,
+  resolve,
   build,
   BuildError,
   CapabilityError,
@@ -23,7 +25,7 @@ import {
   type ThemeInput,
   type ThemeOverride,
 } from "@officedk/pptxdk";
-import { selectCapabilities } from "@officedk/pptxdk/build";
+import { createImporter, selectCapabilities } from "@officedk/pptxdk/build";
 import {
   Box,
   Chart,
@@ -48,9 +50,6 @@ import { validatePptx } from "@pptxdk/validation";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import type { ReactNode } from "react";
 import { describe, it } from "vitest";
-
-import { importPptx, resolve } from "./sync-stages.ts";
-import { createImporter } from "./sync-stages.ts";
 
 const cjkFont = font(
   "Theme Metrics Sans",
@@ -794,7 +793,7 @@ describe("public theme entry", () => {
       ?.text?.paragraphs[0]?.runs[0];
     assert.equal(textRun?.color, "#CC0000");
 
-    const imported = importPptx(result.pptx);
+    const imported = await importPptx(result.pptx);
     assert.deepEqual(imported.report.diagnostics, []);
     const reactCode = codegen(imported.document, { target: "react" });
     const vanillaCode = codegen(imported.document, { target: "vanilla" });
@@ -1742,7 +1741,7 @@ describe("public theme entry", () => {
       ),
     });
 
-    const imported = importPptx(pptx);
+    const imported = await importPptx(pptx);
     const fontDiagnostics = imported.report.diagnostics.filter(
       (
         d,
@@ -1762,13 +1761,13 @@ describe("public theme entry", () => {
       ],
     );
 
-    const resolved = resolve(imported.document);
+    const resolved = await resolve(imported.document);
     assert.equal(resolved.slides.length, 1);
     const generated = codegen(imported.document, { target: "vanilla" });
     assert.match(String(generated.files["deck.ts"]), /export default deck\(/u);
 
     const fontTextImporter = createImporter(await selectCapabilities(["text"]));
-    const partialImported = fontTextImporter(pptx);
+    const partialImported = await fontTextImporter(pptx);
     const partialFontDiagnostics = partialImported.report.diagnostics.filter(
       (
         d,

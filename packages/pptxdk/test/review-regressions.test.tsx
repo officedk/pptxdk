@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 import {
+  importPptx,
+  resolve,
   BuildError,
   build,
   codegenDiagnosticSchema,
@@ -32,8 +34,6 @@ import { validatePptx } from "@pptxdk/validation";
 import { strFromU8, unzipSync } from "fflate";
 import { PNG } from "pngjs";
 import { describe, expect, it } from "vitest";
-
-import { importPptx, resolve } from "./sync-stages.ts";
 
 const jostRegularBytes = new Uint8Array(
   readFileSync(new URL("./assets/fonts/Jost-400-Book.ttf", import.meta.url)),
@@ -72,8 +72,8 @@ describe("two-axis code review regressions", () => {
         </Slide>
       </Deck>,
     );
-    assert.throws(
-      () => resolve(doc1),
+    await assert.rejects(
+      async () => resolve(doc1),
       (error: unknown) => {
         assert(error instanceof BuildError);
         const diag = error.diagnostics[0];
@@ -121,8 +121,8 @@ describe("two-axis code review regressions", () => {
         </Slide>
       </Deck>,
     );
-    assert.throws(
-      () => resolve(doc2),
+    await assert.rejects(
+      async () => resolve(doc2),
       (error: unknown) => {
         assert(error instanceof BuildError);
         const diag = error.diagnostics[0];
@@ -169,8 +169,8 @@ describe("two-axis code review regressions", () => {
         </Slide>
       </Deck>,
     );
-    assert.throws(
-      () => resolve(docText),
+    await assert.rejects(
+      async () => resolve(docText),
       (error: unknown) => {
         assert(error instanceof BuildError);
         const diag = error.diagnostics[0];
@@ -212,8 +212,8 @@ describe("two-axis code review regressions", () => {
         </Slide>
       </Deck>,
     );
-    assert.throws(
-      () => resolve(docShape),
+    await assert.rejects(
+      async () => resolve(docShape),
       (error: unknown) => {
         assert(error instanceof BuildError);
         const diag = error.diagnostics[0];
@@ -285,7 +285,7 @@ describe("two-axis code review regressions", () => {
         </Slide>
       </Deck>,
     );
-    const resolution = resolve(fixedDoc);
+    const resolution = await resolve(fixedDoc);
 
     const slideLoc = resolution.slide("fixed-regions");
     assert.deepEqual(slideLoc.get("pct-width-shape").box, {
@@ -583,7 +583,7 @@ describe("two-axis code review regressions", () => {
     assert.ok(freeTextSp !== undefined);
     expect(freeTextSp).not.toContain("<a:effectLst/>");
 
-    const imported = importPptx(built.pptx);
+    const imported = await importPptx(built.pptx);
     assert.deepEqual(imported.report.diagnostics, []);
 
     const importedMaster = imported.document.children.find(

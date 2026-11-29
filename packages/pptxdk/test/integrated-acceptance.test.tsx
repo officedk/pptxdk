@@ -3,6 +3,8 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 import {
+  emit,
+  resolve,
   after,
   build,
   CommonContainer,
@@ -22,6 +24,7 @@ import {
   type MotionSchedule,
   type ThemeColor,
 } from "@officedk/pptxdk";
+import { paint } from "@officedk/pptxdk/preview";
 import {
   appendJSX,
   Box,
@@ -51,9 +54,6 @@ import { validatePptx, type FileObject } from "@pptxdk/validation";
 import { strFromU8, unzipSync } from "fflate";
 import { createContext, createElement, Fragment, useContext } from "react";
 import { describe, it } from "vitest";
-
-import { emit, resolve } from "./sync-stages.ts";
-import { paint } from "./sync-stages.ts";
 
 const jost = font("Jost*", [
   {
@@ -2216,7 +2216,7 @@ describe("integrated acceptance", () => {
       ),
     );
 
-    const resolution = resolve(expanded);
+    const resolution = await resolve(expanded);
     const parityTable = resolution.slide("parity-canvas-1").get("parity-table");
     const oversetMetrics = parityTable
       .get("tbl-body-1")
@@ -2236,7 +2236,7 @@ describe("integrated acceptance", () => {
     assert.ok(resolution.report.extensions.includes("p159"));
     assert.ok(resolution.report.extensions.includes("c15"));
 
-    const emitted = emit(resolution);
+    const emitted = await emit(resolution);
     const validation = await validatePptx(emitted.pptx, {
       allowedExtensions: ["p14", "p159", "c15"],
     });
@@ -2267,7 +2267,7 @@ describe("integrated acceptance", () => {
     assert.equal(charts?.length, 2);
     assert.ok(charts?.every((c) => c.chart?.embeddedWorkbook !== undefined));
 
-    const painted = paint(resolution);
+    const painted = await paint(resolution);
     assert.equal(painted.pages.length, 2);
     const pngSignature = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
     for (const page of painted.pages) {

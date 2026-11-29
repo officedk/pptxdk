@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import {
+  emit,
+  resolve,
   BuildQueryError,
   build,
   defineSlideLayout,
@@ -27,7 +29,7 @@ import {
   type SlideLocator,
 } from "@officedk/pptxdk";
 import { previewFromSource } from "@officedk/pptxdk/node";
-import { preview } from "@officedk/pptxdk/preview";
+import { paint, preview } from "@officedk/pptxdk/preview";
 import {
   Box,
   Cell,
@@ -45,9 +47,6 @@ import {
 } from "@officedk/pptxdk/react";
 import { createElement } from "react";
 import { describe, it } from "vitest";
-
-import { emit, resolve } from "./sync-stages.ts";
-import { paint } from "./sync-stages.ts";
 
 const jostBookBytes = new Uint8Array(
   readFileSync(new URL("./assets/fonts/Jost-400-Book.ttf", import.meta.url)),
@@ -113,7 +112,7 @@ describe("Ticket 02: direct locators, Resolved* geometry, and motionSchedule", (
       ),
     );
 
-    const resolution = resolve(await expandDocument(jsxDeck));
+    const resolution = await resolve(await expandDocument(jsxDeck));
     assert.deepEqual(resolution.report.dimensions, { width: 640, height: 360 });
     assert.equal(resolution.slides.length, 1);
 
@@ -159,12 +158,12 @@ describe("Ticket 02: direct locators, Resolved* geometry, and motionSchedule", (
     assert.equal(headlineLocator.textMetrics?.fits, true);
 
     // EmitResult stays { pptx, report } and BuildReport carries dimensions.
-    const emitted = emit(resolution);
+    const emitted = await emit(resolution);
     assert.deepEqual(Object.keys(emitted).toSorted(), ["pptx", "report"]);
     assert.deepEqual(emitted.report.dimensions, { width: 640, height: 360 });
 
     // PaintResult stays { pages }.
-    const painted = paint(resolution);
+    const painted = await paint(resolution);
     assert.deepEqual(Object.keys(painted), ["pages"]);
 
     // BuildResult populates post-emit resources on Locator directly.
@@ -307,7 +306,7 @@ describe("Ticket 02: direct locators, Resolved* geometry, and motionSchedule", (
     );
 
     // Pure resolve() — no paint() called!
-    const resolution = resolve(await expandDocument(jsxDeck));
+    const resolution = await resolve(await expandDocument(jsxDeck));
     const s = resolution.slide("geom");
 
     const plain = s.get("plain");
@@ -369,7 +368,7 @@ describe("Ticket 02: direct locators, Resolved* geometry, and motionSchedule", (
     ]);
 
     // Also verify PreviewNode carries matching bounds.
-    const painted = paint(resolution);
+    const painted = await paint(resolution);
     const previewRotNode: PreviewNode | undefined =
       painted.pages[0]?.nodes.find((node) => node.authorId === "rot90");
     assert.deepEqual(previewRotNode?.bounds, rot90.bounds);
@@ -437,7 +436,7 @@ describe("Ticket 02: direct locators, Resolved* geometry, and motionSchedule", (
       ),
     );
 
-    const resolution = resolve(await expandDocument(jsxDeck));
+    const resolution = await resolve(await expandDocument(jsxDeck));
     const slideReport = resolution.report.slides[0]!;
     const anonTableObj = slideReport.objects[0]!;
     assert.equal(anonTableObj.kind, "table");
@@ -587,7 +586,7 @@ describe("Ticket 02: direct locators, Resolved* geometry, and motionSchedule", (
       ),
     );
 
-    const resolution = resolve(await expandDocument(jsxDeck));
+    const resolution = await resolve(await expandDocument(jsxDeck));
     const slideReport = resolution.report.slides[0]!;
     const gridLayout = slideReport.layouts?.find((l) => l.authorId === "grid");
     assert.ok(gridLayout !== undefined);
@@ -779,7 +778,7 @@ describe("Ticket 02: direct locators, Resolved* geometry, and motionSchedule", (
       }),
     );
 
-    const resolution = resolve(await expandDocument(jsxDeck));
+    const resolution = await resolve(await expandDocument(jsxDeck));
 
     // Master shared objects and placeholders
     const master = resolution.report.masters?.[0];

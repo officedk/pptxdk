@@ -14,6 +14,7 @@ import type {
   MasterTextStyles,
   PlaceholderResolutionContext,
 } from "#/kernel/placeholders.ts";
+import type { TimingContribution } from "#/kernel/pptx-write/timing.ts";
 import type { ResolveWork } from "#/kernel/resolve-work.ts";
 import {
   formatBaseline,
@@ -820,6 +821,7 @@ export type EmitContext = {
 
 export type EmitOutput = {
   readonly xml: string;
+  readonly timing?: TimingContribution;
   readonly presentationContributions?: readonly CapabilityPresentationContribution[];
 };
 
@@ -896,6 +898,13 @@ export type BoundObjectCapability = {
   resolve(context: ObjectResolveContext): ObjectResolution;
 };
 
+/** Structural placement checked against the author tree before layout can remove hidden objects. */
+export type CapabilityPlacementContext = {
+  readonly insideSlide: boolean;
+  /** Outer to inner ancestor declarations within the canvas. */
+  readonly ancestors: readonly CapabilityElement[];
+};
+
 /**
  * Object capability module that binds per-build declaration state into a closed handle without exposing private parsed state.
  */
@@ -907,6 +916,10 @@ export type ObjectCapabilityModule<
   readonly declaration: string;
   readonly mechanisms?: Mechanisms;
   readonly codegen?: unknown;
+  validatePlacement?(
+    input: CapabilityInput,
+    context: CapabilityPlacementContext,
+  ): void;
   bind(
     input: CapabilityInput,
     context: CapabilityParseContext,
@@ -1005,6 +1018,7 @@ export type SlideEmitContext = {
 
 export type SlideEmitOutput = {
   readonly xml: string;
+  readonly timing?: TimingContribution;
   readonly placeholderSpPrByKey?: Readonly<Record<string, string>>;
   readonly presentationContributions?: readonly CapabilityPresentationContribution[];
 };

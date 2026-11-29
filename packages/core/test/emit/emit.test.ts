@@ -1,7 +1,16 @@
 import assert from "node:assert/strict";
 
+import { strFromU8, unzipSync } from "fflate";
 import { describe, it } from "vitest";
 
+import { motionCapability } from "#/capabilities/motion/motion.ts";
+import { shapeCapability } from "#/capabilities/shape/shape.ts";
+import { validateMediaPlacement } from "#/capabilities/shared/media-placement.ts";
+import {
+  createMotionScopeHandle,
+  fade,
+} from "#/capabilities/shared/motion-api.ts";
+import { box, motionScope, shape, step } from "#/document/document.ts";
 import { createResolver } from "#/document/stages.ts";
 import {
   emit,
@@ -18,7 +27,10 @@ import {
   xmlEscape,
 } from "#/emit/index.ts";
 import { targets } from "#/kernel/build.ts";
-import type { SlideCapabilityModule } from "#/kernel/capability.ts";
+import type {
+  ObjectCapabilityModule,
+  SlideCapabilityModule,
+} from "#/kernel/capability.ts";
 import {
   CommonNode,
   createDeckNode,
@@ -27,6 +39,91 @@ import {
 } from "#/kernel/document.ts";
 import { BuildError, defineTheme, isTheme } from "#/kernel/index.ts";
 import { createThemeContext } from "#/kernel/theme.ts";
+
+const testMediaTimingCapability: ObjectCapabilityModule = {
+  declaration: "video",
+  validatePlacement: validateMediaPlacement,
+  *bind(input, context) {
+    const bound = yield* shapeCapability.bind(input, context);
+    return {
+      ...bound,
+      resolve(resolveContext) {
+        const object = bound.resolve(resolveContext);
+        return {
+          ...object,
+          emit(emitContext) {
+            const output = object.emit(emitContext);
+            return {
+              ...output,
+              timing: (ids) => {
+                const media = `<p:video><p:cMediaNode><p:cTn id="${ids.take()}"/><p:tgtEl><p:spTgt spid="${emitContext.id}"/></p:tgtEl></p:cMediaNode></p:video>`;
+                return { rootChildren: [media] };
+              },
+            };
+          },
+        };
+      },
+    };
+  },
+};
+
+describe("Shared slide timing", () => {
+  it("writes one timing root with unique IDs with or without the motion capability", async () => {
+    for (const includeMotion of [false, true]) {
+      const video = new CommonNode("video", "video", {
+        name: "Video",
+        style: { width: 80, height: 45 },
+      });
+      const page = createSlideNode({ id: "timing" }).append(video);
+      if (includeMotion)
+        page.append(shape({ enter: fade(), style: { width: 50, height: 30 } }));
+
+      const document = createDeckNode({ width: 640, height: 360 }).append(page);
+      const resolve = createResolver(
+        includeMotion
+          ? [testMediaTimingCapability, shapeCapability, motionCapability]
+          : [testMediaTimingCapability],
+      );
+      const { pptx } = await emit(await resolve(document));
+      const xml = strFromU8(unzipSync(pptx)["ppt/slides/slide1.xml"]!);
+      assert.equal([...xml.matchAll(/<p:timing>/gu)].length, 1);
+      assert.equal([...xml.matchAll(/nodeType="tmRoot"/gu)].length, 1);
+      assert.equal(xml.includes('nodeType="mainSeq"'), includeMotion);
+      assert.match(xml, /<p:video>.*?<p:spTgt spid="2"\/>.*?<\/p:video>/u);
+      const ids = [...xml.matchAll(/<p:cTn id="(\d+)"/gu)].map((match) =>
+        Number(match[1]),
+      );
+      assert.equal(new Set(ids).size, ids.length);
+      assert.equal(ids[0], 1);
+      if (includeMotion)
+        assert.ok(ids[ids.length - 1]! > Math.max(...ids.slice(0, -1)));
+    }
+  });
+
+  it("rejects media wrapped in a Step, MotionScope, or animated canvas container", async () => {
+    const resolve = createResolver([testMediaTimingCapability]);
+    for (const container of [
+      step(),
+      motionScope(createMotionScopeHandle()),
+      box({ enter: fade() }),
+    ]) {
+      const video = new CommonNode("video", "video");
+      const document = createDeckNode({ width: 640, height: 360 }).append(
+        createSlideNode({ id: "timing" }).append(container.append(video)),
+      );
+      await assert.rejects(
+        resolve(document),
+        (error: unknown) =>
+          error instanceof BuildError &&
+          error.diagnostics.some(
+            (entry) =>
+              entry.code === "invalid-prop" &&
+              entry.message.includes("cannot participate in graphic animation"),
+          ),
+      );
+    }
+  });
+});
 
 describe("Emit pure unit contract", () => {
   it("converts pixels to EMUs, escapes XML 1.0 strings, and formats color and document XML", () => {

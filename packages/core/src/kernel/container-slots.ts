@@ -26,6 +26,8 @@ export type ContainerSlots = Readonly<
 /** A capability's identity and slot metadata, available without loading its implementation. */
 export type ContainerSlotDeclaration = {
   readonly declaration: string;
+  /** Public selector name when it differs from the module declaration. */
+  readonly selectionName?: string;
   readonly containerSlots: ContainerSlots;
 };
 
@@ -64,10 +66,10 @@ export function createContainerSlotRegistry(
     layout: new Map<string, string>(),
     slide: new Map<string, string>(),
   };
-  for (const { declaration, containerSlots } of catalog) {
+  for (const { declaration, selectionName, containerSlots } of catalog) {
     for (const scope of Object.keys(catalogOwners) as ContainerScope[]) {
       for (const slot of containerSlots[scope] ?? []) {
-        catalogOwners[scope].set(slot, declaration);
+        catalogOwners[scope].set(slot, selectionName ?? declaration);
       }
     }
   }

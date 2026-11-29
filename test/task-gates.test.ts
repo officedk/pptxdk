@@ -335,6 +335,13 @@ describe("task-gates schema validation and task graph rules", () => {
               script: `${entryCommand} fix`,
               command: `${entryCommand} fix`,
             },
+            {
+              name: "lint:root",
+              fullName: "//#lint:root",
+              tags: ["work:on-demand"],
+              script: "oxlint .",
+              command: "oxlint .",
+            },
           ],
         },
       },
@@ -405,6 +412,11 @@ describe("task-gates schema validation and task graph rules", () => {
     assert.ok(
       result.diagnostics.some((d) =>
         d.includes("@pptxdk/core#test is a protected verification task"),
+      ),
+    );
+    assert.ok(
+      result.diagnostics.some((d) =>
+        d.includes("//#lint:root is a protected verification task"),
       ),
     );
   });

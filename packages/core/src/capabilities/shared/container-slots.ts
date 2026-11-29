@@ -33,6 +33,7 @@ export const motionSlots = {
 const headerFooter = ["headerFooter"] as const;
 export const mastersSlots = {
   declaration: "slide-masters",
+  selectionName: "masters",
   containerSlots: {
     master: headerFooter,
     layout: headerFooter,

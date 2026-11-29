@@ -193,11 +193,15 @@ export function isCodegenExpr(value: unknown): value is CodegenExpr {
  * Capability-facing context exposed to `ObjectCodegenContribution` and `SlideCodegenContribution`
  * handlers while emitting a single deck file.
  */
+export type MediaAssetExtension = "mp4" | "mp3" | "wav" | "m4a";
+
 export type CodegenContext = {
   readonly target: CodegenTarget;
   readonly path: string;
   useImport(symbol: string, from?: "sdk" | "node:fs"): string;
   registerImageAsset(bytes: Uint8Array, ext: string): string;
+  /** Registers embedded media bytes and returns the binding for its relative file URL. */
+  registerMediaAsset(bytes: Uint8Array, ext: MediaAssetExtension): string;
   registerFontAsset(
     bytes: Uint8Array,
     family: string,

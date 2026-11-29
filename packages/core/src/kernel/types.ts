@@ -14,6 +14,7 @@ import type {
   MasterTextStyles,
   PlaceholderResolutionContext,
 } from "#/kernel/placeholders.ts";
+import type { TimingContribution } from "#/kernel/pptx-write/timing.ts";
 import type { ResolveWork } from "#/kernel/resolve-work.ts";
 import {
   formatBaseline,
@@ -820,6 +821,7 @@ export type EmitContext = {
 
 export type EmitOutput = {
   readonly xml: string;
+  readonly timing?: TimingContribution;
   readonly presentationContributions?: readonly CapabilityPresentationContribution[];
 };
 
@@ -1005,6 +1007,7 @@ export type SlideEmitContext = {
 
 export type SlideEmitOutput = {
   readonly xml: string;
+  readonly timing?: TimingContribution;
   readonly placeholderSpPrByKey?: Readonly<Record<string, string>>;
   readonly presentationContributions?: readonly CapabilityPresentationContribution[];
 };

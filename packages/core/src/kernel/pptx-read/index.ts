@@ -198,3 +198,8 @@ export {
   XmlElementCursor,
   parseXmlPart,
 } from "#/kernel/pptx-read/xml-reader.ts";
+
+export {
+  mediaPictureKind,
+  type ImportedMediaTiming,
+} from "#/kernel/pptx-read/media.ts";

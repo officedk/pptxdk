@@ -903,6 +903,7 @@ export function readSlideMotionImport(
   let mainSeq: XmlElementCursor | undefined;
   if (rootChildTnLst !== undefined) {
     for (const childSeq of rootChildTnLst.children(P_NS, "seq")) {
+      if (context.mediaTimingBranches?.has(childSeq.element)) continue;
       childSeq.consumeAttr("concurrent");
       childSeq.consumeAttr("nextAc");
       const seqCTn = childSeq.child(P_NS, "cTn");
@@ -1238,6 +1239,24 @@ export function readSlideMotionImport(
         mechanismHint: `motion-preset:${rawNode.presetClass ?? ""}#${String(rawNode.presetId ?? "")}`,
       };
       rootDiagnosticByNodeId.set(timingId, diag);
+      omittedNodeIds.add(timingId);
+      rawNode.cursor.suppressUnconsumed();
+      continue;
+    }
+
+    const mediaTarget = rawNode.targetIds.find((id) =>
+      context.mediaSpids?.has(id),
+    );
+    if (mediaTarget !== undefined) {
+      rootDiagnosticByNodeId.set(timingId, {
+        code: "unsupported-mechanism",
+        category: "unsupported",
+        disposition: "omitted",
+        location: locationFor(context, rawNode.xpath, mediaTarget),
+        namespaceUri: P_NS,
+        localName: "spTgt",
+        mechanismHint: "graphic-motion-on-media",
+      });
       omittedNodeIds.add(timingId);
       rawNode.cursor.suppressUnconsumed();
       continue;

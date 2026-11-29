@@ -3030,6 +3030,64 @@ function isCustomColorMap(colorMap: ColorMap): boolean {
   );
 }
 
+function validateMediaHosts(
+  children: readonly CapabilityChild[],
+  modules: BoundCapabilityRegistry,
+  parentPath: string,
+  diagnostics: BuildDiagnostic[],
+  insideSlide: boolean,
+  insideGroup = false,
+  insideMotion = false,
+): void {
+  children.forEach((child, index) => {
+    if (!("props" in child)) return;
+    const path = `${parentPath}/${capabilityLabel(child, index)}`;
+    const isMedia = child.type === "video" || child.type === "audio";
+    const hasGraphicMotion = ["enter", "emphasis", "exit"].some((key) => {
+      const value = child.props[key];
+      return value !== undefined && (!Array.isArray(value) || value.length > 0);
+    });
+    if (isMedia && modules.declarations.get(child.type) !== undefined) {
+      if (!insideSlide || insideGroup) {
+        diagnostics.push(
+          diagnostic(
+            path,
+            "unsupported-media-host",
+            "Media objects must be placed on a Slide outside of a Group",
+          ),
+        );
+      } else if (
+        insideMotion ||
+        hasGraphicMotion ||
+        ["startAt", "publishStart", "publishEnd", "motion"].some(
+          (key) => child.props[key] !== undefined,
+        )
+      ) {
+        diagnostics.push(
+          diagnostic(
+            path,
+            "unsupported-motion-host",
+            "Media objects cannot participate in graphic animation, Step, or MotionScope",
+          ),
+        );
+      }
+      return;
+    }
+    validateMediaHosts(
+      child.children,
+      modules,
+      path,
+      diagnostics,
+      insideSlide,
+      insideGroup || child.type === "group",
+      insideMotion ||
+        hasGraphicMotion ||
+        child.type === "motion-step" ||
+        child.type === "motion-scope",
+    );
+  });
+}
+
 function* resolveSlideDeclaration(
   parsed: ParsedSlideNode,
   modules: BoundCapabilityRegistry,
@@ -3078,6 +3136,7 @@ function* resolveSlideDeclaration(
     );
   }
   const children = node.children.map(capabilityChild);
+  validateMediaHosts(children, modules, path, slide.diagnostics, true);
   const layoutSpec =
     layoutKey === undefined ? undefined : layoutByKey.get(layoutKey);
   const masterSpec =
@@ -3379,6 +3438,9 @@ function* resolveSharedCanvasLayers(args: {
     document,
     initialNextId = 2,
   } = args;
+  const diagnostics: BuildDiagnostic[] = [];
+  validateMediaHosts(children, modules, path, diagnostics, false);
+  if (diagnostics.length > 0) throw new BuildError(diagnostics);
   if (children.length === 0) {
     if (style !== undefined) {
       yield* new LayoutPass(modules.declarations, dimensions, 1, options).run(

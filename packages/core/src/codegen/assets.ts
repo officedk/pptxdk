@@ -1,10 +1,11 @@
 import type { IdentifierAllocator } from "#/codegen/identifiers.ts";
 import { slugifyAscii, toCamelCaseIdentifier } from "#/codegen/identifiers.ts";
 import { bytesSha256 } from "#/kernel/capability.ts";
+import type { MediaAssetExtension } from "#/kernel/codegen.ts";
 
 export type RegisteredAsset =
   | {
-      readonly kind: "image";
+      readonly kind: "image" | "media";
       readonly varName: string;
       readonly relPath: string;
       readonly bytes: Uint8Array;
@@ -53,20 +54,31 @@ export class AssetRegistry {
   }
 
   registerImage(bytes: Uint8Array, ext: string): string {
-    const normalizedExt = normalizeImageExtension(ext);
+    return this.#registerUrlAsset("image", bytes, normalizeImageExtension(ext));
+  }
+
+  registerMedia(bytes: Uint8Array, ext: MediaAssetExtension): string {
+    return this.#registerUrlAsset("media", bytes, ext);
+  }
+
+  #registerUrlAsset(
+    kind: "image" | "media",
+    bytes: Uint8Array,
+    ext: string,
+  ): string {
     const fullHash = bytesSha256(bytes);
-    const dedupKey = `image:${normalizedExt}:${fullHash}`;
+    const dedupKey = `${kind}:${ext}:${fullHash}`;
     const existing = this.#byKey.get(dedupKey);
     if (existing !== undefined) {
       return existing.varName;
     }
     const relPath = this.#allocateUniquePath(
-      `assets/image-${fullHash.slice(0, 12)}`,
-      normalizedExt,
+      `assets/${kind}-${fullHash.slice(0, 12)}`,
+      ext,
     );
-    const varName = this.#allocator.allocate("imageAsset");
+    const varName = this.#allocator.allocate(`${kind}Asset`);
     const entry: RegisteredAsset = {
-      kind: "image",
+      kind,
       varName,
       relPath,
       bytes: new Uint8Array(bytes),

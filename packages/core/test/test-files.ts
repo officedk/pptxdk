@@ -22,7 +22,11 @@ export const lightTestFiles = [
   "test/emit/emit.test.ts",
   "test/import/connector-primitives.test.ts",
   "test/import/fonts.test.ts",
+  "test/import/import.test.ts",
   "test/import/masters.test.ts",
+  "test/import/recovery.test.ts",
+  "test/import/sections-notes.test.ts",
+  "test/import/themes.test.ts",
   "test/scope-target-and-layout.test.ts",
   "test/theme-schemas.test.ts",
 ] as const;

@@ -7,6 +7,20 @@ import { describe, it } from "vitest";
 import { font } from "#/capabilities/shared/font/font.ts";
 import { createCodegen } from "#/codegen/index.ts";
 import { documentCapabilities } from "#/document/all.ts";
+import {
+  cell,
+  chart,
+  deck,
+  defineSlideLayout,
+  image,
+  placeholder,
+  row,
+  slide,
+  slideLayout,
+  slideMaster,
+  table,
+  text,
+} from "#/document/document.ts";
 import { createResolver } from "#/document/stages.ts";
 import { emit } from "#/emit/index.ts";
 import {
@@ -474,7 +488,7 @@ describe("importPptx postcondition invariants", () => {
       <p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>
       <p:sp>
         <p:nvSpPr><p:cNvPr id="2" name="LayoutTitle"/><p:cNvSpPr><p:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr><p:ph type="title"/></p:nvPr></p:nvSpPr>
-        <p:spPr><a:xfrm><a:off x="457200" y="274320"/><a:ext cx="8229600" cy="914400"/></a:xfrm></p:spPr>
+        <p:spPr><a:xfrm><a:off x="914400" y="365760"/></a:xfrm></p:spPr>
         <p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:t>Title</a:t></a:r></a:p></p:txBody>
       </p:sp>
       <p:sp>
@@ -557,8 +571,8 @@ describe("importPptx postcondition invariants", () => {
     assert.equal(dupTitle.props["nativePlaceholder"], undefined);
     const dupStyle = dupTitle.props["style"] as Record<string, unknown>;
     assert.equal(dupStyle["position"], "absolute");
-    assert.equal(dupStyle["left"], 48);
-    assert.equal(dupStyle["top"], 28.8);
+    assert.equal(dupStyle["left"], 96);
+    assert.equal(dupStyle["top"], 38.4);
     assert.equal(dupStyle["width"], 864);
     assert.equal(dupStyle["height"], 96);
     assert.equal(dupStyle["background"], "#F1F5F9");
@@ -620,6 +634,138 @@ describe("importPptx postcondition invariants", () => {
     assert.equal(fallbacks.length, 5);
 
     await assertCodegenAndEmitPass(imported.document, { attachJostFont: true });
+  });
+
+  it("preserves local offset or extent when materializing each kind of orphan placeholder", async () => {
+    const layout = defineSlideLayout({
+      id: "layout",
+      placeholders: {
+        content: {
+          type: "content",
+          idx: 3,
+          style: {
+            position: "absolute",
+            left: 25,
+            top: 35,
+            width: 110,
+            height: 135,
+          },
+        },
+      },
+    });
+    const props = { name: "Orphan", placeholder: "content" };
+    const elements = [
+      placeholder(props),
+      text("Sample", props),
+      image({
+        ...props,
+        src: Buffer.from(
+          "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+          "base64",
+        ),
+      }),
+      table({ ...props, columns: ["1fr"] }).append(
+        row({ style: { height: 30 } }).append(cell("A")),
+      ),
+      chart({
+        ...props,
+        groups: [
+          {
+            kind: "column",
+            data: { kind: "shared-categories", categories: ["Q1"] },
+            series: [{ name: "S", values: [1] }],
+          },
+        ],
+      }),
+    ];
+    const slides = elements.map((element, i) =>
+      slide({ id: `page-${i}`, layout }).append(element),
+    );
+    const document = deck({ width: 800, height: 500 }).append(
+      slideMaster({
+        id: "master",
+        placeholders: {
+          body: {
+            type: "body",
+            style: {
+              position: "absolute",
+              left: 10,
+              top: 20,
+              width: 100,
+              height: 130,
+              background: "#123456",
+            },
+          },
+        },
+      }).append(slideLayout(layout)),
+      ...slides,
+    );
+    const pptx = (await emit(await resolveAll(document))).pptx;
+    for (const [component, xml, expectedBox] of [
+      ["offset", '<a:off x="952500" y="1905000"/>', [100, 200, 100, 130]],
+      ["extent", '<a:ext cx="1905000" cy="2000250"/>', [10, 20, 200, 210]],
+    ] as const) {
+      const parts = unzipSync(pptx);
+      for (let i = 0; i < slides.length; i += 1) {
+        const part = `ppt/slides/slide${i + 1}.xml`;
+        const frame =
+          elements[i]?.kind === "table" || elements[i]?.kind === "chart";
+        const localName = frame ? "p:xfrm" : "a:xfrm";
+        const xfrm = `<${localName}>${xml}</${localName}>`;
+        const source = strFromU8(parts[part]!).replace(
+          /<p:ph\b[^>]*\/>/u,
+          '<p:ph type="body" idx="4294967295"/>',
+        );
+        const patched = frame
+          ? source.replace(/<p:xfrm\b[^>]*>[\s\S]*?<\/p:xfrm>/u, xfrm)
+          : source.replace(
+              /<p:spPr\b[^>]*(?:\/>|>[\s\S]*?<\/p:spPr>)/u,
+              (spPr) =>
+                spPr.includes("<a:xfrm")
+                  ? spPr.replace(/<a:xfrm\b[^>]*>[\s\S]*?<\/a:xfrm>/u, xfrm)
+                  : spPr.replace(/^<p:spPr(?:\/>|>)/u, (opening) =>
+                      opening.endsWith("/>")
+                        ? `<p:spPr>${xfrm}</p:spPr>`
+                        : `<p:spPr>${xfrm}`,
+                    ),
+            );
+        assert.notEqual(patched, source, part);
+        parts[part] = strToU8(patched);
+      }
+      const imported = await importAll(zipSync(parts));
+      const importedSlides = imported.document.children.filter(
+        (node): node is CommonNode =>
+          node instanceof CommonNode && node.kind === "slide",
+      );
+      assert.equal(importedSlides.length, elements.length);
+      for (const [i, page] of importedSlides.entries()) {
+        const expectedKind = i === 0 ? "shape" : elements[i]?.kind;
+        const label = `${expectedKind} with local ${component}`;
+        const object = page.children.find(
+          (node): node is CommonNode =>
+            node instanceof CommonNode && node.props["name"] === "Orphan",
+        );
+        assert.equal(object?.kind, expectedKind, label);
+        assert.equal(object?.props["placeholder"], undefined, label);
+        const style = object?.props["style"] as Record<string, unknown>;
+        assert.deepEqual(
+          [style["left"], style["top"], style["width"], style["height"]],
+          expectedBox,
+          label,
+        );
+        assert.ok(
+          imported.report.diagnostics.some(
+            (d) =>
+              d.location.part === `ppt/slides/slide${i + 1}.xml` &&
+              d.code === "compatibility-fallback" &&
+              d.disposition === "fallback" &&
+              d.loss.lost === "master-layout-inheritance",
+          ),
+          label,
+        );
+      }
+      await assertCodegenAndEmitPass(imported.document);
+    }
   });
 
   it("recovers SmartArt with pre-computed dsp:drawing into editable Group and omits SmartArt missing drawing", async () => {

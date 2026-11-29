@@ -9,6 +9,7 @@ export {
   readGradientFill,
   readLineBorder,
   readPlaceholderSpPrVisuals,
+  readPlaceholderTransform,
   readTransformXml,
 } from "#/kernel/pptx-read/visual.ts";
 export type {

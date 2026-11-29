@@ -241,6 +241,7 @@ function assignRole(
 ): ScriptRole | undefined {
   const roles = roleTags(task.tags);
   const isPublicGate = publicGateTask(task);
+  const isRootLint = task.packageName === "//" && task.name === "lint";
   if (roles.length === 0) {
     diagnostics.push(
       `${task.fullName} is missing a unique role tag; please declare a quality scope or work purpose in Turbo task tags`,
@@ -268,9 +269,15 @@ function assignRole(
     );
     return undefined;
   }
-  if (!isPublicGate && scriptRole === "quality:entry") {
+  if (isRootLint && scriptRole !== "quality:entry") {
     diagnostics.push(
-      `${task.fullName} cannot use quality:entry; this role is only permitted for root check, check:heavy, and check:full`,
+      `${task.fullName} delegates to the package lint tasks and must use quality:entry`,
+    );
+    return undefined;
+  }
+  if (!isPublicGate && !isRootLint && scriptRole === "quality:entry") {
+    diagnostics.push(
+      `${task.fullName} cannot use quality:entry; this role is only permitted for root check, check:heavy, check:full, and lint`,
     );
     return undefined;
   }
@@ -434,7 +441,7 @@ function validateLayerClosure(
       );
       continue;
     }
-    if (publicGateTask(dependency)) {
+    if (publicGateTask(dependency) || dependency.role === "quality:entry") {
       diagnostics.push(
         `${layer.label} task graph contains ${dependency.fullName}: leaf task cannot depend on public aggregate entrypoint`,
       );

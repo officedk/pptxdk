@@ -18,7 +18,12 @@ import type {
   ImportLocation,
 } from "#/kernel/pptx-read/diagnostics.ts";
 import type { ImportedPlaceholderSpPr } from "#/kernel/pptx-read/mechanism.ts";
-import { A_NS, R_NS, emuToPx } from "#/kernel/pptx-read/namespaces.ts";
+import {
+  A_NS,
+  EMU_PER_PX,
+  R_NS,
+  emuToPx,
+} from "#/kernel/pptx-read/namespaces.ts";
 import { resolvePartPath, type PptxPackage } from "#/kernel/pptx-read/opc.ts";
 import {
   extentEmuFragmentSchema,
@@ -335,6 +340,47 @@ export function readTransformXml(
     ...(rotate === undefined ? {} : { rotate }),
     ...(flipH ? { flipH: true } : {}),
     ...(flipV ? { flipV: true } : {}),
+  };
+}
+
+/** Reads independent local geometry and visual overrides on an imported placeholder. */
+export function readPlaceholderTransform(
+  xfrm: XmlElementCursor | undefined,
+  location: ImportLocation,
+  diagnostics: ImportDiagnostic[],
+) {
+  const attrs = transformAttributesFragmentSchema.safeParse(
+    xfrm?.attrsObject(["rot", "flipH", "flipV"]) ?? {},
+  );
+  const off = xfrm?.child(A_NS, "off");
+  const ext = xfrm?.child(A_NS, "ext");
+  const offset =
+    off && offsetEmuFragmentSchema.safeParse(off.attrsObject(["x", "y"]));
+  const extent =
+    ext && extentEmuFragmentSchema.safeParse(ext.attrsObject(["cx", "cy"]));
+  if (
+    xfrm !== undefined &&
+    (offset?.success === false || extent?.success === false)
+  ) {
+    diagnostics.push({
+      code: "invalid-xml-value",
+      category: "corrupt-input",
+      disposition: "recovered",
+      location: { ...location, xpath: xfrm.xpath },
+      attributeOrElement: "a:xfrm",
+    });
+  }
+  const { rot, flipH, flipV } = attrs.data ?? {};
+  return {
+    offset: offset?.success
+      ? { x: emuToPx(offset.data.x), y: emuToPx(offset.data.y) }
+      : undefined,
+    extent: extent?.success
+      ? { width: emuToPx(extent.data.cx), height: emuToPx(extent.data.cy) }
+      : undefined,
+    rotate: rot === undefined ? undefined : rot / 60_000,
+    flipH,
+    flipV,
   };
 }
 
@@ -912,50 +958,19 @@ export function readPlaceholderSpPrVisuals(
   options?: PlaceholderSpPrVisualOptions,
 ): ImportedPlaceholderSpPr {
   const { spPr, pkg, location, diagnostics } = args;
-  let x: number | undefined;
-  let y: number | undefined;
-  let width: number | undefined;
-  let height: number | undefined;
-  let rotate: number | undefined;
-  let flipH: boolean | undefined;
-  let flipV: boolean | undefined;
-  let fallbackUnits = { w: 0, h: 0 };
-
-  const xfrm = spPr.child(A_NS, "xfrm");
-  if (xfrm !== undefined) {
-    const hasExplicitFlipH = xfrm.element.hasAttribute("flipH");
-    const hasExplicitFlipV = xfrm.element.hasAttribute("flipV");
-    if (
-      xfrm.child(A_NS, "off") !== undefined &&
-      xfrm.child(A_NS, "ext") !== undefined
-    ) {
-      const tf = readTransformXml(xfrm, location, diagnostics);
-      if (tf !== undefined) {
-        x = tf.x;
-        y = tf.y;
-        width = tf.width;
-        height = tf.height;
-        rotate = tf.rotate;
-        if (hasExplicitFlipH) flipH = Boolean(tf.flipH);
-        if (hasExplicitFlipV) flipV = Boolean(tf.flipV);
-        fallbackUnits = { w: tf.cxEmu, h: tf.cyEmu };
-      }
-    } else {
-      const rawXfrm = xfrm.attrsObject(["rot", "flipH", "flipV"]);
-      const parsedXfrm = transformAttributesFragmentSchema.safeParse(rawXfrm);
-      if (parsedXfrm.success) {
-        if (parsedXfrm.data.rot !== undefined && parsedXfrm.data.rot !== 0) {
-          rotate = parsedXfrm.data.rot / 60_000;
-        }
-        if (hasExplicitFlipH && parsedXfrm.data.flipH !== undefined) {
-          flipH = parsedXfrm.data.flipH;
-        }
-        if (hasExplicitFlipV && parsedXfrm.data.flipV !== undefined) {
-          flipV = parsedXfrm.data.flipV;
-        }
-      }
-    }
-  }
+  const { offset, extent, rotate, flipH, flipV } = readPlaceholderTransform(
+    spPr.child(A_NS, "xfrm"),
+    location,
+    diagnostics,
+  );
+  const { width, height } = extent ?? {};
+  const fallbackUnits =
+    extent === undefined
+      ? { w: 0, h: 0 }
+      : {
+          w: Math.round(extent.width * EMU_PER_PX),
+          h: Math.round(extent.height * EMU_PER_PX),
+        };
 
   const appearance = (
     options?.readAppearance ?? readBasicPlaceholderAppearance
@@ -997,10 +1012,10 @@ export function readPlaceholderSpPrVisuals(
       style[key] = value;
     }
   }
-  if (x !== undefined && y !== undefined) {
+  if (offset !== undefined) {
     style["position"] = "absolute";
-    style["left"] = x;
-    style["top"] = y;
+    style["left"] = offset.x;
+    style["top"] = offset.y;
   }
   if (width !== undefined) {
     style["width"] = width;

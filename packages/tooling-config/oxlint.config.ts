@@ -1,3 +1,5 @@
+import { fileURLToPath } from "node:url";
+
 import { defineConfig, type OxlintOverride } from "oxlint";
 
 const coreGroups = [
@@ -71,6 +73,7 @@ function layerRules(files: string[], patterns: Pattern[]): OxlintOverride {
           ],
         },
       ],
+      "pptxdk/quote-static-import": "error",
       "typescript/no-require-imports": "error",
       "typescript/consistent-type-imports": [
         "error",
@@ -82,6 +85,11 @@ function layerRules(files: string[], patterns: Pattern[]): OxlintOverride {
 
 export default defineConfig({
   categories: { correctness: "error", suspicious: "warn" },
+  jsPlugins: [
+    fileURLToPath(
+      new URL("./scripts/oxlint/static-imports.ts", import.meta.url),
+    ),
+  ],
   overrides: [
     { files: ["**/src/index.ts"], rules: { "unicorn/no-empty-file": "off" } },
     {
@@ -119,6 +127,7 @@ export default defineConfig({
       files: ["**/src/**/test/**"],
       rules: {
         "no-restricted-imports": "off",
+        "pptxdk/quote-static-import": "off",
         "typescript/no-require-imports": "off",
         "typescript/consistent-type-imports": "off",
       },

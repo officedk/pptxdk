@@ -70,8 +70,59 @@ import { paint } from "@pptxdk/preview";
 import { Deck, expandDocument, Slide } from "@pptxdk/react";
 import { validatePptx } from "@pptxdk/validation";
 import { strFromU8, unzipSync } from "fflate";
+import { PNG } from "pngjs";
 import { createElement, type ReactNode } from "react";
 import { describe, it } from "vitest";
+
+it("preserves a custom SVG gradient whose ID matches a pending raster token", async () => {
+  const gradientId = "urn:pptxdk-pending-raster:0";
+  const capability: BoundObjectCapabilityModule = {
+    declaration: "custom-widget",
+    bind(input, context) {
+      return {
+        contract: parseCapabilityLayoutContract({
+          nativeKind: "sp",
+          props: input.props,
+          allowedStyleKeys: new Set(layoutStyleKeys),
+          path: context.path,
+        }),
+        resolve: ({ layoutBox }) => ({
+          observation: {
+            id: 1,
+            kind: "custom-widget",
+            name: "custom-widget",
+            ...(layoutBox === undefined ? {} : { box: layoutBox }),
+          },
+          extensions: [],
+          emit: () => ({ xml: "" }),
+          paint: () => ({
+            svg: `<defs><linearGradient id="${gradientId}" x1="0%" y1="0%" x2="100%" y2="0%"><stop offset="0%" stop-color="#ff0000"/><stop offset="100%" stop-color="#ff0000"/></linearGradient></defs><rect x="10" y="10" width="50" height="30" fill="url(#${gradientId})"/>`,
+          }),
+        }),
+      };
+    },
+  };
+  const document = createDeckNode({ width: 200, height: 100 }).append(
+    createSlideNode({ id: "s1" }).append(
+      new CommonNode("custom-widget", "custom-widget", {
+        style: {
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: 100,
+          height: 50,
+        },
+      }),
+    ),
+  );
+  const [page] = (await paint(await createResolver([capability])(document)))
+    .pages;
+  assert.ok(page?.png);
+  const png = PNG.sync.read(Buffer.from(page.png));
+  const pixel = (20 * png.width + 20) * 4;
+  assert.deepEqual([...png.data.subarray(pixel, pixel + 4)], [255, 0, 0, 255]);
+  assert.ok(page.svg?.includes(`id="${gradientId}"`));
+});
 
 function resolveOptionsFrom(options?: BuildOptions) {
   return options?.signal === undefined ? {} : { signal: options.signal };

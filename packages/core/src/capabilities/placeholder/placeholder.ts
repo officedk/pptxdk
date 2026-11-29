@@ -55,15 +55,12 @@ import {
 } from "#/kernel/capability.ts";
 import {
   A_NS,
+  readPlaceholderTransform,
   EMU_PER_PX,
-  extentEmuFragmentSchema,
-  offsetEmuFragmentSchema,
   ooxmlBoolSchema,
   ooxmlNonNegativeIntSchema,
   P_NS,
-  transformAttributesFragmentSchema,
   defineCanvasMechanism,
-  emuToPx,
   type ImportDiagnostic,
   type ImportLocation,
   type ShapeTreeImportContext,
@@ -240,63 +237,11 @@ export function readContentPlaceholderSp(
     return { diagnostics };
   }
 
-  let localBox:
-    | {
-        readonly x: number;
-        readonly y: number;
-        readonly width: number;
-        readonly height: number;
-      }
-    | undefined;
-  let rotate: number | undefined;
-  let flipH: boolean | undefined;
-  let flipV: boolean | undefined;
-  let fallbackUnits = { w: 0, h: 0 };
-  const xfrm = spPr.child(A_NS, "xfrm");
-  if (xfrm !== undefined) {
-    const hasExplicitFlipH = xfrm.element.hasAttribute("flipH");
-    const hasExplicitFlipV = xfrm.element.hasAttribute("flipV");
-    const rawXfrm = xfrm.attrsObject(["rot", "flipH", "flipV"]);
-    const parsedXfrm = transformAttributesFragmentSchema.safeParse(rawXfrm);
-    if (parsedXfrm.success) {
-      if (parsedXfrm.data.rot !== undefined && parsedXfrm.data.rot !== 0) {
-        rotate = parsedXfrm.data.rot / 60_000;
-      }
-      if (hasExplicitFlipH && parsedXfrm.data.flipH !== undefined) {
-        flipH = parsedXfrm.data.flipH;
-      }
-      if (hasExplicitFlipV && parsedXfrm.data.flipV !== undefined) {
-        flipV = parsedXfrm.data.flipV;
-      }
-    }
-    const off = xfrm.child(A_NS, "off");
-    const ext = xfrm.child(A_NS, "ext");
-    if (off !== undefined && ext !== undefined) {
-      const parsedOff = offsetEmuFragmentSchema.safeParse(
-        off.attrsObject(["x", "y"]),
-      );
-      const parsedExt = extentEmuFragmentSchema.safeParse(
-        ext.attrsObject(["cx", "cy"]),
-      );
-      if (parsedOff.success && parsedExt.success) {
-        fallbackUnits = { w: parsedExt.data.cx, h: parsedExt.data.cy };
-        localBox = {
-          x: emuToPx(parsedOff.data.x),
-          y: emuToPx(parsedOff.data.y),
-          width: emuToPx(parsedExt.data.cx),
-          height: emuToPx(parsedExt.data.cy),
-        };
-      } else {
-        diagnostics.push({
-          code: "invalid-xml-value",
-          category: "corrupt-input",
-          disposition: "recovered",
-          location: { ...phLocation, xpath: xfrm.xpath },
-          attributeOrElement: "a:xfrm",
-        });
-      }
-    }
-  }
+  const { offset, extent, rotate, flipH, flipV } = readPlaceholderTransform(
+    spPr.child(A_NS, "xfrm"),
+    phLocation,
+    diagnostics,
+  );
 
   const claim = resolvePlaceholderImportClaim({
     context,
@@ -322,13 +267,14 @@ export function readContentPlaceholderSp(
     inheritedWidth !== undefined && inheritedHeight !== undefined
       ? { width: inheritedWidth, height: inheritedHeight }
       : undefined;
+  const boxSize = extent ?? inheritedBox;
   const effectiveFallbackUnits =
-    localBox === undefined && inheritedBox !== undefined
-      ? {
-          w: Math.round(inheritedBox.width * EMU_PER_PX),
-          h: Math.round(inheritedBox.height * EMU_PER_PX),
-        }
-      : fallbackUnits;
+    boxSize === undefined
+      ? { w: 0, h: 0 }
+      : {
+          w: Math.round(boxSize.width * EMU_PER_PX),
+          h: Math.round(boxSize.height * EMU_PER_PX),
+        };
 
   const appearance = readSpPrAppearance(
     spPr,
@@ -342,7 +288,6 @@ export function readContentPlaceholderSp(
   const { border: rawBorder, ...restVisualStyle } = appearance.style;
   const border: NonNullable<PlaceholderDeclarationProps["style"]>["border"] =
     rawBorder;
-  const boxSize = localBox ?? inheritedBox;
   let borderRadius: number | undefined;
   if (appearance.geometry === "roundRect") {
     if (boxSize !== undefined) {
@@ -362,15 +307,10 @@ export function readContentPlaceholderSp(
   }
 
   const combinedStyle: Record<string, unknown> = {
-    ...(localBox === undefined
+    ...(offset === undefined
       ? {}
-      : {
-          position: "absolute",
-          left: localBox.x,
-          top: localBox.y,
-          width: localBox.width,
-          height: localBox.height,
-        }),
+      : { position: "absolute", left: offset.x, top: offset.y }),
+    ...extent,
     ...restVisualStyle,
     ...(border === undefined ? {} : { border }),
     ...(borderRadius === undefined ? {} : { borderRadius }),
@@ -382,7 +322,7 @@ export function readContentPlaceholderSp(
   if (!claim.bound) {
     const resolvedBox = resolveUnboundPlaceholderBox({
       inheritanceContext: claim.inheritanceContext,
-      ...(localBox === undefined ? {} : { localBox }),
+      localBox: { ...offset, ...extent },
       requireHeight: true,
     });
     if (resolvedBox === undefined || resolvedBox.height === undefined) {

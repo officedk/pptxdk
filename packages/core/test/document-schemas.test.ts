@@ -289,8 +289,10 @@ describe("Container capability slots", () => {
           async () => createResolver([mastersCapability])(document),
           (error) => {
             assert(error instanceof BuildError);
-            assert.equal(error.diagnostics[0]?.code, "missing-capability");
-            assert.equal(error.diagnostics[0]?.field, field);
+            const diagnostic = error.diagnostics[0];
+            assert.equal(diagnostic?.code, "missing-capability");
+            assert.equal(diagnostic.capability, "slide-background");
+            assert.equal(diagnostic.field, field);
             return true;
           },
         );
@@ -310,6 +312,25 @@ describe("Container capability slots", () => {
           /<p:bg>.*<a:srgbClr val="243658"/su,
         );
       }
+    }
+  });
+
+  it("reports the capability declaration separately from the missing container field", async () => {
+    for (const [props, field, capability] of [
+      [{ advanceAfter: 1000 }, "advanceAfter", "transition"],
+      [{ footer: "Confidential" }, "footer", "footer-placeholder"],
+    ] as const) {
+      await assert.rejects(
+        createResolver([])(deck().append(slide({ id: "page", ...props }))),
+        (error) => {
+          assert(error instanceof BuildError);
+          const diagnostic = error.diagnostics[0];
+          assert.equal(diagnostic?.code, "missing-capability");
+          assert.equal(diagnostic.capability, capability);
+          assert.equal(diagnostic.field, field);
+          return true;
+        },
+      );
     }
   });
 

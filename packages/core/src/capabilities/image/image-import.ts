@@ -50,16 +50,15 @@ import {
 } from "#/kernel/capability.ts";
 import {
   A_NS,
+  readPlaceholderTransform,
   EMU_PER_PX,
   P_NS,
   REL_IMAGE,
   R_NS,
   emuToPx,
-  extentEmuFragmentSchema,
   hexRgb6Schema,
-  offsetEmuFragmentSchema,
   ooxmlNonNegativeIntSchema,
-  transformAttributesFragmentSchema,
+  readTransformXml,
   resolveExternalRelationshipTarget,
   resolveInternalRelationshipTarget,
   type CascadedOmission,
@@ -944,121 +943,66 @@ export function readImagePic(
           objectKind: "image",
         });
   const matchedKey = claim?.bound === true ? claim.key : undefined;
-  const matchedLayoutPh = claim?.layoutPlaceholder;
-
-  let localX: number | undefined;
-  let localY: number | undefined;
-  let localWidth: number | undefined;
-  let localHeight: number | undefined;
-  let localWidthEmu: number | undefined;
-  let localHeightEmu: number | undefined;
-  let rotate: number | undefined;
-  let flipH: true | undefined;
-  let flipV: true | undefined;
-
   const xfrm = spPr.child(A_NS, "xfrm");
-  if (xfrm === undefined) {
-    if (nativeRef === undefined) {
-      diagnostics.push({
-        code: "corrupt-part",
-        category: "corrupt-input",
-        disposition: "omitted",
-        location: picLocation,
-        ...(cascadedForPicture.length === 0
-          ? {}
-          : { cascaded: cascadedForPicture }),
-      });
-      return { diagnostics };
-    }
+  let localTransform: ReturnType<typeof readPlaceholderTransform>;
+  if (claim !== undefined) {
+    localTransform = readPlaceholderTransform(xfrm, picLocation, diagnostics);
   } else {
-    const off = xfrm.child(A_NS, "off");
-    const ext = xfrm.child(A_NS, "ext");
-    if (off === undefined || ext === undefined) {
+    const transformDiagnostics: ImportDiagnostic[] = [];
+    const transform =
+      xfrm && readTransformXml(xfrm, picLocation, transformDiagnostics);
+    if (transform === undefined) {
+      const issue = transformDiagnostics[0];
       diagnostics.push({
-        code: "corrupt-part",
-        category: "corrupt-input",
-        disposition: "omitted",
-        location: picLocation,
+        ...(issue?.code === "invalid-xml-value"
+          ? issue
+          : {
+              code: "corrupt-part",
+              category: "corrupt-input",
+              disposition: "omitted",
+              location: picLocation,
+            }),
         ...(cascadedForPicture.length === 0
           ? {}
           : { cascaded: cascadedForPicture }),
       });
       return { diagnostics };
     }
-
-    const rawXfrm = xfrm.attrsObject(["rot", "flipH", "flipV"]);
-    const parsedXfrm = transformAttributesFragmentSchema.safeParse(rawXfrm);
-    const rawOff = off.attrsObject(["x", "y"]);
-    const parsedOff = offsetEmuFragmentSchema.safeParse(rawOff);
-    const rawExt = ext.attrsObject(["cx", "cy"]);
-    const parsedExt = extentEmuFragmentSchema.safeParse(rawExt);
-    if (!parsedOff.success || !parsedExt.success) {
-      if (nativeRef !== undefined) {
-        // Strip only the invalid local box so bound image placeholders inherit layout/master geometry cleanly.
-        diagnostics.push({
-          code: "invalid-xml-value",
-          category: "corrupt-input",
-          disposition: "recovered",
-          location: { ...picLocation, xpath: xfrm.xpath },
-          attributeOrElement: "a:xfrm",
-        });
-      } else {
-        diagnostics.push({
-          code: "invalid-xml-value",
-          category: "corrupt-input",
-          disposition: "omitted",
-          location: { ...picLocation, xpath: xfrm.xpath },
-          attributeOrElement: "a:xfrm",
-          ...(cascadedForPicture.length === 0
-            ? {}
-            : { cascaded: cascadedForPicture }),
-        });
-        return { diagnostics };
-      }
-    } else {
-      localX = emuToPx(parsedOff.data.x);
-      localY = emuToPx(parsedOff.data.y);
-      localWidth = emuToPx(parsedExt.data.cx);
-      localHeight = emuToPx(parsedExt.data.cy);
-      localWidthEmu = parsedExt.data.cx;
-      localHeightEmu = parsedExt.data.cy;
-    }
-    rotate =
-      parsedXfrm.success &&
-      parsedXfrm.data.rot !== undefined &&
-      parsedXfrm.data.rot !== 0
-        ? parsedXfrm.data.rot / 60_000
-        : undefined;
-    flipH =
-      parsedXfrm.success && parsedXfrm.data.flipH === true ? true : undefined;
-    flipV =
-      parsedXfrm.success && parsedXfrm.data.flipV === true ? true : undefined;
+    localTransform = {
+      offset: { x: transform.x, y: transform.y },
+      extent: { width: transform.width, height: transform.height },
+      rotate: transform.rotate,
+      flipH: transform.flipH,
+      flipV: transform.flipV,
+    };
   }
-
-  const layoutPhWidth =
-    typeof matchedLayoutPh?.style?.width === "number"
-      ? matchedLayoutPh.style.width
-      : undefined;
-  const layoutPhHeight =
-    typeof matchedLayoutPh?.style?.height === "number"
-      ? matchedLayoutPh.style.height
-      : undefined;
+  const { offset, extent, rotate, flipH, flipV } = localTransform;
+  const resolvedBox =
+    claim === undefined || claim.bound
+      ? undefined
+      : resolveUnboundPlaceholderBox({
+          inheritanceContext: claim.inheritanceContext,
+          localBox: { ...offset, ...extent },
+          requireHeight: true,
+        });
+  const inheritedWidth = claim?.layoutPlaceholder?.style?.width;
+  const inheritedHeight = claim?.layoutPlaceholder?.style?.height;
+  const pictureWidth =
+    resolvedBox?.width ??
+    extent?.width ??
+    (typeof inheritedWidth === "number" ? inheritedWidth : 100);
+  const pictureHeight =
+    resolvedBox?.height ??
+    extent?.height ??
+    (typeof inheritedHeight === "number" ? inheritedHeight : 100);
 
   const geometry = readPictureGeometry(
     spPr,
     part,
     slideIndex,
     {
-      w:
-        localWidthEmu ??
-        (layoutPhWidth !== undefined
-          ? Math.round(layoutPhWidth * EMU_PER_PX)
-          : 100 * EMU_PER_PX),
-      h:
-        localHeightEmu ??
-        (layoutPhHeight !== undefined
-          ? Math.round(layoutPhHeight * EMU_PER_PX)
-          : 100 * EMU_PER_PX),
+      w: Math.round(pictureWidth * EMU_PER_PX),
+      h: Math.round(pictureHeight * EMU_PER_PX),
     },
     diagnostics,
   );
@@ -1090,16 +1034,6 @@ export function readImagePic(
   };
 
   if (claim !== undefined && !claim.bound) {
-    const resolvedBox = resolveUnboundPlaceholderBox({
-      inheritanceContext: claim.inheritanceContext,
-      localBox: {
-        ...(localX === undefined ? {} : { x: localX }),
-        ...(localY === undefined ? {} : { y: localY }),
-        ...(localWidth === undefined ? {} : { width: localWidth }),
-        ...(localHeight === undefined ? {} : { height: localHeight }),
-      },
-      requireHeight: true,
-    });
     if (resolvedBox === undefined || resolvedBox.height === undefined) {
       emitPlaceholderUnbindDiagnostic({
         diagnostics,
@@ -1171,11 +1105,10 @@ export function readImagePic(
   }
 
   const style: NonNullable<ImageDeclarationProps["style"]> = {
-    ...(localX !== undefined && localY !== undefined
-      ? { position: "absolute", left: localX, top: localY }
-      : {}),
-    ...(localWidth === undefined ? {} : { width: localWidth }),
-    ...(localHeight === undefined ? {} : { height: localHeight }),
+    ...(offset === undefined
+      ? {}
+      : { position: "absolute", left: offset.x, top: offset.y }),
+    ...extent,
     ...localVisualStyle,
   };
 

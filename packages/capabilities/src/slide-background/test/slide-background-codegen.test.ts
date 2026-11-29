@@ -8,6 +8,7 @@ import { documentCapabilities } from "@pptxdk/capabilities/all";
 import {
   deck,
   defineSlideLayout,
+  image,
   linearGradient,
   radialGradient,
   slide,
@@ -16,7 +17,12 @@ import {
   text,
 } from "@pptxdk/capabilities/document";
 import { CodegenError, createCodegen } from "@pptxdk/codegen";
-import { darker, defineTheme, lighter } from "@pptxdk/core";
+import {
+  darker,
+  defineTheme,
+  lighter,
+  resourceSourceSchema,
+} from "@pptxdk/core";
 import { PNG } from "pngjs";
 import { describe, it } from "vitest";
 
@@ -32,8 +38,11 @@ function createSolidPng(r: number, g: number, b: number): Uint8Array {
 }
 
 describe("slide-background capability codegen", () => {
-  it("emits solid, theme shade (lighter/darker), bgRef, linear/radial gradients, and image backgrounds on master/layout/slide plus style.background gradients", () => {
+  it("generates image backgrounds and Image sources from the same linked resource", () => {
     const bgPng = createSolidPng(0x1e, 0x3a, 0x8a);
+    const linkedImage = resourceSourceSchema.parse({
+      externalUrl: "https://example.com/background.png",
+    });
     const tempDir = mkdtempSync(join(tmpdir(), "pptxdk-bg-codegen-"));
     try {
       const bgFilePath = join(tempDir, "bg.png");
@@ -96,6 +105,16 @@ describe("slide-background capability codegen", () => {
           layout: gradLayout,
           background: { image: pathToFileURL(bgFilePath) },
         }),
+        slide({
+          id: "s-img-linked",
+          layout: gradLayout,
+          background: {
+            image: linkedImage,
+            fit: "contain",
+            position: "center",
+            opacity: 0.75,
+          },
+        }).append(image({ src: linkedImage })),
       );
 
       const generate = createCodegen(documentCapabilities);
@@ -121,6 +140,16 @@ describe("slide-background capability codegen", () => {
         assert.match(source, /radialGradient\(/u);
         assert.match(source, /ref:\s*1001/u);
         assert.match(source, /image:\s*imageAsset/u);
+        assert.equal(
+          source.match(
+            /externalUrl: "https:\/\/example\.com\/background\.png"/gu,
+          )?.length,
+          2,
+        );
+        assert.match(
+          source,
+          /fit: "contain",\s+position: "center",\s+opacity: 0\.75/u,
+        );
       }
     } finally {
       rmSync(tempDir, { recursive: true, force: true });

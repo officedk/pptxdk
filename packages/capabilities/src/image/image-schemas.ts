@@ -3,6 +3,7 @@ import {
   layoutStyleShape,
   linkTargetSchema,
   nativePlaceholderRefSchema,
+  resourceSourceSchema,
   visualStyleShape,
   type AuthorId,
   type BackgroundValue,
@@ -11,6 +12,7 @@ import {
   type LayoutStyle,
   type LinkTarget,
   type NativePlaceholderRef,
+  type ResourceSource,
 } from "@pptxdk/core/capability";
 import {
   ooxmlIntSchema,
@@ -85,23 +87,6 @@ export const imageCropInputSchema: z.ZodType<ImageCropInput> =
       : never
   >;
 
-export type ExternalImageSource = {
-  readonly externalUrl: string;
-};
-
-const rawExternalImageSourceSchema = z.strictObject({
-  externalUrl: z.string().min(1),
-});
-export const externalImageSourceSchema: z.ZodType<ExternalImageSource> =
-  rawExternalImageSourceSchema satisfies z.ZodType<
-    AssertExact<
-      ExternalImageSource,
-      z.infer<typeof rawExternalImageSourceSchema>
-    > extends true
-      ? ExternalImageSource
-      : never
-  >;
-
 /**
  * Image source accepted by `Image` / `image()`.
  *
@@ -110,20 +95,7 @@ export const externalImageSourceSchema: z.ZodType<ExternalImageSource> =
  * supported; use `Shape` with `path()` custom geometry (`geometry={path(...)}`) for native
  * editable vector graphics.
  */
-export type ImageSource = string | URL | Uint8Array | ExternalImageSource;
-
-const rawImageSourceSchema = z.union([
-  z.string(),
-  z.instanceof(URL),
-  z.custom<Uint8Array>((value) => value instanceof Uint8Array),
-  rawExternalImageSourceSchema,
-]);
-export const imageSourceSchema: z.ZodType<ImageSource> =
-  rawImageSourceSchema satisfies z.ZodType<
-    AssertExact<ImageSource, z.infer<typeof rawImageSourceSchema>> extends true
-      ? ImageSource
-      : never
-  >;
+export type ImageSource = ResourceSource;
 
 export const imageCoordinateValueSchema = z
   .number()
@@ -220,7 +192,7 @@ const imageDeclarationPropsObjectSchema = z.strictObject({
   nativePlaceholder: nativePlaceholderRefSchema.optional(),
   morphKey: morphKeySchema.optional(),
   link: linkTargetSchema.optional(),
-  src: rawImageSourceSchema,
+  src: resourceSourceSchema,
   /** Alternative text for the image. */
   alt: z.string().optional(),
   geometry: geometrySchema.optional(),

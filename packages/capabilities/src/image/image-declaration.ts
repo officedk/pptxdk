@@ -1,7 +1,6 @@
 import { CommonNode } from "@pptxdk/core/document";
 
 import type {
-  ExternalImageSource,
   ImageCropInput,
   ImageDeclarationProps,
   ImageFit,
@@ -12,7 +11,6 @@ import { imageVisualStyleKeys } from "./image-schemas.ts";
 
 export {
   imageVisualStyleKeys,
-  type ExternalImageSource,
   type ImageCropInput,
   type ImageDeclarationProps,
   type ImageFit,

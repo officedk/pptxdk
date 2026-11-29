@@ -1,3 +1,9 @@
+export {
+  externalResourceSourceSchema,
+  resourceSourceSchema,
+  type ExternalResourceSource,
+  type ResourceSource,
+} from "#/resource-source.ts";
 export { authorIdSchema } from "#/author-ids.ts";
 export type { AuthorId } from "#/author-ids.ts";
 export {
@@ -120,7 +126,6 @@ export {
   defaultColorMap,
   defaultTheme,
   defineTheme,
-  externalImageFillSourceSchema,
   fontFaceSchema,
   fontFaceStyleSchema,
   fontOptionsSchema,
@@ -138,7 +143,6 @@ export {
   imageBackgroundPositionKeywordSchema,
   imageBackgroundPositionSchema,
   imageBackgroundSchema,
-  imageFillSourceSchema,
   isNativeColorSlot,
   isSchemeColorName,
   isSchemeColorSlot,
@@ -215,7 +219,6 @@ export type {
   ColorMap,
   ColorMapOverride,
   ColorValue,
-  ExternalImageFillSource,
   Font,
   FontFace,
   FontFaceStyle,
@@ -233,7 +236,6 @@ export type {
   ImageBackground,
   ImageBackgroundFit,
   ImageBackgroundPosition,
-  ImageFillSource,
   LineHeight,
   LinearGradient,
   NativeColorSlot,

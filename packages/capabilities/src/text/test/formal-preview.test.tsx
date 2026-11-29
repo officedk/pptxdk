@@ -26,8 +26,7 @@ import {
   Text,
 } from "@pptxdk/capabilities/text-elements";
 import { type CapabilityModule, CommonNode } from "@pptxdk/core";
-import { CapabilityError, createResolver } from "@pptxdk/core/build";
-import { getInternalResolution } from "@pptxdk/core/resolution";
+import { createResolver } from "@pptxdk/core/build";
 import { emit } from "@pptxdk/emit";
 import { paint } from "@pptxdk/preview";
 import { Deck, Slide, expandDocument } from "@pptxdk/react";
@@ -480,7 +479,7 @@ describe("Slice 3: Text static preview & shared text-service outlines", () => {
     }
   });
 
-  it("closes paint() CapabilityError.code strictly to preview-unsupported-font and preview-missing-glyph across Text, Shape, Table, and Chart", () => {
+  it("reports typed font preview errors across Text, Shape, Table, and Chart", () => {
     const resolveDoc = createResolver(documentCapabilities);
     const allowedCodes = new Set([
       "preview-missing-font",
@@ -494,29 +493,13 @@ describe("Slice 3: Text static preview & shared text-service outlines", () => {
       // Confirm resolve + emit succeed even when paint rejects underlying font limits.
       const emitted = emit(resolution);
       assert.ok(emitted.pptx.byteLength > 0);
-      const internal = getInternalResolution(resolution);
-      const slideData = internal.slides[0]!;
-      const layer = slideData.layers[0]!;
-      try {
-        layer.paint?.({
-          path: layer.path,
-          slideNumber: slideData.index,
-          objectId: layer.paintObjectId,
-          ...(layer.box === undefined ? {} : { box: layer.box }),
-          theme: layer.theme,
-        });
-        assert.fail("Expected layer.paint to throw a CapabilityError");
-      } catch (error) {
-        assert.ok(
-          error instanceof CapabilityError,
-          `Expected CapabilityError, got ${String(error)}`,
-        );
-        assert.ok(
-          allowedCodes.has(error.code),
-          `Unexpected CapabilityError.code in paint(): ${error.code}`,
-        );
-        return error.code;
-      }
+      const error = paint(resolution).pages[0]?.errors[0];
+      assert.ok(error, "Expected a preview error");
+      assert.ok(
+        allowedCodes.has(error.code),
+        `Unexpected paint error: ${error.code}`,
+      );
+      return error.code;
     };
 
     const missingFace = font("Missing Preview Face");

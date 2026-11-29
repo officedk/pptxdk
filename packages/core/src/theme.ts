@@ -3,6 +3,11 @@ import { z } from "zod";
 import { CapabilityError } from "#/diagnostics.ts";
 import { isSealedFont } from "#/font-seal.ts";
 import { snapshotValue } from "#/input-values.ts";
+import {
+  resourceSourceSchema,
+  uint8ArraySchema,
+  type ResourceSource,
+} from "#/resource-source.ts";
 
 type AssertExact<A, B> =
   (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2
@@ -35,10 +40,6 @@ const fontWeightSchema = z.union([
   z.literal("bold"),
   fontWeightNumberSchema,
 ]);
-
-export const uint8ArraySchema = z.instanceof(
-  Uint8Array,
-) as unknown as z.ZodType<Uint8Array>;
 
 /**
  * Single font face resource declaration paired with a {@link Font}.
@@ -735,62 +736,21 @@ export const imageBackgroundPositionSchema: z.ZodType<ImageBackgroundPosition> =
       : never
   >;
 
-export type ExternalImageFillSource = {
-  readonly externalUrl: string;
-};
-
-const rawExternalImageFillSourceSchema = z
-  .strictObject({
-    externalUrl: z.string().min(1),
-  })
-  .readonly();
-export const externalImageFillSourceSchema: z.ZodType<ExternalImageFillSource> =
-  rawExternalImageFillSourceSchema satisfies z.ZodType<
-    AssertExact<
-      ExternalImageFillSource,
-      z.infer<typeof rawExternalImageFillSourceSchema>
-    > extends true
-      ? ExternalImageFillSource
-      : never
-  >;
-
-export type ImageFillSource =
-  | string
-  | URL
-  | Uint8Array
-  | ExternalImageFillSource;
-
-const rawImageFillSourceSchema = z.union([
-  z.string(),
-  z.instanceof(URL),
-  uint8ArraySchema,
-  rawExternalImageFillSourceSchema,
-]);
-export const imageFillSourceSchema: z.ZodType<ImageFillSource> =
-  rawImageFillSourceSchema satisfies z.ZodType<
-    AssertExact<
-      ImageFillSource,
-      z.infer<typeof rawImageFillSourceSchema>
-    > extends true
-      ? ImageFillSource
-      : never
-  >;
-
 export type ImageBackground = {
-  readonly image: ImageFillSource;
+  readonly image: ResourceSource;
   readonly fit?: ImageBackgroundFit | undefined;
   readonly position?: ImageBackgroundPosition | undefined;
   readonly opacity?: number | undefined;
 };
 
-const rawImageBackgroundSchema = z
-  .strictObject({
-    image: rawImageFillSourceSchema,
-    fit: rawImageBackgroundFitSchema.optional(),
-    position: rawImageBackgroundPositionSchema.optional(),
-    opacity: z.number().finite().min(0).max(1).optional(),
-  })
-  .readonly();
+export const imageBackgroundObjectSchema = z.strictObject({
+  image: resourceSourceSchema,
+  fit: rawImageBackgroundFitSchema.optional(),
+  position: rawImageBackgroundPositionSchema.optional(),
+  opacity: z.number().finite().min(0).max(1).optional(),
+});
+
+const rawImageBackgroundSchema = imageBackgroundObjectSchema.readonly();
 export const imageBackgroundSchema: z.ZodType<ImageBackground> =
   rawImageBackgroundSchema satisfies z.ZodType<
     AssertExact<

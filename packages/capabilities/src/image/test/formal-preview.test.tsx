@@ -1023,13 +1023,10 @@ describe("Image static preview positive behaviors", () => {
           extensions: [],
           emit: () => ({ xml: "" }),
           paint: (paintContext) => {
-            const href =
-              paintContext.registerRasterResource !== undefined
-                ? paintContext.registerRasterResource({
-                    contentType: "image/png",
-                    bytes: largePng,
-                  })
-                : `data:image/png;base64,${Buffer.from(largePng).toString("base64")}`;
+            const href = paintContext.registerRasterResource({
+              contentType: "image/png",
+              bytes: largePng,
+            });
             return {
               svg: `<image x="10" y="10" width="20" height="20" preserveAspectRatio="none" href="${href}"/>`,
             };

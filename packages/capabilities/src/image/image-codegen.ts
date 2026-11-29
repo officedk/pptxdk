@@ -6,7 +6,8 @@ import {
 } from "@pptxdk/codegen";
 import type { DeclarationText } from "@pptxdk/core/build";
 import {
-  imageBackgroundSchema,
+  externalResourceSourceSchema,
+  imageBackgroundObjectSchema,
   nativePlaceholderRefSchema,
   readInternalDeclarationProps,
 } from "@pptxdk/core/capability";
@@ -15,20 +16,9 @@ import { CommonNode } from "@pptxdk/core/document";
 import { motionPropKeySet } from "../motion/motion-schemas.ts";
 import { serializeGeometryProp } from "../shape/shape-codegen.ts";
 import { readImage } from "./image-decode.ts";
-import {
-  externalImageSourceSchema,
-  imageAllowedParameters,
-  imageStyleSchema,
-} from "./image-schemas.ts";
+import { imageAllowedParameters, imageStyleSchema } from "./image-schemas.ts";
 
 const objectMotionPropKeys = motionPropKeySet;
-
-const imageDescriptorAllowedKeys = new Set([
-  "image",
-  "fit",
-  "position",
-  "opacity",
-]);
 
 const imageAllowedPropKeys = new Set(imageAllowedParameters);
 
@@ -59,7 +49,7 @@ function serializeImageSrcProp(
   ctx: CodegenContext,
 ): CodegenExpr {
   if (isPlainObject(value) && Object.hasOwn(value, "externalUrl")) {
-    const parsedExternal = externalImageSourceSchema.safeParse(value);
+    const parsedExternal = externalResourceSourceSchema.safeParse(value);
     if (!parsedExternal.success) {
       ctx.fail(
         "unexpressible-value",
@@ -153,12 +143,12 @@ export function serializeImageDescriptorValue(
   if (!isPlainObject(value) || value["image"] === undefined) {
     return undefined;
   }
-  const definedKeys = Object.keys(value).filter(
-    (key) => value[key] !== undefined,
-  );
   if (
-    definedKeys.length === 0 ||
-    !definedKeys.every((key) => imageDescriptorAllowedKeys.has(key))
+    Object.keys(value).some(
+      (key) =>
+        value[key] !== undefined &&
+        !Object.hasOwn(imageBackgroundObjectSchema.shape, key),
+    )
   ) {
     return undefined;
   }
@@ -168,7 +158,7 @@ export function serializeImageDescriptorValue(
   let imageExpr: CodegenExpr;
 
   if (isPlainObject(rawSource) && Object.hasOwn(rawSource, "externalUrl")) {
-    const parsedExternal = externalImageSourceSchema.safeParse(rawSource);
+    const parsedExternal = externalResourceSourceSchema.safeParse(rawSource);
     if (!parsedExternal.success) {
       ctx.fail(
         "unexpressible-value",
@@ -198,7 +188,7 @@ export function serializeImageDescriptorValue(
     }
   }
 
-  const parsedOptions = imageBackgroundSchema.safeParse({
+  const parsedOptions = imageBackgroundObjectSchema.safeParse({
     ...value,
     image: dummyImageBytes,
   });
@@ -212,9 +202,8 @@ export function serializeImageDescriptorValue(
   }
 
   const descriptorEntries: [string, unknown][] = [["image", imageExpr]];
-  for (const optionKey of ["fit", "position", "opacity"] as const) {
-    const optionValue = value[optionKey];
-    if (optionValue !== undefined) {
+  for (const [optionKey, optionValue] of Object.entries(parsedOptions.data)) {
+    if (optionKey !== "image" && optionValue !== undefined) {
       descriptorEntries.push([
         optionKey,
         expr(ctx.emitValueExpr(optionValue, subPath)),

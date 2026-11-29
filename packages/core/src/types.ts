@@ -63,7 +63,6 @@ export type {
   BorderValue,
   BoxShadowValue,
   ColorValue,
-  ExternalImageFillSource,
   Font,
   FontFace,
   FontFaceStyle,
@@ -75,7 +74,6 @@ export type {
   ImageBackground,
   ImageBackgroundFit,
   ImageBackgroundPosition,
-  ImageFillSource,
   LineHeight,
   LinearGradient,
   NativeColorSlot,
@@ -834,14 +832,19 @@ export type PaintContext = {
   readonly childrenSvg?: string;
   /**
    * Registers raster image bytes for the current preview page and returns an SVG `href` token
-   * for `<image href="..."/>`.
+   * for `<image href="..."/>`. Set `normalizeToPng` to decode PNG, JPEG, or the first
+   * GIF frame and register the resulting PNG. Corrupt image data throws a
+   * `preview-corrupt-image` capability error.
    *
    * When provided by `@pptxdk/preview`, identical raster payloads on the same page are encoded
    * to Base64 at most once after offscreen/clip sanitization: a single surviving `<image>`
    * receives an inline `data:` URI, while two or more surviving `<image>` elements share a
    * page-level `<defs>` entry and `<use>` references.
    */
-  readonly registerRasterResource?: (resource: PaintRasterResource) => string;
+  readonly registerRasterResource: (
+    resource: PaintRasterResource,
+    options?: { readonly normalizeToPng?: boolean },
+  ) => string;
 };
 
 export type PaintPlaceholderRecord = {
@@ -1003,7 +1006,7 @@ export type SlidePaintContext = {
    * Registers raster image bytes for the current preview page and returns an SVG `href` token
    * for `<image href="..."/>`. See {@link PaintContext.registerRasterResource}.
    */
-  readonly registerRasterResource?: (resource: PaintRasterResource) => string;
+  readonly registerRasterResource: PaintContext["registerRasterResource"];
 };
 
 export type SlidePaintOutput = {

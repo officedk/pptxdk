@@ -6,6 +6,8 @@ export type TimingIds = {
 
 export type TimingBranches = {
   readonly rootChildren?: readonly string[];
+  /** Requests a main sequence even when there are no authored click steps. */
+  readonly requiresMainSequence?: boolean;
   readonly mainSequenceSteps?: readonly string[];
   /** Standalone effects to run at slide entry, before the first user click. */
   readonly startupEffects?: readonly string[];
@@ -39,9 +41,11 @@ export function writeTiming(
   const builds: string[] = [];
   const steps: string[] = [];
   const startupEffects: string[] = [];
+  let requiresMainSequence = false;
   contributions.forEach((contribute, index) => {
     try {
       const branches = contribute(ids);
+      requiresMainSequence ||= branches.requiresMainSequence === true;
       children.push(...(branches.rootChildren ?? []));
       steps.push(...(branches.mainSequenceSteps ?? []));
       startupEffects.push(...(branches.startupEffects ?? []));
@@ -50,7 +54,7 @@ export function writeTiming(
       onError(index, error);
     }
   });
-  if (steps.length > 0 || startupEffects.length > 0) {
+  if (requiresMainSequence || steps.length > 0 || startupEffects.length > 0) {
     const sequenceId = ids.mainSequenceId;
     if (startupEffects.length > 0) {
       // A main-sequence onBegin trigger starts media in both PowerPoint and WPS.
@@ -60,10 +64,14 @@ export function writeTiming(
         `<p:par><p:cTn id="${entryId}" fill="hold"><p:stCondLst><p:cond delay="indefinite"/><p:cond evt="onBegin" delay="0"><p:tn val="${sequenceId}"/></p:cond></p:stCondLst><p:childTnLst><p:par><p:cTn id="${parallelId}" fill="hold"><p:stCondLst><p:cond delay="0"/></p:stCondLst><p:childTnLst>${startupEffects.join("")}</p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par>`,
       );
     }
-    const slideTarget = "<p:tgtEl><p:sldTgt></p:sldTgt></p:tgtEl>";
-    children.unshift(
-      `<p:seq concurrent="1" nextAc="seek"><p:cTn id="${sequenceId}" dur="indefinite" nodeType="mainSeq"><p:childTnLst>${steps.join("")}</p:childTnLst></p:cTn><p:prevCondLst><p:cond evt="onPrev" delay="0">${slideTarget}</p:cond></p:prevCondLst><p:nextCondLst><p:cond evt="onNext" delay="0">${slideTarget}</p:cond></p:nextCondLst></p:seq>`,
-    );
+    const timeNode = `<p:cTn id="${sequenceId}" dur="indefinite" nodeType="mainSeq"`;
+    const mainTimeNode =
+      steps.length === 0
+        ? `${timeNode}/>`
+        : `${timeNode}><p:childTnLst>${steps.join("")}</p:childTnLst></p:cTn>`;
+    const slideTarget = "<p:tgtEl><p:sldTgt/></p:tgtEl>";
+    const sequence = `<p:seq concurrent="1" nextAc="seek">${mainTimeNode}<p:prevCondLst><p:cond evt="onPrev" delay="0">${slideTarget}</p:cond></p:prevCondLst><p:nextCondLst><p:cond evt="onNext" delay="0">${slideTarget}</p:cond></p:nextCondLst></p:seq>`;
+    children.unshift(sequence);
   }
   if (children.length === 0) return "";
   const buildList =

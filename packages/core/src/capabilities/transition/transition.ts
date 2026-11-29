@@ -479,8 +479,7 @@ export const transitionCapability: SlideCapabilityModule<
     SealedShowMechanism<"transition-morph">,
   ]
 > = {
-  declaration: "transition",
-  containerSlots: transitionSlots,
+  ...transitionSlots,
   slot: "transition",
   codegen: transitionCodegen,
   mechanisms: [

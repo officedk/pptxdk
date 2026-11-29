@@ -52,13 +52,10 @@ import {
 } from "#/kernel/capability.ts";
 import {
   A_NS,
+  readPlaceholderTransform,
   EMU_PER_PX,
-  extentEmuFragmentSchema,
-  offsetEmuFragmentSchema,
   ooxmlBoolSchema,
   P_NS,
-  transformAttributesFragmentSchema,
-  emuToPx,
   type ImportDiagnostic,
   type ImportLocation,
   type ShapeTreeImportContext,
@@ -416,64 +413,11 @@ export function readTextPlaceholderSp(
     return { diagnostics };
   }
 
-  let localBox:
-    | {
-        readonly x: number;
-        readonly y: number;
-        readonly width: number;
-        readonly height: number;
-      }
-    | undefined;
-  let rotate: number | undefined;
-  let flipH: boolean | undefined;
-  let flipV: boolean | undefined;
-  let fallbackUnits = { w: 0, h: 0 };
-  const xfrm = spPr.child(A_NS, "xfrm");
-  if (xfrm !== undefined) {
-    const hasExplicitFlipH = xfrm.element.hasAttribute("flipH");
-    const hasExplicitFlipV = xfrm.element.hasAttribute("flipV");
-    const rawXfrm = xfrm.attrsObject(["rot", "flipH", "flipV"]);
-    const parsedXfrm = transformAttributesFragmentSchema.safeParse(rawXfrm);
-    if (parsedXfrm.success) {
-      if (parsedXfrm.data.rot !== undefined && parsedXfrm.data.rot !== 0) {
-        rotate = parsedXfrm.data.rot / 60_000;
-      }
-      if (hasExplicitFlipH && parsedXfrm.data.flipH !== undefined) {
-        flipH = parsedXfrm.data.flipH;
-      }
-      if (hasExplicitFlipV && parsedXfrm.data.flipV !== undefined) {
-        flipV = parsedXfrm.data.flipV;
-      }
-    }
-    const off = xfrm.child(A_NS, "off");
-    const ext = xfrm.child(A_NS, "ext");
-    if (off !== undefined && ext !== undefined) {
-      const parsedOff = offsetEmuFragmentSchema.safeParse(
-        off.attrsObject(["x", "y"]),
-      );
-      const parsedExt = extentEmuFragmentSchema.safeParse(
-        ext.attrsObject(["cx", "cy"]),
-      );
-      if (!parsedOff.success || !parsedExt.success) {
-        // Strip only the invalid local box so bound placeholders inherit layout/master geometry cleanly.
-        diagnostics.push({
-          code: "invalid-xml-value",
-          category: "corrupt-input",
-          disposition: "recovered",
-          location: { ...location, xpath: xfrm.xpath },
-          attributeOrElement: "a:xfrm",
-        });
-      } else {
-        fallbackUnits = { w: parsedExt.data.cx, h: parsedExt.data.cy };
-        localBox = {
-          x: emuToPx(parsedOff.data.x),
-          y: emuToPx(parsedOff.data.y),
-          width: emuToPx(parsedExt.data.cx),
-          height: emuToPx(parsedExt.data.cy),
-        };
-      }
-    }
-  }
+  const { offset, extent, rotate, flipH, flipV } = readPlaceholderTransform(
+    spPr.child(A_NS, "xfrm"),
+    location,
+    diagnostics,
+  );
 
   const claim = resolvePlaceholderImportClaim({
     context,
@@ -504,13 +448,14 @@ export function readTextPlaceholderSp(
     inheritedWidth !== undefined && inheritedHeight !== undefined
       ? { width: inheritedWidth, height: inheritedHeight }
       : undefined;
+  const boxSize = extent ?? inheritedPlaceholderBox;
   const effectiveFallbackUnits =
-    localBox === undefined && inheritedPlaceholderBox !== undefined
-      ? {
-          w: Math.round(inheritedPlaceholderBox.width * EMU_PER_PX),
-          h: Math.round(inheritedPlaceholderBox.height * EMU_PER_PX),
-        }
-      : fallbackUnits;
+    boxSize === undefined
+      ? { w: 0, h: 0 }
+      : {
+          w: Math.round(boxSize.width * EMU_PER_PX),
+          h: Math.round(boxSize.height * EMU_PER_PX),
+        };
 
   const appearance = readSpPrAppearance(
     spPr,
@@ -524,7 +469,7 @@ export function readTextPlaceholderSp(
     appearance.style,
     appearance.borderArrows,
     appearance.geometry,
-    localBox ?? inheritedPlaceholderBox,
+    boxSize,
     rotate,
     location,
     diagnostics,
@@ -541,7 +486,7 @@ export function readTextPlaceholderSp(
   if (!claim.bound) {
     const resolvedBox = resolveUnboundPlaceholderBox({
       inheritanceContext: claim.inheritanceContext,
-      ...(localBox === undefined ? {} : { localBox }),
+      localBox: { ...offset, ...extent },
       requireHeight: false,
     });
     if (resolvedBox === undefined) {
@@ -720,15 +665,10 @@ export function readTextPlaceholderSp(
     flattenImportedTextBody(imported, visualStyle);
 
   const combinedStyle: NonNullable<TextDeclarationProps["style"]> = {
-    ...(localBox === undefined
+    ...(offset === undefined
       ? {}
-      : {
-          position: "absolute",
-          left: localBox.x,
-          top: localBox.y,
-          width: localBox.width,
-          height: localBox.height,
-        }),
+      : { position: "absolute", left: offset.x, top: offset.y }),
+    ...extent,
     ...(flipH === undefined ? {} : { flipH }),
     ...(flipV === undefined ? {} : { flipV }),
     ...boxStyle,

@@ -58,10 +58,7 @@ type JsxPlaceholderFillByKind = {
   readonly image: UnbrandedElement | TypedElement<"image"> | ImageNode;
   readonly table: UnbrandedElement | TypedElement<"table"> | TableNode;
   readonly chart: UnbrandedElement | TypedElement<"chart"> | ChartNode;
-  readonly placeholder:
-    | UnbrandedElement
-    | TypedElement<"placeholder">
-    | PlaceholderNode;
+  readonly placeholder: TypedElement<"placeholder"> | PlaceholderNode;
 };
 
 type JsxPlaceholderFillByRole = {
@@ -73,6 +70,10 @@ type JsxPlaceholderFillByRole = {
 export type JsxPlaceholderFillForRole<Role extends ContentPlaceholderRole> =
   JsxPlaceholderFillByRole[Role];
 
+/**
+ * Slot values for a slide. Use `Placeholder({})` or `placeholder()` for an
+ * unpopulated diagram or media slot, or bind a `<Placeholder>` child by name.
+ */
 export type JsxPlaceholders<P extends PlaceholderMap> = {
   readonly [K in keyof P]?: JsxPlaceholderFillForRole<P[K]["type"]>;
 };

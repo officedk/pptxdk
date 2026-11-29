@@ -70,11 +70,18 @@ function makeRootTasks(
       command: `${entryCommand} fix`,
     },
     {
-      name: "lint",
-      fullName: "//#lint",
+      name: "lint:root",
+      fullName: "//#lint:root",
       tags: ["quality:light"],
       script: "oxlint .",
       command: "oxlint .",
+    },
+    {
+      name: "lint",
+      fullName: "//#lint",
+      tags: ["quality:entry"],
+      script: "turbo run '//#lint:root' '@pptxdk/core#lint'",
+      command: "turbo run '//#lint:root' '@pptxdk/core#lint'",
     },
     ...extraRootTasks,
   ];
@@ -140,10 +147,10 @@ describe("task-gates schema validation and task graph rules", () => {
       mockTurbo({
         query: JSON.stringify(queryPayload),
         dryRuns: {
-          "//#lint": JSON.stringify({
+          "//#lint:root": JSON.stringify({
             id: "dry-run-1",
             packages: ["//"],
-            tasks: [{ taskId: "//#lint", hash: "abc" }],
+            tasks: [{ taskId: "//#lint:root", hash: "abc" }],
           }),
         },
       }),
@@ -172,7 +179,7 @@ describe("task-gates schema validation and task graph rules", () => {
       entryCommand,
       mockTurbo({
         query: JSON.stringify(makeQueryPayload(makeBasePackages())),
-        dryRuns: { "//#lint": "{not-json" },
+        dryRuns: { "//#lint:root": "{not-json" },
       }),
     );
     assert.ok(
@@ -258,7 +265,7 @@ describe("task-gates schema validation and task graph rules", () => {
       entryCommand,
       mockTurbo({
         query: JSON.stringify(makeQueryPayload(makeBasePackages())),
-        dryRuns: { "//#lint": JSON.stringify({}) },
+        dryRuns: { "//#lint:root": JSON.stringify({}) },
       }),
     );
     assert.ok(
@@ -271,7 +278,7 @@ describe("task-gates schema validation and task graph rules", () => {
       entryCommand,
       mockTurbo({
         query: JSON.stringify(makeQueryPayload(makeBasePackages())),
-        dryRuns: { "//#lint": JSON.stringify({ tasks: [{}] }) },
+        dryRuns: { "//#lint:root": JSON.stringify({ tasks: [{}] }) },
       }),
     );
     assert.ok(
@@ -284,7 +291,9 @@ describe("task-gates schema validation and task graph rules", () => {
       entryCommand,
       mockTurbo({
         query: JSON.stringify(makeQueryPayload(makeBasePackages())),
-        dryRuns: { "//#lint": JSON.stringify({ tasks: [{ taskId: 42 }] }) },
+        dryRuns: {
+          "//#lint:root": JSON.stringify({ tasks: [{ taskId: 42 }] }),
+        },
       }),
     );
     assert.ok(
@@ -325,6 +334,13 @@ describe("task-gates schema validation and task graph rules", () => {
               tags: ["work:repair"],
               script: `${entryCommand} fix`,
               command: `${entryCommand} fix`,
+            },
+            {
+              name: "lint:root",
+              fullName: "//#lint:root",
+              tags: ["work:on-demand"],
+              script: "oxlint .",
+              command: "oxlint .",
             },
           ],
         },
@@ -398,6 +414,11 @@ describe("task-gates schema validation and task graph rules", () => {
         d.includes("@pptxdk/core#test is a protected verification task"),
       ),
     );
+    assert.ok(
+      result.diagnostics.some((d) =>
+        d.includes("//#lint:root is a protected verification task"),
+      ),
+    );
   });
 
   it("enforces dangling commandless role nodes and layer closure rules", () => {
@@ -444,9 +465,9 @@ describe("task-gates schema validation and task graph rules", () => {
           "@pptxdk/core#aggregate": JSON.stringify({
             tasks: [{ taskId: "@pptxdk/core#aggregate" }],
           }),
-          "//#lint,@pptxdk/core#aggregate": JSON.stringify({
+          "//#lint:root,@pptxdk/core#aggregate": JSON.stringify({
             tasks: [
-              { taskId: "//#lint" },
+              { taskId: "//#lint:root" },
               { taskId: "@pptxdk/core#test" },
               { taskId: "@pptxdk/core#manual" },
               { taskId: "//#check:heavy" },

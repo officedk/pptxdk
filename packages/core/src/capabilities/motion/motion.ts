@@ -3405,8 +3405,7 @@ export const motionCapability: SlideCapabilityModule<
     SealedShowMechanism<"motion-choreography">,
   ]
 > = Object.freeze({
-  declaration: "motion",
-  containerSlots: motionSlots,
+  ...motionSlots,
   slot: "timing",
   always: true,
   mechanisms: motionMechanisms,

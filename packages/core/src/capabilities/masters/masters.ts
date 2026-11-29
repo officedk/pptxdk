@@ -392,8 +392,8 @@ export const mastersCapability: SlideCapabilityModule<
     SealedCanvasMechanism<"master-shared-canvas">,
   ]
 > = {
-  declaration: "slide-masters",
-  containerSlots: mastersSlots,
+  declaration: mastersSlots.declaration,
+  containerSlots: mastersSlots.containerSlots,
   slot: "background",
   codegen: mastersCodegen,
   always: false,

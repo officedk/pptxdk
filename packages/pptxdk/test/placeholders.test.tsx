@@ -1223,11 +1223,9 @@ describe("typed text placeholders and style inheritance", () => {
           <SlideMaster>
             <SlideLayout layout={layout} />
           </SlideMaster>
-          <Slide
-            id="invalid-diagram"
-            layout={layout}
-            placeholders={{ diagram: <Image src={tinyPng} /> }}
-          />
+          <Slide id="invalid-diagram" layout={layout}>
+            <Image placeholder="diagram" src={tinyPng} />
+          </Slide>
         </Deck>,
       ),
       (error) =>

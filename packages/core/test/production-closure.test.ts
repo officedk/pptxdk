@@ -273,7 +273,7 @@ process.stdout.write("ok");
     } satisfies Readonly<Record<ProductionDeclarationKind, boolean>>;
     type ScopeSlots<
       S extends ContainerScope,
-      T = (typeof officialContainerSlots)[number],
+      T = (typeof officialContainerSlots)[number]["containerSlots"],
     > =
       T extends Readonly<Record<S, readonly (infer K extends string)[]>>
         ? K

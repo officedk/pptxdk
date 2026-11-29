@@ -397,8 +397,7 @@ export const slideBackgroundCapability: SlideCapabilityModule<
     SealedCanvasMechanism<"slide-background-ref">,
   ]
 > = {
-  declaration: "slide-background",
-  containerSlots: backgroundSlots,
+  ...backgroundSlots,
   slot: "background",
   always: true,
   codegen: slideBackgroundCodegen,

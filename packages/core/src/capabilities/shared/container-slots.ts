@@ -1,38 +1,54 @@
-import type { ContainerSlots } from "#/kernel/container-slots.ts";
+import type { ContainerSlotDeclaration } from "#/kernel/container-slots.ts";
 
 const background = ["background", "style.background"] as const;
 export const backgroundSlots = {
-  master: background,
-  layout: background,
-  slide: background,
-} as const satisfies ContainerSlots;
+  declaration: "slide-background",
+  containerSlots: {
+    master: background,
+    layout: background,
+    slide: background,
+  },
+} as const satisfies ContainerSlotDeclaration;
 
 const transition = ["transition", "advanceAfter"] as const;
 export const transitionSlots = {
-  master: transition,
-  layout: transition,
-  slide: transition,
-} as const satisfies ContainerSlots;
+  declaration: "transition",
+  containerSlots: {
+    master: transition,
+    layout: transition,
+    slide: transition,
+  },
+} as const satisfies ContainerSlotDeclaration;
 
 const motion = ["motion"] as const;
 export const motionSlots = {
-  master: motion,
-  layout: motion,
-  slide: motion,
-} as const satisfies ContainerSlots;
+  declaration: "motion",
+  containerSlots: {
+    master: motion,
+    layout: motion,
+    slide: motion,
+  },
+} as const satisfies ContainerSlotDeclaration;
 
 const headerFooter = ["headerFooter"] as const;
 export const mastersSlots = {
-  master: headerFooter,
-  layout: headerFooter,
-} as const satisfies ContainerSlots;
+  declaration: "slide-masters",
+  selectionName: "masters",
+  containerSlots: {
+    master: headerFooter,
+    layout: headerFooter,
+  },
+} as const satisfies ContainerSlotDeclaration;
 
 const footer = ["footerPlaceholders"] as const;
 export const footerSlots = {
-  master: footer,
-  layout: footer,
-  slide: ["footer", "dateTime", "slideNumber"],
-} as const satisfies ContainerSlots;
+  declaration: "footer-placeholder",
+  containerSlots: {
+    master: footer,
+    layout: footer,
+    slide: ["footer", "dateTime", "slideNumber"],
+  },
+} as const satisfies ContainerSlotDeclaration;
 
 export const officialContainerSlots = [
   backgroundSlots,

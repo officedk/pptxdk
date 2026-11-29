@@ -14,7 +14,7 @@ import {
   createContainerSlotRegistry,
   readContainerSlot,
   type ContainerSlotRegistry,
-  type ContainerSlots,
+  type ContainerSlotDeclaration,
 } from "#/kernel/container-slots.ts";
 import { captureDeclaration } from "#/kernel/declaration-snapshot.ts";
 import {
@@ -4435,7 +4435,7 @@ function* resolveDocument(
 
 export function createResolver(
   modules: readonly CapabilityModule[],
-  catalog: readonly ContainerSlots[] = [],
+  catalog: readonly ContainerSlotDeclaration[] = [],
 ) {
   const bound = bindCapabilityModules(modules, catalog);
 
@@ -4475,7 +4475,7 @@ function validateBoundSlideCapability(bound: unknown): BoundSlideCapability {
 
 function bindCapabilityModules(
   modules: readonly CapabilityModule[],
-  catalog: readonly ContainerSlots[],
+  catalog: readonly ContainerSlotDeclaration[],
 ): BoundCapabilityRegistry {
   const declarations = new Map<
     string,

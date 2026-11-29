@@ -13,6 +13,8 @@ import {
   ooxmlNonNegativeIntSchema,
   ooxmlPlaceholderRoleSchema,
   P_NS,
+  readPlaceholderTransform,
+  readTransformXml,
   type ImportDiagnostic,
   type ImportLocation,
   type ShapeTreeImportContext,
@@ -330,6 +332,46 @@ export function resolveUnboundPlaceholderBox(args: {
     width: resolved.width,
     ...(hasHeight ? { height: resolved.height } : {}),
   };
+}
+
+/** Reads a chart or table frame, recovering missing local components only for unbound placeholders. */
+export function readPlaceholderFrameBox(
+  xfrm: XmlElementCursor | undefined,
+  claim: PlaceholderClaimResult | undefined,
+  location: ImportLocation,
+  diagnostics: ImportDiagnostic[],
+) {
+  if (claim !== undefined && !claim.bound) {
+    const { offset, extent } = readPlaceholderTransform(
+      xfrm,
+      location,
+      diagnostics,
+    );
+    const box = resolveUnboundPlaceholderBox({
+      inheritanceContext: claim.inheritanceContext,
+      localBox: { ...offset, ...extent },
+      requireHeight: true,
+    });
+    if (box !== undefined && box.height !== undefined) {
+      return { ...box, height: box.height };
+    }
+    emitPlaceholderUnbindDiagnostic({
+      diagnostics,
+      location,
+      retainedAs: "omitted",
+    });
+    return undefined;
+  }
+  if (xfrm === undefined) {
+    diagnostics.push({
+      code: "corrupt-part",
+      category: "corrupt-input",
+      disposition: "omitted",
+      location,
+    });
+    return undefined;
+  }
+  return readTransformXml(xfrm, location, diagnostics);
 }
 
 /** Removes `"none"` placeholder-clear sentinels from a style record materialized onto a free object. */

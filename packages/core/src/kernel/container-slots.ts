@@ -23,6 +23,14 @@ export type ContainerSlots = Readonly<
   Partial<Record<ContainerScope, readonly string[]>>
 >;
 
+/** A capability's identity and slot metadata, available without loading its implementation. */
+export type ContainerSlotDeclaration = {
+  readonly declaration: string;
+  /** Public selector name when it differs from the module declaration. */
+  readonly selectionName?: string;
+  readonly containerSlots: ContainerSlots;
+};
+
 const containerLabels = {
   deck: "Deck",
   master: "SlideMaster",
@@ -44,7 +52,7 @@ export function readContainerSlot(
 
 export function createContainerSlotRegistry(
   modules: Iterable<SlideCapabilityModule>,
-  catalog: readonly ContainerSlots[] = [],
+  catalog: readonly ContainerSlotDeclaration[] = [],
 ) {
   const owners = {
     deck: new Map<string, SlideCapabilityModule>(),
@@ -52,6 +60,19 @@ export function createContainerSlotRegistry(
     layout: new Map<string, SlideCapabilityModule>(),
     slide: new Map<string, SlideCapabilityModule>(),
   };
+  const catalogOwners = {
+    deck: new Map<string, string>(),
+    master: new Map<string, string>(),
+    layout: new Map<string, string>(),
+    slide: new Map<string, string>(),
+  };
+  for (const { declaration, selectionName, containerSlots } of catalog) {
+    for (const scope of Object.keys(catalogOwners) as ContainerScope[]) {
+      for (const slot of containerSlots[scope] ?? []) {
+        catalogOwners[scope].set(slot, selectionName ?? declaration);
+      }
+    }
+  }
   for (const module of modules) {
     for (const scope of Object.keys(owners) as ContainerScope[]) {
       for (const slot of module.containerSlots?.[scope] ?? [])
@@ -66,29 +87,24 @@ export function createContainerSlotRegistry(
       props: Readonly<Record<string, unknown>>,
     ): void {
       const scopeOwners = owners[scope];
-      const knownKeys = catalog.flatMap((slots) => slots[scope] ?? []);
+      const knownOwners = catalogOwners[scope];
       const check = (key: string): void => {
         if (scopeOwners.has(key)) return;
         const label = containerLabels[scope];
-        if (
-          knownKeys.includes(key) &&
-          readContainerSlot(props, key) !== undefined
-        ) {
-          throw new BuildError([
-            toBuildDiagnostic(
-              path,
-              "missing-capability",
-              `No capability module registered for ${label}.${key}`,
-              {
-                // Style backgrounds report the capability name used by the author-facing diagnostic.
-                capability:
-                  key === "style.background" ? "slide-background" : key,
-                field: key,
-              },
-            ),
-          ]);
+        const capability = knownOwners.get(key);
+        if (capability !== undefined) {
+          if (readContainerSlot(props, key) !== undefined) {
+            throw new BuildError([
+              toBuildDiagnostic(
+                path,
+                "missing-capability",
+                `No capability module registered for ${label}.${key}`,
+                { capability, field: key },
+              ),
+            ]);
+          }
+          return;
         }
-        if (knownKeys.includes(key)) return;
         throw new BuildError([
           toBuildDiagnostic(
             path,
@@ -101,7 +117,7 @@ export function createContainerSlotRegistry(
       for (const key of Object.keys(props)) {
         if (!Object.hasOwn(containerCoreShapes[scope], key)) check(key);
       }
-      for (const key of knownKeys) {
+      for (const key of knownOwners.keys()) {
         if (key.includes(".") && readContainerSlot(props, key) !== undefined)
           check(key);
       }

@@ -25,6 +25,10 @@
       "tags": ["work:repair"]
     },
     "//#lint": {
+      "tags": ["quality:entry"],
+      "cache": false
+    },
+    "//#lint:root": {
       "outputs": [],
       "tags": ["quality:light"]
     },
@@ -117,6 +121,7 @@
   },
   "globalDependencies": [
     "packages/tooling-config/oxfmt.config.ts",
-    "packages/tooling-config/oxlint.config.ts"
+    "packages/tooling-config/oxlint.config.ts",
+    "packages/tooling-config/scripts/oxlint/static-imports.ts"
   ]
 }

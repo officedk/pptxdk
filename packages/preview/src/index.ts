@@ -409,7 +409,7 @@ type RasterRequest = {
   readonly field?: string;
   readonly declaration: string;
   readonly hook: PaintContext["registerRasterResource"];
-  readonly index: number;
+  readonly token: string;
 };
 
 type RegisterForHook = (
@@ -465,7 +465,7 @@ export async function paint(
       ) => {
         if (options?.normalizeToPng !== true)
           return rasterRegistry.register(resource);
-        const index = rasterCount++;
+        const token = `urn:pptxdk-pending-raster:${rasterCount++}`;
         errors.push({
           resource,
           path: options.diagnostic?.path ?? path,
@@ -474,9 +474,9 @@ export async function paint(
             : { field: options.diagnostic.field }),
           declaration,
           hook: register,
-          index,
+          token,
         });
-        return `urn:pptxdk-pending-raster:${index}`;
+        return token;
       };
       return register;
     };
@@ -660,7 +660,7 @@ export async function paint(
     };
     collect(slideObservation.objects);
 
-    const tokens: string[] = [];
+    const tokens = new Map<string, string>();
     const pageErrors: PreviewError[] = [];
     const failedHooks = new Set<PaintContext["registerRasterResource"]>();
     let decoders: Awaited<ReturnType<typeof loadImageDecoders>> | undefined;
@@ -679,10 +679,10 @@ export async function paint(
       if (failedHooks.has(entry.hook)) continue;
       try {
         const bytes = decodeImageToPngBytes(entry.resource, decoders!);
-        tokens[entry.index] = rasterRegistry.register({
-          bytes,
-          contentType: "image/png",
-        });
+        tokens.set(
+          entry.token,
+          rasterRegistry.register({ bytes, contentType: "image/png" }),
+        );
       } catch (error) {
         failedHooks.add(entry.hook);
         const issue = toPreviewError(error, entry.path, entry.declaration);
@@ -725,12 +725,10 @@ export async function paint(
         : defaultCanvasBackground;
     const rawSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="${internal.dimensions.width}" height="${internal.dimensions.height}" viewBox="0 0 ${internal.dimensions.width} ${internal.dimensions.height}">${background ?? fallbackBackground}${masterLayersSvg}${layoutLayersSvg}${shapeTreeCapSvg}${layers}</svg>`;
     const svg = sanitizeSvgForRasterization(
-      rawSvg.replace(
-        /urn:pptxdk-pending-raster:(\d+)/gu,
-        (_, index: string) => tokens[Number(index)] ?? "",
-      ),
+      rawSvg,
       internal.dimensions,
       rasterRegistry,
+      tokens,
     );
     let png: Uint8Array;
     try {

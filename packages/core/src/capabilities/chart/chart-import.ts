@@ -9,6 +9,7 @@ import {
   emitPlaceholderUnbindDiagnostic,
   isPlaceholderGraphicFrameElement,
   readNvPrPlaceholder,
+  readPlaceholderFrameBox,
   resolvePlaceholderImportClaim,
 } from "#/capabilities/shared/placeholder-import.ts";
 import {
@@ -23,10 +24,8 @@ import {
 import {
   A_NS,
   C_NS,
-  extentEmuFragmentSchema,
   hexRgb6Schema,
   MC_NS,
-  offsetEmuFragmentSchema,
   ooxmlBoolSchema,
   ooxmlIntSchema,
   ooxmlNonNegativeIntSchema,
@@ -36,7 +35,6 @@ import {
   readRunFontSlots,
   REL_CHART,
   R_NS,
-  transformAttributesFragmentSchema,
   XmlElementCursor,
   emuToPx,
   parseXmlPart,
@@ -3366,54 +3364,14 @@ export function readChartGraphicFrame(
   const matchedKey = claim?.bound === true ? claim.key : undefined;
   const unboundPlaceholder = claim !== undefined && !claim.bound;
 
-  const xfrm = cursor.child(P_NS, "xfrm");
-  const off = xfrm?.child(A_NS, "off");
-  const ext = xfrm?.child(A_NS, "ext");
-  if (xfrm === undefined || off === undefined || ext === undefined) {
-    diagnostics.push({
-      code: "corrupt-part",
-      category: "corrupt-input",
-      disposition: "omitted",
-      location: {
-        part,
-        xpath: cursor.xpath,
-        slideIndex,
-        ...(objectId === undefined ? {} : { objectId }),
-        ...(objectName === undefined ? {} : { objectName }),
-      },
-    });
-    return { diagnostics };
-  }
-
-  const rawXfrm = xfrm.attrsObject(["rot", "flipH", "flipV"]);
-  transformAttributesFragmentSchema.safeParse(rawXfrm);
-  const parsedOff = offsetEmuFragmentSchema.safeParse(
-    off.attrsObject(["x", "y"]),
+  const frameBox = readPlaceholderFrameBox(
+    cursor.child(P_NS, "xfrm"),
+    claim,
+    chartLocation,
+    diagnostics,
   );
-  const parsedExt = extentEmuFragmentSchema.safeParse(
-    ext.attrsObject(["cx", "cy"]),
-  );
-  if (!parsedOff.success || !parsedExt.success) {
-    diagnostics.push({
-      code: "invalid-xml-value",
-      category: "corrupt-input",
-      disposition: "omitted",
-      location: {
-        part,
-        xpath: xfrm.xpath,
-        slideIndex,
-        ...(objectId === undefined ? {} : { objectId }),
-        ...(objectName === undefined ? {} : { objectName }),
-      },
-      attributeOrElement: "a:xfrm",
-    });
-    return { diagnostics };
-  }
-
-  const boxX = emuToPx(parsedOff.data.x);
-  const boxY = emuToPx(parsedOff.data.y);
-  const boxWidth = emuToPx(parsedExt.data.cx);
-  const boxHeight = emuToPx(parsedExt.data.cy);
+  if (frameBox === undefined) return { diagnostics };
+  const { x: boxX, y: boxY, width: boxWidth, height: boxHeight } = frameBox;
 
   const graphic = cursor.child(A_NS, "graphic");
   const graphicData = graphic?.child(A_NS, "graphicData");

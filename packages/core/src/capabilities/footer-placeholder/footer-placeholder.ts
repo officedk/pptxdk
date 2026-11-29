@@ -1023,8 +1023,7 @@ export const footerPlaceholderCapability: SlideCapabilityModule<
   BoundSlideCapability,
   readonly [SealedCanvasMechanism<"footer-placeholder">]
 > = {
-  declaration: "footer-placeholder",
-  containerSlots: footerSlots,
+  ...footerSlots,
   slot: "shape-tree",
   always: true,
   mechanisms: [footerPlaceholderMechanism] as const,

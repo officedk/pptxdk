@@ -13,6 +13,7 @@ import {
 } from "@officedk/pptxdk";
 import {
   createImporter,
+  createResolver,
   emit,
   BuildError,
   build as buildTrimmed,
@@ -238,6 +239,33 @@ describe("@officedk/pptxdk/build capability selection", () => {
         }),
       (error: unknown) => error === reason,
     );
+  });
+
+  it("reports a selectable capability for missing master and layout headerFooter", async () => {
+    const headerFooter = { footer: true };
+    for (const owner of ["master", "layout"] as const) {
+      const master = slideMaster({
+        id: "master",
+        ...(owner === "master" ? { headerFooter } : {}),
+      }).append(
+        slideLayout({
+          id: "layout",
+          ...(owner === "layout" ? { headerFooter } : {}),
+        }),
+      );
+      const document = deck().append(master, slide({ id: "page" }));
+      const missing: unknown = await resolveTrimmed(document, {
+        capabilities: [],
+      }).catch((error: unknown) => error);
+      assert.ok(missing instanceof BuildError);
+      const [diagnostic] = missing.diagnostics;
+      assert.equal(diagnostic?.code, "missing-capability", owner);
+      assert.equal(diagnostic.field, "headerFooter", owner);
+      assert.equal(diagnostic.capability, "masters", owner);
+      const modules = await selectCapabilities([diagnostic.capability]);
+      const resolution = await createResolver(modules)(document);
+      assert.equal(resolution.slides.length, 1, owner);
+    }
   });
 
   it("supports masters, footer-placeholder, and placeholder in trimmed build and createImporter(selectCapabilities(officialCapabilityNames))", async () => {

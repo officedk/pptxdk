@@ -6,6 +6,7 @@ import {
   emitPlaceholderUnbindDiagnostic,
   isPlaceholderGraphicFrameElement,
   readNvPrPlaceholder,
+  readPlaceholderFrameBox,
   resolvePlaceholderImportClaim,
 } from "#/capabilities/shared/placeholder-import.ts";
 import {
@@ -15,7 +16,6 @@ import {
 import {
   readDrawingColor,
   readLineBorder,
-  readTransformXml,
 } from "#/capabilities/shared/visual.ts";
 import {
   type ColorValue,
@@ -481,17 +481,12 @@ export function readTableGraphicFrame(
   const matchedKey = claim?.bound === true ? claim.key : undefined;
   const unboundPlaceholder = claim !== undefined && !claim.bound;
 
-  const xfrmCursor = cursor.child(P_NS, "xfrm") ?? cursor.child(A_NS, "xfrm");
-  if (xfrmCursor === undefined) {
-    diagnostics.push({
-      code: "corrupt-part",
-      category: "corrupt-input",
-      disposition: "omitted",
-      location: tableLocation,
-    });
-    return { diagnostics };
-  }
-  const transform = readTransformXml(xfrmCursor, tableLocation, diagnostics);
+  const transform = readPlaceholderFrameBox(
+    cursor.child(P_NS, "xfrm") ?? cursor.child(A_NS, "xfrm"),
+    claim,
+    tableLocation,
+    diagnostics,
+  );
   if (transform === undefined) {
     return { diagnostics };
   }

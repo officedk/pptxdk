@@ -1,6 +1,10 @@
 import { z } from "zod";
 
 import {
+  dateTimeFormatSchema,
+  type DateTimeFormat,
+} from "#/capabilities/shared/date-time.ts";
+import {
   attachDeferredSlideLink,
   readNonVisualCommonProperties,
   consumeNonPlaceholderNvPr,
@@ -13,6 +17,7 @@ import {
 } from "#/capabilities/shared/shape-declaration.ts";
 import {
   createParagraphNode,
+  createDateTimeNode,
   createSlideNumberNode,
   createSpanNode,
   createSubNode,
@@ -223,7 +228,12 @@ type ImportedShapeRun =
       readonly text: string;
       readonly style: ParsedRunStyle;
     }
-  | { readonly kind: "slidenum"; readonly style: ParsedRunStyle };
+  | { readonly kind: "slidenum"; readonly style: ParsedRunStyle }
+  | {
+      readonly kind: "date-time";
+      readonly format: DateTimeFormat;
+      readonly style: ParsedRunStyle;
+    };
 
 type ImportedShapeParagraph = {
   readonly runs: readonly ImportedShapeRun[];
@@ -447,7 +457,8 @@ function readShapeParagraph(
       if (t !== undefined) {
         t.consumeAttr("space", XML_NS);
       }
-      if (fieldType === "slidenum") {
+      const format = dateTimeFormatSchema.safeParse(fieldType);
+      if (fieldType === "slidenum" || format.success) {
         const fieldStyle: ParsedRunStyle =
           parsedRPr.inlineKind === undefined
             ? parsedRPr.style
@@ -455,7 +466,11 @@ function readShapeParagraph(
                 ...parsedRPr.style,
                 baselineShift: parsedRPr.inlineKind === "sup" ? "30%" : "-25%",
               };
-        runs.push({ kind: "slidenum", style: fieldStyle });
+        runs.push(
+          format.success
+            ? { kind: "date-time", format: format.data, style: fieldStyle }
+            : { kind: "slidenum", style: fieldStyle },
+        );
       } else {
         diagnostics.push({
           code: "unsupported-mechanism",
@@ -806,13 +821,14 @@ export function readShapeSp(
       } else {
         pNode.content(
           ...para.runs.map((run) => {
-            if (run.kind === "slidenum") {
-              return createSlideNumberNode(
-                Object.keys(run.style).length === 0 ? {} : { style: run.style },
-              );
-            }
             const runProps =
               Object.keys(run.style).length === 0 ? {} : { style: run.style };
+            if (run.kind === "slidenum") {
+              return createSlideNumberNode(runProps);
+            }
+            if (run.kind === "date-time") {
+              return createDateTimeNode({ ...runProps, format: run.format });
+            }
             if (run.kind === "sup") {
               return createSupNode(runProps).content(run.text);
             }

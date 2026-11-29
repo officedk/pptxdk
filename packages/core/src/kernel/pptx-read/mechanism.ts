@@ -13,6 +13,7 @@ import type {
   SlideEmitContext,
   SlideEmitOutput,
 } from "#/kernel/capability.ts";
+import type { DateTimeFormat } from "#/kernel/date-time-format.ts";
 import type {
   CommonNode,
   DeckContainer,
@@ -194,12 +195,14 @@ export type TextInlineImportHandler = {
   readonly localName: "fld";
   matches?(cursor: XmlElementCursor): boolean;
   read(context: TextInlineImportContext): {
-    readonly kind: "slide-number" | "unsupported";
-    readonly fieldType: string;
     readonly rPrCursor?: XmlElementCursor;
     readonly fallbackText: string;
     readonly diagnostics: readonly ImportDiagnostic[];
-  };
+  } & (
+    | { readonly kind: "slide-number"; readonly fieldType: "slidenum" }
+    | { readonly kind: "date-time"; readonly fieldType: DateTimeFormat }
+    | { readonly kind: "unsupported"; readonly fieldType: string }
+  );
 };
 
 /** Concrete import-direction handler bound onto production mechanism definitions. */

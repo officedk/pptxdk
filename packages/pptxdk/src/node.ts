@@ -8,6 +8,7 @@ import {
   buildOptionsShape,
   resolveOptionsShape,
   toBuildDiagnostic,
+  validateResolveOptions,
 } from "@pptxdk/core/kernel";
 import { CommonNode } from "@pptxdk/core/kernel";
 import { validateOptions } from "@pptxdk/core/stages";
@@ -82,17 +83,15 @@ export const buildFromSourceOptionsSchema: z.ZodType<BuildFromSourceOptions> =
       : never
   >;
 
-export type PreviewFromSourceOptions = {
-  readonly pages?: readonly number[] | undefined;
-  readonly signal?: AbortSignal | undefined;
+export type PreviewFromSourceOptions = PreviewOptions & {
   /** Use the named export of the entry module as the deck; defaults to "default". */
   readonly exportName?: string | undefined;
 };
 
 const rawPreviewFromSourceOptionsSchema = z
   .strictObject({
+    ...resolveOptionsShape,
     pages: z.array(z.int().positive()).readonly().optional(),
-    signal: z.instanceof(AbortSignal).optional(),
     exportName: rawExportNameSchema.optional(),
   })
   .readonly();
@@ -479,6 +478,9 @@ export async function previewFromSource(
         "Preview options exportName must be a non-empty string",
       );
     }
+    if (issue?.path[0] === "referenceDate") {
+      validateResolveOptions({ referenceDate: options.referenceDate });
+    }
     if (issue?.path[0] === "signal") {
       throw new TypeError("Preview options signal must be an AbortSignal");
     }
@@ -537,6 +539,9 @@ export async function resolveFromSource(
           { prop: String(issue.keys[0]), scope: "options" },
         ),
       ]);
+    }
+    if (issue?.path[0] === "referenceDate") {
+      validateResolveOptions({ referenceDate: options.referenceDate });
     }
     if (issue?.path[0] === "signal") {
       throw new BuildError([

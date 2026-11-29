@@ -1,4 +1,9 @@
 import {
+  dateTimeFormatSchema,
+  type DateTimeContent,
+} from "#/kernel/date-time-format.ts";
+
+import {
   isSlideLayoutDefinition,
   slideLayoutDefinitionSymbol,
 } from "./layout-definition.ts";
@@ -87,15 +92,15 @@ export type FooterPlaceholderSpec = {
   readonly visible?: boolean | undefined;
 };
 
-const rawFooterPlaceholderSpecSchema = z
-  .strictObject({
-    idx: z.number().int().nonnegative().optional(),
-    size: placeholderSizeSchema.optional(),
-    text: xml10StringSchema.optional(),
-    style: footerPlaceholderStyleSchema.optional(),
-    visible: z.boolean().optional(),
-  })
-  .readonly();
+const footerPlaceholderSpecObjectSchema = z.strictObject({
+  idx: z.number().int().nonnegative().optional(),
+  size: placeholderSizeSchema.optional(),
+  text: xml10StringSchema.optional(),
+  style: footerPlaceholderStyleSchema.optional(),
+  visible: z.boolean().optional(),
+});
+const rawFooterPlaceholderSpecSchema =
+  footerPlaceholderSpecObjectSchema.readonly();
 /** Geometry, placeholder metadata, and default text/style for a `dt`, `ftr`, or `sldNum` slot. */
 export const footerPlaceholderSpecSchema: z.ZodType<FooterPlaceholderSpec> =
   rawFooterPlaceholderSpecSchema satisfies z.ZodType<
@@ -107,16 +112,36 @@ export const footerPlaceholderSpecSchema: z.ZodType<FooterPlaceholderSpec> =
       : never
   >;
 
+/** Date placeholder defaults on a master or layout. */
+export type DateTimeFooterPlaceholderSpec = Omit<
+  FooterPlaceholderSpec,
+  "text"
+> &
+  DateTimeContent;
+
+export const dateTimeFooterPlaceholderSpecSchema: z.ZodType<DateTimeFooterPlaceholderSpec> =
+  z.union([
+    footerPlaceholderSpecObjectSchema
+      .extend({ format: z.undefined().optional() })
+      .readonly(),
+    footerPlaceholderSpecObjectSchema
+      .extend({
+        text: z.undefined().optional(),
+        format: dateTimeFormatSchema,
+      })
+      .readonly(),
+  ]);
+
 /** Collection of date, footer, and slide-number metadata placeholder definitions on a master or layout. */
 export type FooterPlaceholders = {
-  readonly dateTime?: FooterPlaceholderSpec | undefined;
+  readonly dateTime?: DateTimeFooterPlaceholderSpec | undefined;
   readonly footer?: FooterPlaceholderSpec | undefined;
   readonly slideNumber?: FooterPlaceholderSpec | undefined;
 };
 
 const rawFooterPlaceholdersSchema = z
   .strictObject({
-    dateTime: rawFooterPlaceholderSpecSchema.optional(),
+    dateTime: dateTimeFooterPlaceholderSpecSchema.optional(),
     footer: rawFooterPlaceholderSpecSchema.optional(),
     slideNumber: rawFooterPlaceholderSpecSchema.optional(),
   })

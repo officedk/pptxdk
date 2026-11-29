@@ -1349,3 +1349,63 @@ describe("@officedk/pptxdk/node source SDK", () => {
     }
   }, 45_000);
 });
+
+it("threads the UTC reference through source-loaded resolve, build, and preview", async () => {
+  const root = await createSourceWorkspace();
+  try {
+    await writeFile(
+      join(root, "date.tsx"),
+      `
+import { readFileSync } from "node:fs";
+import { font } from "@officedk/pptxdk";
+import { Box, DateTime, Deck, Slide, Text } from "@officedk/pptxdk/react";
+
+const jost = font("Jost*", [{
+  weight: 400,
+  data: readFileSync(new URL(${JSON.stringify(jostFontUrl)})),
+}]);
+
+export default function DateDeck() {
+  return (
+    <Deck width={320} height={180}>
+      <Slide id="date">
+        <Box style={{ width: 320, height: 180, fontFamily: jost }}>
+          <Text id="stamp" style={{ width: 200, height: 30 }}>
+            <DateTime format="datetime11" />
+          </Text>
+        </Box>
+      </Slide>
+    </Deck>
+  );
+}
+`,
+    );
+
+    const script = `
+import assert from "node:assert/strict";
+import { buildFromSource, previewFromSource, resolveFromSource } from "@officedk/pptxdk/node";
+import { paint } from "@officedk/pptxdk/preview";
+const options = { referenceDate: "2026-07-30T21:42:13-04:00" };
+const solved = await resolveFromSource("./date.tsx", options);
+const built = await buildFromSource("./date.tsx", options);
+const previewed = await previewFromSource("./date.tsx", options);
+for (const result of [solved, built, previewed]) {
+  assert.equal(result.slide("date").get("stamp").text, "01:42:13");
+}
+const painting = await paint(solved);
+assert.deepEqual(previewed.pages[0].errors, []);
+assert.ok(previewed.pages[0].png?.length > 0);
+assert.deepEqual(previewed.pages[0].png, painting.pages[0].png);
+const referenceChanged = await previewFromSource("./date.tsx");
+assert.equal(referenceChanged.slide("date").get("stamp").text, "09:04:05");
+assert.notDeepEqual(previewed.pages[0].png, referenceChanged.pages[0].png);
+process.stdout.write("ok");
+`;
+
+    for (const conditions of [["--conditions=source"], []] as const) {
+      assert.equal(runInNode(conditions, script, root), "ok");
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+}, 45_000);

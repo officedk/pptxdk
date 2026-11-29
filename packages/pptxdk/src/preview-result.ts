@@ -14,17 +14,21 @@ export async function runPreview(
   input: ReactNode | CommonNode | DeclarationContainer,
   options: PreviewOptions = {},
 ): Promise<PreviewResult> {
-  const validatedOptions = validatePaintOptions(options);
+  if (
+    typeof options !== "object" ||
+    options === null ||
+    Array.isArray(options)
+  ) {
+    validatePaintOptions(options);
+  }
+  const { referenceDate, ...paintOptions } = options;
+  const validatedOptions = validatePaintOptions(paintOptions);
   if (validatedOptions.signal?.aborted) throw validatedOptions.signal.reason;
-  const signalOption =
-    validatedOptions.signal === undefined
-      ? {}
-      : { signal: validatedOptions.signal };
-  const resolution = await resolveDocumentInput(
-    resolveDocument,
-    input,
-    signalOption,
-  );
+
+  const resolution = await resolveDocumentInput(resolveDocument, input, {
+    referenceDate,
+    signal: validatedOptions.signal,
+  });
   const { pages } = await paint(resolution, validatedOptions);
   return Object.freeze({
     report: resolution.report,

@@ -57,12 +57,14 @@ import {
 } from "#/capabilities/shared/shape-declaration.ts";
 import {
   createParagraphNode,
+  createDateTimeNode,
   createSlideNumberNode,
   createSpanNode,
   createSubNode,
   createSupNode,
   createTextNode,
   type ParagraphDeclarationProps,
+  type DateTimeDeclarationProps,
   type SlideNumberDeclarationProps,
   type SpanDeclarationProps,
   type SubDeclarationProps,
@@ -96,11 +98,13 @@ import {
 import {
   slideBackgroundSchema,
   slideCorePropsObjectSchema,
+  slideDateTimeValueSchema,
   slideFooterValueSchema,
   slideNumberValueSchema,
   slideStyleSchema,
   type SlideBackground,
   type SlideCoreDataProps,
+  type SlideDateTimeValue,
   type SlideFooterValue,
   type SlideNumberValue,
   type SlideStyle,
@@ -252,6 +256,7 @@ export type ImperativeTextPlaceholderValue =
   | SupNode
   | SubNode
   | SlideNumberNode
+  | DateTimeNode
   | readonly (
       | string
       | ParagraphNode
@@ -259,6 +264,7 @@ export type ImperativeTextPlaceholderValue =
       | SupNode
       | SubNode
       | SlideNumberNode
+      | DateTimeNode
     )[];
 
 type ImperativePlaceholderFillByKind = {
@@ -287,7 +293,7 @@ export type ImperativePlaceholders<P extends PlaceholderMap> = {
 export type SlidePropsBase = SlideCoreDataProps &
   AnimatedContainerProps & {
     readonly motion?: OwnerMotion | undefined;
-    readonly dateTime?: SlideFooterValue | undefined;
+    readonly dateTime?: SlideDateTimeValue | undefined;
     readonly footer?: SlideFooterValue | undefined;
     readonly slideNumber?: SlideNumberValue | undefined;
   };
@@ -324,7 +330,7 @@ export const slidePropsSchema: z.ZodType<SlideAuthorProps> =
     .extend({
       ...animatedContainerShape,
       motion: ownerMotionSchema.optional(),
-      dateTime: slideFooterValueSchema.optional(),
+      dateTime: slideDateTimeValueSchema.optional(),
       footer: slideFooterValueSchema.optional(),
       slideNumber: slideNumberValueSchema.optional(),
       placeholders: z
@@ -351,6 +357,7 @@ export type SpanAuthorProps = SpanDeclarationProps;
 export type SupAuthorProps = SupDeclarationProps;
 export type SubAuthorProps = SubDeclarationProps;
 export type SlideNumberAuthorProps = SlideNumberDeclarationProps;
+export type DateTimeAuthorProps = DateTimeDeclarationProps;
 export type ChartAuthorProps = ChartProps;
 export type TableAuthorProps = TableDeclarationProps;
 export type RowAuthorProps = RowDeclarationProps;
@@ -417,6 +424,11 @@ export type SubNode = RichTextContainer<
   "sub",
   SubAuthorProps,
   NonNullable<SubDeclarationProps["style"]>
+>;
+export type DateTimeNode = CommonNode<
+  "date-time",
+  DateTimeAuthorProps,
+  NonNullable<DateTimeDeclarationProps["style"]>
 >;
 export type SlideNumberNode = CommonNode<
   "slide-number",
@@ -523,7 +535,8 @@ export function slide<
         value.type === "span" ||
         value.type === "sup" ||
         value.type === "sub" ||
-        value.type === "slide-number"
+        value.type === "slide-number" ||
+        value.type === "date-time"
       ) {
         node.append(text(value, { placeholder: key }));
       } else {
@@ -690,6 +703,11 @@ export function sub(
   const node = createSubNode(props ?? {});
   node.content(...content);
   return node;
+}
+
+/** Creates a native date/time field that presentation applications can refresh. */
+export function dateTime(props: DateTimeAuthorProps = {}): DateTimeNode {
+  return createDateTimeNode(props);
 }
 
 /** Emits the native slide number field, resolved by the presentation application. */
@@ -937,6 +955,7 @@ export {
   createPlaceholderNode,
   createRowNode,
   createShapeNode,
+  createDateTimeNode,
   createSlideNumberNode,
   createSpanNode,
   createSubNode,
@@ -952,6 +971,7 @@ export {
   type PlaceholderDeclarationProps,
   type RowDeclarationProps,
   type ShapeDeclarationProps,
+  type DateTimeDeclarationProps,
   type SlideNumberDeclarationProps,
   type SpanDeclarationProps,
   type SubDeclarationProps,
@@ -960,3 +980,5 @@ export {
   type TextDeclarationProps,
 };
 export type { PlaceholderFillKindForRole };
+
+export type { DateTimeFormat } from "#/kernel/date-time-format.ts";

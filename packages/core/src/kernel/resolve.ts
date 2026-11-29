@@ -526,6 +526,16 @@ export function validateResolveOptions(options: ResolveOptions): void {
       ),
     ]);
   }
+  if (issue.path[0] === "referenceDate") {
+    throw new BuildError([
+      diagnostic(
+        "resolve.referenceDate",
+        "invalid-options",
+        "referenceDate must be a valid Date or ISO date string",
+        { field: "referenceDate" },
+      ),
+    ]);
+  }
   if (issue.path[0] === "signal") {
     throw new BuildError([
       diagnostic(
@@ -1806,6 +1816,7 @@ function resolveChildrenPass(
           path,
           theme: context.theme,
           slideNumber: context.slideNumber,
+          options: context.options,
         })) {
           context.slide.contributions.push({
             ...annotation,
@@ -2676,6 +2687,7 @@ function collectOwnedContributions(
   hidden: WeakSet<CapabilityElement>,
   theme: ThemeContext,
   slideNumber: number,
+  options: ResolveOptions,
 ): void {
   children.forEach((child, index) => {
     if (!("props" in child)) return;
@@ -2691,6 +2703,7 @@ function collectOwnedContributions(
           path,
           theme,
           slideNumber,
+          options,
         })) {
           slide.contributions.push({
             ...annotation,
@@ -2741,6 +2754,7 @@ function collectOwnedContributions(
       hidden,
       theme,
       slideNumber,
+      options,
     );
   });
 }
@@ -3130,6 +3144,7 @@ function* resolveSlideDeclaration(
     layout.hidden,
     theme,
     index,
+    options,
   );
   const resolvedChildren = resolveChildrenPass(
     children,

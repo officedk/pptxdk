@@ -1,6 +1,10 @@
 import { z } from "zod";
 
 import {
+  dateTimeFormatSchema,
+  type DateTimeFormat,
+} from "#/capabilities/shared/date-time.ts";
+import {
   type ParagraphStyle,
   type TextList,
 } from "#/capabilities/shared/text-schemas.ts";
@@ -41,6 +45,7 @@ import {
 
 import {
   createParagraphNode,
+  createDateTimeNode,
   createSlideNumberNode,
   createSpanNode,
   createSubNode,
@@ -300,7 +305,8 @@ export const textFieldSlideNumImportHandler: TextInlineImportHandler = {
       };
     }
 
-    if (parsedField.data.type !== "slidenum") {
+    const dateTime = dateTimeFormatSchema.safeParse(parsedField.data.type);
+    if (parsedField.data.type !== "slidenum" && !dateTime.success) {
       diagnostics.push({
         code: "unsupported-mechanism",
         category: "unsupported",
@@ -320,12 +326,22 @@ export const textFieldSlideNumImportHandler: TextInlineImportHandler = {
     }
 
     return {
-      kind: "slide-number",
-      fieldType: "slidenum",
+      ...(dateTime.success
+        ? { kind: "date-time" as const, fieldType: dateTime.data }
+        : { kind: "slide-number" as const, fieldType: "slidenum" as const }),
       ...(rPrCursor === undefined ? {} : { rPrCursor }),
       fallbackText,
       diagnostics,
     };
+  },
+};
+
+/** Import handler for the native date/time field mechanism. */
+export const textFieldDateTimeImportHandler: TextInlineImportHandler = {
+  ...textFieldSlideNumImportHandler,
+  matches(cursor: XmlElementCursor): boolean {
+    return dateTimeFormatSchema.safeParse(cursor.element.getAttribute("type"))
+      .success;
   },
 };
 
@@ -336,11 +352,13 @@ type ImportedRun =
       readonly style: ParsedRunStyle;
       readonly sizePt?: number;
     }
-  | {
-      readonly kind: "slide-number";
+  | ({
       readonly style: ParsedRunStyle;
       readonly sizePt?: number;
-    };
+    } & (
+      | { readonly kind: "slide-number" }
+      | { readonly kind: "date-time"; readonly format: DateTimeFormat }
+    ));
 
 export type ImportedParagraph = {
   readonly runs: readonly ImportedRun[];
@@ -584,7 +602,7 @@ function readParagraph(
         slideIndex,
       });
       diagnostics.push(...outcome.diagnostics);
-      if (outcome.kind === "slide-number") {
+      if (outcome.kind !== "unsupported") {
         const parsedRPr =
           outcome.rPrCursor === undefined
             ? { style: {} }
@@ -603,7 +621,9 @@ function readParagraph(
                 baselineShift: parsedRPr.inlineKind === "sup" ? "30%" : "-25%",
               };
         runs.push({
-          kind: "slide-number",
+          ...(outcome.kind === "date-time"
+            ? { kind: "date-time" as const, format: outcome.fieldType }
+            : { kind: "slide-number" as const }),
           style: fieldStyle,
           ...(parsedRPr.sizePt === undefined
             ? {}
@@ -863,13 +883,14 @@ export function populateRichTextNode(
     } else if (para.runs.length > 0) {
       pNode.content(
         ...para.runs.map((run) => {
-          if (run.kind === "slide-number") {
-            return createSlideNumberNode(
-              Object.keys(run.style).length === 0 ? {} : { style: run.style },
-            );
-          }
           const runProps =
             Object.keys(run.style).length === 0 ? {} : { style: run.style };
+          if (run.kind === "slide-number") {
+            return createSlideNumberNode(runProps);
+          }
+          if (run.kind === "date-time") {
+            return createDateTimeNode({ ...runProps, format: run.format });
+          }
           if (run.kind === "sup") {
             return createSupNode(runProps).content(run.text);
           }

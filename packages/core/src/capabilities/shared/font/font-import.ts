@@ -313,7 +313,8 @@ function hasUnstyledTextLeaf(node: CommonNode): boolean {
     node.type === "span" ||
     node.type === "sup" ||
     node.type === "sub" ||
-    node.type === "slide-number"
+    node.type === "slide-number" ||
+    node.type === "date-time"
   ) {
     return true;
   }

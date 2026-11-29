@@ -317,6 +317,7 @@ function* prepareRows(
   tableBorders: TableCellBorders,
   theme: ThemeContext,
   slideNumber: number,
+  referenceDate: Date | string | undefined,
 ): ResolveWork<{
   readonly rows: readonly ParsedRow[];
   readonly cells: readonly ParsedCell[];
@@ -482,7 +483,7 @@ function* prepareRows(
           cellChild.children,
           cellTextStyle,
           theme,
-          { slideNumber },
+          { slideNumber, referenceDate },
           cellPath,
         );
         parsedParagraphs = textResult.paragraphs;
@@ -1199,6 +1200,7 @@ export const tableCapability: ObjectCapabilityModule<
       tableBorders,
       context.theme,
       context.slideNumber,
+      context.options.referenceDate,
     );
 
     const placeholderGeometry =

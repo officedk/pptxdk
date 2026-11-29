@@ -4,10 +4,12 @@ import { readFileSync } from "node:fs";
 import type {
   embeddedFontMechanism,
   textBoxMechanism,
+  textFieldDateTimeMechanism,
   textFieldSlideNumMechanism,
   textPlaceholderMechanism,
 } from "@pptxdk/core/capabilities/text";
 import {
+  dateTime,
   deck,
   defineSlideLayout,
   font,
@@ -26,7 +28,15 @@ import { strFromU8, unzipSync } from "fflate";
 import { createElement } from "react";
 
 import type { CapabilityScenario } from "../../../acceptance-runner.ts";
-import { P, SlideNumber, Span, Sub, Sup, Text } from "../../../adapters.ts";
+import {
+  DateTime,
+  P,
+  SlideNumber,
+  Span,
+  Sub,
+  Sup,
+  Text,
+} from "../../../adapters.ts";
 import { Deck, Slide, SlideLayout, SlideMaster } from "../../../adapters.ts";
 import type {
   ExhaustiveMechanismVerificationMap,
@@ -255,6 +265,113 @@ export const textFieldSlideNumRoundtripScenario: CapabilityScenario = {
   },
   assert({ validation }) {
     assert.equal(validation.slides.length, 2);
+  },
+};
+
+const dynamicDateTheme = defineTheme({
+  fonts: { major: jostFont, minor: jostFont },
+});
+const dynamicDateMaster = {
+  id: "date-master",
+  name: "Date master",
+  footerPlaceholders: { dateTime: { format: "datetime3" } },
+} as const;
+const dynamicDateLayout = defineSlideLayout({
+  id: "date-layout",
+  name: "Date layout",
+  placeholders: {
+    body: {
+      type: "body",
+      idx: 13,
+      style: { left: 220, top: 80, width: 180, height: 40 },
+    },
+    date: {
+      type: "dt",
+      idx: 12,
+      style: { left: 220, top: 24, width: 180, height: 40 },
+    },
+  },
+  footerPlaceholders: {
+    dateTime: { format: "datetime5", style: { lang: "fr-FR" } },
+  },
+});
+const dynamicDatePage = {
+  id: "dates",
+  layout: dynamicDateLayout,
+  dateTime: true,
+} as const;
+const dynamicDateBox = {
+  id: "stamp",
+  name: "Stamp",
+  style: { position: "absolute", left: 24, top: 24, width: 170, height: 40 },
+} as const;
+
+export const dynamicDateRoundtripScenario: CapabilityScenario = {
+  id: "mechanism-text-field-datetime-roundtrip",
+  capability: "text",
+  description:
+    "Editable dynamic date fields in inline text, a named date slot, and slide footers.",
+  visualCheckpoints: [
+    "Inline time, named date slot and localized footer display the fixed UTC reference date.",
+  ],
+  nativeCheckpoints: [
+    "PowerPoint and WPS can refresh the inline and footer fields using their individual date formats.",
+  ],
+  emitOptions: { embedFonts: "full" },
+  jsx() {
+    return createElement(
+      Deck,
+      { width: 480, height: 240, theme: dynamicDateTheme },
+      createElement(
+        SlideMaster,
+        dynamicDateMaster,
+        createElement(SlideLayout, { layout: dynamicDateLayout }),
+      ),
+      createElement(
+        Slide,
+        {
+          ...dynamicDatePage,
+          placeholders: {
+            date: createElement(DateTime, { format: "datetime7" }),
+            body: createElement(DateTime, { format: "datetime4" }),
+          },
+        },
+        createElement(
+          Text,
+          dynamicDateBox,
+          createElement(
+            P,
+            null,
+            "At ",
+            createElement(DateTime, { format: "datetime13" }),
+          ),
+        ),
+      ),
+    );
+  },
+  document() {
+    return deck({ width: 480, height: 240, theme: dynamicDateTheme }).append(
+      slideMaster(dynamicDateMaster).append(slideLayout(dynamicDateLayout)),
+      slide({
+        ...dynamicDatePage,
+        placeholders: {
+          date: dateTime({ format: "datetime7" }),
+          body: dateTime({ format: "datetime4" }),
+        },
+      }).append(
+        text(
+          paragraph("At ", dateTime({ format: "datetime13" })),
+          dynamicDateBox,
+        ),
+      ),
+    );
+  },
+  assert({ resolution }) {
+    assert.equal(resolution.slide("dates").get("stamp").text, "At 9:04:05 AM");
+    assert.equal(
+      resolution.slide("dates").footer?.dateTime?.text,
+      "2-janv.-26",
+    );
   },
 };
 
@@ -576,6 +693,45 @@ export const textMechanismVerifications = {
       }
     },
   } satisfies MechanismVerificationEntry<typeof textFieldSlideNumMechanism>,
+  "text-field-datetime": {
+    scenario: dynamicDateRoundtripScenario,
+    assertNative({ validation }) {
+      const page = validation.slides[0];
+      const stamp = page?.objects.find((object) => object.name === "Stamp");
+      const slot = page?.objects.find(
+        (object) => object.placeholder?.idx === 12,
+      );
+      assert.equal(stamp?.text?.paragraphs[0]?.runs[1]?.field, "datetime13");
+      assert.equal(slot?.text?.paragraphs[0]?.runs[0]?.field, "datetime7");
+      const body = page?.objects.find(
+        (object) => object.placeholder?.idx === 13,
+      );
+      assert.equal(body?.text?.paragraphs[0]?.runs[0]?.field, "datetime4");
+      const master = validation.masters?.[0];
+      assert.equal(
+        master?.footerPlaceholders?.find((item) => item.kind === "dt")
+          ?.dateTimeFormat,
+        "datetime3",
+      );
+      assert.equal(
+        master?.layouts[0]?.footerPlaceholders?.find(
+          (item) => item.kind === "dt" && item.idx !== 12,
+        )?.dateTimeFormat,
+        "datetime5",
+      );
+      const footer = page?.footerPlaceholders?.find(
+        (item) => item.kind === "dt",
+      );
+      assert.equal(footer?.dateTimeFormat, "datetime5");
+      assert.equal(footer?.text, "2-janv.-26");
+    },
+    assertPaint({ initial, roundtrip }) {
+      assert.deepEqual(initial.pages[0]?.errors, []);
+      assert.ok(initial.pages[0]?.png instanceof Uint8Array);
+      assert.deepEqual(roundtrip.pages[0]?.errors, []);
+      assert.deepEqual(roundtrip.pages[0]?.png, initial.pages[0]?.png);
+    },
+  } satisfies MechanismVerificationEntry<typeof textFieldDateTimeMechanism>,
   "embedded-font": {
     scenario: embeddedFontRoundtripScenario,
     assertNative({ stage, pptx, validation }) {
@@ -638,5 +794,6 @@ export const textMechanismVerifications = {
   | typeof textBoxMechanism
   | typeof textPlaceholderMechanism
   | typeof textFieldSlideNumMechanism
+  | typeof textFieldDateTimeMechanism
   | typeof embeddedFontMechanism
 >;

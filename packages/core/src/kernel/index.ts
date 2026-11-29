@@ -14,6 +14,7 @@ export {
   sectionPropsSchema,
   slideBackgroundSchema,
   slideCorePropsSchema,
+  slideDateTimeValueSchema,
   slideFooterValueSchema,
   slideNumberValueSchema,
   slideStyleSchema,
@@ -62,6 +63,7 @@ export {
   SlideMasterContainer,
 } from "#/kernel/document.ts";
 export {
+  dateTimeFooterPlaceholderSpecSchema,
   footerPlaceholderSpecSchema,
   footerPlaceholdersSchema,
   headerFooterSchema,
@@ -346,10 +348,12 @@ export type {
   SlideEmitOutput,
   SlideBackground,
   BackgroundRef,
+  DateTimeFooterPlaceholderSpec,
   FooterPlaceholderSpec,
   FooterPlaceholders,
   HeaderFooter,
   PlaceholderSize,
+  SlideDateTimeValue,
   SlideFooterValue,
   SlideNumberValue,
   SlideLayoutCoreDataProps,

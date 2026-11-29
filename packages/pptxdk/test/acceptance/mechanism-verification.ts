@@ -197,6 +197,7 @@ const vanillaCalleeByKind: Readonly<Record<string, RegExp>> = {
   row: /\brow\(/gu,
   shape: /\bshape\(/gu,
   "slide-number": /\bslideNumber\(/gu,
+  "date-time": /\bdateTime\(/gu,
   span: /\bspan\(/gu,
   sub: /\bsub\(/gu,
   sup: /\bsup\(/gu,
@@ -219,6 +220,7 @@ const reactTagByKind: Readonly<Record<string, RegExp>> = {
   row: /<Row[\s>]/gu,
   shape: /<Shape[\s/>]/gu,
   "slide-number": /<SlideNumber[\s/>]/gu,
+  "date-time": /<DateTime[\s/>]/gu,
   span: /<Span[\s>]/gu,
   sub: /<Sub[\s>]/gu,
   sup: /<Sup[\s>]/gu,
@@ -414,6 +416,7 @@ export async function runProductionMechanismVerifications(
     [
       "mechanism-image-roundtrip",
       "mechanism-embedded-font-roundtrip",
+      "mechanism-text-field-datetime-roundtrip",
       "mechanism-master-layout-ownership",
       "mechanism-motion-roundtrip",
       "mechanism-chart-combo-roundtrip",

@@ -67,7 +67,8 @@ function isInlineTextElement(value: unknown): boolean {
     value.type === "span" ||
     value.type === "sup" ||
     value.type === "sub" ||
-    value.type === "slide-number"
+    value.type === "slide-number" ||
+    value.type === "date-time"
   );
 }
 
@@ -77,7 +78,8 @@ function isInlineTextNode(node: CommonNode): boolean {
     node.type === "span" ||
     node.type === "sup" ||
     node.type === "sub" ||
-    node.type === "slide-number"
+    node.type === "slide-number" ||
+    node.type === "date-time"
   );
 }
 

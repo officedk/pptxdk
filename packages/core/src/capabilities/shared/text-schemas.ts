@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import type { DateTimeFormat } from "#/capabilities/shared/date-time.ts";
 import {
   motionPropsShape,
   type MotionProps,
@@ -307,6 +308,12 @@ export const spanAuthorPropsSchema: z.ZodType<SpanDeclarationProps> =
       ? SpanDeclarationProps
       : never
   >;
+
+export type DateTimeDeclarationProps = Readonly<{
+  id?: string | undefined;
+  format?: DateTimeFormat | undefined;
+  style?: SpanDeclarationProps["style"];
+}>;
 
 export type SlideNumberDeclarationProps = SpanDeclarationProps;
 export const slideNumberAuthorPropsKeys = spanAuthorPropsKeys;

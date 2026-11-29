@@ -371,17 +371,24 @@ describe("rich-text speaker notes", () => {
     );
   });
 
-  it("diagnoses hidden page-affiliated notes when the Notes capability is trimmed", async () => {
+  it("enforces direct slide ownership for hidden notes and diagnoses a trimmed Notes capability", async () => {
     const document = deck().append(
       slide({ id: "hidden" }).append(
         box({ style: { display: "none" } }).append(notes("hidden notes")),
       ),
     );
-    const full = await build(document);
-    const fullRead = await validatePptx(full.pptx);
-    assert.deepEqual(fullRead.errors, []);
-    assert.equal(fullRead.slides[0]?.notes?.text.text, "hidden notes");
-    assert.deepEqual(full.report.slides[0]?.objects, []);
+    assert.deepEqual(
+      (await rejectedDiagnostics(build(document))).map(({ code, path }) => ({
+        code,
+        path,
+      })),
+      [
+        {
+          code: "invalid-structure",
+          path: "deck/slide[hidden]/box[1]/notes[1]",
+        },
+      ],
+    );
 
     const trimmed = createResolver(
       documentCapabilities.filter((module) => module !== notesCapability),

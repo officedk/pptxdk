@@ -166,7 +166,7 @@ export class CommonNode<
 > implements DeclarationNode {
   readonly type: string;
   readonly kind: Kind;
-  /** Page-affiliated declarations are reached below hidden canvas parents by the formal build. */
+  /** Page-affiliated declarations must be direct children of a slide. */
   readonly pageAffiliated: boolean;
   #props: Readonly<Record<string, unknown>>;
   #children: DeclarationChild[] = [];

@@ -40,6 +40,7 @@ export {
   type MotionScopeProps,
   type StepProps,
 } from "@pptxdk/react";
+export { Comment, type CommentProps } from "@pptxdk/react";
 export { Notes, type NotesProps } from "@pptxdk/react";
 export { Placeholder, type PlaceholderProps } from "@pptxdk/react";
 export { Shape, type ShapeProps } from "@pptxdk/react";
@@ -143,6 +144,7 @@ export type {
   PlaceholderStyle,
   RadialGradient,
   Rect,
+  ResolvedComment,
   ResolvedFooter,
   ResolvedFooterSlot,
   ResolvedLayout,

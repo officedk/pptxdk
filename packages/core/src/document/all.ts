@@ -1,6 +1,7 @@
 import { audioCapability } from "#/capabilities/audio/entry.ts";
 import { boxCapability } from "#/capabilities/box/box.ts";
 import { chartCapability } from "#/capabilities/chart/chart.ts";
+import { commentCapability } from "#/capabilities/comment/entry.ts";
 import { footerPlaceholderCapability } from "#/capabilities/footer-placeholder/footer-placeholder.ts";
 import { groupCapability } from "#/capabilities/group/group.ts";
 import { imageCapability } from "#/capabilities/image/image.ts";
@@ -21,6 +22,7 @@ const baselineCapabilities = [
   audioCapability,
   boxCapability,
   chartCapability,
+  commentCapability,
   footerPlaceholderCapability,
   groupCapability,
   imageCapability,
@@ -42,6 +44,7 @@ export const documentCapabilities: readonly [
   typeof audioCapability,
   typeof boxCapability,
   typeof chartCapability,
+  typeof commentCapability,
   typeof footerPlaceholderCapability,
   typeof groupCapability,
   typeof imageCapability,

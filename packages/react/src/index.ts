@@ -172,6 +172,7 @@ export {
   type MotionScopeProps,
   type StepProps,
 } from "#/author/motion-elements.ts";
+export { Comment, type CommentProps } from "#/author/comment-elements.ts";
 export { Notes, type NotesProps } from "#/author/notes-elements.ts";
 export {
   Placeholder,

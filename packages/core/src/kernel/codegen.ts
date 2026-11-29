@@ -308,6 +308,7 @@ export type ProductionDeclarationKind =
   | "sub"
   | "slide-number"
   | "date-time"
+  | "comment"
   | "notes"
   | "image"
   | "video"

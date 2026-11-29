@@ -28,6 +28,7 @@ import {
 } from "#/kernel/capability.ts";
 import { defineCanvasMechanism } from "#/kernel/pptx-read/index.ts";
 import { pxToEmu, xmlEscape } from "#/kernel/pptx-write/xml.ts";
+import type { ResolveWork } from "#/kernel/resolve-work.ts";
 export {
   blockArc,
   path,
@@ -92,6 +93,7 @@ import {
   imageFillMechanism,
   paintVisualModel,
   resolveVisualModel,
+  bindVisualModel,
   solidFillMechanism,
   type ResolvedVisualModel,
 } from "#/capabilities/shared/visual.ts";
@@ -333,16 +335,24 @@ const shapeMechanisms = {
 } satisfies Readonly<Record<ResolvedGeometry["kind"], SealedCanvasMechanism>>;
 
 /** Shape module independently validates input, encapsulates bound state, and emits native PresentationML objects. */
-export const shapeCapability: ObjectCapabilityModule<
-  BoundObjectCapability,
-  readonly [
-    SealedCanvasMechanism<"preset-shape">,
-    SealedCanvasMechanism<"custom-geometry-shape">,
-    SealedCanvasMechanism<"solid-fill">,
-    SealedCanvasMechanism<"gradient-fill">,
-    SealedCanvasMechanism<"image-fill">,
-  ]
-> = {
+export const shapeCapability: Omit<
+  ObjectCapabilityModule<
+    BoundObjectCapability,
+    readonly [
+      SealedCanvasMechanism<"preset-shape">,
+      SealedCanvasMechanism<"custom-geometry-shape">,
+      SealedCanvasMechanism<"solid-fill">,
+      SealedCanvasMechanism<"gradient-fill">,
+      SealedCanvasMechanism<"image-fill">,
+    ]
+  >,
+  "bind"
+> & {
+  bind(
+    input: CapabilityInput,
+    context: CapabilityParseContext,
+  ): ResolveWork<BoundObjectCapability>;
+} = {
   declaration: "shape",
   codegen: shapeCodegen,
   mechanisms: [
@@ -353,10 +363,10 @@ export const shapeCapability: ObjectCapabilityModule<
     imageFillMechanism,
   ] as const,
 
-  bind(
+  *bind(
     input: CapabilityInput,
     context: CapabilityParseContext,
-  ): BoundObjectCapability {
+  ): ResolveWork<BoundObjectCapability> {
     const unknown = Object.keys(input.props).find(
       (key) => key !== "children" && !allowedParameters.includes(key),
     );
@@ -442,7 +452,7 @@ export const shapeCapability: ObjectCapabilityModule<
     );
 
     // Validate geometry and visual properties during bind before layout runs.
-    resolveVisualModel({
+    const initialVisual = yield* bindVisualModel({
       theme: context.theme,
       style: visualStyle,
       box: { x: 0, y: 0, width: 100, height: 100 },
@@ -530,12 +540,15 @@ export const shapeCapability: ObjectCapabilityModule<
                 width: validateSize(resolveContext.layoutBox.width, "width"),
                 height: validateSize(resolveContext.layoutBox.height, "height"),
               };
-        const visual = resolveVisualModel({
-          theme: resolveContext.theme,
-          style: visualStyle,
-          box,
-          ...(geometry === undefined ? {} : { geometry }),
-        });
+        const visual = resolveVisualModel(
+          {
+            theme: resolveContext.theme,
+            style: visualStyle,
+            box,
+            ...(geometry === undefined ? {} : { geometry }),
+          },
+          initialVisual.fill,
+        );
         const geometryName =
           visual.geometry.kind === "custom" ? "custom" : visual.geometry.name;
         const mechanism = shapeMechanisms[visual.geometry.kind];

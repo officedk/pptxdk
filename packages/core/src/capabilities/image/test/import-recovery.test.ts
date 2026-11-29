@@ -7,8 +7,6 @@ import { describe, it } from "vitest";
 
 import { documentCapabilities } from "#/document/all.ts";
 import { deck, image, slide, text } from "#/document/document.ts";
-import { createResolver } from "#/document/stages.ts";
-import { emit } from "#/emit/index.ts";
 import {
   A_NS,
   DIAGRAM_NS,
@@ -20,11 +18,13 @@ import {
   REL_OFFICE_DOCUMENT,
   REL_SLIDE,
   R_NS,
-  createImporter,
 } from "#/import/index.ts";
 import { CommonNode } from "#/kernel/document.ts";
 
-import { paint } from "../../../../test/adapters.ts";
+import { paintSync as paint } from "../../../../test/adapters.ts";
+import { createResolver } from "../../../../test/sync-stages.ts";
+import { emit } from "../../../../test/sync-stages.ts";
+import { createImporter } from "../../../../test/sync-stages.ts";
 
 const importDocument = createImporter(documentCapabilities);
 const resolveDocument = createResolver(documentCapabilities);

@@ -45,6 +45,7 @@ import {
   emitVisualModel,
   paintVisualModel,
   resolveVisualModel,
+  bindVisualModel,
   visualSvgTransform,
   type PlaceholderSpPrFlags,
   type ResolvedVisualModel,
@@ -78,6 +79,7 @@ import {
   defineShowMechanism,
 } from "#/kernel/pptx-read/index.ts";
 import { assertXml10Characters, xmlEscape } from "#/kernel/pptx-write/xml.ts";
+import type { ResolveWork } from "#/kernel/resolve-work.ts";
 
 import { textCodegen } from "./text-codegen.ts";
 import {
@@ -334,10 +336,10 @@ export const textCapability: ObjectCapabilityModule<
     embeddedFontMechanism,
   ] as const,
 
-  bind(
+  *bind(
     input: CapabilityInput,
     context: CapabilityParseContext,
-  ): BoundObjectCapability {
+  ): ResolveWork<BoundObjectCapability> {
     const unknown = Object.keys(input.props).find(
       (key) => !textBoxAllowedParamKeys.has(key),
     );
@@ -426,7 +428,7 @@ export const textCapability: ObjectCapabilityModule<
         : rawSlideStyle !== undefined
           ? { ...rawSlideStyle }
           : {};
-    resolveVisualModel({
+    const initialVisual = yield* bindVisualModel({
       theme: placeholder?.masterTheme ?? context.theme,
       style: visualStyle,
       box: { x: 0, y: 0, width: 100, height: 100 },
@@ -556,14 +558,17 @@ export const textCapability: ObjectCapabilityModule<
           Math.max(0, box.width - insets.left - insets.right),
           Math.max(0, box.height - insets.top - insets.bottom),
         );
-        const visual = resolveVisualModel({
-          theme: placeholder?.masterTheme ?? resolveContext.theme,
-          style: visualStyle,
-          box,
-          ...(inheritedPlaceholderGeometry === undefined
-            ? {}
-            : { geometry: inheritedPlaceholderGeometry }),
-        });
+        const visual = resolveVisualModel(
+          {
+            theme: placeholder?.masterTheme ?? resolveContext.theme,
+            style: visualStyle,
+            box,
+            ...(inheritedPlaceholderGeometry === undefined
+              ? {}
+              : { geometry: inheritedPlaceholderGeometry }),
+          },
+          initialVisual.fill,
+        );
         const name =
           resolveContext.morphName ??
           requestedName ??

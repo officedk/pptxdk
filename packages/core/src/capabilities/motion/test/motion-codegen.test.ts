@@ -46,12 +46,12 @@ import {
   zoom,
   zoomOut,
 } from "#/document/document.ts";
-import { createResolver } from "#/document/stages.ts";
-import { emit } from "#/emit/index.ts";
-import { createImporter } from "#/import/index.ts";
 
 import { MotionScope, Step } from "../../../../test/adapters.ts";
 import { Deck, Slide, expandDocument } from "../../../../test/adapters.ts";
+import { createResolver } from "../../../../test/sync-stages.ts";
+import { emit } from "../../../../test/sync-stages.ts";
+import { createImporter } from "../../../../test/sync-stages.ts";
 
 describe("motion capability codegen", () => {
   it("generates vanilla and react source for motion-step (filtering stepIdentity) and motion-scope choreography", () => {

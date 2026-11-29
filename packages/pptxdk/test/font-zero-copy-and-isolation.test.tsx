@@ -7,17 +7,12 @@ import {
   codegen,
   defineSlideLayout,
   defineTheme,
-  emit,
   font,
-  resolve,
 } from "@officedk/pptxdk";
 import {
-  createResolver,
-  emit as buildEmit,
   selectCapabilities,
   type DeclarationNode,
 } from "@officedk/pptxdk/build";
-import { paint } from "@officedk/pptxdk/preview";
 import {
   Cell,
   Chart,
@@ -52,6 +47,10 @@ import { validatePptx } from "@pptxdk/validation";
 import { unzipSync } from "fflate";
 import { createElement } from "react";
 import { describe, it } from "vitest";
+
+import { emit, resolve } from "./sync-stages.ts";
+import { createResolver, emit as buildEmit } from "./sync-stages.ts";
+import { paint } from "./sync-stages.ts";
 
 const jostBookBytes = new Uint8Array(
   readFileSync(new URL("./assets/fonts/Jost-400-Book.ttf", import.meta.url)),

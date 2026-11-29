@@ -10,14 +10,14 @@ import { describe, expect, it } from "vitest";
 import { linearGradient, radialGradient } from "#/capabilities/shape/shape.ts";
 import { documentCapabilities } from "#/document/all.ts";
 import { box, deck, shape, slide } from "#/document/document.ts";
-import { createResolver } from "#/document/stages.ts";
-import { emit } from "#/emit/index.ts";
 import type { CapabilityModule, CommonNode } from "#/kernel/index.ts";
 
 import { Box } from "../../../../test/adapters.ts";
 import { Shape } from "../../../../test/adapters.ts";
-import { paint } from "../../../../test/adapters.ts";
+import { paintSync as paint } from "../../../../test/adapters.ts";
 import { Deck, Slide, expandDocument } from "../../../../test/adapters.ts";
+import { createResolver } from "../../../../test/sync-stages.ts";
+import { emit } from "../../../../test/sync-stages.ts";
 
 const require = createRequire(import.meta.url);
 const { encode: encodeJpeg } = require("jpeg-js") as typeof import("jpeg-js");

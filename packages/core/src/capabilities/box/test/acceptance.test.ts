@@ -7,8 +7,6 @@ import type { ReactNode } from "react";
 import { describe, it } from "vitest";
 
 import { documentCapabilities } from "#/document/all.ts";
-import { createResolver } from "#/document/stages.ts";
-import { emit } from "#/emit/index.ts";
 import {
   BuildError,
   type CapabilityModule,
@@ -16,8 +14,10 @@ import {
 } from "#/kernel/index.ts";
 
 import { runCapabilityScenario } from "../../../../test/acceptance-runner.ts";
-import { paint } from "../../../../test/adapters.ts";
+import { paintSync as paint } from "../../../../test/adapters.ts";
 import { expandDocument } from "../../../../test/adapters.ts";
+import { createResolver } from "../../../../test/sync-stages.ts";
+import { emit } from "../../../../test/sync-stages.ts";
 import {
   layoutBlockFlexPositiveScenario,
   layoutBlockFlexRejectionCases,

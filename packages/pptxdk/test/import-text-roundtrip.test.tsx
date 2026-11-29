@@ -4,16 +4,8 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import {
-  ImportError,
-  RichTextContainer,
-  build,
-  emit,
-  font,
-  importPptx,
-  resolve,
-} from "@officedk/pptxdk";
-import { createImporter, selectCapabilities } from "@officedk/pptxdk/build";
+import { ImportError, RichTextContainer, build, font } from "@officedk/pptxdk";
+import { selectCapabilities } from "@officedk/pptxdk/build";
 import { importPptxFile } from "@officedk/pptxdk/node";
 import { preview } from "@officedk/pptxdk/preview";
 import { Deck, Slide, Text } from "@officedk/pptxdk/react";
@@ -22,6 +14,9 @@ import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { PNG } from "pngjs";
 import { createElement } from "react";
 import { describe, it } from "vitest";
+
+import { emit, importPptx, resolve } from "./sync-stages.ts";
+import { createImporter } from "./sync-stages.ts";
 
 const jostBytes = new Uint8Array(
   readFileSync(new URL("./assets/fonts/Jost-400-Book.ttf", import.meta.url)),

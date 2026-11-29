@@ -7,9 +7,10 @@ import { chartCapability } from "#/capabilities/chart/chart.ts";
 import { CodegenError, createCodegen } from "#/codegen/index.ts";
 import { documentCapabilities } from "#/document/all.ts";
 import { chart, deck, font, slide, text } from "#/document/document.ts";
-import { createImporter } from "#/import/index.ts";
 import { createMorphScope } from "#/kernel/capability.ts";
 import { CommonContainer } from "#/kernel/document.ts";
+
+import { createImporter } from "../../../../test/sync-stages.ts";
 
 describe("chart capability codegen", () => {
   it("generates vanilla and react source preserving groups, axes, three-state data ([] vs null vs 0), trendlines, errorBars, styles, and placeholders", () => {

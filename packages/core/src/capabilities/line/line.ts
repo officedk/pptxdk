@@ -20,6 +20,7 @@ import {
   paintVisualModel,
   resolveLineStroke,
   resolveVisualModel,
+  bindVisualModel,
   type ResolvedVisualModel,
 } from "#/capabilities/shared/visual.ts";
 import {
@@ -45,6 +46,7 @@ import {
 } from "#/kernel/capability.ts";
 import { defineCanvasMechanism } from "#/kernel/pptx-read/index.ts";
 import { pxToEmu, xmlEscape } from "#/kernel/pptx-write/xml.ts";
+import type { ResolveWork } from "#/kernel/resolve-work.ts";
 
 import { lineCodegen } from "./line-codegen.ts";
 import {
@@ -344,10 +346,10 @@ export const lineCapability: ObjectCapabilityModule<
   codegen: lineCodegen,
   mechanisms: [connectorLineMechanism, normalizedSpLineMechanism] as const,
 
-  bind(
+  *bind(
     input: CapabilityInput,
     context: CapabilityParseContext,
-  ): BoundObjectCapability {
+  ): ResolveWork<BoundObjectCapability> {
     if (input.children.length > 0) {
       throw new CapabilityError(
         "unsupported-children",
@@ -457,7 +459,7 @@ export const lineCapability: ObjectCapabilityModule<
 
     // Validate stroke, opacity, boxShadow, rotate, flip during bind.
     const initialStroke = resolveLineStroke(context.theme, rawStroke, opacity);
-    resolveVisualModel({
+    const initialVisual = yield* bindVisualModel({
       theme: context.theme,
       style: visualStyle,
       box: { x: 0, y: 0, width: 100, height: 0 },
@@ -569,13 +571,16 @@ export const lineCapability: ObjectCapabilityModule<
           rawStroke,
           opacity,
         );
-        const visual = resolveVisualModel({
-          theme: resolveContext.theme,
-          style: resolvedStyle,
-          box,
-          geometry,
-          borderOverride: resolvedStroke ?? null,
-        });
+        const visual = resolveVisualModel(
+          {
+            theme: resolveContext.theme,
+            style: resolvedStyle,
+            box,
+            geometry,
+            borderOverride: resolvedStroke ?? null,
+          },
+          initialVisual.fill,
+        );
         const geometryName =
           visual.geometry.kind === "custom" ? "custom" : visual.geometry.name;
 

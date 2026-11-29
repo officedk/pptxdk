@@ -21,14 +21,15 @@ import {
   span,
   table,
 } from "#/document/document.ts";
-import { createResolver } from "#/document/stages.ts";
-import { emit } from "#/emit/index.ts";
 import { type CapabilityModule, CommonNode } from "#/kernel/index.ts";
 
 import { Cell, Row, Table } from "../../../../test/adapters.ts";
-import { paint, runSdkNode } from "../../../../test/adapters.ts";
+import { runSdkNode } from "../../../../test/adapters.ts";
+import { paintSync as paint } from "../../../../test/adapters.ts";
 import { Deck, Slide, expandDocument } from "../../../../test/adapters.ts";
 import { stripVariableFontTables } from "../../../../test/sfnt-test-helpers.ts";
+import { createResolver } from "../../../../test/sync-stages.ts";
+import { emit } from "../../../../test/sync-stages.ts";
 
 function runDocPreview(modules: readonly CapabilityModule[]) {
   const resolveWith = createResolver(modules);
@@ -370,7 +371,7 @@ const { deck, slide, shape, table, row, cell, font } = await import("@officedk/p
 const { paint } = await import("@pptxdk/preview");
 const jost = font("Jost*", [{ weight: 400, data: readFileSync(new URL(${JSON.stringify(new URL("../../../../test/assets/fonts/Jost-400-Book.ttf", import.meta.url).href)})) }]);
 const modules = await selectCapabilities(["shape", "table"]);
-const res = paint(createResolver(modules)(
+const res = await paint(await createResolver(modules)(
   deck({ width: 300, height: 160 }).append(
     slide({ id: "s1" }).append(
       shape({ id: "s", style: { position: "absolute", left: 10, top: 10, width: 40, height: 40, background: "#DC2626" } }),

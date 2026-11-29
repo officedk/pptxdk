@@ -7,8 +7,6 @@ import { createElement, type ReactNode } from "react";
 import { transitions } from "#/capabilities/transition/transition.ts";
 import { documentCapabilities } from "#/document/all.ts";
 import { box, chart, deck, group, shape, slide } from "#/document/document.ts";
-import { createResolver } from "#/document/stages.ts";
-import { emit } from "#/emit/index.ts";
 import {
   BuildError,
   createMorphScope,
@@ -23,6 +21,8 @@ import { Chart } from "../../../../test/adapters.ts";
 import { Group } from "../../../../test/adapters.ts";
 import { Shape } from "../../../../test/adapters.ts";
 import { Deck, expandDocument, Slide } from "../../../../test/adapters.ts";
+import { createResolver } from "../../../../test/sync-stages.ts";
+import { emit } from "../../../../test/sync-stages.ts";
 
 function readPixel(
   pngBytes: Uint8Array,

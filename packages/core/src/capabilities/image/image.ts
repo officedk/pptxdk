@@ -36,6 +36,7 @@ import {
   gradientDefSvg,
   paintImageFillSvg,
   resolveVisualModel,
+  bindVisualModel,
   visualSvgTransform,
   type ResolvedBorder,
   type ResolvedVisualModel,
@@ -67,6 +68,7 @@ import {
   pxToEmu,
   xmlEscape,
 } from "#/kernel/pptx-write/xml.ts";
+import type { ResolveWork } from "#/kernel/resolve-work.ts";
 
 import { imageCodegen } from "./image-codegen.ts";
 import { imageVisualStyleKeys, type ImageFit } from "./image-declaration.ts";
@@ -309,18 +311,10 @@ function paintImageModel(
     };
   }
 
-  let href: string;
-  try {
-    href = paintContext.registerRasterResource(image, { normalizeToPng: true });
-  } catch (error) {
-    if (error instanceof CapabilityError) {
-      throw new CapabilityError(error.code, error.message, error.path, {
-        ...error.details,
-        field: "src",
-      });
-    }
-    throw error;
-  }
+  const href = paintContext.registerRasterResource(image, {
+    normalizeToPng: true,
+    diagnostic: { field: "src" },
+  });
 
   const leftCrop = roundCropFraction(sourceCrop.l);
   const topCrop = roundCropFraction(sourceCrop.t);
@@ -610,7 +604,7 @@ function parseCropValues(
   };
 }
 
-function readImageSource(source: unknown): ResolvedImageSource {
+function* readImageSource(source: unknown): ResolveWork<ResolvedImageSource> {
   const parsed = resourceSourceSchema.safeParse(source);
   if (!parsed.success) {
     throw new CapabilityError(
@@ -624,7 +618,7 @@ function readImageSource(source: unknown): ResolvedImageSource {
     data instanceof Uint8Array ||
     data instanceof URL
   ) {
-    return { kind: "embedded", ...readImage(data) };
+    return { kind: "embedded", ...(yield* readImage(data)) };
   }
   return { kind: "external", externalUrl: data.externalUrl };
 }
@@ -659,10 +653,10 @@ export const imageCapability: ObjectCapabilityModule<
   codegen: imageCodegen,
   mechanisms: [imageMechanism, picturePlaceholderMechanism] as const,
 
-  bind(
+  *bind(
     input: CapabilityInput,
     context: CapabilityParseContext,
-  ): BoundObjectCapability {
+  ): ResolveWork<BoundObjectCapability> {
     const placeholder = context.placeholder;
     if (placeholder !== undefined) {
       const role = placeholder.nativeRef.type;
@@ -738,11 +732,11 @@ export const imageCapability: ObjectCapabilityModule<
     }
 
     const crop = parseCropValues(input.props["crop"]);
-    const image = readImageSource(input.props["src"]);
+    const image = yield* readImageSource(input.props["src"]);
     const geometry = input.props["geometry"] as Geometry | undefined;
 
     // Validate geometry and visual properties during bind before layout runs.
-    resolveVisualModel({
+    const initialVisual = yield* bindVisualModel({
       theme: context.theme,
       style: imageStyle,
       box: { x: 0, y: 0, width: 100, height: 100 },
@@ -878,13 +872,16 @@ export const imageCapability: ObjectCapabilityModule<
           Math.abs(box.y - y) > 0.01 ||
           Math.abs(box.width - width) > 0.01 ||
           Math.abs(box.height - height) > 0.01;
-        const resolvedVisual = resolveVisualModel({
-          theme: resolveContext.theme,
-          style: imageStyle,
-          box,
-          ...(geometry === undefined ? {} : { geometry }),
-          image: true,
-        });
+        const resolvedVisual = resolveVisualModel(
+          {
+            theme: resolveContext.theme,
+            style: imageStyle,
+            box,
+            ...(geometry === undefined ? {} : { geometry }),
+            image: true,
+          },
+          initialVisual.fill,
+        );
         const name =
           resolveContext.morphName ??
           requestedName ??

@@ -11,8 +11,6 @@ import {
   slidePropsSchema,
   type SlideAuthorProps,
 } from "#/document/document.ts";
-import { createResolver } from "#/document/stages.ts";
-import { emit } from "#/emit/index.ts";
 import {
   CommonNode,
   createDeckNode,
@@ -34,6 +32,9 @@ import {
   type SlideBackground,
 } from "#/kernel/index.ts";
 import type { SlideCapabilityModule } from "#/kernel/types.ts";
+
+import { createResolver } from "./sync-stages.ts";
+import { emit } from "./sync-stages.ts";
 
 describe("Slice 3: Deck/Slide/Section schemas, resolve validation, and declaration preservation", () => {
   it("exports DeckProps, SlideProps, SectionProps, and SlideBackground schemas", () => {

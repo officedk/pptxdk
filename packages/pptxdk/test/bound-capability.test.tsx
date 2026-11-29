@@ -39,11 +39,7 @@ import {
   type CapabilityParseContext,
   type LinkTarget,
 } from "@pptxdk/core/kernel";
-import {
-  createResolver,
-  type BuildOptions,
-  type CapabilityModule,
-} from "@pptxdk/core/kernel";
+import { type BuildOptions, type CapabilityModule } from "@pptxdk/core/kernel";
 import {
   CapabilityError,
   isMorphKey,
@@ -63,18 +59,15 @@ import {
 } from "@pptxdk/core/kernel";
 import { createDeckNode, createSlideNode } from "@pptxdk/core/kernel";
 import { hostNodeCreator } from "@pptxdk/core/kernel";
-import {
-  emit,
-  emittedBuildQuery,
-  pxToEmu,
-  xmlEscape,
-} from "@pptxdk/core/stages";
-import { paint } from "@pptxdk/preview";
+import { emittedBuildQuery, pxToEmu, xmlEscape } from "@pptxdk/core/stages";
+import { createKernelResolver as createResolver } from "@pptxdk/core/test/sync-stages";
 import { Deck, expandDocument, Slide } from "@pptxdk/react";
 import { validatePptx } from "@pptxdk/validation";
 import { strFromU8, unzipSync } from "fflate";
 import { createElement, type ReactNode } from "react";
 import { describe, it } from "vitest";
+
+import { emit, paint } from "./sync-stages.ts";
 
 function resolveOptionsFrom(options?: BuildOptions) {
   return options?.signal === undefined ? {} : { signal: options.signal };

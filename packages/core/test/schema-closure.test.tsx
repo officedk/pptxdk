@@ -50,7 +50,6 @@ import {
   textCapability,
   transitionCapability,
 } from "#/document/index.ts";
-import { createResolver } from "#/document/stages.ts";
 import {
   BuildError,
   backgroundValueSchema,
@@ -74,6 +73,7 @@ import { Shape } from "./adapters.ts";
 import { Cell, Row, Table } from "./adapters.ts";
 import { Text } from "./adapters.ts";
 import { Deck, Slide, expandDocument } from "./adapters.ts";
+import { createResolver } from "./sync-stages.ts";
 
 const png1x1 = new Uint8Array(
   Buffer.from(

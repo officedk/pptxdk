@@ -19,7 +19,6 @@ import {
   REL_SLIDE_MASTER,
   REL_THEME,
   R_NS,
-  createImporter,
   importDiagnosticSchema,
   defineShowMechanism,
   type DeckImportContext,
@@ -30,6 +29,8 @@ import {
   sectionPropsSchema,
   slideCorePropsSchema,
 } from "#/kernel/index.ts";
+
+import { createImporter } from "../sync-stages.ts";
 
 const testSectionsCap = {
   declaration: "test-sections",

@@ -58,7 +58,7 @@ export type NativeRoundtripAssertContext = {
   /** Read-only imported document snapshot on `roundtrip` stage. Do NOT mutate in place. */
   readonly importedDocument?: CommonNode;
   /** Opens a fresh independent editable ImportResult from a detached copy of primary PPTX. */
-  readonly openEditableDocument?: () => ImportResult;
+  readonly openEditableDocument?: () => Promise<ImportResult>;
 };
 
 export type RoundtripRunOutput = {
@@ -86,7 +86,7 @@ export type ScenarioExecutionResult = {
    * Produces a fresh, independent editable `ImportResult` from a detached copy of `primary.pptx`
    * (zeroing the temporary input buffer immediately) so edit/mutation assertions never pollute `roundtrip`.
    */
-  readonly openEditableRoundtripDocument: () => ImportResult;
+  readonly openEditableRoundtripDocument: () => Promise<ImportResult>;
 };
 
 export type CapabilityScenario = {
@@ -321,18 +321,22 @@ export async function runScenarioRoundtrip(
 ): Promise<RoundtripRunOutput> {
   const detachedCopy = new Uint8Array(pptx);
   if (options.counters !== undefined) options.counters.import += 1;
-  const imported = importDocument(detachedCopy);
+  const pendingImport = importDocument(detachedCopy);
   // Immediately zero caller bytes to prove the imported document retains no buffer references.
   detachedCopy.fill(0);
+  const imported = await pendingImport;
 
   const previewOptions =
     options.pages === undefined ? {} : { pages: options.pages };
   if (options.counters !== undefined) options.counters.resolve += 1;
-  const resolution = resolveDocument(imported.document);
+  const resolution = await resolveDocument(imported.document);
   if (options.counters !== undefined) options.counters.emit += 1;
-  const { pptx: reemittedPptx, report } = emit(resolution, options.emitOptions);
+  const { pptx: reemittedPptx, report } = await emit(
+    resolution,
+    options.emitOptions,
+  );
   if (options.counters !== undefined) options.counters.paint += 1;
-  const { pages } = paint(resolution, previewOptions);
+  const { pages } = await paint(resolution, previewOptions);
   const preview: PreviewResult = Object.freeze({
     report: resolution.report,
     slides: resolution.slides,
@@ -549,11 +553,11 @@ export async function runCapabilityScenario(
       document = scenario.document();
     }
     if (options.counters !== undefined) options.counters.resolve += 1;
-    const resolution = resolveDocument(document);
+    const resolution = await resolveDocument(document);
     if (options.counters !== undefined) options.counters.emit += 1;
-    const { pptx, report } = emit(resolution, scenario.emitOptions);
+    const { pptx, report } = await emit(resolution, scenario.emitOptions);
     if (options.counters !== undefined) options.counters.paint += 1;
-    const { pages } = paint(resolution, previewOptions);
+    const { pages } = await paint(resolution, previewOptions);
     const preview: PreviewResult = Object.freeze({
       report: resolution.report,
       slides: resolution.slides,
@@ -730,7 +734,7 @@ export async function runCapabilityScenario(
     }
   }
 
-  const openEditableRoundtripDocument = (): ImportResult => {
+  const openEditableRoundtripDocument = async (): Promise<ImportResult> => {
     const copy = new Uint8Array(primary.pptx);
     const editable = importDocument(copy);
     copy.fill(0);

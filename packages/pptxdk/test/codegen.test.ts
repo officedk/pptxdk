@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-import { CodegenError, build, codegen, importPptx } from "@officedk/pptxdk";
+import { CodegenError, build, codegen } from "@officedk/pptxdk";
 import { createCodegen } from "@officedk/pptxdk/build";
 import {
   Deck,
@@ -32,6 +32,7 @@ import {
   rebuildGeneratedSourceRelocated,
   verifyGeneratedSourcesTypecheck,
 } from "./helpers/codegen-acceptance.ts";
+import { importPptx } from "./sync-stages.ts";
 
 function createSampleVanillaDeck() {
   return deck({ width: 960, height: 540 }).append(

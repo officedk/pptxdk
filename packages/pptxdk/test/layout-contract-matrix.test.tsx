@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { deflateSync } from "node:zlib";
 
-import { BuildError, build, font, resolve } from "@officedk/pptxdk";
+import { BuildError, build, font } from "@officedk/pptxdk";
 import { preview } from "@officedk/pptxdk/preview";
 import {
   Box,
@@ -41,6 +41,8 @@ import {
 import { validatePptx } from "@pptxdk/validation";
 import { createElement } from "react";
 import { describe, it } from "vitest";
+
+import { resolve } from "./sync-stages.ts";
 
 const jostBookBytes = new Uint8Array(
   readFileSync(new URL("./assets/fonts/Jost-400-Book.ttf", import.meta.url)),

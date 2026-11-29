@@ -16,7 +16,6 @@ import {
   REL_IMAGE,
   REL_OFFICE_DOCUMENT,
   REL_SLIDE,
-  createImporter,
   importDiagnosticSchema,
   openPptxPackage,
   buildRelationshipIndex,
@@ -29,6 +28,8 @@ import {
 import { defineCanvasMechanism } from "#/import/index.ts";
 import type { ObjectCapabilityModule } from "#/kernel/capability.ts";
 import { CommonNode } from "#/kernel/document.ts";
+
+import { createImporter } from "../sync-stages.ts";
 
 function buildTestPptx(
   entries: Record<string, string | Uint8Array>,

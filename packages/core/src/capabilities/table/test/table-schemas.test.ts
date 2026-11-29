@@ -7,7 +7,6 @@ import { describe, it } from "vitest";
 import { tableCapability } from "#/capabilities/table/table.ts";
 import { documentCapabilities } from "#/document/all.ts";
 import { cell, deck, font, row, slide, table } from "#/document/document.ts";
-import { createResolver } from "#/document/stages.ts";
 import {
   A_NS,
   OPC_REL_NS,
@@ -15,9 +14,11 @@ import {
   R_NS,
   REL_OFFICE_DOCUMENT,
   REL_SLIDE,
-  createImporter,
 } from "#/import/index.ts";
 import { BuildError } from "#/kernel/index.ts";
+
+import { createResolver } from "../../../../test/sync-stages.ts";
+import { createImporter } from "../../../../test/sync-stages.ts";
 
 const jostBook = new Uint8Array(
   readFileSync(

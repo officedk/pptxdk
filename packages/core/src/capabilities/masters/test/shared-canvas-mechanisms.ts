@@ -19,8 +19,6 @@ import {
   slideMaster,
   text,
 } from "#/document/document.ts";
-import { emit } from "#/emit/index.ts";
-import { createImporter } from "#/import/index.ts";
 import { CommonNode, DeckContainer } from "#/kernel/index.ts";
 
 import type { CapabilityScenario } from "../../../../test/acceptance-runner.ts";
@@ -29,7 +27,7 @@ import { Group } from "../../../../test/adapters.ts";
 import { Image } from "../../../../test/adapters.ts";
 import { Shape } from "../../../../test/adapters.ts";
 import { Text } from "../../../../test/adapters.ts";
-import { paint } from "../../../../test/adapters.ts";
+import { paintSync as paint } from "../../../../test/adapters.ts";
 import {
   Deck,
   Slide,
@@ -37,6 +35,8 @@ import {
   SlideMaster,
 } from "../../../../test/adapters.ts";
 import type { ExhaustiveMechanismVerificationMap } from "../../../../test/mechanism-verification.ts";
+import { emit } from "../../../../test/sync-stages.ts";
+import { createImporter } from "../../../../test/sync-stages.ts";
 
 function solidPng(r: number, g: number, b: number): Uint8Array {
   const img = new PNG({ width: 8, height: 8 });

@@ -19,9 +19,6 @@ import {
   slideMaster,
   text,
 } from "#/document/document.ts";
-import { createResolver } from "#/document/stages.ts";
-import { emit } from "#/emit/index.ts";
-import { createImporter } from "#/import/index.ts";
 import { DeckContainer, defineTheme } from "#/kernel/index.ts";
 
 import {
@@ -33,6 +30,9 @@ import {
 } from "../../../../test/adapters.ts";
 import { Image } from "../../../../test/adapters.ts";
 import { Text } from "../../../../test/adapters.ts";
+import { createResolver } from "../../../../test/sync-stages.ts";
+import { emit } from "../../../../test/sync-stages.ts";
+import { createImporter } from "../../../../test/sync-stages.ts";
 
 const BRAND_FIXTURE_SHA256 =
   "de3376969353a2322ccce48182393f63eea9a44f5a231565985bcb5d3d336536";

@@ -6,11 +6,11 @@ import { describe, it } from "vitest";
 
 import { documentCapabilities } from "#/document/all.ts";
 import { deck, shape, slide } from "#/document/document.ts";
-import { createResolver } from "#/document/stages.ts";
-import { emit } from "#/emit/index.ts";
-import { createImporter } from "#/import/index.ts";
 import { CommonNode } from "#/kernel/index.ts";
 
+import { createResolver } from "../../../../test/sync-stages.ts";
+import { emit } from "../../../../test/sync-stages.ts";
+import { createImporter } from "../../../../test/sync-stages.ts";
 import { customBezierShape } from "./mechanisms.ts";
 
 const resolveDocument = createResolver(documentCapabilities);

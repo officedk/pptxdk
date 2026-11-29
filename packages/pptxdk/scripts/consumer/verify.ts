@@ -174,7 +174,11 @@ function collectNodeText(node: unknown, out: string[] = []): string[] {
   return out;
 }
 
-const { document: importedReact } = importPptx(reactBuilt.pptx);
+const importBytes = new Uint8Array(reactBuilt.pptx);
+const pendingImport = importPptx(importBytes);
+assert(pendingImport instanceof Promise);
+importBytes.fill(0);
+const { document: importedReact } = await pendingImport;
 const importedSlides = importedReact.children.filter(
   (child) => child.type === "slide",
 );
@@ -258,7 +262,7 @@ assert(
       entry.family === "Jost*" && entry.weight === 350 && entry.hasResource,
   ),
 );
-const { document: imported350 } = importPptx(built350.pptx);
+const { document: imported350 } = await importPptx(built350.pptx);
 const importedTheme = imported350.props["theme"];
 assert(isTheme(importedTheme));
 const majorFont = importedTheme.fonts?.major;
@@ -317,9 +321,8 @@ const overrideRoundtripDeck = deck({
 const overrideBuilt = await build(overrideRoundtripDeck, {
   embedFonts: "subset",
 });
-const { document: importedOverride, report: overrideImportReport } = importPptx(
-  overrideBuilt.pptx,
-);
+const { document: importedOverride, report: overrideImportReport } =
+  await importPptx(overrideBuilt.pptx);
 assert.deepEqual(overrideImportReport.diagnostics, []);
 const importedOverrideSlide = importedOverride.children.find(
   (child) =>

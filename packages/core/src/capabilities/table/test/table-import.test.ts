@@ -22,14 +22,14 @@ import {
   type TableRowStyle,
   type TableStyle,
 } from "#/document/document.ts";
-import { createResolver } from "#/document/stages.ts";
-import { emit } from "#/emit/index.ts";
-import { createImporter } from "#/import/index.ts";
 import { CommonNode } from "#/kernel/document.ts";
 import { defineTheme } from "#/kernel/index.ts";
 
 import { runCapabilityScenario } from "../../../../test/acceptance-runner.ts";
-import { paint } from "../../../../test/adapters.ts";
+import { paintSync as paint } from "../../../../test/adapters.ts";
+import { createResolver } from "../../../../test/sync-stages.ts";
+import { emit } from "../../../../test/sync-stages.ts";
+import { createImporter } from "../../../../test/sync-stages.ts";
 import { tablePositiveScenario } from "./scenarios.ts";
 
 const resolveDocument = createResolver(documentCapabilities);
@@ -292,7 +292,7 @@ describe("native table import and editing roundtrip", () => {
     const sharedCellSnapshot = JSON.stringify(sharedTargetCell.children);
     assert.equal(sharedRoundtripValidationTable.cells[1]?.[1], "Auto Width");
 
-    const imported = execution.openEditableRoundtripDocument();
+    const imported = await execution.openEditableRoundtripDocument();
     assert.deepEqual(
       imported.report.diagnostics.filter(
         (diag) => !(diag.code === "unconsumed-xml" && diag.localName === "bg"),

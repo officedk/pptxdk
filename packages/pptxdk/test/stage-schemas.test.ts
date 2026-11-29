@@ -6,7 +6,6 @@ import {
   buildDiagnosticSchema,
   buildOptionsSchema,
   codegenDiagnosticSchema,
-  emit,
   emitOptionsSchema,
   extensionSchema,
   fontEmbeddingModeSchema,
@@ -14,7 +13,6 @@ import {
   formatBaselineSchema,
   previewErrorSchema,
   previewPlaceholderSchema,
-  resolve,
   resolveOptionsSchema,
   targetNameSchema,
   targetSchema,
@@ -37,7 +35,6 @@ import {
   resolveFromSourceOptionsSchema,
 } from "@officedk/pptxdk/node";
 import {
-  paint,
   paintOptionsSchema,
   preview,
   previewErrorSchema as previewSubpathErrorSchema,
@@ -79,6 +76,9 @@ import {
   validatePaintOptions,
 } from "@pptxdk/preview";
 import { describe, it } from "vitest";
+
+import { emit, resolve } from "./sync-stages.ts";
+import { paint } from "./sync-stages.ts";
 
 describe("stage option schemas (core + emit)", () => {
   it("exposes shared stage option schemas across @pptxdk/core and @officedk/pptxdk", () => {

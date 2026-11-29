@@ -35,8 +35,6 @@ import {
   step,
   text,
 } from "#/document/document.ts";
-import { createResolver } from "#/document/stages.ts";
-import { emit } from "#/emit/index.ts";
 import {
   BuildError,
   targets,
@@ -61,6 +59,8 @@ import {
   Section,
   Slide,
 } from "../../../../test/adapters.ts";
+import { createResolver } from "../../../../test/sync-stages.ts";
+import { emit } from "../../../../test/sync-stages.ts";
 
 const jostFont = font("Jost*", [
   {

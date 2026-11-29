@@ -67,7 +67,7 @@ type StoredPresentationItem = {
   readonly resourceOwners: Map<PartPackageState, Set<number>>;
   readonly bytes?: Uint8Array;
   readonly resourceClaim?: Pick<CapabilityResourceClaim, "kind" | "key">;
-  readonly resolveBytes?: (characters: string) => Uint8Array;
+  readonly resolveBytes?: CapabilityPresentationContribution["item"]["resolveBytes"];
 };
 
 type SharedPartRecord = {
@@ -1123,7 +1123,11 @@ function addPresentationContribution(
   });
 }
 
-function finalizePresentationContributions(document: DocumentEmitState): void {
+function* finalizePresentationContributions(
+  document: DocumentEmitState,
+  options: EmitOptions,
+  synchronous: boolean,
+): Generator<Promise<Uint8Array>, void, Uint8Array> {
   for (const collection of document.presentationCollections.values()) {
     for (const record of collection.records.values()) {
       for (const item of record.items.values()) {
@@ -1141,8 +1145,14 @@ function finalizePresentationContributions(document: DocumentEmitState): void {
             ]);
           }
           try {
-            bytes = item.resolveBytes!(claim.characters);
+            const prepared = item.resolveBytes!(claim.characters, {
+              signal: options.signal,
+              synchronous,
+            });
+            bytes = prepared instanceof Uint8Array ? prepared : yield prepared;
+            if (options.signal?.aborted) throw options.signal.reason;
           } catch (error) {
+            if (options.signal?.aborted) throw options.signal.reason;
             if (error instanceof CapabilityError) {
               throw new BuildError([
                 capabilityErrorToDiagnostic(error, item.path),
@@ -1558,10 +1568,42 @@ function emitOwnerPlaceholderVisuals(
 /**
  * Emits a PPTX archive and BuildReport from an existing Resolution without re-resolving the document.
  */
-export function emit(
+export async function emit(
+  resolution: Resolution,
+  options: EmitOptions = {},
+): Promise<EmitResult> {
+  const work = emitWork(resolution, options, false);
+  let step = work.next();
+  while (!step.done) {
+    let bytes: Uint8Array;
+    try {
+      bytes = await step.value;
+    } catch (error) {
+      step = work.throw(error);
+      continue;
+    }
+    step = work.next(bytes);
+  }
+  return step.value;
+}
+
+/** Temporary synchronous adapter for tests migrating to emit. */
+export function emitSync(
   resolution: Resolution,
   options: EmitOptions = {},
 ): EmitResult {
+  const work = emitWork(resolution, options, true);
+  const step = work.next();
+  if (!step.done)
+    throw new TypeError("Synchronous emit tests require immediate part bytes");
+  return step.value;
+}
+
+function* emitWork(
+  resolution: Resolution,
+  options: EmitOptions,
+  synchronous: boolean,
+): Generator<Promise<Uint8Array>, EmitResult, Uint8Array> {
   const target = validateOptions(options);
   if (options.signal?.aborted) throw options.signal.reason;
   const internal = getInternalResolution(resolution);
@@ -2012,7 +2054,7 @@ export function emit(
     };
   });
 
-  finalizePresentationContributions(docEmit);
+  yield* finalizePresentationContributions(docEmit, options, synchronous);
 
   const parts = pptxParts(
     internal.dimensions,

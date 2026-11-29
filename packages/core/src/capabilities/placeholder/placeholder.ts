@@ -32,6 +32,7 @@ import {
   emitPlaceholderVisualSpPr,
   readSpPrAppearance,
   resolveVisualModel,
+  bindVisualModel,
   type PlaceholderSpPrFlags,
   type ResolvedVisualModel,
 } from "#/capabilities/shared/visual.ts";
@@ -74,6 +75,7 @@ import {
   placeholderRefXml,
   xmlEscape,
 } from "#/kernel/pptx-write/xml.ts";
+import type { ResolveWork } from "#/kernel/resolve-work.ts";
 
 import { placeholderCodegen } from "./placeholder-codegen.ts";
 import {
@@ -512,10 +514,10 @@ export const placeholderCapability: ObjectCapabilityModule<
   mechanisms: [contentPlaceholderMechanism] as const,
   codegen: placeholderCodegen,
 
-  bind(
+  *bind(
     input: CapabilityInput,
     context: CapabilityParseContext,
-  ): BoundObjectCapability {
+  ): ResolveWork<BoundObjectCapability> {
     const unknown = Object.keys(input.props).find(
       (key) => !placeholderAllowedPropKeys.has(key),
     );
@@ -565,7 +567,7 @@ export const placeholderCapability: ObjectCapabilityModule<
       placeholder,
       rawSlideStyle,
     );
-    resolveVisualModel({
+    const initialVisual = yield* bindVisualModel({
       theme: placeholder.masterTheme,
       style: visualStyle,
       box: { x: 0, y: 0, width: 100, height: 100 },
@@ -632,15 +634,18 @@ export const placeholderCapability: ObjectCapabilityModule<
         if (hasBox) {
           assertVisualBoxExtent(box);
         }
-        const visual = resolveVisualModel({
-          theme: placeholder.masterTheme,
-          style: visualStyle,
-          box,
-          ...(inheritedPlaceholderGeometry === undefined
-            ? {}
-            : { geometry: inheritedPlaceholderGeometry }),
-          layoutOnlyWhenInvisible: !hasBox,
-        });
+        const visual = resolveVisualModel(
+          {
+            theme: placeholder.masterTheme,
+            style: visualStyle,
+            box,
+            ...(inheritedPlaceholderGeometry === undefined
+              ? {}
+              : { geometry: inheritedPlaceholderGeometry }),
+            layoutOnlyWhenInvisible: !hasBox,
+          },
+          initialVisual.fill,
+        );
         const spPrFlags: PlaceholderSpPrFlags = {
           hasBox,
           hasRotate: hasLocalDeclaration(rawSlideStyle, "rotate"),

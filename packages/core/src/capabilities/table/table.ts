@@ -59,6 +59,7 @@ import {
 } from "#/kernel/capability.ts";
 import { defineCanvasMechanism } from "#/kernel/pptx-read/index.ts";
 import { assertXml10Characters, xmlEscape } from "#/kernel/pptx-write/xml.ts";
+import { finishResolveWork, type ResolveWork } from "#/kernel/resolve-work.ts";
 
 import { tableCodegen } from "./table-codegen.ts";
 import type { TableVerticalAlign } from "./table-declaration.ts";
@@ -215,21 +216,27 @@ function mergeTextStyle(
   return { ...parent, ...child };
 }
 
-function parseLayerBackground(
+function* parseLayerBackground(
   style: Readonly<Record<string, unknown>>,
   label: string,
   theme: ThemeContext,
   path?: string,
-): { readonly declared: boolean; readonly value?: unknown } {
+): ResolveWork<{ readonly declared: boolean; readonly value?: unknown }> {
   if (
     !Object.hasOwn(style, "background") ||
     style["background"] === undefined
   ) {
     return { declared: false };
   }
-  const raw = style["background"];
+  let raw = style["background"];
   try {
-    resolveBackgroundValue(theme, raw, undefined);
+    const fill = yield* resolveBackgroundValue(theme, raw, undefined);
+    if (fill.kind === "image" && fill.source.kind === "embedded") {
+      raw = {
+        ...(raw as Readonly<Record<string, unknown>>),
+        image: fill.source.bytes,
+      };
+    }
   } catch (error) {
     if (error instanceof CapabilityError) {
       fail(error.code, `${label}.style.background: ${error.message}`, path);
@@ -297,7 +304,7 @@ function identityPath(
   return `${type}[${pathLabel(props["id"], String(index + 1))}]`;
 }
 
-function prepareRows(
+function* prepareRows(
   input: CapabilityInput,
   columns: readonly Track[],
   tableTextStyle: Record<string, unknown>,
@@ -306,10 +313,10 @@ function prepareRows(
   tableBorders: TableCellBorders,
   theme: ThemeContext,
   slideNumber: number,
-): {
+): ResolveWork<{
   readonly rows: readonly ParsedRow[];
   readonly cells: readonly ParsedCell[];
-} {
+}> {
   const rows: ParsedRow[] = [];
   const cells: ParsedCell[] = [];
   const owners = new Map<string, ParsedCell>();
@@ -337,7 +344,7 @@ function prepareRows(
       heightValue === undefined
         ? undefined
         : parseTablePositiveSize(heightValue, "Row.style.height", rowPath);
-    const rowBgParsed = parseLayerBackground(
+    const rowBgParsed = yield* parseLayerBackground(
       rowStyle.style,
       "Row",
       theme,
@@ -442,7 +449,7 @@ function prepareRows(
         }
       }
       const cellStyle = trackStyle(cellChild, "cell", cellPath);
-      const cellBgParsed = parseLayerBackground(
+      const cellBgParsed = yield* parseLayerBackground(
         cellStyle.style,
         "Cell",
         theme,
@@ -1130,10 +1137,10 @@ export const tableCapability: ObjectCapabilityModule<
   mechanisms: [tableMechanism, tablePlaceholderMechanism] as const,
   codegen: tableCodegen,
 
-  bind(
+  *bind(
     input: CapabilityInput,
     context: CapabilityParseContext,
-  ): BoundObjectCapability {
+  ): ResolveWork<BoundObjectCapability> {
     const placeholder = context.placeholder;
     if (placeholder !== undefined) {
       const role = placeholder.nativeRef.type;
@@ -1164,7 +1171,7 @@ export const tableCapability: ObjectCapabilityModule<
 
     const columns = parseTableColumns(input.props["columns"]);
     const tableStyle = trackStyle(input, "table");
-    const tableBgParsed = parseLayerBackground(
+    const tableBgParsed = yield* parseLayerBackground(
       tableStyle.style,
       "Table",
       context.theme,
@@ -1179,7 +1186,7 @@ export const tableCapability: ObjectCapabilityModule<
     );
     const tableVerticalAlign =
       parseTableVerticalAlign(tableStyle.style["verticalAlign"]) ?? "middle";
-    const { rows, cells } = prepareRows(
+    const { rows, cells } = yield* prepareRows(
       input,
       columns,
       tableStyle.textStyle,
@@ -1439,10 +1446,12 @@ export const tableCapability: ObjectCapabilityModule<
               fontUsages.push({ ...usage, path: cell.path });
             }
             matrix[rowIndex]![column] = body.text;
-            const fill = resolveBackgroundValue(
-              resolveContext.theme,
-              cell.backgroundRaw,
-              undefined,
+            const fill = finishResolveWork(
+              resolveBackgroundValue(
+                resolveContext.theme,
+                cell.backgroundRaw,
+                undefined,
+              ),
             );
             const entry: ResolvedTableCell = {
               cell,

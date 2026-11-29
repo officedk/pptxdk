@@ -15,12 +15,20 @@ const rasterFormat = {
   "image/gif": "gif",
 } as const satisfies Record<PaintRasterResource["contentType"], string>;
 
-let cachedDecoders:
-  | {
-      readonly png: typeof import("pngjs");
-      readonly jpeg: typeof import("jpeg-js");
-    }
-  | undefined;
+type RasterDecoders = {
+  readonly png: typeof import("pngjs");
+  readonly jpeg: typeof import("jpeg-js");
+};
+
+let cachedDecoders: RasterDecoders | undefined;
+let loadingDecoders: Promise<RasterDecoders> | undefined;
+
+export function loadImageDecoders(): Promise<RasterDecoders> {
+  loadingDecoders ??= Promise.all([import("pngjs"), import("jpeg-js")]).then(
+    ([png, jpeg]) => ({ png, jpeg }),
+  );
+  return loadingDecoders;
+}
 
 // Images reused across pages share their normalized PNG bytes.
 const normalizedPngByImmutableBytes = new WeakMap<
@@ -32,10 +40,7 @@ const normalizedPngByImmutableBytes = new WeakMap<
 >();
 
 // A paint without embedded images does not need the pixel decoders.
-function imageDecoders(): {
-  readonly png: typeof import("pngjs");
-  readonly jpeg: typeof import("jpeg-js");
-} {
+export function loadImageDecodersSync(): RasterDecoders {
   if (cachedDecoders === undefined) {
     const require = createRequire(import.meta.url);
     cachedDecoders = {
@@ -50,7 +55,10 @@ function imageDecoders(): {
  * Decodes PNG, JPEG, or static first-frame GIF bytes into normalized PNG bytes for SVG embedding.
  * Throws `preview-corrupt-image` if compressed pixel data is invalid.
  */
-export function decodeImageToPngBytes(image: PaintRasterResource): Uint8Array {
+export function decodeImageToPngBytes(
+  image: PaintRasterResource,
+  decoders: RasterDecoders,
+): Uint8Array {
   const format = rasterFormat[image.contentType];
   const immutableSource = isImmutableBytes(image.bytes);
   if (immutableSource) {
@@ -59,7 +67,7 @@ export function decodeImageToPngBytes(image: PaintRasterResource): Uint8Array {
       return cached.pngBytes;
     }
   }
-  const { png: pngModule, jpeg: jpegModule } = imageDecoders();
+  const { png: pngModule, jpeg: jpegModule } = decoders;
   let decoded: {
     readonly width: number;
     readonly height: number;

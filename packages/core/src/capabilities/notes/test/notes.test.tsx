@@ -19,13 +19,13 @@ import {
   span,
   text,
 } from "#/document/document.ts";
-import { createResolver } from "#/document/stages.ts";
-import { emit } from "#/emit/index.ts";
 import type { BuildDiagnostic } from "#/kernel/index.ts";
 
 import { Notes } from "../../../../test/adapters.ts";
 import { P, Span } from "../../../../test/adapters.ts";
 import { appendJSX, Deck, Slide } from "../../../../test/adapters.ts";
+import { createResolver } from "../../../../test/sync-stages.ts";
+import { emit } from "../../../../test/sync-stages.ts";
 import { build } from "../../../../test/test-helpers.ts";
 
 const jost = font("Jost*", [

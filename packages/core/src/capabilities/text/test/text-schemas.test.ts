@@ -28,8 +28,7 @@ import {
   table,
   text,
 } from "#/document/document.ts";
-import { createResolver } from "#/document/stages.ts";
-import { emit, pxToEmu } from "#/emit/index.ts";
+import { pxToEmu } from "#/emit/index.ts";
 import {
   A_NS,
   OPC_REL_NS,
@@ -40,7 +39,6 @@ import {
   REL_SLIDE_MASTER,
   REL_THEME,
   R_NS,
-  createImporter,
 } from "#/import/index.ts";
 import { CommonNode, RichTextContainer } from "#/kernel/document.ts";
 import { BuildError } from "#/kernel/index.ts";
@@ -60,6 +58,9 @@ import {
   SlideMaster,
   expandDocument,
 } from "../../../../test/adapters.ts";
+import { createResolver } from "../../../../test/sync-stages.ts";
+import { emit } from "../../../../test/sync-stages.ts";
+import { createImporter } from "../../../../test/sync-stages.ts";
 
 const jostBookBytes = new Uint8Array(
   readFileSync(

@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 
-import { createResolver } from "@pptxdk/core/kernel";
 import {
   layoutStyleKeys,
   parseCapabilityLayoutContract,
@@ -12,9 +11,9 @@ import {
   createDeckNode,
   createSlideNode,
 } from "@pptxdk/core/kernel";
+import { createKernelResolver as createResolver } from "@pptxdk/core/test/sync-stages";
 import {
   PreviewPageRangeError,
-  paint,
   paintOptionsSchema,
   previewPageNumberSchema,
   screenGeometry,
@@ -26,6 +25,8 @@ import {
   createPageRasterRegistry,
   sanitizeSvgForRasterization,
 } from "#/svg-guard.ts";
+
+import { paintSync as paint } from "./sync-stage.ts";
 
 const unsupportedWidgetCapability: ObjectCapabilityModule = {
   declaration: "custom-widget",

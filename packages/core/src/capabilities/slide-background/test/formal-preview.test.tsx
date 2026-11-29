@@ -15,13 +15,13 @@ import {
 import { documentCapabilities } from "#/document/all.ts";
 import { deck, notes, shape, slide } from "#/document/document.ts";
 import { slideBackgroundCapability } from "#/document/index.ts";
-import { createResolver } from "#/document/stages.ts";
-import { emit } from "#/emit/index.ts";
 import type { CapabilityModule, CommonNode } from "#/kernel/index.ts";
 
 import { Shape } from "../../../../test/adapters.ts";
-import { paint } from "../../../../test/adapters.ts";
+import { paintSync as paint } from "../../../../test/adapters.ts";
 import { Deck, Slide, expandDocument } from "../../../../test/adapters.ts";
+import { createResolver } from "../../../../test/sync-stages.ts";
+import { emit } from "../../../../test/sync-stages.ts";
 
 function runDocPreview(modules: readonly CapabilityModule[]) {
   const resolveWith = createResolver(modules);

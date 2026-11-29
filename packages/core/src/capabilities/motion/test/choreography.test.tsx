@@ -24,11 +24,11 @@ import {
   motionSchedule,
   transitions,
 } from "#/document/index.ts";
-import { createResolver } from "#/document/stages.ts";
-import { emit } from "#/emit/index.ts";
 import { BuildError } from "#/kernel/index.ts";
 
 import * as reactAuthor from "../../../../test/adapters.ts";
+import { createResolver } from "../../../../test/sync-stages.ts";
+import { emit } from "../../../../test/sync-stages.ts";
 import {
   build as buildAny,
   buildDocument as build,

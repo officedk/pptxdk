@@ -13,9 +13,8 @@ import { groupCapability } from "#/capabilities/group/group.ts";
 import { imageCapability } from "#/capabilities/image/image.ts";
 import { shapeCapability } from "#/capabilities/shape/shape.ts";
 import { font } from "#/capabilities/shared/font/font.ts";
-import { createResolver } from "#/document/stages.ts";
-import { emit } from "#/emit/index.ts";
-import { BuildError } from "#/kernel/index.ts";
+import { BuildError, type BoundObjectCapability } from "#/kernel/index.ts";
+import { completeBinding } from "#/kernel/resolve-work.ts";
 
 import { Box } from "../../../../test/adapters.ts";
 import { Group } from "../../../../test/adapters.ts";
@@ -23,6 +22,8 @@ import { Image } from "../../../../test/adapters.ts";
 import { Shape } from "../../../../test/adapters.ts";
 import { P, Span, Text } from "../../../../test/adapters.ts";
 import { Deck, expandDocument, Slide } from "../../../../test/adapters.ts";
+import { createResolver } from "../../../../test/sync-stages.ts";
+import { emit } from "../../../../test/sync-stages.ts";
 import { build } from "../../../../test/test-helpers.ts";
 
 const png = new Uint8Array(
@@ -977,7 +978,15 @@ describe("images and native groups", () => {
     assert.equal("parse" in imageCapability, false);
     assert.equal("measureLayout" in imageCapability, false);
 
-    const bindSpy = vi.spyOn(imageCapability, "bind");
+    const originalBind = imageCapability.bind.bind(imageCapability);
+    const handles: BoundObjectCapability[] = [];
+    const bindSpy = vi
+      .spyOn(imageCapability, "bind")
+      .mockImplementation(function* (input, context) {
+        const handle = yield* completeBinding(originalBind(input, context));
+        handles.push(handle);
+        return handle;
+      });
 
     try {
       const result = await build(
@@ -1006,7 +1015,7 @@ describe("images and native groups", () => {
         `Expected imageCapability.bind to be called exactly 1 time, got ${bindSpy.mock.calls.length}`,
       );
 
-      const boundHandle = bindSpy.mock.results[0]?.value;
+      const boundHandle = handles[0];
       assert.ok(boundHandle);
       assert.equal(boundHandle.contract.nativeKind, "pic");
       assert.deepEqual(result.report.slides[0]?.objects[0]?.box, {

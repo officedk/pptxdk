@@ -23,9 +23,10 @@ import {
   shapeCapability,
   createShapeNode,
 } from "#/capabilities/shape/shape.ts";
-import { createResolver } from "#/document/stages.ts";
 import { BuildError } from "#/kernel/build.ts";
 import { createDeckNode, createSlideNode } from "#/kernel/document.ts";
+
+import { createResolver } from "../../../../test/sync-stages.ts";
 
 const resolveLineDeck = createResolver([
   lineCapability,

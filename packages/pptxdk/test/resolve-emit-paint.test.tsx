@@ -6,29 +6,20 @@ import {
   CommonNode,
   PreviewPageRangeError as RootPreviewPageRangeError,
   createMorphScope,
-  emit,
   fade,
   font,
   formatBaseline,
   motionSchedule,
   preview as rootPreview,
-  resolve,
   targets,
   transitions,
   type PreviewOptions,
   type PreviewPageResult,
   type PreviewResult,
 } from "@officedk/pptxdk";
-import {
-  createResolver,
-  emit as emitFromBuild,
-  type CapabilityModule,
-} from "@officedk/pptxdk/build";
-import {
-  PreviewPageRangeError,
-  paint,
-  preview,
-} from "@officedk/pptxdk/preview";
+import { resolve as resolvePublic } from "@officedk/pptxdk";
+import { type CapabilityModule } from "@officedk/pptxdk/build";
+import { PreviewPageRangeError, preview } from "@officedk/pptxdk/preview";
 import {
   Deck,
   Shape,
@@ -49,6 +40,10 @@ import { shapeCapability } from "@pptxdk/core/capabilities/shape";
 import { validatePptx } from "@pptxdk/validation";
 import { createElement } from "react";
 import { describe, it } from "vitest";
+
+import { emit, resolve } from "./sync-stages.ts";
+import { createResolver, emit as emitFromBuild } from "./sync-stages.ts";
+import { paint } from "./sync-stages.ts";
 
 const jostBookBytes = new Uint8Array(
   readFileSync(new URL("./assets/fonts/Jost-400-Book.ttf", import.meta.url)),
@@ -382,49 +377,15 @@ describe("Seam 1 & Seam 3: public resolve / emit / paint & createResolver", () =
     );
   });
 
-  it("guides callers when root sync resolve() receives a JSX element or JSX-like object while preserving DeclarationContainer", () => {
+  it("resolves JSX directly through the root stage", async () => {
     const jsxElement = createElement(
       Deck,
       { width: 320, height: 180 },
       createElement(Slide, { id: "s1" }),
     );
-    const jsxLikeObject = {
-      type: Deck,
-      props: { width: 320, height: 180 },
-    };
-    const legacyReactElementLike = {
-      $$typeof: Symbol.for("react.element"),
-      type: Deck,
-      props: { children: [] },
-    };
-
-    for (const invalidInput of [
-      jsxElement,
-      jsxLikeObject,
-      legacyReactElementLike,
-    ]) {
-      assert.throws(
-        () => resolve(invalidInput as never),
-        (error: unknown) => {
-          if (!(error instanceof BuildError)) return false;
-          const diag = error.diagnostics[0];
-          return (
-            diag?.code === "invalid-structure" &&
-            diag.path === "deck" &&
-            diag.message.includes("CommonNode") &&
-            diag.message.includes("expandDocument") &&
-            diag.message.includes("resolveFromSource") &&
-            diag.message.includes("@officedk/pptxdk/build")
-          );
-        },
-      );
-    }
-
-    const doc = deck({ width: 320, height: 180 }).append(slide({ id: "s1" }));
-    const declarationContainerResolution = resolve({
-      children: [doc],
-    } as never);
-    assert.equal(declarationContainerResolution.slides.length, 1);
+    const pending = resolvePublic(jsxElement);
+    assert(pending instanceof Promise);
+    assert.equal((await pending).report.slides[0]?.id, "s1");
   });
 
   it("assembles trimmed modules with createResolver, validates roots, and reports unsupported paint without blocking emit", async () => {

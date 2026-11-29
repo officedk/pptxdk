@@ -3,7 +3,7 @@ import { hasLocalDeclaration } from "#/capabilities/shared/style-inheritance.ts"
 import {
   emitPlaceholderVisualSpPr,
   readSpPrAppearance,
-  resolveVisualModel,
+  bindVisualModel,
   type PlaceholderSpPrFlags,
   type ResolvedVisualModel,
 } from "#/capabilities/shared/visual.ts";
@@ -40,6 +40,7 @@ import {
   type EmittedSlideMasterSpec,
   type MastersEmitDriver,
 } from "#/kernel/pptx-write/xml.ts";
+import type { ResolveWork } from "#/kernel/resolve-work.ts";
 
 import { mastersCodegen } from "./masters-codegen.ts";
 
@@ -62,11 +63,11 @@ const readMasterPlaceholderVisuals: PlaceholderVisualReader = (args) =>
     allowedStyleKeys: supportedPlaceholderVisualStyleKeys,
   });
 
-function resolvePlaceholderVisualEntries(
+function* resolvePlaceholderVisualEntries(
   placeholders: PlaceholderMap | undefined,
   theme: ThemeContext,
   dimensions: { readonly width: number; readonly height: number },
-): readonly ResolvedPlaceholderVisualEntry[] {
+): ResolveWork<readonly ResolvedPlaceholderVisualEntry[]> {
   if (placeholders === undefined) return [];
   const entries: ResolvedPlaceholderVisualEntry[] = [];
   for (const [key, spec] of Object.entries(placeholders)) {
@@ -112,7 +113,7 @@ function resolvePlaceholderVisualEntries(
           height: resolvedBox.height,
         }
       : { x: 0, y: 0, width: 100, height: 100 };
-    const visual = resolveVisualModel({
+    const visual = yield* bindVisualModel({
       theme,
       style: styleRecord ?? {},
       box,
@@ -439,11 +440,11 @@ export const mastersCapability: SlideCapabilityModule<
     },
   },
   mastersEmitDriver,
-  bindSlide(input, context) {
+  *bindSlide(input, context): ResolveWork<BoundSlideCapability> {
     const placeholders = input.props["placeholders"] as
       | Readonly<Record<string, LayoutPlaceholderSpec>>
       | undefined;
-    const entries = resolvePlaceholderVisualEntries(
+    const entries = yield* resolvePlaceholderVisualEntries(
       placeholders,
       context.theme,
       context.dimensions,

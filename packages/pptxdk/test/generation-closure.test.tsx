@@ -4,12 +4,10 @@ import {
   after,
   build,
   createMotionScopeHandle,
-  emit,
   fade,
   motionSchedule,
   transitions,
 } from "@officedk/pptxdk";
-import { createResolver } from "@officedk/pptxdk/build";
 import {
   Box,
   Cell,
@@ -50,6 +48,9 @@ import { shapeCapability } from "@pptxdk/core/capabilities/shape";
 import { validatePptx } from "@pptxdk/validation";
 import { strFromU8, unzipSync } from "fflate";
 import { describe, it } from "vitest";
+
+import { emit } from "./sync-stages.ts";
+import { createResolver } from "./sync-stages.ts";
 
 const png = new Uint8Array(
   Buffer.from(

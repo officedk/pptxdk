@@ -15,8 +15,6 @@ import {
   slide,
   text,
 } from "#/document/document.ts";
-import { createResolver } from "#/document/stages.ts";
-import { emit } from "#/emit/index.ts";
 import {
   CapabilityError,
   defineTheme,
@@ -31,6 +29,8 @@ import {
   createMinimalCffOtf,
   replaceSfntNameTable,
 } from "../../../../test/sfnt-test-helpers.ts";
+import { createResolver } from "../../../../test/sync-stages.ts";
+import { emit } from "../../../../test/sync-stages.ts";
 
 const jostBook = new Uint8Array(
   readFileSync(

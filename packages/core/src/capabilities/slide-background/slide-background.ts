@@ -29,6 +29,7 @@ import {
   type ThemeContext,
 } from "#/kernel/capability.ts";
 import { defineCanvasMechanism } from "#/kernel/pptx-read/index.ts";
+import { finishResolveWork, type ResolveWork } from "#/kernel/resolve-work.ts";
 
 import { slideBackgroundCodegen } from "./slide-background-codegen.ts";
 import { readSlideBackgroundSlot } from "./slide-background-import.ts";
@@ -116,10 +117,10 @@ function resolveBgRefFill(
   return { kind: "radial-gradient", stops };
 }
 
-function resolveSlideBackground(
+function* resolveSlideBackground(
   theme: ThemeContext,
   background: unknown,
-): ResolvedSlideBackground {
+): ResolveWork<ResolvedSlideBackground> {
   if (background === undefined) {
     return { kind: "default" };
   }
@@ -152,7 +153,7 @@ function resolveSlideBackground(
         Object.keys(candidate).length === 1 &&
         Object.hasOwn(candidate, "image")
       ) {
-        readImage(candidate["image"]);
+        yield* readImage(candidate["image"]);
       }
       if ("color" in candidate && !("ref" in candidate)) {
         return {
@@ -174,7 +175,7 @@ function resolveSlideBackground(
   }
   if (typeof value === "object" && value !== null) {
     if ("image" in value) {
-      return resolveImageBackgroundSpec(value, undefined);
+      return yield* resolveImageBackgroundSpec(value, undefined);
     }
     if ("ref" in value) {
       const refColor = theme.resolveColor(value.color ?? "bg1");
@@ -256,34 +257,13 @@ function paintSlideBackground(
     }
     case "image": {
       const patId = `bg-s${paintContext.slideNumber}-img`;
-      let def: string;
-      try {
-        def = paintImageFillSvg(
-          resolved,
-          patId,
-          {
-            x: 0,
-            y: 0,
-            width,
-            height,
-          },
-          paintContext.registerRasterResource,
-        );
-      } catch (error) {
-        const message =
-          error instanceof Error
-            ? error.message
-            : "Failed to decode slide background image for preview";
-        throw new CapabilityError(
-          "preview-corrupt-image",
-          message,
-          `${paintContext.path}/background`,
-          {
-            ...(error instanceof CapabilityError ? error.details : undefined),
-            field,
-          },
-        );
-      }
+      const def = paintImageFillSvg(
+        resolved,
+        patId,
+        { x: 0, y: 0, width, height },
+        paintContext.registerRasterResource,
+        { path: `${paintContext.path}/background`, field },
+      );
       return {
         svg: `<defs>${def}</defs><rect x="0" y="0" width="${width}" height="${height}" fill="url(#${patId})"/>`,
         ...(resolved.source.kind === "external"
@@ -428,7 +408,7 @@ export const slideBackgroundCapability: SlideCapabilityModule<
     slideBackgroundImageMechanism,
     slideBackgroundRefMechanism,
   ] as const,
-  bindSlide(input: CapabilityInput, context) {
+  *bindSlide(input: CapabilityInput, context) {
     const rawStyle = input.props["style"];
     const styleBackground =
       typeof rawStyle === "object" &&
@@ -439,9 +419,10 @@ export const slideBackgroundCapability: SlideCapabilityModule<
     const backgroundField =
       styleBackground !== undefined ? "style.background" : "background";
     const background = styleBackground ?? input.props["background"];
+    let initial: ResolvedSlideBackground;
     try {
       // Validate background declaration eagerly at bind time so invalid tokens/resources surface early.
-      resolveSlideBackground(context.theme, background);
+      initial = yield* resolveSlideBackground(context.theme, background);
     } catch (error) {
       if (error instanceof CapabilityError) {
         throw new CapabilityError(
@@ -455,10 +436,12 @@ export const slideBackgroundCapability: SlideCapabilityModule<
 
     return {
       resolveSlide(resolveContext: SlideResolveContext): SlideResolution {
-        const resolved = resolveSlideBackground(
-          resolveContext.theme,
-          background,
-        );
+        const resolved =
+          initial.kind === "image"
+            ? initial
+            : finishResolveWork(
+                resolveSlideBackground(resolveContext.theme, background),
+              );
         return {
           extensions: [],
           emit(emitContext: SlideEmitContext): SlideEmitOutput {

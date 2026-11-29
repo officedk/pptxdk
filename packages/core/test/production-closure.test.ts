@@ -209,8 +209,8 @@ const doc = deck({ width: 960, height: 540 }).append(
   ),
 );
 
-const resolution = createResolver(documentCapabilities)(doc);
-const emitted = emit(resolution);
+const resolution = await createResolver(documentCapabilities)(doc);
+const emitted = await emit(resolution);
 if (!(emitted.pptx instanceof Uint8Array) || emitted.pptx.byteLength === 0) {
   throw new Error("Expected non-empty PPTX output");
 }

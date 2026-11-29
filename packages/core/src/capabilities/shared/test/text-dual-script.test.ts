@@ -26,9 +26,6 @@ import {
   table,
   text,
 } from "#/document/document.ts";
-import { createResolver } from "#/document/stages.ts";
-import { emit } from "#/emit/index.ts";
-import { createImporter } from "#/import/index.ts";
 import { isFont } from "#/kernel/capability.ts";
 import { BuildError, defineTheme, type Theme } from "#/kernel/index.ts";
 
@@ -37,6 +34,9 @@ import {
   patchSfntOs2AndPost,
   replaceSfntNameTable,
 } from "../../../../test/sfnt-test-helpers.ts";
+import { createResolver } from "../../../../test/sync-stages.ts";
+import { emit } from "../../../../test/sync-stages.ts";
+import { createImporter } from "../../../../test/sync-stages.ts";
 
 const jostBookBytes = new Uint8Array(
   readFileSync(

@@ -25,6 +25,7 @@ import {
   paddingStyleShape,
   validateLayoutStyleValues,
 } from "#/kernel/layout-schemas.ts";
+import { completeBinding, type ResolveWork } from "#/kernel/resolve-work.ts";
 import { textStyleKeys } from "#/kernel/theme.ts";
 import type {
   BoundContainerCollaboration,
@@ -452,7 +453,7 @@ export class LayoutPass {
     });
   }
 
-  run(
+  *run(
     children: readonly CapabilityChild[],
     parentPath: string,
     theme: ThemeContext,
@@ -460,7 +461,7 @@ export class LayoutPass {
     placeholderFor?: (
       element: CapabilityElement,
     ) => PlaceholderResolutionContext | undefined,
-  ): LayoutPassResult {
+  ): ResolveWork<LayoutPassResult> {
     this.#placeholderFor = placeholderFor ?? (() => undefined);
     const rootStyle = readStyle(
       slideStyle,
@@ -473,7 +474,7 @@ export class LayoutPass {
       path: parentPath,
       style: rootStyle,
     });
-    this.#appendChildren(children, parentPath, root, theme);
+    yield* this.#appendChildren(children, parentPath, root, theme);
     this.#solver.solve((node, box, meta) => {
       const elementMeta = this.#nodeMeta.get(node);
       if (elementMeta === undefined) return;
@@ -499,24 +500,26 @@ export class LayoutPass {
     };
   }
 
-  #bindCapability(
+  *#bindCapability(
     child: CapabilityElement,
     childPath: string,
     themeContext: ThemeContext,
     module: BoundObjectCapabilityModule,
     placeholder?: PlaceholderResolutionContext,
-  ): BoundObjectCapability {
+  ): ResolveWork<BoundObjectCapability> {
     let bound = this.#boundObjects.get(child);
     if (bound === undefined) {
       try {
         bound = validateBoundObjectCapability(
-          module.bind(child, {
-            path: childPath,
-            theme: themeContext,
-            options: this.#options,
-            slideNumber: this.#slideNumber,
-            ...(placeholder === undefined ? {} : { placeholder }),
-          }),
+          yield* completeBinding(
+            module.bind(child, {
+              path: childPath,
+              theme: themeContext,
+              options: this.#options,
+              slideNumber: this.#slideNumber,
+              ...(placeholder === undefined ? {} : { placeholder }),
+            }),
+          ),
         );
         this.#boundObjects.set(child, bound);
       } catch (error) {
@@ -537,32 +540,37 @@ export class LayoutPass {
   }
 
   // Transparent containers are not in the layout tree, so theme context must be passed separately along the declaration tree.
-  #appendChildren(
+  *#appendChildren(
     children: readonly CapabilityChild[],
     parentPath: string,
     parent: LayoutSolverNode,
     themeContext: ThemeContext,
-  ): void {
-    children.forEach((child, index) => {
-      if (!element(child)) return;
+  ): ResolveWork<void> {
+    for (const [index, child] of children.entries()) {
+      if (!element(child)) continue;
       const childPath = `${parentPath}/${label(child, index)}`;
       if (parent.style.display === "none") {
         this.#markHidden(child);
-        return;
+        continue;
       }
       const module = this.#modules.get(child.type);
       if (module !== undefined && "compileDeclaration" in module) {
         this.#themes.set(child, themeContext);
         // An owned subtree belongs to its capability and never becomes layout content.
-        if (module.children === "owned") return;
-        this.#appendChildren(child.children, childPath, parent, themeContext);
-        return;
+        if (module.children === "owned") continue;
+        yield* this.#appendChildren(
+          child.children,
+          childPath,
+          parent,
+          themeContext,
+        );
+        continue;
       }
       if (objectModule(module)) {
         const placeholder = this.#placeholderFor(child);
         const elementTheme =
           placeholder === undefined ? themeContext : placeholder.masterTheme;
-        const bound = this.#bindCapability(
+        const bound = yield* this.#bindCapability(
           child,
           childPath,
           elementTheme,
@@ -572,23 +580,23 @@ export class LayoutPass {
         const contract = bound.contract;
         if (contract.layoutStyle.display === "none") {
           this.#markHidden(child);
-          return;
+          continue;
         }
         if (placeholder !== undefined) {
           // Bound native placeholders resolve position/style from master+layout+local overrides
           // outside Yoga flow containers.
           this.#themes.set(child, elementTheme);
-          return;
+          continue;
         }
         if (contract.excludedFromLayout === true) {
           this.#themes.set(child, themeContext);
-          return;
+          continue;
         }
         for (const mode of customContainerModes) {
           mode.validateItemStyle(contract.layoutStyle, parent.style, childPath);
         }
         if (bound.container !== undefined) {
-          const built = this.#buildContainer(
+          const built = yield* this.#buildContainer(
             child,
             childPath,
             parent,
@@ -597,7 +605,7 @@ export class LayoutPass {
             bound.container,
           );
           this.#solver.appendChild(parent, built);
-          return;
+          continue;
         }
         this.#themes.set(child, themeContext);
         const built = this.#buildLeafObject(
@@ -610,17 +618,17 @@ export class LayoutPass {
         );
         this.#solver.appendChild(parent, built);
       }
-    });
+    }
   }
 
-  #buildContainer(
+  *#buildContainer(
     input: CapabilityElement,
     path: string,
     parent: LayoutSolverNode,
     themeContext: ThemeContext,
     contract: CapabilityLayoutContract,
     container: BoundContainerCollaboration,
-  ): LayoutSolverNode {
+  ): ResolveWork<LayoutSolverNode> {
     const style = contract.layoutStyle;
     const theme = container.theme ?? themeContext;
     this.#themes.set(input, theme);
@@ -643,7 +651,7 @@ export class LayoutPass {
     this.#nodeMeta.set(node, {
       element: input,
     });
-    this.#appendChildren(container.children, path, node, theme);
+    yield* this.#appendChildren(container.children, path, node, theme);
     return node;
   }
 

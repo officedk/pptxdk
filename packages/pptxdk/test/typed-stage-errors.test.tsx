@@ -10,12 +10,10 @@ import {
   codegen,
   codegenDiagnosticSchema,
   createMorphScope,
-  emit,
   font,
   preset,
   previewErrorSchema,
   previewPlaceholderSchema,
-  resolve,
   shapeCapability,
   targets,
   type BuildDiagnostic,
@@ -25,7 +23,6 @@ import {
 import {
   buildDiagnosticSchema as buildSubpathDiagnosticSchema,
   createCodegen,
-  createResolver,
   previewErrorSchema as buildPreviewErrorSchema,
   previewPlaceholderSchema as buildPreviewPlaceholderSchema,
   selectCapabilities,
@@ -39,7 +36,6 @@ import {
   type BuildDiagnostic as NodeSubpathDiagnostic,
 } from "@officedk/pptxdk/node";
 import {
-  paint,
   preview,
   previewErrorSchema as previewSubpathErrorSchema,
   previewPlaceholderSchema as previewSubpathPlaceholderSchema,
@@ -78,6 +74,10 @@ import {
 } from "@officedk/pptxdk/vanilla";
 import { strFromU8, unzipSync } from "fflate";
 import { describe, expect, it } from "vitest";
+
+import { emit, resolve } from "./sync-stages.ts";
+import { createResolver } from "./sync-stages.ts";
+import { paint } from "./sync-stages.ts";
 
 const jostRegularBytes = readFileSync(
   new URL("./assets/fonts/Jost-400-Book.ttf", import.meta.url),

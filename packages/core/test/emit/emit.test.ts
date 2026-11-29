@@ -2,10 +2,8 @@ import assert from "node:assert/strict";
 
 import { describe, it } from "vitest";
 
-import { createResolver } from "#/document/stages.ts";
 import {
   assertXml10Characters,
-  emit,
   emittedBuildQuery,
   layoutXml,
   masterXml,
@@ -27,6 +25,9 @@ import {
 } from "#/kernel/document.ts";
 import { BuildError, defineTheme, isTheme } from "#/kernel/index.ts";
 import { createThemeContext } from "#/kernel/theme.ts";
+
+import { createResolver } from "../sync-stages.ts";
+import { emit } from "../sync-stages.ts";
 
 describe("Emit pure unit contract", () => {
   it("converts pixels to EMUs, escapes XML 1.0 strings, and formats color and document XML", () => {

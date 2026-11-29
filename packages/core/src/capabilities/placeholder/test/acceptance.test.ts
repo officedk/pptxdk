@@ -14,13 +14,10 @@ import {
   slideLayout,
   slideMaster,
 } from "#/document/document.ts";
-import { createResolver } from "#/document/stages.ts";
-import { emit } from "#/emit/index.ts";
-import { createImporter } from "#/import/index.ts";
 import { BuildError } from "#/kernel/index.ts";
 
 import { runCapabilityScenario } from "../../../../test/acceptance-runner.ts";
-import { paint } from "../../../../test/adapters.ts";
+import { paintSync as paint } from "../../../../test/adapters.ts";
 import {
   Deck,
   Slide,
@@ -28,6 +25,9 @@ import {
   SlideMaster,
   expandDocument,
 } from "../../../../test/adapters.ts";
+import { createResolver } from "../../../../test/sync-stages.ts";
+import { emit } from "../../../../test/sync-stages.ts";
+import { createImporter } from "../../../../test/sync-stages.ts";
 import { contentPlaceholderRoundtripScenario } from "./mechanisms.ts";
 
 const importDocument = createImporter(documentCapabilities);

@@ -11,10 +11,8 @@ import {
   defineSlideLayout,
   defineTheme,
   font,
-  importPptx,
   isThemeFontSlot,
   lighter,
-  resolve,
   schemeColorNames,
   themeFontSlots,
   type FontReference,
@@ -25,7 +23,7 @@ import {
   type ThemeInput,
   type ThemeOverride,
 } from "@officedk/pptxdk";
-import { createImporter, selectCapabilities } from "@officedk/pptxdk/build";
+import { selectCapabilities } from "@officedk/pptxdk/build";
 import {
   Box,
   Chart,
@@ -50,6 +48,9 @@ import { validatePptx } from "@pptxdk/validation";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import type { ReactNode } from "react";
 import { describe, it } from "vitest";
+
+import { importPptx, resolve } from "./sync-stages.ts";
+import { createImporter } from "./sync-stages.ts";
 
 const cjkFont = font(
   "Theme Metrics Sans",

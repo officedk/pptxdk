@@ -370,7 +370,11 @@ export type {
   TransparentCapabilityModule,
   UnmeasuredFontIssue,
 } from "#/kernel/types.ts";
-export { createResolver } from "#/kernel/resolve.ts";
+export { createResolver, validateResolveOptions } from "#/kernel/resolve.ts";
+export {
+  captureDeclaration,
+  isCapturedDeclaration,
+} from "#/kernel/declaration-snapshot.ts";
 export {
   buildOptionsShape,
   previewErrorOptionSchemas,

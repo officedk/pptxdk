@@ -1,13 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-import {
-  BuildError,
-  build,
-  defineSlideLayout,
-  font,
-  resolve,
-} from "@officedk/pptxdk";
+import { BuildError, build, defineSlideLayout, font } from "@officedk/pptxdk";
 import { preview } from "@officedk/pptxdk/preview";
 import {
   Deck,
@@ -27,6 +21,8 @@ import { validatePptx } from "@pptxdk/validation";
 import { strFromU8, unzipSync } from "fflate";
 import { createElement } from "react";
 import { describe, it } from "vitest";
+
+import { resolve } from "./sync-stages.ts";
 
 const jostBytes = new Uint8Array(
   readFileSync(new URL("./assets/fonts/Jost-400-Book.ttf", import.meta.url)),

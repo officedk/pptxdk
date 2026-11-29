@@ -7,8 +7,6 @@ import { describe, it } from "vitest";
 import { font } from "#/capabilities/shared/font/font.ts";
 import { createCodegen } from "#/codegen/index.ts";
 import { documentCapabilities } from "#/document/all.ts";
-import { createResolver } from "#/document/stages.ts";
-import { emit } from "#/emit/index.ts";
 import {
   A_NS,
   C_NS,
@@ -25,9 +23,12 @@ import {
   REL_SLIDE_MASTER,
   REL_THEME,
   R_NS,
-  createImporter,
 } from "#/import/index.ts";
 import { CommonNode, DeckContainer } from "#/kernel/document.ts";
+
+import { createResolver } from "../../../../test/sync-stages.ts";
+import { emit } from "../../../../test/sync-stages.ts";
+import { createImporter } from "../../../../test/sync-stages.ts";
 
 const jostFont = font("Jost*", [
   {

@@ -14,13 +14,14 @@ import {
   slideMaster,
   text,
 } from "#/document/document.ts";
-import { createImporter } from "#/import/index.ts";
 import {
   DeckContainer,
   defaultTheme,
   defineTheme,
   lighter,
 } from "#/kernel/index.ts";
+
+import { createImporter } from "../../../../test/sync-stages.ts";
 
 const importDocument = createImporter(documentCapabilities);
 

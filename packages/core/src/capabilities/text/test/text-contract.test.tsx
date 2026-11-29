@@ -17,15 +17,15 @@ import {
   text,
 } from "#/document/document.ts";
 import { slideBackgroundCapability } from "#/document/index.ts";
-import { createResolver } from "#/document/stages.ts";
-import { emit } from "#/emit/index.ts";
 import { CommonNode } from "#/kernel/document.ts";
 import { BuildError } from "#/kernel/index.ts";
 
 import { Shape } from "../../../../test/adapters.ts";
 import { P, SlideNumber, Text } from "../../../../test/adapters.ts";
-import { paint } from "../../../../test/adapters.ts";
+import { paintSync as paint } from "../../../../test/adapters.ts";
 import { Deck, expandDocument, Slide } from "../../../../test/adapters.ts";
+import { createResolver } from "../../../../test/sync-stages.ts";
+import { emit } from "../../../../test/sync-stages.ts";
 
 const jostBook = readFileSync(
   new URL("../../../../test/assets/fonts/Jost-400-Book.ttf", import.meta.url),

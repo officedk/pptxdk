@@ -12,11 +12,12 @@ import {
   R_NS,
   REL_OFFICE_DOCUMENT,
   REL_SLIDE,
-  createImporter,
   fatalImportIssueSchema,
   importDiagnosticSchema,
   importReportSchema,
 } from "#/import/index.ts";
+
+import { createImporter } from "../sync-stages.ts";
 
 function minimalTransitionalPptx(options?: {
   readonly slideContent?: string;

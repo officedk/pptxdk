@@ -7,7 +7,9 @@ import { describe, it } from "vitest";
 import { tableCapability } from "#/capabilities/table/table.ts";
 import { documentCapabilities } from "#/document/all.ts";
 import { cell, deck, font, row, slide, table } from "#/document/document.ts";
+import { createResolver } from "#/document/stages.ts";
 import {
+  createImporter,
   A_NS,
   OPC_REL_NS,
   P_NS,
@@ -16,9 +18,6 @@ import {
   REL_SLIDE,
 } from "#/import/index.ts";
 import { BuildError } from "#/kernel/index.ts";
-
-import { createResolver } from "../../../../test/sync-stages.ts";
-import { createImporter } from "../../../../test/sync-stages.ts";
 
 const jostBook = new Uint8Array(
   readFileSync(
@@ -100,8 +99,8 @@ function buildMinimalTablePptx(tblXml: string): Uint8Array {
 }
 
 describe("table public contract schemas", () => {
-  it("validates table columns, spacing, vertical alignment, and table/row/cell styles via public resolve", () => {
-    const valid = resolveAll(
+  it("validates table columns, spacing, vertical alignment, and table/row/cell styles via public resolve", async () => {
+    const valid = await resolveAll(
       tableDoc(
         table({
           id: "pricing",
@@ -318,8 +317,8 @@ describe("table public contract schemas", () => {
           ),
       ],
     ] as const) {
-      assert.throws(
-        () => resolveTable(buildInvalid()),
+      await assert.rejects(
+        async () => resolveTable(buildInvalid()),
         (error: unknown) =>
           error instanceof BuildError && error.diagnostics.length > 0,
         `${label} should throw BuildError`,
@@ -327,7 +326,7 @@ describe("table public contract schemas", () => {
     }
   });
 
-  it("imports valid OOXML <a:tbl> structures and rejects malformed grid columns gracefully", () => {
+  it("imports valid OOXML <a:tbl> structures and rejects malformed grid columns gracefully", async () => {
     const validPptx = buildMinimalTablePptx(`
       <a:tbl>
         <a:tblPr firstRow="1" bandRow="1" rtl="0"/>
@@ -338,7 +337,7 @@ describe("table public contract schemas", () => {
         </a:tr>
       </a:tbl>
     `);
-    const validResult = importTable(validPptx);
+    const validResult = await importTable(validPptx);
     assert.deepEqual(validResult.report.diagnostics, []);
     const slideNode = validResult.document.children[0];
     const importedTable =
@@ -354,7 +353,7 @@ describe("table public contract schemas", () => {
         <a:tr h="370840"><a:tc><a:txBody><a:bodyPr/><a:lstStyle/><a:p/></a:txBody><a:tcPr/></a:tc></a:tr>
       </a:tbl>
     `);
-    const invalidResult = importTable(invalidGridPptx);
+    const invalidResult = await importTable(invalidGridPptx);
     assert.ok(invalidResult.report.diagnostics.length > 0);
   });
 });

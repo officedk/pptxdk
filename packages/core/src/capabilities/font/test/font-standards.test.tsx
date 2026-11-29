@@ -9,10 +9,13 @@ import { describe, it } from "vitest";
 
 import { font } from "#/capabilities/shared/font/font.ts";
 import { documentCapabilities } from "#/document/all.ts";
+import { createResolver } from "#/document/stages.ts";
+import { emit } from "#/emit/index.ts";
+import { createImporter } from "#/import/index.ts";
 import { BuildError, defineTheme } from "#/kernel/index.ts";
 
 import { P, Span, Text } from "../../../../test/adapters.ts";
-import { paintSync as paint } from "../../../../test/adapters.ts";
+import { paint } from "../../../../test/adapters.ts";
 import { Deck, Slide, expandDocument } from "../../../../test/adapters.ts";
 import {
   createMinimalCffOtf,
@@ -20,9 +23,6 @@ import {
   replaceSfntNameTable,
   stripVariableFontTables,
 } from "../../../../test/sfnt-test-helpers.ts";
-import { createResolver } from "../../../../test/sync-stages.ts";
-import { emit } from "../../../../test/sync-stages.ts";
-import { createImporter } from "../../../../test/sync-stages.ts";
 
 const resolveDocument = createResolver(documentCapabilities);
 const importDocument = createImporter(documentCapabilities);
@@ -136,7 +136,7 @@ describe("Unified font module standards & validation", () => {
       ),
     );
 
-    const resolution = resolveDocument(doc);
+    const resolution = await resolveDocument(doc);
     assert.deepEqual(
       resolution.report.fonts.map((usage) => ({
         weight: usage.weight,
@@ -149,12 +149,12 @@ describe("Unified font module standards & validation", () => {
       ],
     );
 
-    const painted = paint(resolution);
+    const painted = await paint(resolution);
     assert.deepEqual(painted.pages[0]?.errors, []);
     assert.ok(painted.pages[0]?.png instanceof Uint8Array);
 
     for (const embedFonts of ["full", "subset"] as const) {
-      const emitted = emit(resolution, { embedFonts });
+      const emitted = await emit(resolution, { embedFonts });
       const validation = await validatePptx(emitted.pptx);
       assert.deepEqual(validation.errors, []);
       const runs =
@@ -162,7 +162,7 @@ describe("Unified font module standards & validation", () => {
       assert.equal(runs[0]?.bold, false);
       assert.equal(runs[1]?.bold, true);
 
-      const imported = importDocument(emitted.pptx);
+      const imported = await importDocument(emitted.pptx);
       assert.deepEqual(imported.report.diagnostics, []);
       const importedTheme = imported.document.props["theme"] as
         | {
@@ -244,8 +244,8 @@ describe("Unified font module standards & validation", () => {
         ),
       ),
     );
-    const resolution = resolveDocument(expanded);
-    assert.deepEqual(paint(resolution).pages[0]?.errors, []);
+    const resolution = await resolveDocument(expanded);
+    assert.deepEqual((await paint(resolution)).pages[0]?.errors, []);
   });
 
   it("rejects explicit weight or style mismatches on fixed-size text boxes with BuildError naming declared and actual metadata", async () => {
@@ -289,8 +289,8 @@ describe("Unified font module standards & validation", () => {
       ),
     );
 
-    assert.throws(
-      () => resolveDocument(weightMismatchDoc),
+    await assert.rejects(
+      async () => resolveDocument(weightMismatchDoc),
       (error: unknown) => {
         assert.ok(error instanceof BuildError);
         const diag = error.diagnostics[0];
@@ -333,8 +333,8 @@ describe("Unified font module standards & validation", () => {
       ),
     );
 
-    assert.throws(
-      () => resolveDocument(styleMismatchDoc),
+    await assert.rejects(
+      async () => resolveDocument(styleMismatchDoc),
       (error: unknown) => {
         assert.ok(error instanceof BuildError);
         const diag = error.diagnostics[0];
@@ -391,8 +391,8 @@ describe("Unified font module standards & validation", () => {
         ),
       );
 
-      assert.throws(
-        () => resolveDocument(doc),
+      await assert.rejects(
+        async () => resolveDocument(doc),
         (error: unknown) => {
           assert.ok(error instanceof BuildError, label);
           const diag = error.diagnostics[0];
@@ -439,8 +439,8 @@ describe("Unified font module standards & validation", () => {
         ),
       ),
     );
-    const res = resolveDocument(staticDoc);
-    assert.deepEqual(paint(res).pages[0]?.errors, []);
+    const res = await resolveDocument(staticDoc);
+    assert.deepEqual((await paint(res)).pages[0]?.errors, []);
   });
 
   it("shapes and paints static monochrome CFF (.otf) fonts via HarfBuzz while rejecting embedFonts with unsupported-font-format", async () => {
@@ -481,7 +481,7 @@ describe("Unified font module standards & validation", () => {
       ),
     );
 
-    const resolution = resolveDocument(doc);
+    const resolution = await resolveDocument(doc);
     const metrics = resolution.slide("otf-slide").get("otf-text").textMetrics;
     assert.equal(metrics?.status, "measured");
     if (metrics?.status === "measured") {
@@ -490,7 +490,7 @@ describe("Unified font module standards & validation", () => {
       assert.ok(metrics.content.height > 0);
     }
 
-    const painted = paint(resolution);
+    const painted = await paint(resolution);
     assert.deepEqual(painted.pages[0]?.errors, []);
     assert.ok(painted.pages[0]?.png instanceof Uint8Array);
     const decoded = PNG.sync.read(Buffer.from(painted.pages[0].png));
@@ -498,13 +498,13 @@ describe("Unified font module standards & validation", () => {
     assert.equal(decoded.height, 270);
 
     // Unembedded emit succeeds cleanly.
-    const unembedded = emit(resolution);
+    const unembedded = await emit(resolution);
     assert.deepEqual((await validatePptx(unembedded.pptx)).errors, []);
 
     // Both full and subset embedding reject .otf with unsupported-font-format.
     for (const embedFonts of ["full", "subset"] as const) {
-      assert.throws(
-        () => emit(resolution, { embedFonts }),
+      await assert.rejects(
+        async () => emit(resolution, { embedFonts }),
         (error: unknown) => {
           assert.ok(error instanceof BuildError);
           const diag = error.diagnostics[0];
@@ -557,9 +557,9 @@ describe("Unified font module standards & validation", () => {
       ),
     );
 
-    const resolution = resolveDocument(doc);
+    const resolution = await resolveDocument(doc);
     for (const embedFonts of ["full", "subset"] as const) {
-      const emitted = emit(resolution, { embedFonts });
+      const emitted = await emit(resolution, { embedFonts });
       const parts = unzipSync(emitted.pptx);
       const presentation = strFromU8(parts["ppt/presentation.xml"]!);
       assert.match(presentation, /<p:italic r:id="rId\d+"\/>/u);
@@ -791,9 +791,9 @@ describe("Unified font module standards & validation", () => {
       ),
     );
 
-    const resolution = resolveDocument(doc);
-    assert.deepEqual(paint(resolution).pages[0]?.errors, []);
-    const unembedded = emit(resolution);
+    const resolution = await resolveDocument(doc);
+    assert.deepEqual((await paint(resolution)).pages[0]?.errors, []);
+    const unembedded = await emit(resolution);
     assert.deepEqual((await validatePptx(unembedded.pptx)).errors, []);
 
     // A font whose non-English Unicode Name ID 1 matches declared family also embeds cleanly.
@@ -823,9 +823,9 @@ describe("Unified font module standards & validation", () => {
         ),
       ),
     );
-    const embedRes = resolveDocument(embedDoc);
+    const embedRes = await resolveDocument(embedDoc);
     for (const embedFonts of ["full", "subset"] as const) {
-      const emitted = emit(embedRes, { embedFonts });
+      const emitted = await emit(embedRes, { embedFonts });
       assert.deepEqual((await validatePptx(emitted.pptx)).errors, []);
     }
   });
@@ -900,19 +900,19 @@ describe("Unified font module standards & validation", () => {
       ),
     );
 
-    const resolution = resolveDocument(typographicDoc);
+    const resolution = await resolveDocument(typographicDoc);
     assert.equal(
       resolution.report.fonts.find((entry) => entry.family === "Aether Sans")
         ?.embeddable,
       false,
     );
-    assert.deepEqual(paint(resolution).pages[0]?.errors, []);
-    const unembedded = emit(resolution);
+    assert.deepEqual((await paint(resolution)).pages[0]?.errors, []);
+    const unembedded = await emit(resolution);
     assert.deepEqual((await validatePptx(unembedded.pptx)).errors, []);
 
     for (const embedFonts of ["full", "subset"] as const) {
-      assert.throws(
-        () => emit(resolution, { embedFonts }),
+      await assert.rejects(
+        async () => emit(resolution, { embedFonts }),
         (error: unknown) => {
           assert.ok(error instanceof BuildError);
           const diag = error.diagnostics[0];
@@ -960,14 +960,14 @@ describe("Unified font module standards & validation", () => {
         ),
       ),
     );
-    const nativeRes = resolveDocument(nativeDoc);
+    const nativeRes = await resolveDocument(nativeDoc);
     assert.equal(
       nativeRes.report.fonts.find(
         (entry) => entry.family === "Aether Sans Medium",
       )?.embeddable,
       true,
     );
-    const fullEmitted = emit(nativeRes, { embedFonts: "full" });
+    const fullEmitted = await emit(nativeRes, { embedFonts: "full" });
     assert.deepEqual((await validatePptx(fullEmitted.pptx)).errors, []);
     const parts = unzipSync(fullEmitted.pptx);
     const fontPartPath = Object.keys(parts).find(
@@ -1047,11 +1047,11 @@ describe("Unified font module standards & validation", () => {
         ),
       );
 
-      const resolution = resolveDocument(doc);
-      assert.deepEqual(paint(resolution).pages[0]?.errors, [], variant);
+      const resolution = await resolveDocument(doc);
+      assert.deepEqual((await paint(resolution)).pages[0]?.errors, [], variant);
 
       for (const embedFonts of ["full", "subset"] as const) {
-        const emitted = emit(resolution, { embedFonts });
+        const emitted = await emit(resolution, { embedFonts });
         const parts = unzipSync(emitted.pptx);
         const presentation = strFromU8(parts["ppt/presentation.xml"]!);
         assert.match(presentation, /<p:italic r:id="rId\d+"\/>/u, variant);
@@ -1204,10 +1204,10 @@ describe("Unified font module standards & validation", () => {
     );
 
     for (const conflictDoc of [sameTextConflictDoc, crossSlideConflictDoc]) {
-      const conflictRes = resolveDocument(conflictDoc);
+      const conflictRes = await resolveDocument(conflictDoc);
       for (const embedFonts of ["full", "subset"] as const) {
-        assert.throws(
-          () => emit(conflictRes, { embedFonts }),
+        await assert.rejects(
+          async () => emit(conflictRes, { embedFonts }),
           (error: unknown) => {
             assert.ok(error instanceof BuildError);
             const diag = error.diagnostics[0];
@@ -1253,10 +1253,10 @@ describe("Unified font module standards & validation", () => {
         ),
       ),
     );
-    const redundantRes = resolveDocument(redundantSubDoc);
+    const redundantRes = await resolveDocument(redundantSubDoc);
     for (const embedFonts of ["full", "subset"] as const) {
-      assert.throws(
-        () => emit(redundantRes, { embedFonts }),
+      await assert.rejects(
+        async () => emit(redundantRes, { embedFonts }),
         (error: unknown) => {
           assert.ok(error instanceof BuildError);
           const diag = error.diagnostics[0];
@@ -1303,10 +1303,10 @@ describe("Unified font module standards & validation", () => {
         ),
       ),
     );
-    const mismatchedRes = resolveDocument(mismatchedSubDoc);
+    const mismatchedRes = await resolveDocument(mismatchedSubDoc);
     for (const embedFonts of ["full", "subset"] as const) {
-      assert.throws(
-        () => emit(mismatchedRes, { embedFonts }),
+      await assert.rejects(
+        async () => emit(mismatchedRes, { embedFonts }),
         (error: unknown) => {
           assert.ok(error instanceof BuildError);
           const diag = error.diagnostics[0];

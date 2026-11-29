@@ -22,14 +22,14 @@ import {
   slideNumber,
   span,
 } from "#/document/document.ts";
+import { createResolver } from "#/document/stages.ts";
+import { emit } from "#/emit/index.ts";
 import type { CapabilityModule, CommonNode } from "#/kernel/index.ts";
 
 import { Shape } from "../../../../test/adapters.ts";
 import { P, SlideNumber, Span } from "../../../../test/adapters.ts";
-import { paintSync as paint } from "../../../../test/adapters.ts";
+import { paint } from "../../../../test/adapters.ts";
 import { Deck, Slide, expandDocument } from "../../../../test/adapters.ts";
-import { createResolver } from "../../../../test/sync-stages.ts";
-import { emit } from "../../../../test/sync-stages.ts";
 
 const jostRegularBytes = readFileSync(
   new URL("../../../../test/assets/fonts/Jost-400-Book.ttf", import.meta.url),
@@ -96,11 +96,11 @@ function withSyntheticFontTable(source: Buffer, tag: string): Uint8Array {
 function runDocPreview(modules: readonly CapabilityModule[]) {
   const resolveWith = createResolver(modules);
   return async (document: CommonNode) => {
-    const resolution = resolveWith(document);
+    const resolution = await resolveWith(document);
     return {
       resolution,
-      ...emit(resolution),
-      ...paint(resolution),
+      ...(await emit(resolution)),
+      ...(await paint(resolution)),
     };
   };
 }
@@ -717,7 +717,7 @@ describe("Slice 2: Shape static preview", () => {
       ),
     );
 
-    const resolution = resolveWith(doc);
+    const resolution = await resolveWith(doc);
     const slideLoc = resolution.slide("diamond-overset");
     const rectMetrics = slideLoc.get("rect-box").textMetrics;
     assert.equal(rectMetrics?.status, "measured");
@@ -733,10 +733,10 @@ describe("Slice 2: Shape static preview", () => {
       }
     }
 
-    const { pptx } = emit(resolution);
+    const { pptx } = await emit(resolution);
     assert.deepEqual((await validatePptx(pptx)).errors, []);
 
-    const preview = paint(resolution);
+    const preview = await paint(resolution);
     const page = preview.pages[0]!;
     assert.deepEqual(page.errors, []);
     assert.ok(page.svg !== undefined && page.svg.length > 0);

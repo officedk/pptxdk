@@ -7,6 +7,8 @@ import type { ReactNode } from "react";
 import { describe, it } from "vitest";
 
 import { documentCapabilities } from "#/document/all.ts";
+import { createResolver } from "#/document/stages.ts";
+import { emit } from "#/emit/index.ts";
 import {
   BuildError,
   type CapabilityModule,
@@ -14,10 +16,8 @@ import {
 } from "#/kernel/index.ts";
 
 import { runCapabilityScenario } from "../../../../test/acceptance-runner.ts";
-import { paintSync as paint } from "../../../../test/adapters.ts";
+import { paint } from "../../../../test/adapters.ts";
 import { expandDocument } from "../../../../test/adapters.ts";
-import { createResolver } from "../../../../test/sync-stages.ts";
-import { emit } from "../../../../test/sync-stages.ts";
 import {
   layoutBlockFlexPositiveScenario,
   layoutBlockFlexRejectionCases,
@@ -31,11 +31,11 @@ import { boxPositiveScenario, boxRejectionScenario } from "./scenarios.ts";
 function previewDocWith(modules: readonly CapabilityModule[]) {
   const resolveWith = createResolver(modules);
   return async (document: CommonNode) => {
-    const resolution = resolveWith(document);
+    const resolution = await resolveWith(document);
     return {
       resolution,
-      ...emit(resolution),
-      ...paint(resolution),
+      ...(await emit(resolution)),
+      ...(await paint(resolution)),
     };
   };
 }
@@ -43,11 +43,11 @@ function previewDocWith(modules: readonly CapabilityModule[]) {
 function previewJsxWith(modules: readonly CapabilityModule[]) {
   const resolveWith = createResolver(modules);
   return async (element: ReactNode) => {
-    const resolution = resolveWith(await expandDocument(element));
+    const resolution = await resolveWith(await expandDocument(element));
     return {
       resolution,
-      ...emit(resolution),
-      ...paint(resolution),
+      ...(await emit(resolution)),
+      ...(await paint(resolution)),
     };
   };
 }

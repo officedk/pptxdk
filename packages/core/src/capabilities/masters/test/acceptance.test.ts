@@ -19,6 +19,9 @@ import {
   slideMaster,
   text,
 } from "#/document/document.ts";
+import { createResolver } from "#/document/stages.ts";
+import { emit } from "#/emit/index.ts";
+import { createImporter } from "#/import/index.ts";
 import {
   CommonNode,
   DeckContainer,
@@ -36,16 +39,13 @@ import {
   type CapabilityScenario,
 } from "../../../../test/acceptance-runner.ts";
 import { Text } from "../../../../test/adapters.ts";
-import { paintSync as paint } from "../../../../test/adapters.ts";
+import { paint } from "../../../../test/adapters.ts";
 import {
   Deck,
   Slide,
   SlideLayout,
   SlideMaster,
 } from "../../../../test/adapters.ts";
-import { createResolver } from "../../../../test/sync-stages.ts";
-import { emit } from "../../../../test/sync-stages.ts";
-import { createImporter } from "../../../../test/sync-stages.ts";
 import { footerPlaceholderScenario } from "./footer-mechanisms.ts";
 import { masterLayoutOwnershipScenario } from "./master-layout-mechanisms.ts";
 import { masterSharedCanvasScenario } from "./shared-canvas-mechanisms.ts";
@@ -325,8 +325,8 @@ describe("Masters capability acceptance, external fixtures, inheritance & isolat
         });
       }
     }
-    const extraFontResolution = resolveDocument(editableTheme.document);
-    const extraFontPaint = paint(extraFontResolution);
+    const extraFontResolution = await resolveDocument(editableTheme.document);
+    const extraFontPaint = await paint(extraFontResolution);
     assert.equal(
       extraFontPaint.pages.length,
       3,
@@ -439,9 +439,9 @@ describe("Masters capability acceptance, external fixtures, inheritance & isolat
       },
     });
 
-    const editedResolution = resolveDocument(editable.document);
-    const editedEmit = emit(editedResolution, { embedFonts: "subset" });
-    const editedPaint = paint(editedResolution);
+    const editedResolution = await resolveDocument(editable.document);
+    const editedEmit = await emit(editedResolution, { embedFonts: "subset" });
+    const editedPaint = await paint(editedResolution);
     const editedValidation = await validatePptx(editedEmit.pptx);
     assert.deepEqual(editedValidation.errors, []);
     assert.equal(
@@ -503,15 +503,16 @@ describe("Masters capability acceptance, external fixtures, inheritance & isolat
 
   it("imports external prs-slide-masters.pptx (0 slides, 2 masters, idle layouts) and binds a new slide to Master 2 idle layout", async () => {
     const raw = readMasterFixture("prs-slide-masters.pptx");
-    const imported = importDocument(raw);
+    const pendingImported = importDocument(raw);
     raw.fill(0);
+    const imported = await pendingImported;
 
     assert.equal(imported.report.slideCount, 0);
     assert.ok(imported.document instanceof DeckContainer);
     assert.equal(imported.document.masters.length, 2);
 
     // Pure-file 0-slide roundtrip retains both masters and all idle layouts.
-    const zeroEmitted = emit(resolveDocument(imported.document));
+    const zeroEmitted = await emit(await resolveDocument(imported.document));
     const zeroValidated = await validatePptx(zeroEmitted.pptx);
     assert.deepEqual(zeroValidated.errors, []);
     assert.equal(zeroValidated.presentation.slideCount, 0);
@@ -523,8 +524,9 @@ describe("Masters capability acceptance, external fixtures, inheritance & isolat
 
     // Separate independent editable instance: select Master 2's idle Blank layout and add a slide.
     const editableRaw = readMasterFixture("prs-slide-masters.pptx");
-    const editable = importDocument(editableRaw);
+    const pendingEditable = importDocument(editableRaw);
     editableRaw.fill(0);
+    const editable = await pendingEditable;
     assert.ok(editable.document instanceof DeckContainer);
     const master2 = editable.document.masters[1];
     assert.ok(master2 instanceof SlideMasterContainer);
@@ -549,8 +551,8 @@ describe("Masters capability acceptance, external fixtures, inheritance & isolat
       ),
     );
 
-    const rebuiltResolution = resolveDocument(editable.document);
-    const rebuiltEmit = emit(rebuiltResolution);
+    const rebuiltResolution = await resolveDocument(editable.document);
+    const rebuiltEmit = await emit(rebuiltResolution);
     const rebuiltValidation = await validatePptx(rebuiltEmit.pptx);
     assert.deepEqual(rebuiltValidation.errors, []);
     assert.equal(rebuiltValidation.presentation.slideCount, 1);
@@ -565,7 +567,7 @@ describe("Masters capability acceptance, external fixtures, inheritance & isolat
     );
 
     // Extra font environment observation (explicit Jost* TTF on the newly added Text node).
-    const painted = paint(rebuiltResolution);
+    const painted = await paint(rebuiltResolution);
     assert.equal(painted.pages.length, 1);
     assert.deepEqual(
       painted.pages[0]?.errors,
@@ -577,8 +579,9 @@ describe("Masters capability acceptance, external fixtures, inheritance & isolat
 
   it("imports external WithMaster.pptx preserving non-flattened shared objects, bgRef, footer, and independent edit propagation", async () => {
     const raw = readMasterFixture("WithMaster.pptx");
-    const imported = importDocument(raw);
+    const pendingImported = importDocument(raw);
     raw.fill(0);
+    const imported = await pendingImported;
 
     assert.equal(imported.report.slideCount, 2);
     assert.ok(imported.document instanceof DeckContainer);
@@ -592,8 +595,8 @@ describe("Masters capability acceptance, external fixtures, inheritance & isolat
     assert.equal(sharedText.props["name"], "TextBox 6");
 
     // Pure-file roundtrip: shared object stays in slideLayout1.xml, never flattened into slides.
-    const pureResolution = resolveDocument(imported.document);
-    const pureEmit = emit(pureResolution);
+    const pureResolution = await resolveDocument(imported.document);
+    const pureEmit = await emit(pureResolution);
     const pureValidation = await validatePptx(pureEmit.pptx);
     assert.deepEqual(pureValidation.errors, []);
     assert.equal(pureValidation.masters?.[0]?.layouts[0]?.objects?.length, 1);
@@ -631,7 +634,7 @@ describe("Masters capability acceptance, external fixtures, inheritance & isolat
     );
 
     // Pure-file paint without embedded fonts reports explicit monochrome outline font file.
-    const purePaint = paint(pureResolution);
+    const purePaint = await paint(pureResolution);
     assert.equal(purePaint.pages.length, 2);
     for (const page of purePaint.pages) {
       assert.equal(page.png, undefined);
@@ -643,8 +646,9 @@ describe("Masters capability acceptance, external fixtures, inheritance & isolat
 
     // Independent editable instance: move shared TextBox 6 and supply explicit Jost* TTF for extra font environment observation.
     const editRaw = readMasterFixture("WithMaster.pptx");
-    const editable = importDocument(editRaw);
+    const pendingEditable = importDocument(editRaw);
     editRaw.fill(0);
+    const editable = await pendingEditable;
     assert.ok(editable.document instanceof DeckContainer);
     const editMaster = editable.document.masters[0]!;
     const editLayout = editMaster.layouts[0]!;
@@ -671,15 +675,15 @@ describe("Masters capability acceptance, external fixtures, inheritance & isolat
       }
     }
 
-    const editedResolution = resolveDocument(editable.document);
-    const editedEmit = emit(editedResolution);
+    const editedResolution = await resolveDocument(editable.document);
+    const editedEmit = await emit(editedResolution);
     const editedValidation = await validatePptx(editedEmit.pptx);
     assert.deepEqual(editedValidation.errors, []);
     assert.equal(
       editedValidation.masters?.[0]?.layouts[0]?.objects?.[0]?.boxEmu.x,
       nextX * 9525,
     );
-    const editedPaint = paint(editedResolution);
+    const editedPaint = await paint(editedResolution);
     assert.equal(editedPaint.pages.length, 2);
     for (const page of editedPaint.pages) {
       assert.deepEqual(
@@ -693,8 +697,9 @@ describe("Masters capability acceptance, external fixtures, inheritance & isolat
 
   it("imports external layouts.pptx and placeholder-layout-color.pptx preserving idle layouts and layout color/size inheritance", async () => {
     const layoutsRaw = readMasterFixture("layouts.pptx");
-    const layoutsImported = importDocument(layoutsRaw);
+    const pendingLayoutsImported = importDocument(layoutsRaw);
     layoutsRaw.fill(0);
+    const layoutsImported = await pendingLayoutsImported;
     assert.equal(layoutsImported.report.slideCount, 10);
     assert.ok(layoutsImported.document instanceof DeckContainer);
     assert.equal(layoutsImported.document.masters[0]?.layouts.length, 11);
@@ -727,12 +732,12 @@ describe("Masters capability acceptance, external fixtures, inheritance & isolat
     assert.ok(layoutSlides[9]?.props["slideNumber"] !== undefined);
 
     // Slide 7 materializes the master title box for its cross-layout placeholder.
-    const layoutsResolved = resolveDocument(layoutsImported.document);
+    const layoutsResolved = await resolveDocument(layoutsImported.document);
     assert.equal(
       layoutsResolved.report.slides[6]?.objects[0]?.text,
       "Blank with Default Title",
     );
-    const layoutsEmit = emit(layoutsResolved);
+    const layoutsEmit = await emit(layoutsResolved);
     const layoutsValidated = await validatePptx(layoutsEmit.pptx);
     assert.deepEqual(layoutsValidated.errors, []);
     assert.equal(layoutsValidated.masters?.[0]?.layouts.length, 11);
@@ -769,12 +774,13 @@ describe("Masters capability acceptance, external fixtures, inheritance & isolat
       layoutsValidated.slides[9]?.footerPlaceholders?.[2]?.hasSlideNumberField,
       true,
     );
-    const layoutsReimported = importDocument(layoutsEmit.pptx);
+    const layoutsReimported = await importDocument(layoutsEmit.pptx);
     assert.deepEqual(layoutsReimported.report.diagnostics, []);
 
     const plcRaw = readMasterFixture("placeholder-layout-color.pptx");
-    const plcImported = importDocument(plcRaw);
+    const pendingPlcImported = importDocument(plcRaw);
     plcRaw.fill(0);
+    const plcImported = await pendingPlcImported;
     assert.ok(plcImported.document instanceof DeckContainer);
     const plcImportedMaster = plcImported.document.masters[0]!;
     assert.equal((plcImportedMaster.theme as Theme).colors.dk1, "#2D2842");
@@ -782,8 +788,8 @@ describe("Masters capability acceptance, external fixtures, inheritance & isolat
       { ...(plcImportedMaster.props["colorMap"] as Record<string, string>) },
       { ...defaultColorMap, bg2: "dk2", tx2: "lt2" },
     );
-    const plcResolution = resolveDocument(plcImported.document);
-    const plcEmit = emit(plcResolution);
+    const plcResolution = await resolveDocument(plcImported.document);
+    const plcEmit = await emit(plcResolution);
     const plcValidated = await validatePptx(plcEmit.pptx);
     assert.deepEqual(plcValidated.errors, []);
     assert.equal(plcValidated.slides[0]?.objects[0]?.hasLocalTransform, true);
@@ -797,11 +803,11 @@ describe("Masters capability acceptance, external fixtures, inheritance & isolat
       strFromU8(plcZip["ppt/slides/slide1.xml"]!),
       /00FFFF|sz="3500"/u,
     );
-    const plcReimported = importDocument(plcEmit.pptx);
+    const plcReimported = await importDocument(plcEmit.pptx);
     assert.deepEqual(plcReimported.report.diagnostics, []);
 
     // Pure-file paint reports unembedded font error; separate editable instance with Jost* TTF paints cleanly.
-    const plcPurePaint = paint(plcResolution);
+    const plcPurePaint = await paint(plcResolution);
     assert.equal(plcPurePaint.pages[0]?.png, undefined);
     assert.ok(
       plcPurePaint.pages[0]?.errors.some(
@@ -810,8 +816,9 @@ describe("Masters capability acceptance, external fixtures, inheritance & isolat
     );
 
     const plcEditRaw = readMasterFixture("placeholder-layout-color.pptx");
-    const plcEditable = importDocument(plcEditRaw);
+    const pendingPlcEditable = importDocument(plcEditRaw);
     plcEditRaw.fill(0);
+    const plcEditable = await pendingPlcEditable;
     assert.ok(plcEditable.document instanceof DeckContainer);
     const plcMaster = plcEditable.document.masters[0]!;
     const plcTheme = plcMaster.theme as Theme | undefined;
@@ -820,7 +827,9 @@ describe("Masters capability acceptance, external fixtures, inheritance & isolat
         theme: { ...plcTheme, fonts: { major: jostFont, minor: jostFont } },
       });
     }
-    const plcExtraPaint = paint(resolveDocument(plcEditable.document));
+    const plcExtraPaint = await paint(
+      await resolveDocument(plcEditable.document),
+    );
     assert.deepEqual(
       plcExtraPaint.pages[0]?.errors,
       [],
@@ -884,7 +893,7 @@ describe("Masters capability acceptance, external fixtures, inheritance & isolat
       ),
     );
 
-    const basePptx = emit(resolveDocument(sourceDoc)).pptx;
+    const basePptx = (await emit(await resolveDocument(sourceDoc))).pptx;
     const entries = unzipSync(basePptx);
     const slide1Xml = strFromU8(entries["ppt/slides/slide1.xml"]!);
     // Corrupt only the first shape on slide 1 by stripping its required <p:spPr>...</p:spPr>.
@@ -893,8 +902,9 @@ describe("Masters capability acceptance, external fixtures, inheritance & isolat
     entries["ppt/slides/slide1.xml"] = strToU8(corruptedSlide1Xml);
     const corruptedBytes = new Uint8Array(zipSync(entries));
 
-    const imported = importDocument(corruptedBytes);
+    const pendingImported = importDocument(corruptedBytes);
     corruptedBytes.fill(0);
+    const imported = await pendingImported;
 
     // Exact fault type, location, and disposition check.
     expect(imported.report.diagnostics).toHaveLength(1);
@@ -907,8 +917,8 @@ describe("Masters capability acceptance, external fixtures, inheritance & isolat
     expect(diag.location.xpath).toMatch(/\/p:sp\[1\]$/u);
 
     // Exact healthy masters, slides, and objects check (any unexpected extra loss fails immediately).
-    const recoveredResolution = resolveDocument(imported.document);
-    const recoveredEmit = emit(recoveredResolution);
+    const recoveredResolution = await resolveDocument(imported.document);
+    const recoveredEmit = await emit(recoveredResolution);
     const recoveredValidation = await validatePptx(recoveredEmit.pptx);
     assert.deepEqual(recoveredValidation.errors, []);
     expect(recoveredValidation.masters).toHaveLength(1);
@@ -923,7 +933,7 @@ describe("Masters capability acceptance, external fixtures, inheritance & isolat
       "Healthy Slide 2 Shape",
     );
 
-    const recoveredPaint = paint(recoveredResolution);
+    const recoveredPaint = await paint(recoveredResolution);
     expect(recoveredPaint.pages).toHaveLength(2);
     expect(recoveredPaint.pages[0]?.errors).toEqual([]);
     expect(recoveredPaint.pages[1]?.errors).toEqual([]);
@@ -1044,8 +1054,10 @@ describe("Masters capability acceptance, external fixtures, inheritance & isolat
       }),
     );
 
-    const emitted = emit(resolveDocument(sourceDoc), { embedFonts: "subset" });
-    const imported = importDocument(emitted.pptx);
+    const emitted = await emit(await resolveDocument(sourceDoc), {
+      embedFonts: "subset",
+    });
+    const imported = await importDocument(emitted.pptx);
 
     assert.deepEqual(imported.report.diagnostics, []);
     assert.ok(imported.document instanceof DeckContainer);
@@ -1111,13 +1123,13 @@ describe("Masters capability acceptance, external fixtures, inheritance & isolat
       3.2,
     );
 
-    const rebuilt = emit(resolveDocument(imported.document), {
+    const rebuilt = await emit(await resolveDocument(imported.document), {
       embedFonts: "subset",
     });
     const validated = await validatePptx(rebuilt.pptx);
     assert.deepEqual(validated.errors, []);
 
-    const reimported = importDocument(rebuilt.pptx);
+    const reimported = await importDocument(rebuilt.pptx);
     assert.deepEqual(reimported.report.diagnostics, []);
   });
 
@@ -1194,7 +1206,7 @@ describe("Masters capability acceptance, external fixtures, inheritance & isolat
       }),
     );
 
-    const basePptx = emit(resolveDocument(sourceDoc)).pptx;
+    const basePptx = (await emit(await resolveDocument(sourceDoc))).pptx;
     const entries = unzipSync(basePptx);
     const slide1Xml = strFromU8(entries["ppt/slides/slide1.xml"]!);
     const mutatedSlide1Xml = slide1Xml
@@ -1212,8 +1224,9 @@ describe("Masters capability acceptance, external fixtures, inheritance & isolat
     entries["ppt/slides/slide2.xml"] = strToU8(mutatedSlide2Xml);
 
     const mutatedBytes = new Uint8Array(zipSync(entries));
-    const imported = importDocument(mutatedBytes);
+    const pendingImported = importDocument(mutatedBytes);
     mutatedBytes.fill(0);
+    const imported = await pendingImported;
 
     assert.equal(imported.report.diagnostics.length, 3);
     const [diagDt, diagSldNum, diagS2Ftr] = imported.report.diagnostics;
@@ -1284,7 +1297,7 @@ describe("Masters capability acceptance, external fixtures, inheritance & isolat
     assert.equal(s2FtrStyle?.["fontSize"], "9pt");
     assert.equal(s2FtrStyle?.["color"], "#334155");
 
-    const rebuilt = emit(resolveDocument(imported.document));
+    const rebuilt = await emit(await resolveDocument(imported.document));
     const validated = await validatePptx(rebuilt.pptx);
     assert.deepEqual(validated.errors, []);
     assert.equal(
@@ -1367,9 +1380,9 @@ describe("Masters capability acceptance, external fixtures, inheritance & isolat
       }),
     );
 
-    const resolved = resolveDocument(doc);
-    const emitted = emit(resolved);
-    const painted = paint(resolved);
+    const resolved = await resolveDocument(doc);
+    const emitted = await emit(resolved);
+    const painted = await paint(resolved);
     const validated = await validatePptx(emitted.pptx);
     assert.deepEqual(validated.errors, []);
     assert.deepEqual(painted.pages[0]?.errors, []);
@@ -1383,7 +1396,7 @@ describe("Masters capability acceptance, external fixtures, inheritance & isolat
     assert.match(layoutXmlStr, /<a:latin typeface="\+mj-lt"\/>/u);
     assert.doesNotMatch(layoutXmlStr, /<a:ea typeface="\+mj-ea"\/>/u);
 
-    const imported = importDocument(emitted.pptx);
+    const imported = await importDocument(emitted.pptx);
     assert.deepEqual(imported.report.diagnostics, []);
     const importedDeck = imported.document as DeckContainer;
     const importedMaster = importedDeck.masters[0]!;
@@ -1442,8 +1455,8 @@ describe("Masters capability acceptance, external fixtures, inheritance & isolat
         },
       },
     });
-    const importedResolved = resolveDocument(importedDeck);
-    const importedPainted = paint(importedResolved);
+    const importedResolved = await resolveDocument(importedDeck);
+    const importedPainted = await paint(importedResolved);
     assert.deepEqual(importedPainted.pages[0]?.errors, []);
     assert.ok(
       importedPainted.pages[0]?.png !== undefined &&

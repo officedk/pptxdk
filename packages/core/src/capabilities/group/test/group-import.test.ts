@@ -6,12 +6,12 @@ import { describe, it } from "vitest";
 
 import { documentCapabilities } from "#/document/all.ts";
 import { deck, group, shape, slide } from "#/document/document.ts";
+import { createResolver } from "#/document/stages.ts";
+import { emit } from "#/emit/index.ts";
+import { createImporter } from "#/import/index.ts";
 import { CommonNode, RichTextContainer } from "#/kernel/index.ts";
 
-import { paintSync as paint } from "../../../../test/adapters.ts";
-import { createResolver } from "../../../../test/sync-stages.ts";
-import { emit } from "../../../../test/sync-stages.ts";
-import { createImporter } from "../../../../test/sync-stages.ts";
+import { paint } from "../../../../test/adapters.ts";
 import { groupCapability } from "../group.ts";
 
 const resolveDocument = createResolver(documentCapabilities);
@@ -48,7 +48,7 @@ function findNodesByType(
 }
 
 describe("Group OOXML import", () => {
-  it("imports native group members through the selected shape-tree capabilities", () => {
+  it("imports native group members through the selected shape-tree capabilities", async () => {
     const doc = deck().append(
       slide({ id: "group-with-member" }).append(
         group().append(
@@ -64,8 +64,8 @@ describe("Group OOXML import", () => {
         ),
       ),
     );
-    const pptx = emit(resolveDocument(doc)).pptx;
-    const full = importDocument(pptx);
+    const pptx = (await emit(await resolveDocument(doc))).pptx;
+    const full = await importDocument(pptx);
     assert.deepEqual(full.report.diagnostics, []);
     assert.equal(findNodesByType(full.document, "group").length, 1);
     assert.equal(
@@ -73,7 +73,7 @@ describe("Group OOXML import", () => {
       "shape",
     );
 
-    const cropped = createImporter([groupCapability])(pptx);
+    const cropped = await createImporter([groupCapability])(pptx);
     assert.equal(findNodesByType(cropped.document, "shape").length, 0);
     assert.ok(
       cropped.report.diagnostics.some(
@@ -98,7 +98,7 @@ describe("Group OOXML import", () => {
         }),
       ),
     );
-    const basePptx = emit(resolveDocument(base)).pptx;
+    const basePptx = (await emit(await resolveDocument(base))).pptx;
 
     const externalGrpXml = `<p:grpSp>
       <p:nvGrpSpPr><p:cNvPr id="10" name="Scaled Cluster"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>
@@ -124,11 +124,11 @@ describe("Group OOXML import", () => {
     </p:grpSp>`;
 
     const externalPptx = replaceSlide1Xml(basePptx, externalGrpXml);
-    const imported = importDocument(externalPptx);
+    const imported = await importDocument(externalPptx);
     assert.deepEqual(imported.report.diagnostics, []);
 
-    const resolution = resolveDocument(imported.document);
-    const reemitted = emit(resolution);
+    const resolution = await resolveDocument(imported.document);
+    const reemitted = await emit(resolution);
     const validation = await validatePptx(reemitted.pptx);
     assert.deepEqual(validation.errors, []);
 
@@ -214,8 +214,8 @@ describe("Group OOXML import", () => {
       ),
     );
 
-    const emitted = emit(resolveDocument(initial)).pptx;
-    const imported = importDocument(emitted);
+    const emitted = (await emit(await resolveDocument(initial))).pptx;
+    const imported = await importDocument(emitted);
     assert.deepEqual(imported.report.diagnostics, []);
 
     const shapes = findNodesByType(imported.document, "shape");
@@ -237,9 +237,9 @@ describe("Group OOXML import", () => {
       })
       .style({ top: 80, background: "#0EA5E9" });
 
-    const editedResolution = resolveDocument(imported.document);
-    const editedEmit = emit(editedResolution);
-    const editedPaint = paint(editedResolution);
+    const editedResolution = await resolveDocument(imported.document);
+    const editedEmit = await emit(editedResolution);
+    const editedPaint = await paint(editedResolution);
     const editedValidation = await validatePptx(editedEmit.pptx);
 
     assert.deepEqual(editedValidation.errors, []);
@@ -268,7 +268,7 @@ describe("Group OOXML import", () => {
     assert.ok(soloNode instanceof RichTextContainer);
     soloNode.content("Updated Shape Copy");
     const textEditedValidation = await validatePptx(
-      emit(resolveDocument(imported.document)).pptx,
+      (await emit(await resolveDocument(imported.document))).pptx,
     );
     assert.equal(
       textEditedValidation.slides[0]!.objects[0]?.text?.text,

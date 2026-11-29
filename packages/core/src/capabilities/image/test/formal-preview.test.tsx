@@ -8,6 +8,8 @@ import { describe, expect, it } from "vitest";
 import { preset } from "#/capabilities/shape/shape.ts";
 import { documentCapabilities } from "#/document/all.ts";
 import { deck, image, shape, slide } from "#/document/document.ts";
+import { createResolver } from "#/document/stages.ts";
+import { emit } from "#/emit/index.ts";
 import {
   layoutStyleKeys,
   parseCapabilityLayoutContract,
@@ -17,19 +19,17 @@ import { createDeckNode, createSlideNode } from "#/kernel/document.ts";
 import { type CapabilityModule, CommonNode } from "#/kernel/index.ts";
 
 import { Image } from "../../../../test/adapters.ts";
-import { paintSync as paint } from "../../../../test/adapters.ts";
+import { paint } from "../../../../test/adapters.ts";
 import { Deck, Slide, expandDocument } from "../../../../test/adapters.ts";
-import { createResolver } from "../../../../test/sync-stages.ts";
-import { emit } from "../../../../test/sync-stages.ts";
 
 function runDocPreview(modules: readonly CapabilityModule[]) {
   const resolveWith = createResolver(modules);
   return async (document: CommonNode) => {
-    const resolution = resolveWith(document);
+    const resolution = await resolveWith(document);
     return {
       resolution,
-      ...emit(resolution),
-      ...paint(resolution),
+      ...(await emit(resolution)),
+      ...(await paint(resolution)),
     };
   };
 }
@@ -899,8 +899,8 @@ describe("Image static preview positive behaviors", () => {
       ),
     );
 
-    const resolution = resolveWith(doc);
-    const painted = paint(resolution);
+    const resolution = await resolveWith(doc);
+    const painted = await paint(resolution);
     const page = painted.pages[0]!;
     assert.deepEqual(page.errors, []);
     assert.ok(page.png instanceof Uint8Array && page.png.length > 0);
@@ -915,7 +915,7 @@ describe("Image static preview positive behaviors", () => {
     );
   });
 
-  it("keeps single-use images as plain <image> and deduplicates repeated raster resources via PaintContext.registerRasterResource", () => {
+  it("keeps single-use images as plain <image> and deduplicates repeated raster resources via PaintContext.registerRasterResource", async () => {
     // Part A: real imageCapability across single-use (> 4 KB) vs multi-use slides.
     const noisy = new PNG({ width: 64, height: 64 });
     let state = 0x12345678;
@@ -972,7 +972,7 @@ describe("Image static preview positive behaviors", () => {
         }),
       ),
     );
-    const realPainted = paint(resolveReal(twoSlideDoc));
+    const realPainted = await paint(await resolveReal(twoSlideDoc));
     const singlePage = realPainted.pages[0]!;
     const sharedPage = realPainted.pages[1]!;
 
@@ -1055,8 +1055,8 @@ describe("Image static preview positive behaviors", () => {
         ),
       ),
     );
-    const resolution = resolve(doc);
-    const rendered = paint(resolution);
+    const resolution = await resolve(doc);
+    const rendered = await paint(resolution);
     const page = rendered.pages[0]!;
     assert.deepEqual(page.errors, []);
     assert.ok(page.png !== undefined && page.png.byteLength > 0);

@@ -84,6 +84,9 @@ import {
   step,
   text,
 } from "#/document/document.ts";
+import { createResolver } from "#/document/stages.ts";
+import { emit } from "#/emit/index.ts";
+import { createImporter } from "#/import/index.ts";
 import {
   CommonContainer,
   CommonNode,
@@ -96,9 +99,6 @@ import { MotionScope, Step } from "../../../../test/adapters.ts";
 import { Shape } from "../../../../test/adapters.ts";
 import { P, Text } from "../../../../test/adapters.ts";
 import { Deck, Slide, expandDocument } from "../../../../test/adapters.ts";
-import { createResolver } from "../../../../test/sync-stages.ts";
-import { emit } from "../../../../test/sync-stages.ts";
-import { createImporter } from "../../../../test/sync-stages.ts";
 
 describe("Motion Zod v4 schemas & Morph handle identity", () => {
   it("validates all object effect presets, triggers, durations, delays, easing, repeat counts, and target ranges", () => {
@@ -495,11 +495,11 @@ describe("Motion mechanisms, roundtrip target identity, Morph continuity, owners
       ),
     );
 
-    const emitted1 = emit(resolveAll(doc));
+    const emitted1 = await emit(await resolveAll(doc));
     const v1 = await validatePptx(emitted1.pptx);
     assert.deepEqual(v1.errors, []);
 
-    const imported = importAll(emitted1.pptx);
+    const imported = await importAll(emitted1.pptx);
     assert.deepEqual(imported.report.diagnostics, []);
 
     // Post-import edits: insert a leading static shape before existing children so EVERY emitted spid shifts +1,
@@ -578,7 +578,7 @@ describe("Motion mechanisms, roundtrip target identity, Morph continuity, owners
       ],
     });
 
-    const emitted2 = emit(resolveAll(imported.document));
+    const emitted2 = await emit(await resolveAll(imported.document));
     const v2 = await validatePptx(emitted2.pptx);
     assert.deepEqual(v2.errors, []);
 
@@ -714,8 +714,8 @@ describe("Motion mechanisms, roundtrip target identity, Morph continuity, owners
       ),
     );
 
-    const emitted1 = emit(resolveAll(sourceDeck));
-    const imported = importAll(emitted1.pptx);
+    const emitted1 = await emit(await resolveAll(sourceDeck));
+    const imported = await importAll(emitted1.pptx);
     assert.deepEqual(imported.report.diagnostics, []);
 
     const importedSlides = imported.document.children.filter(
@@ -739,7 +739,7 @@ describe("Motion mechanisms, roundtrip target identity, Morph continuity, owners
     assert.equal(plainObj2.props["morphKey"], undefined);
     assert.equal(plainObj1.props["name"], "Shared Display Name");
 
-    const emitted2 = emit(resolveAll(imported.document));
+    const emitted2 = await emit(await resolveAll(imported.document));
     const v2 = await validatePptx(emitted2.pptx);
     assert.deepEqual(v2.errors, []);
     assert.equal(
@@ -833,7 +833,7 @@ describe("Motion mechanisms, roundtrip target identity, Morph continuity, owners
       ),
     );
 
-    const emitted1 = emit(resolveAll(masterDeck));
+    const emitted1 = await emit(await resolveAll(masterDeck));
     const v1 = await validatePptx(emitted1.pptx);
     assert.deepEqual(v1.errors, []);
     assert.equal(v1.masters?.[0]?.animations?.[0]?.effects[0]?.preset, "wipe");
@@ -848,10 +848,10 @@ describe("Motion mechanisms, roundtrip target identity, Morph continuity, owners
     assert.equal(v1.slides[0]?.showMasterPlaceholderAnimations, true);
     assert.equal(v1.slides[0]?.animations?.[0]?.effects[0]?.preset, "zoom");
 
-    const imported = importAll(emitted1.pptx);
+    const imported = await importAll(emitted1.pptx);
     assert.deepEqual(imported.report.diagnostics, []);
 
-    const emitted2 = emit(resolveAll(imported.document));
+    const emitted2 = await emit(await resolveAll(imported.document));
     const v2 = await validatePptx(emitted2.pptx);
     assert.deepEqual(v2.errors, []);
     assert.equal(v2.masters?.[0]?.animations?.[0]?.effects[0]?.preset, "wipe");
@@ -953,7 +953,7 @@ describe("Motion mechanisms, roundtrip target identity, Morph continuity, owners
       ),
     );
 
-    const base = emit(resolveAll(d)).pptx;
+    const base = (await emit(await resolveAll(d))).pptx;
     // Inject two failure modes in ppt/slides/slide1.xml:
     // 1) Make the first animated effect point to non-existent spid="999"
     // 2) Replace the 3rd effect's childTnLst behavior with unsupported <p:animMotion>
@@ -975,7 +975,7 @@ describe("Motion mechanisms, roundtrip target identity, Morph continuity, owners
       return next;
     });
 
-    const imported = importAll(corrupted);
+    const imported = await importAll(corrupted);
     assert.ok(
       imported.report.diagnostics.length >= 2,
       `Expected >=2 diagnostics, got: ${JSON.stringify(imported.report.diagnostics)}`,
@@ -1003,7 +1003,7 @@ describe("Motion mechanisms, roundtrip target identity, Morph continuity, owners
     assert.equal(motionPathDiag.location.slideIndex, 0);
 
     // Re-emitting the recovered deck preserves all 4 healthy canvas objects and the independent Wipe animation on shape id 5!
-    const reemitted = emit(resolveAll(imported.document));
+    const reemitted = await emit(await resolveAll(imported.document));
     const vr = await validatePptx(reemitted.pptx);
     assert.deepEqual(vr.errors, []);
     assert.equal(vr.slides.length, 1);
@@ -1052,12 +1052,12 @@ describe("Motion mechanisms, roundtrip target identity, Morph continuity, owners
         ),
       ),
     );
-    const baseImgPptx = emit(resolveAll(imgDeck)).pptx;
+    const baseImgPptx = (await emit(await resolveAll(imgDeck))).pptx;
     const mediaPart = Object.keys(unzipSync(baseImgPptx)).find((p) =>
       p.startsWith("ppt/media/"),
     )!;
     const brokenImgPptx = removePart(baseImgPptx, mediaPart);
-    const importedBroken = importAll(brokenImgPptx);
+    const importedBroken = await importAll(brokenImgPptx);
     const brokenDiag = importedBroken.report.diagnostics.find(
       (diag) =>
         diag.code === "unsupported-mechanism" &&
@@ -1067,7 +1067,9 @@ describe("Motion mechanisms, roundtrip target identity, Morph continuity, owners
     assert.equal(brokenDiag.disposition, "omitted");
     assert.equal(brokenDiag.location.part, "ppt/slides/slide1.xml");
     assert.equal(brokenDiag.location.slideIndex, 0);
-    const reemittedBroken = emit(resolveAll(importedBroken.document));
+    const reemittedBroken = await emit(
+      await resolveAll(importedBroken.document),
+    );
     const vb = await validatePptx(reemittedBroken.pptx);
     assert.deepEqual(vb.errors, []);
     assert.equal(vb.slides.length, 1);
@@ -1156,10 +1158,10 @@ describe("Motion mechanisms, roundtrip target identity, Morph continuity, owners
       ),
     );
 
-    const p1 = emit(resolveAll(doc)).pptx;
-    const imported = importAll(p1);
+    const p1 = (await emit(await resolveAll(doc))).pptx;
+    const imported = await importAll(p1);
     assert.deepEqual(imported.report.diagnostics, []);
-    const p2 = emit(resolveAll(imported.document)).pptx;
+    const p2 = (await emit(await resolveAll(imported.document))).pptx;
     const v2 = await validatePptx(p2);
     assert.deepEqual(v2.errors, []);
     const s2 = v2.slides[0]!;
@@ -1243,13 +1245,14 @@ describe("Motion mechanisms, roundtrip target identity, Morph continuity, owners
       ),
     );
 
-    const built1 = emit(resolveAll(doc));
+    const built1 = await emit(await resolveAll(doc));
     const pptxBytes = new Uint8Array(built1.pptx);
-    const imported = importAll(pptxBytes);
+    const pendingImported = importAll(pptxBytes);
     pptxBytes.fill(0);
+    const imported = await pendingImported;
     assert.deepEqual(imported.report.diagnostics, []);
 
-    const built2 = emit(resolveAll(imported.document));
+    const built2 = await emit(await resolveAll(imported.document));
     const validated2 = await validatePptx(built2.pptx);
     assert.deepEqual(validated2.errors, []);
 
@@ -1312,13 +1315,14 @@ describe("Motion mechanisms, roundtrip target identity, Morph continuity, owners
       ),
     );
 
-    const built1 = emit(resolveAll(doc));
+    const built1 = await emit(await resolveAll(doc));
     const pptxBytes = new Uint8Array(built1.pptx);
-    const imported = importAll(pptxBytes);
+    const pendingImported = importAll(pptxBytes);
     pptxBytes.fill(0);
+    const imported = await pendingImported;
     assert.deepEqual(imported.report.diagnostics, []);
 
-    const built2 = emit(resolveAll(imported.document));
+    const built2 = await emit(await resolveAll(imported.document));
     const validated2 = await validatePptx(built2.pptx);
     assert.deepEqual(validated2.errors, []);
     const effs = validated2.slides[0]?.animations?.[0]?.effects ?? [];
@@ -1388,13 +1392,14 @@ describe("Motion mechanisms, roundtrip target identity, Morph continuity, owners
       ),
     );
 
-    const built1 = emit(resolveAll(doc));
+    const built1 = await emit(await resolveAll(doc));
     const pptxBytes = new Uint8Array(built1.pptx);
-    const imported = importAll(pptxBytes);
+    const pendingImported = importAll(pptxBytes);
     pptxBytes.fill(0);
+    const imported = await pendingImported;
     assert.deepEqual(imported.report.diagnostics, []);
 
-    const built2 = emit(resolveAll(imported.document));
+    const built2 = await emit(await resolveAll(imported.document));
     const validated2 = await validatePptx(built2.pptx);
     assert.deepEqual(validated2.errors, []);
 

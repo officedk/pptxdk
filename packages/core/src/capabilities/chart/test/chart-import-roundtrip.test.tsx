@@ -13,6 +13,9 @@ import {
 } from "#/capabilities/chart/chart.ts";
 import { documentCapabilities } from "#/document/all.ts";
 import { chart, deck, font, slide } from "#/document/document.ts";
+import { createResolver } from "#/document/stages.ts";
+import { emit } from "#/emit/index.ts";
+import { createImporter } from "#/import/index.ts";
 import type { CommonContainer, CommonNode } from "#/kernel/document.ts";
 import {
   BuildError,
@@ -21,10 +24,7 @@ import {
   isTheme,
 } from "#/kernel/index.ts";
 
-import { paintSync as paint } from "../../../../test/adapters.ts";
-import { createResolver } from "../../../../test/sync-stages.ts";
-import { emit } from "../../../../test/sync-stages.ts";
-import { createImporter } from "../../../../test/sync-stages.ts";
+import { paint } from "../../../../test/adapters.ts";
 
 const jostFont = font("Jost*", [
   {
@@ -50,11 +50,12 @@ const jostFont = font("Jost*", [
 const resolveDocument = createResolver(documentCapabilities);
 const importPptx = createImporter(documentCapabilities);
 
-function buildChartDeck(props: ChartProps): Uint8Array {
+async function buildChartDeck(props: ChartProps): Promise<Uint8Array> {
   const doc = deck({ width: 640, height: 360 }).append(
     slide({ id: "s1" }).append(chart(props)),
   );
-  return emit(resolveDocument(doc)).pptx;
+  const resolution = await resolveDocument(doc);
+  return (await emit(resolution)).pptx;
 }
 
 function slideAt(document: CommonNode, index: number): CommonContainer {
@@ -80,7 +81,7 @@ function chartAt(
 
 describe("chart import, editing, and native-23-absent roundtrip", () => {
   it("imports, detaches, edits shared duplicate categories & secondary axes, and paints with regenerated workbook", async () => {
-    const initialPptx = buildChartDeck({
+    const initialPptx = await buildChartDeck({
       id: "combo",
       title: "Combo Overview",
       legend: "bottom",
@@ -127,8 +128,9 @@ describe("chart import, editing, and native-23-absent roundtrip", () => {
     });
 
     const inputCopy = new Uint8Array(initialPptx);
-    const imported = importPptx(inputCopy);
+    const pendingImported = importPptx(inputCopy);
     inputCopy.fill(0);
+    const imported = await pendingImported;
 
     assert.deepEqual(imported.report.diagnostics, []);
     const { node: chartNode, props } = chartAt(imported.document, 0);
@@ -167,9 +169,9 @@ describe("chart import, editing, and native-23-absent roundtrip", () => {
       })
       .style({ fontFamily: jostFont, fontSize: 11 });
 
-    const resolution = resolveDocument(imported.document);
-    const { pptx } = emit(resolution);
-    const painted = paint(resolution);
+    const resolution = await resolveDocument(imported.document);
+    const { pptx } = await emit(resolution);
+    const painted = await paint(resolution);
     assert.deepEqual(painted.pages[0]?.errors, []);
     assert.ok(painted.pages[0]?.png instanceof Uint8Array);
 
@@ -205,7 +207,7 @@ describe("chart import, editing, and native-23-absent roundtrip", () => {
   });
 
   it("imports, edits independent doughnut ring categories (c15:datalabelsRange), and paints cleanly", async () => {
-    const initialPptx = buildChartDeck({
+    const initialPptx = await buildChartDeck({
       id: "rings",
       legend: "right",
       style: {
@@ -239,8 +241,9 @@ describe("chart import, editing, and native-23-absent roundtrip", () => {
     });
 
     const inputCopy = new Uint8Array(initialPptx);
-    const imported = importPptx(inputCopy);
+    const pendingImported = importPptx(inputCopy);
     inputCopy.fill(0);
+    const imported = await pendingImported;
     assert.deepEqual(imported.report.diagnostics, []);
 
     const { node: chartNode, props } = chartAt(imported.document, 0);
@@ -271,9 +274,9 @@ describe("chart import, editing, and native-23-absent roundtrip", () => {
       })
       .style({ fontFamily: jostFont, fontSize: 11 });
 
-    const resolution = resolveDocument(imported.document);
-    const { pptx } = emit(resolution);
-    const painted = paint(resolution);
+    const resolution = await resolveDocument(imported.document);
+    const { pptx } = await emit(resolution);
+    const painted = await paint(resolution);
     assert.deepEqual(painted.pages[0]?.errors, []);
     assert.ok(painted.pages[0]?.png instanceof Uint8Array);
 
@@ -324,8 +327,9 @@ describe("chart import, editing, and native-23-absent roundtrip", () => {
           new URL(`./fixtures/native-23-absent/${file}`, import.meta.url),
         ),
       );
-      const imported = importPptx(bytes);
+      const pendingImported = importPptx(bytes);
       bytes.fill(0);
+      const imported = await pendingImported;
 
       // Ignore presentation/master-header boilerplate diagnostics while strictly requiring zero diagnostics across all chart and slide parts.
       const chartAndSlideDiagnostics = imported.report.diagnostics.filter(
@@ -419,8 +423,9 @@ describe("chart import, editing, and native-23-absent roundtrip", () => {
           new URL(`./fixtures/native-23-absent/${file}`, import.meta.url),
         ),
       );
-      const imported = importPptx(bytes);
+      const pendingImported = importPptx(bytes);
       bytes.fill(0);
+      const imported = await pendingImported;
       assert.deepEqual(
         imported.report.diagnostics.filter(
           (d) =>
@@ -462,8 +467,9 @@ describe("chart import, editing, and native-23-absent roundtrip", () => {
           new URL(`./fixtures/native-23-absent/${untouched}`, import.meta.url),
         ),
       );
-      const imported = importPptx(bytes);
+      const pendingImported = importPptx(bytes);
       bytes.fill(0);
+      const imported = await pendingImported;
 
       // Attach a monochrome TTF theme font so all 10 slides paint cleanly with zero diagnostics.
       const fontFallbackTheme = defineTheme({
@@ -571,9 +577,9 @@ describe("chart import, editing, and native-23-absent roundtrip", () => {
         })
         .style({ ...scatterProps.style, fontFamily: jostFont });
 
-      const resolution = resolveDocument(imported.document);
-      const { pptx } = emit(resolution);
-      const painted = paint(resolution, { pages: [1, 5, 7] });
+      const resolution = await resolveDocument(imported.document);
+      const { pptx } = await emit(resolution);
+      const painted = await paint(resolution, { pages: [1, 5, 7] });
       for (const page of painted.pages) {
         assert.deepEqual(page.errors, [], `${untouched} page ${page.page}`);
         assert.ok(page.png instanceof Uint8Array);
@@ -593,8 +599,8 @@ describe("chart import, editing, and native-23-absent roundtrip", () => {
     }
   });
 
-  it("isolates missing/corrupt chart relationships and malformed chart XML while keeping sibling content", () => {
-    const basePptx = buildChartDeck({
+  it("isolates missing/corrupt chart relationships and malformed chart XML while keeping sibling content", async () => {
+    const basePptx = await buildChartDeck({
       id: "healthy",
       style: {
         position: "absolute",
@@ -618,7 +624,7 @@ describe("chart import, editing, and native-23-absent roundtrip", () => {
       ...parts,
       "ppt/charts/chart1.xml": strToU8("<c:chartSpace><broken"),
     });
-    const corruptResult = importPptx(corruptXml);
+    const corruptResult = await importPptx(corruptXml);
     assert.ok(
       corruptResult.report.diagnostics.some(
         (d) =>
@@ -636,7 +642,7 @@ describe("chart import, editing, and native-23-absent roundtrip", () => {
     // 2. Missing chart target part
     const { "ppt/charts/chart1.xml": _removed, ...withoutChart } = parts;
     const missingPart = zipSync(withoutChart);
-    const missingResult = importPptx(missingPart);
+    const missingResult = await importPptx(missingPart);
     assert.ok(
       missingResult.report.diagnostics.some(
         (d) =>
@@ -653,7 +659,7 @@ describe("chart import, editing, and native-23-absent roundtrip", () => {
       ...parts,
       "ppt/slides/_rels/slide1.xml.rels": strToU8(slideRels),
     });
-    const brokenResult = importPptx(brokenRel);
+    const brokenResult = await importPptx(brokenRel);
     assert.ok(
       brokenResult.report.diagnostics.some(
         (d) => d.code === "broken-relationship" && d.location.slideIndex === 0,
@@ -661,9 +667,9 @@ describe("chart import, editing, and native-23-absent roundtrip", () => {
     );
   });
 
-  it("enforces cross-group shared category domain and axis topology invariants in domain operations", () => {
-    assert.throws(
-      () =>
+  it("enforces cross-group shared category domain and axis topology invariants in domain operations", async () => {
+    await assert.rejects(
+      async () =>
         resolveDocument(
           deck({ width: 640, height: 360 }).append(
             slide({ id: "mismatch" }).append(
@@ -960,12 +966,13 @@ describe("chart import, editing, and native-23-absent roundtrip", () => {
       ),
     );
 
-    const initialEmit = emit(resolveDocument(initialDoc), {
+    const initialEmit = await emit(await resolveDocument(initialDoc), {
       embedFonts: "subset",
     });
     const inputCopy = new Uint8Array(initialEmit.pptx);
-    const imported = importPptx(inputCopy);
+    const pendingImported = importPptx(inputCopy);
     inputCopy.fill(0);
+    const imported = await pendingImported;
 
     assert.deepEqual(imported.report.diagnostics, []);
 
@@ -1038,9 +1045,9 @@ describe("chart import, editing, and native-23-absent roundtrip", () => {
     assert.equal(scatterGroup.series[0]?.errorBars?.x?.type, "custom");
     assert.equal(scatterGroup.series[0]?.errorBars?.y?.type, "standardError");
 
-    const resolution = resolveDocument(imported.document);
-    const reemitted = emit(resolution, { embedFonts: "subset" });
-    const painted = paint(resolution);
+    const resolution = await resolveDocument(imported.document);
+    const reemitted = await emit(resolution, { embedFonts: "subset" });
+    const painted = await paint(resolution);
     for (const page of painted.pages) {
       assert.deepEqual(page.errors, []);
       assert.ok(page.png instanceof Uint8Array);
@@ -1075,8 +1082,8 @@ describe("chart import, editing, and native-23-absent roundtrip", () => {
     assert.equal(fileScatter.series[0]?.errorBars?.length, 2);
   });
 
-  it("reports unconsumed-xml when plotArea, legend, or series spPr contains unsupported visual fills instead of swallowing them", () => {
-    const pptx = buildChartDeck({
+  it("reports unconsumed-xml when plotArea, legend, or series spPr contains unsupported visual fills instead of swallowing them", async () => {
+    const pptx = await buildChartDeck({
       id: "unconsumed-sppr",
       style: {
         position: "absolute",
@@ -1104,7 +1111,7 @@ describe("chart import, editing, and native-23-absent roundtrip", () => {
       "<c:plotArea>",
       `<c:plotArea><c:spPr>${gradFill}</c:spPr>`,
     );
-    const importedPlotArea = importPptx(
+    const importedPlotArea = await importPptx(
       zipSync({
         ...entries,
         "ppt/charts/chart1.xml": strToU8(mutatedPlotArea),
@@ -1123,7 +1130,7 @@ describe("chart import, editing, and native-23-absent roundtrip", () => {
       "</c:legend>",
       `<c:spPr>${gradFill}</c:spPr></c:legend>`,
     );
-    const importedLegend = importPptx(
+    const importedLegend = await importPptx(
       zipSync({ ...entries, "ppt/charts/chart1.xml": strToU8(mutatedLegend) }),
     );
     assert.ok(
@@ -1139,7 +1146,7 @@ describe("chart import, editing, and native-23-absent roundtrip", () => {
       "</c:ser>",
       `<c:spPr>${gradFill}</c:spPr></c:ser>`,
     );
-    const importedSeries = importPptx(
+    const importedSeries = await importPptx(
       zipSync({ ...entries, "ppt/charts/chart1.xml": strToU8(mutatedSeries) }),
     );
     assert.ok(

@@ -8,7 +8,10 @@ import { describe, it } from "vitest";
 import { font } from "#/capabilities/shared/font/font.ts";
 import { createCodegen } from "#/codegen/index.ts";
 import { documentCapabilities } from "#/document/all.ts";
+import { createResolver } from "#/document/stages.ts";
+import { emit } from "#/emit/index.ts";
 import {
+  createImporter,
   A_NS,
   C_NS,
   DIAGRAM_NS,
@@ -29,11 +32,8 @@ import {
 import { CommonNode, type DeckContainer } from "#/kernel/document.ts";
 import { isTheme } from "#/kernel/index.ts";
 
-import { paintSync as paint } from "../../../../test/adapters.ts";
+import { paint } from "../../../../test/adapters.ts";
 import { verifyBatchGeneratedSourcesAndRelocatedRebuilds } from "../../../../test/codegen-batch-acceptance.ts";
-import { createResolver } from "../../../../test/sync-stages.ts";
-import { emit } from "../../../../test/sync-stages.ts";
-import { createImporter } from "../../../../test/sync-stages.ts";
 
 const jostFont = font("Jost*", [
   {
@@ -287,7 +287,7 @@ function buildCombinedPostconditionDeck(): Uint8Array {
 
 describe("importPptx postcondition L2 end-to-end invariant", () => {
   it("passes dual-target codegen (with strict tsc), resolve, emit, validatePptx, and paint across all sanitized invariants", async () => {
-    const imported = importAll(buildCombinedPostconditionDeck());
+    const imported = await importAll(buildCombinedPostconditionDeck());
     const deck = imported.document as DeckContainer;
     const slideNode = deck.children.find(
       (c): c is CommonNode => c instanceof CommonNode && c.kind === "slide",
@@ -369,12 +369,12 @@ describe("importPptx postcondition L2 end-to-end invariant", () => {
     assert.equal(batch.typecheckedCaseCount, 2);
     assert.equal(batch.relocatedRebuildCount, 2);
 
-    const resolution = resolveAll(deck);
-    const emitted = emit(resolution);
+    const resolution = await resolveAll(deck);
+    const emitted = await emit(resolution);
     const validation = await validatePptx(emitted.pptx);
     assert.deepEqual(validation.errors, []);
 
-    const preview = paint(resolution);
+    const preview = await paint(resolution);
     assert.equal(preview.pages.length, 1);
     assert.deepEqual(preview.pages[0]!.errors, []);
   });
@@ -477,7 +477,7 @@ describe("importPptx postcondition L2 end-to-end invariant", () => {
       ),
     });
 
-    const imported = importAll(pptx);
+    const imported = await importAll(pptx);
     assert.ok(
       imported.report.diagnostics.some((d) => d.code === "invalid-xml-value"),
     );
@@ -513,12 +513,12 @@ describe("importPptx postcondition L2 end-to-end invariant", () => {
         });
       }
     }
-    const resolution = resolveAll(deck);
-    const emitted = emit(resolution);
+    const resolution = await resolveAll(deck);
+    const emitted = await emit(resolution);
     const validation = await validatePptx(emitted.pptx);
     assert.deepEqual(validation.errors, []);
 
-    const preview = paint(resolution);
+    const preview = await paint(resolution);
     assert.equal(preview.pages.length, 1);
     assert.deepEqual(preview.pages[0]!.errors, []);
   });
@@ -683,7 +683,7 @@ describe("importPptx postcondition L2 end-to-end invariant", () => {
       "ppt/media/image1.png": png1x1Bytes,
     });
 
-    const imported = importAll(pptx);
+    const imported = await importAll(pptx);
     assert.ok(
       imported.report.diagnostics.some((d) => d.code === "invalid-xml-value"),
     );
@@ -719,12 +719,12 @@ describe("importPptx postcondition L2 end-to-end invariant", () => {
         });
       }
     }
-    const resolution = resolveAll(deck);
-    const emitted = emit(resolution);
+    const resolution = await resolveAll(deck);
+    const emitted = await emit(resolution);
     const validation = await validatePptx(emitted.pptx);
     assert.deepEqual(validation.errors, []);
 
-    const preview = paint(resolution);
+    const preview = await paint(resolution);
     assert.equal(preview.pages.length, 1);
     assert.deepEqual(preview.pages[0]!.errors, []);
   });
@@ -852,7 +852,7 @@ describe("importPptx postcondition L2 end-to-end invariant", () => {
       "ppt/media/image1.png": png1x1Bytes,
     });
 
-    const imported = importAll(pptx);
+    const imported = await importAll(pptx);
     assert.ok(
       imported.report.diagnostics.some(
         (d) =>
@@ -912,12 +912,12 @@ describe("importPptx postcondition L2 end-to-end invariant", () => {
         });
       }
     }
-    const resolution = resolveAll(deck);
-    const emitted = emit(resolution);
+    const resolution = await resolveAll(deck);
+    const emitted = await emit(resolution);
     const validation = await validatePptx(emitted.pptx);
     assert.deepEqual(validation.errors, []);
 
-    const preview = paint(resolution);
+    const preview = await paint(resolution);
     assert.equal(preview.pages.length, 1);
     assert.deepEqual(preview.pages[0]!.errors, []);
   });

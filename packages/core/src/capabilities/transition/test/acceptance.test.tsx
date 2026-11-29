@@ -14,15 +14,15 @@ import {
   transitions,
 } from "#/capabilities/transition/transition.ts";
 import { slideBackgroundCapability } from "#/document/index.ts";
+import { createResolver } from "#/document/stages.ts";
+import { emit } from "#/emit/index.ts";
 import { BuildError, createMorphScope, targets } from "#/kernel/index.ts";
 
 import { runCapabilityScenario } from "../../../../test/acceptance-runner.ts";
 import { Image } from "../../../../test/adapters.ts";
 import { Shape } from "../../../../test/adapters.ts";
-import { paintSync as paint } from "../../../../test/adapters.ts";
+import { paint } from "../../../../test/adapters.ts";
 import { Deck, Slide, expandDocument } from "../../../../test/adapters.ts";
-import { createResolver } from "../../../../test/sync-stages.ts";
-import { emit } from "../../../../test/sync-stages.ts";
 import {
   runTransitionRejectionScenarios,
   transitionBaselineVariantsScenario,
@@ -120,7 +120,7 @@ describe("Transition capability acceptance & bound slide contract", () => {
       ),
     );
 
-    const resolution = resolve(doc);
+    const resolution = await resolve(doc);
 
     assert.deepEqual(resolution.report.extensions, ["p14", "p159"]);
     assert.deepEqual(
@@ -135,20 +135,20 @@ describe("Transition capability acceptance & bound slide contract", () => {
     );
 
     // Paint succeeds on the same Resolution even when baselineOnly target rejects emit.
-    const painted = paint(resolution);
+    const painted = await paint(resolution);
     assert.equal(painted.pages.length, 2);
     assert.deepEqual(painted.pages[0]?.errors, []);
     assert.deepEqual(painted.pages[1]?.errors, []);
     assert.ok(painted.pages[1]?.png !== undefined);
 
-    assert.throws(
-      () => emit(resolution, { target: targets.baselineOnly }),
+    await assert.rejects(
+      async () => emit(resolution, { target: targets.baselineOnly }),
       (error: unknown) =>
         error instanceof BuildError &&
         error.diagnostics.some((diag) => diag.code === "target-violation"),
     );
 
-    const emitted = emit(resolution, { target: targets.transitional });
+    const emitted = await emit(resolution, { target: targets.transitional });
     const file = await validatePptx(emitted.pptx, {
       allowedExtensions: ["p14", "p159"],
     });
@@ -197,8 +197,8 @@ describe("Transition capability acceptance & bound slide contract", () => {
         ),
       ),
     );
-    assert.throws(
-      () => resolve(mismatchDoc),
+    await assert.rejects(
+      async () => resolve(mismatchDoc),
       (error: unknown) =>
         error instanceof BuildError &&
         error.diagnostics.some(

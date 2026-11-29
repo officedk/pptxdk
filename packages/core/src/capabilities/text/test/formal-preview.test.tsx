@@ -21,6 +21,8 @@ import {
   table,
   text,
 } from "#/document/document.ts";
+import { createResolver } from "#/document/stages.ts";
+import { emit } from "#/emit/index.ts";
 import { type CapabilityModule, CommonNode } from "#/kernel/index.ts";
 
 import { Shape } from "../../../../test/adapters.ts";
@@ -32,20 +34,18 @@ import {
   Sup,
   Text,
 } from "../../../../test/adapters.ts";
-import { paintSync as paint } from "../../../../test/adapters.ts";
+import { paint } from "../../../../test/adapters.ts";
 import { Deck, Slide, expandDocument } from "../../../../test/adapters.ts";
 import { stripVariableFontTables } from "../../../../test/sfnt-test-helpers.ts";
-import { createResolver } from "../../../../test/sync-stages.ts";
-import { emit } from "../../../../test/sync-stages.ts";
 
 function runDocPreview(modules: readonly CapabilityModule[]) {
   const resolveWith = createResolver(modules);
   return async (document: CommonNode) => {
-    const resolution = resolveWith(document);
+    const resolution = await resolveWith(document);
     return {
       resolution,
-      ...emit(resolution),
-      ...paint(resolution),
+      ...(await emit(resolution)),
+      ...(await paint(resolution)),
     };
   };
 }
@@ -483,7 +483,7 @@ describe("Slice 3: Text static preview & shared text-service outlines", () => {
     }
   });
 
-  it("reports typed font preview errors across Text, Shape, Table, and Chart", () => {
+  it("reports typed font preview errors across Text, Shape, Table, and Chart", async () => {
     const resolveDoc = createResolver(documentCapabilities);
     const allowedCodes = new Set([
       "preview-missing-font",
@@ -492,12 +492,12 @@ describe("Slice 3: Text static preview & shared text-service outlines", () => {
       "preview-corrupt-image",
     ]);
 
-    const capturePaintErrorCode = (doc: CommonNode): string => {
-      const resolution = resolveDoc(doc);
+    const capturePaintErrorCode = async (doc: CommonNode): Promise<string> => {
+      const resolution = await resolveDoc(doc);
       // Confirm resolve + emit succeed even when paint rejects underlying font limits.
-      const emitted = emit(resolution);
+      const emitted = await emit(resolution);
       assert.ok(emitted.pptx.byteLength > 0);
-      const error = paint(resolution).pages[0]?.errors[0];
+      const error = (await paint(resolution)).pages[0]?.errors[0];
       assert.ok(error, "Expected a preview error");
       assert.ok(
         allowedCodes.has(error.code),
@@ -510,7 +510,7 @@ describe("Slice 3: Text static preview & shared text-service outlines", () => {
 
     // 1. Fixed-area Text without font files
     assert.equal(
-      capturePaintErrorCode(
+      await capturePaintErrorCode(
         deck({ width: 240, height: 120 }).append(
           slide({ id: "p" }).append(
             text("No font file", {
@@ -532,7 +532,7 @@ describe("Slice 3: Text static preview & shared text-service outlines", () => {
 
     // 2. Fixed-area Text list prefix without font files
     assert.equal(
-      capturePaintErrorCode(
+      await capturePaintErrorCode(
         deck({ width: 240, height: 120 }).append(
           slide({ id: "p" }).append(
             text([paragraph("Item", { style: { list: { type: "bullet" } } })], {
@@ -554,7 +554,7 @@ describe("Slice 3: Text static preview & shared text-service outlines", () => {
 
     // 3. Fixed-size Shape inline text without font files
     assert.equal(
-      capturePaintErrorCode(
+      await capturePaintErrorCode(
         deck({ width: 240, height: 120 }).append(
           slide({ id: "p" }).append(
             shape("No font", {
@@ -578,7 +578,7 @@ describe("Slice 3: Text static preview & shared text-service outlines", () => {
 
     // 4. Fixed-row-height Table cell without font files
     assert.equal(
-      capturePaintErrorCode(
+      await capturePaintErrorCode(
         deck({ width: 240, height: 120 }).append(
           slide({ id: "p" }).append(
             table({
@@ -600,7 +600,7 @@ describe("Slice 3: Text static preview & shared text-service outlines", () => {
 
     // 5. Chart without font files
     assert.equal(
-      capturePaintErrorCode(
+      await capturePaintErrorCode(
         deck({ width: 320, height: 200 }).append(
           slide({ id: "p" }).append(
             chart({
@@ -630,7 +630,7 @@ describe("Slice 3: Text static preview & shared text-service outlines", () => {
 
     // 6. Missing glyph in supplied font
     assert.equal(
-      capturePaintErrorCode(
+      await capturePaintErrorCode(
         deck({ width: 240, height: 120 }).append(
           slide({ id: "p" }).append(
             text("汉", {
@@ -1191,10 +1191,10 @@ describe("Slice 3: Text static preview & shared text-service outlines", () => {
       ),
     );
 
-    const resolution = resolveWith(doc);
-    const { pptx } = emit(resolution);
+    const resolution = await resolveWith(doc);
+    const { pptx } = await emit(resolution);
     assert.deepEqual((await validatePptx(pptx)).errors, []);
-    const page = paint(resolution).pages[0]!;
+    const page = (await paint(resolution)).pages[0]!;
     assert.deepEqual(page.errors, []);
     assert.ok(page.png !== undefined);
 

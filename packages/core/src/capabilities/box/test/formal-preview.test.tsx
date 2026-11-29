@@ -10,14 +10,14 @@ import { describe, expect, it } from "vitest";
 import { linearGradient, radialGradient } from "#/capabilities/shape/shape.ts";
 import { documentCapabilities } from "#/document/all.ts";
 import { box, deck, shape, slide } from "#/document/document.ts";
+import { createResolver } from "#/document/stages.ts";
+import { emit } from "#/emit/index.ts";
 import type { CapabilityModule, CommonNode } from "#/kernel/index.ts";
 
 import { Box } from "../../../../test/adapters.ts";
 import { Shape } from "../../../../test/adapters.ts";
-import { paintSync as paint } from "../../../../test/adapters.ts";
+import { paint } from "../../../../test/adapters.ts";
 import { Deck, Slide, expandDocument } from "../../../../test/adapters.ts";
-import { createResolver } from "../../../../test/sync-stages.ts";
-import { emit } from "../../../../test/sync-stages.ts";
 
 const require = createRequire(import.meta.url);
 const { encode: encodeJpeg } = require("jpeg-js") as typeof import("jpeg-js");
@@ -25,11 +25,11 @@ const { encode: encodeJpeg } = require("jpeg-js") as typeof import("jpeg-js");
 function runDocPreview(modules: readonly CapabilityModule[]) {
   const resolveWith = createResolver(modules);
   return async (document: CommonNode) => {
-    const resolution = resolveWith(document);
+    const resolution = await resolveWith(document);
     return {
       resolution,
-      ...emit(resolution),
-      ...paint(resolution),
+      ...(await emit(resolution)),
+      ...(await paint(resolution)),
     };
   };
 }
@@ -343,7 +343,7 @@ describe("Box static preview positive and negative behaviors", () => {
 
   it("clamps borderRadius exceeding half the short side on Box when emitting and painting", async () => {
     const resolveWith = createResolver(documentCapabilities);
-    const resolution = resolveWith(
+    const resolution = await resolveWith(
       deck({ width: 240, height: 120 }).append(
         slide({ id: "clamped-box", background: "#FFFFFF" }).append(
           box({
@@ -364,13 +364,13 @@ describe("Box static preview positive and negative behaviors", () => {
     const pill = resolution.slide("clamped-box").get("pill");
     assert.deepEqual(pill.box, { x: 20, y: 20, width: 100, height: 40 });
     assert.deepEqual(pill.bounds, { x: 20, y: 20, width: 100, height: 40 });
-    const emitted = emit(resolution);
+    const emitted = await emit(resolution);
     assert.deepEqual((await validatePptx(emitted.pptx)).errors, []);
     const slide1Xml = strFromU8(
       unzipSync(emitted.pptx)["ppt/slides/slide1.xml"]!,
     );
     expect(slide1Xml).toContain('<a:gd name="adj" fmla="val 50000"/>');
-    const painted = paint(resolution);
+    const painted = await paint(resolution);
     assert.deepEqual(painted.pages[0]?.errors, []);
     assert.ok(painted.pages[0]?.png !== undefined);
     expect(painted.pages[0]?.svg).toContain("M20 40 ");

@@ -7,10 +7,9 @@ import { chartCapability } from "#/capabilities/chart/chart.ts";
 import { CodegenError, createCodegen } from "#/codegen/index.ts";
 import { documentCapabilities } from "#/document/all.ts";
 import { chart, deck, font, slide, text } from "#/document/document.ts";
+import { createImporter } from "#/import/index.ts";
 import { createMorphScope } from "#/kernel/capability.ts";
 import { CommonContainer } from "#/kernel/document.ts";
-
-import { createImporter } from "../../../../test/sync-stages.ts";
 
 describe("chart capability codegen", () => {
   it("generates vanilla and react source preserving groups, axes, three-state data ([] vs null vs 0), trendlines, errorBars, styles, and placeholders", () => {
@@ -358,7 +357,7 @@ describe("chart capability codegen", () => {
     );
   });
 
-  it("imports all 6 native-23-absent PowerPoint and WPS fixtures and emits both targets preserving empty, missing, zero, and rebound data", () => {
+  it("imports all 6 native-23-absent PowerPoint and WPS fixtures and emits both targets preserving empty, missing, zero, and rebound data", async () => {
     const importPptx = createImporter(documentCapabilities);
     const generate = createCodegen(documentCapabilities);
 
@@ -373,8 +372,9 @@ describe("chart capability codegen", () => {
           new URL(`./fixtures/native-23-absent/${file}`, import.meta.url),
         ),
       );
-      const imported = importPptx(bytes);
+      const pendingImported = importPptx(bytes);
       bytes.fill(0);
+      const imported = await pendingImported;
 
       for (const target of ["vanilla", "react"] as const) {
         const result = generate(imported.document, { target });
@@ -409,8 +409,9 @@ describe("chart capability codegen", () => {
           new URL(`./fixtures/native-23-absent/${file}`, import.meta.url),
         ),
       );
-      const imported = importPptx(bytes);
+      const pendingImported = importPptx(bytes);
       bytes.fill(0);
+      const imported = await pendingImported;
 
       for (const target of ["vanilla", "react"] as const) {
         const result = generate(imported.document, { target });

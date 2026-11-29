@@ -17,15 +17,15 @@ import {
   table,
 } from "#/document/document.ts";
 import { slideBackgroundCapability } from "#/document/index.ts";
+import { createResolver } from "#/document/stages.ts";
+import { emit } from "#/emit/index.ts";
+import { createImporter } from "#/import/index.ts";
 import { BuildError } from "#/kernel/index.ts";
 
 import { Cell, Row, Table } from "../../../../test/adapters.ts";
 import { P, SlideNumber } from "../../../../test/adapters.ts";
-import { paintSync as paint } from "../../../../test/adapters.ts";
+import { paint } from "../../../../test/adapters.ts";
 import { Deck, expandDocument, Slide } from "../../../../test/adapters.ts";
-import { createResolver } from "../../../../test/sync-stages.ts";
-import { emit } from "../../../../test/sync-stages.ts";
-import { createImporter } from "../../../../test/sync-stages.ts";
 
 const jostBook = readFileSync(
   new URL("../../../../test/assets/fonts/Jost-400-Book.ttf", import.meta.url),
@@ -120,7 +120,7 @@ describe("tableCapability resolved contract", () => {
       ),
     );
 
-    const resolution = resolve(doc);
+    const resolution = await resolve(doc);
 
     const pricingLocator = resolution.slide("cover").get("pricing");
     const observed = pricingLocator.objects[0];
@@ -153,7 +153,7 @@ describe("tableCapability resolved contract", () => {
     );
     assert.equal(titleSpanBox.height, 40);
 
-    const painted = paint(resolution);
+    const painted = await paint(resolution);
     assert.equal(painted.pages.length, 1);
     assert.deepEqual(painted.pages[0]?.errors, []);
     assert.ok(painted.pages[0]?.png !== undefined);
@@ -161,7 +161,7 @@ describe("tableCapability resolved contract", () => {
     assert.ok(painted.pages[0]?.svg?.includes("#1E293B"));
     assert.ok(painted.pages[0]?.svg?.includes("#2563EB"));
 
-    const emitted = emit(resolution);
+    const emitted = await emit(resolution);
     const validation = await validatePptx(emitted.pptx);
     assert.deepEqual(validation.errors, []);
     const slideXml = strFromU8(
@@ -207,15 +207,17 @@ describe("tableCapability resolved contract", () => {
         ),
       ),
     );
-    const subsetResolution = resolve(subsetDoc);
-    const emittedSubset = emit(subsetResolution, { embedFonts: "subset" });
+    const subsetResolution = await resolve(subsetDoc);
+    const emittedSubset = await emit(subsetResolution, {
+      embedFonts: "subset",
+    });
     assert.deepEqual((await validatePptx(emittedSubset.pptx)).errors, []);
     assert.ok(
       Object.keys(unzipSync(emittedSubset.pptx)).some(
         (entry) => entry.startsWith("ppt/fonts/") && entry.endsWith(".fntdata"),
       ),
     );
-    const emittedPlain = emit(subsetResolution);
+    const emittedPlain = await emit(subsetResolution);
     assert.equal(
       Object.keys(unzipSync(emittedPlain.pptx)).some((entry) =>
         entry.startsWith("ppt/fonts/"),
@@ -245,8 +247,8 @@ describe("tableCapability resolved contract", () => {
         ),
       ),
     );
-    assert.throws(
-      () => resolve(autoMissingGlyphDoc),
+    await assert.rejects(
+      async () => resolve(autoMissingGlyphDoc),
       (error: unknown) =>
         error instanceof BuildError &&
         error.diagnostics.some(
@@ -275,7 +277,7 @@ describe("tableCapability resolved contract", () => {
         ),
       ),
     );
-    const missingResolution = resolve(missingGlyphDoc);
+    const missingResolution = await resolve(missingGlyphDoc);
     const missingCellMetrics = missingResolution
       .slide("cover")
       .get("tbl")
@@ -284,11 +286,11 @@ describe("tableCapability resolved contract", () => {
     assert.equal(missingCellMetrics?.status, "unmeasured");
     assert.equal(missingCellMetrics.reason, "missing-glyphs");
     assert.deepEqual(
-      (await validatePptx(emit(missingResolution).pptx)).errors,
+      (await validatePptx((await emit(missingResolution)).pptx)).errors,
       [],
     );
-    assert.throws(
-      () => emit(missingResolution, { embedFonts: "full" }),
+    await assert.rejects(
+      async () => emit(missingResolution, { embedFonts: "full" }),
       (error: unknown) =>
         error instanceof BuildError &&
         error.diagnostics.some(
@@ -299,8 +301,8 @@ describe("tableCapability resolved contract", () => {
     );
 
     // Invalid XML 1.0 characters in Table.name fail in resolve before emit.
-    assert.throws(
-      () =>
+    await assert.rejects(
+      async () =>
         resolve(
           deck({ width: 480, height: 270 }).append(
             slide({ id: "cover" }).append(
@@ -384,7 +386,7 @@ describe("tableCapability resolved contract", () => {
         ),
       ),
     );
-    const paintErrorsResolution = resolve(paintErrorsDoc);
+    const paintErrorsResolution = await resolve(paintErrorsDoc);
     const overflowMetrics = paintErrorsResolution
       .slide("overflow-slide")
       .get("overflow-tbl")
@@ -392,7 +394,7 @@ describe("tableCapability resolved contract", () => {
       .get("c1").textMetrics;
     assert.equal(overflowMetrics?.status, "measured");
     assert.equal(overflowMetrics.fits, false);
-    const paintedErrors = paint(paintErrorsResolution);
+    const paintedErrors = await paint(paintErrorsResolution);
     assert.deepEqual(paintedErrors.pages[0]?.errors, []);
     assert.ok(paintedErrors.pages[0]?.png !== undefined);
     assert.ok(paintedErrors.pages[0]?.svg?.includes("<clipPath"));
@@ -409,7 +411,7 @@ describe("tableCapability resolved contract", () => {
       "deck/slide[glyph-slide]/table[glyph-tbl]/row[r1]/cell[c1]",
     );
     assert.deepEqual(
-      (await validatePptx(emit(paintErrorsResolution).pptx)).errors,
+      (await validatePptx((await emit(paintErrorsResolution)).pptx)).errors,
       [],
     );
   });
@@ -439,7 +441,7 @@ describe("tableCapability resolved contract", () => {
       ),
     );
 
-    const resolution = resolve(doc);
+    const resolution = await resolve(doc);
     mutableCell.content("Mutated cell");
 
     assert.equal(
@@ -450,9 +452,9 @@ describe("tableCapability resolved contract", () => {
         .get("mutable-cell").text,
       "Snapshot cell",
     );
-    const painted = paint(resolution);
+    const painted = await paint(resolution);
     assert.ok(painted.pages[0]?.png !== undefined);
-    const emitted = emit(resolution);
+    const emitted = await emit(resolution);
     const validation = await validatePptx(emitted.pptx);
     assert.deepEqual(validation.errors, []);
     assert.equal(
@@ -555,8 +557,8 @@ describe("tableCapability resolved contract", () => {
       ),
     );
 
-    const resolution = resolve(doc);
-    const painted = paint(resolution);
+    const resolution = await resolve(doc);
+    const painted = await paint(resolution);
     assert.deepEqual(painted.pages[0]?.errors, []);
     assert.ok(painted.pages[0]?.png instanceof Uint8Array);
     const svg = painted.pages[0]?.svg ?? "";
@@ -564,7 +566,7 @@ describe("tableCapability resolved contract", () => {
     assert.ok(svg.includes("#DC2626"));
     assert.ok(svg.includes("#2563EB"));
 
-    const emitted = emit(resolution);
+    const emitted = await emit(resolution);
     const validated = await validatePptx(emitted.pptx);
     assert.deepEqual(validated.errors, []);
 
@@ -614,10 +616,10 @@ describe("tableCapability resolved contract", () => {
     );
 
     // Import roundtrip preserves align and per-side borders identically.
-    const imported = importTable(emitted.pptx);
+    const imported = await importTable(emitted.pptx);
     assert.deepEqual(imported.report.diagnostics, []);
     const rtValidated = await validatePptx(
-      emit(resolve(imported.document)).pptx,
+      (await emit(await resolve(imported.document))).pptx,
     );
     assert.deepEqual(rtValidated.errors, []);
     assert.deepEqual(

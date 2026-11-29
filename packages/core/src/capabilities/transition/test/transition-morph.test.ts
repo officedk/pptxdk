@@ -13,6 +13,8 @@ import {
 import { documentCapabilities } from "#/document/all.ts";
 import { box, chart, deck, group, shape, slide } from "#/document/document.ts";
 import { slideBackgroundCapability } from "#/document/index.ts";
+import { createResolver } from "#/document/stages.ts";
+import { emit } from "#/emit/index.ts";
 import {
   BuildError,
   CommonContainer,
@@ -26,16 +28,14 @@ import {
   type MorphKey,
 } from "#/kernel/index.ts";
 
-import { paintSync as paint } from "../../../../test/adapters.ts";
+import { paint } from "../../../../test/adapters.ts";
 import { Deck, Slide } from "../../../../test/adapters.ts";
-import { createResolver } from "../../../../test/sync-stages.ts";
-import { emit } from "../../../../test/sync-stages.ts";
 
 function docBuildWith(modules: readonly CapabilityModule[]) {
   const resolveWith = createResolver(modules);
   return async (document: CommonNode, options?: BuildOptions) =>
     emit(
-      resolveWith(
+      await resolveWith(
         document,
         options?.signal === undefined ? {} : { signal: options.signal },
       ),
@@ -129,11 +129,11 @@ describe("transitionCapability bound slide migration & generic continuity collab
       ),
     );
 
-    const staticPreview = paint(previewResolve(staticDoc));
+    const staticPreview = await paint(await previewResolve(staticDoc));
 
-    const transitionResolution = previewResolve(transitionDoc);
-    const transitionPreview = paint(transitionResolution);
-    const transitionEmit = emit(transitionResolution);
+    const transitionResolution = await previewResolve(transitionDoc);
+    const transitionPreview = await paint(transitionResolution);
+    const transitionEmit = await emit(transitionResolution);
 
     // Static edit canvas pixels are identical whether transition/advanceAfter are declared or not.
     assert.deepEqual(transitionPreview.pages[0]?.errors, []);

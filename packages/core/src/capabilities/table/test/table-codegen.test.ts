@@ -21,11 +21,11 @@ import {
   table,
   text,
 } from "#/document/document.ts";
+import { createImporter } from "#/import/index.ts";
 import { CommonNode } from "#/kernel/document.ts";
 
 import { Row, Table } from "../../../../test/adapters.ts";
 import { Deck, Slide, expandDocument } from "../../../../test/adapters.ts";
-import { createImporter } from "../../../../test/sync-stages.ts";
 
 describe("table capability codegen", () => {
   it("generates vanilla and react source for table, row, cell, track modes, merges, borders, rich text, slide numbers, and placeholder bindings", () => {
@@ -412,7 +412,7 @@ describe("table capability codegen", () => {
     );
   });
 
-  it("generates vanilla and react code for imported ph-populated-placeholders.pptx slide 3 table placeholder", () => {
+  it("generates vanilla and react code for imported ph-populated-placeholders.pptx slide 3 table placeholder", async () => {
     const fixtureBytes = new Uint8Array(
       readFileSync(
         new URL(
@@ -422,8 +422,9 @@ describe("table capability codegen", () => {
       ),
     );
     const importer = createImporter(documentCapabilities);
-    const imported = importer(fixtureBytes);
+    const pendingImported = importer(fixtureBytes);
     fixtureBytes.fill(0);
+    const imported = await pendingImported;
 
     const importedSlide3 = imported.document.children.find(
       (child): child is CommonNode =>

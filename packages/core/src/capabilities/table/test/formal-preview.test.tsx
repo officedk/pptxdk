@@ -21,25 +21,25 @@ import {
   span,
   table,
 } from "#/document/document.ts";
+import { createResolver } from "#/document/stages.ts";
+import { emit } from "#/emit/index.ts";
 import { type CapabilityModule, CommonNode } from "#/kernel/index.ts";
 
 import { Cell, Row, Table } from "../../../../test/adapters.ts";
 import { runSdkNode } from "../../../../test/adapters.ts";
-import { paintSync as paint } from "../../../../test/adapters.ts";
+import { paint } from "../../../../test/adapters.ts";
 import { Deck, Slide, expandDocument } from "../../../../test/adapters.ts";
 import { stripVariableFontTables } from "../../../../test/sfnt-test-helpers.ts";
-import { createResolver } from "../../../../test/sync-stages.ts";
-import { emit } from "../../../../test/sync-stages.ts";
 
 function runDocPreview(modules: readonly CapabilityModule[]) {
   const resolveWith = createResolver(modules);
   return async (document: CommonNode) => {
-    const resolution = resolveWith(document);
+    const resolution = await resolveWith(document);
     return {
       slides: resolution.slides,
       slide: (id: string) => resolution.slide(id),
-      ...emit(resolution),
-      ...paint(resolution),
+      ...(await emit(resolution)),
+      ...(await paint(resolution)),
     };
   };
 }
@@ -491,7 +491,7 @@ process.stdout.write("ok");
       ),
     );
 
-    const resolution = resolveWith(doc);
+    const resolution = await resolveWith(doc);
     const oversetCellMetrics = resolution
       .slide("table-parity")
       .get("overset-tbl")
@@ -502,10 +502,10 @@ process.stdout.write("ok");
     assert.ok(
       oversetCellMetrics.content.height > oversetCellMetrics.available.height,
     );
-    const { pptx } = emit(resolution);
+    const { pptx } = await emit(resolution);
     assert.deepEqual((await validatePptx(pptx)).errors, []);
 
-    const preview = paint(resolution);
+    const preview = await paint(resolution);
     const page = preview.pages[0]!;
     assert.deepEqual(page.errors, []);
     assert.ok(page.png !== undefined);
@@ -683,7 +683,7 @@ process.stdout.write("ok");
         }),
       ),
     );
-    const resolution = resolveWith(doc);
+    const resolution = await resolveWith(doc);
     const pageLocator = resolution.slide("height-sizing");
     const autoBox = pageLocator.get("underflow-auto-tbl").box!;
     const explicitBox = pageLocator.get("underflow-explicit-tbl").box!;
@@ -698,9 +698,9 @@ process.stdout.write("ok");
       `Sibling at y=${siblingBox.y} must not overlap expanded table ending at ${overflowBox.y + overflowBox.height}`,
     );
 
-    const emitted = emit(resolution);
+    const emitted = await emit(resolution);
     assert.deepEqual((await validatePptx(emitted.pptx)).errors, []);
-    const painted = paint(resolution);
+    const painted = await paint(resolution);
     assert.deepEqual(painted.pages[0]?.errors, []);
     assert.ok(painted.pages[0]?.png !== undefined);
   });

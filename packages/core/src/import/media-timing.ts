@@ -374,7 +374,10 @@ export function readMediaTiming(
     // Media nodes with an omitted volume play at half volume in PowerPoint.
     let volume = 0.5;
     if (rawVolume !== null) {
-      const parsed = ooxmlNonNegativeIntSchema.safeParse(rawVolume);
+      const integer = rawVolume
+        .replace(/^[ \t\r\n]+|[ \t\r\n]+$/gu, "")
+        .replace(/^\+(?=\d)/u, "");
+      const parsed = ooxmlNonNegativeIntSchema.safeParse(integer);
       if (parsed.success && parsed.data <= 100_000) {
         volume = parsed.data / 100_000;
       } else {

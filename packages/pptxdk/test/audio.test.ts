@@ -440,7 +440,7 @@ it("reports unsupported audio poster cropping and preserves its layout and sourc
   assert.match(relationships, /https:\/\/example\.com\/cover\.png/u);
 });
 
-it("identifies the malformed native volume and recovers its default", async () => {
+it("recovers malformed native volume without rejecting valid signed and padded integers", async () => {
   const { build, importPptx } = await import("@officedk/pptxdk");
   const { strFromU8, strToU8, unzipSync, zipSync } = await import("fflate");
   const { pptx } = await build(
@@ -458,22 +458,31 @@ it("identifies the malformed native volume and recovers its default", async () =
   const part = "ppt/slides/slide1.xml";
   const xml = strFromU8(entries[part]!);
   assert.match(xml, /<p:cMediaNode vol="80000"/u);
-  entries[part] = strToU8(xml.replace('vol="80000"', 'vol="100001"'));
-  const imported = await importPptx(zipSync(entries));
-  assert.ok(
-    imported.report.diagnostics.some(
-      (issue) =>
-        issue.code === "invalid-xml-value" &&
-        issue.disposition === "recovered" &&
-        issue.attributeOrElement === "p:cMediaNode/@vol" &&
-        issue.rawValue === "100001" &&
-        issue.location.part === part &&
-        issue.location.xpath?.endsWith("/p:cMediaNode/@vol") === true &&
-        issue.location.objectName === "Volume test",
-    ),
-  );
-  const result = await resolve(imported.document);
-  assert.equal(result.report.slides[0]?.objects[0]?.audio?.volume, 0.5);
+  for (const volume of ["+80000", " 80000 "]) {
+    entries[part] = strToU8(xml.replace('vol="80000"', `vol="${volume}"`));
+    const imported = await importPptx(zipSync(entries));
+    assert.deepEqual(imported.report.diagnostics, []);
+    const result = await resolve(imported.document);
+    assert.equal(result.report.slides[0]?.objects[0]?.audio?.volume, 0.8);
+  }
+  for (const volume of ["100001", "-1", "80000.1", "NaN", ""]) {
+    entries[part] = strToU8(xml.replace('vol="80000"', `vol="${volume}"`));
+    const imported = await importPptx(zipSync(entries));
+    assert.ok(
+      imported.report.diagnostics.some(
+        (issue) =>
+          issue.code === "invalid-xml-value" &&
+          issue.disposition === "recovered" &&
+          issue.attributeOrElement === "p:cMediaNode/@vol" &&
+          issue.rawValue === volume &&
+          issue.location.part === part &&
+          issue.location.xpath?.endsWith("/p:cMediaNode/@vol") === true &&
+          issue.location.objectName === "Volume test",
+      ),
+    );
+    const result = await resolve(imported.document);
+    assert.equal(result.report.slides[0]?.objects[0]?.audio?.volume, 0.5);
+  }
 });
 
 it("roundtrips a literal audio name beginning with the native Morph prefix", async () => {

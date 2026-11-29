@@ -1215,4 +1215,26 @@ it("roundtrips chart-group point label fill and stroke for pie and scatter", asy
   );
   assert.match(override, /<a:ln><a:noFill\/><\/a:ln>/u);
   assert.doesNotMatch(override, /<a:gradFill\b/u);
+
+  const scatterPart = "ppt/charts/chart2.xml";
+  const scatter = chartXml(entries, 2);
+  const invalid = scatter.replace(
+    /<\/c:ser><c:dLbls><c:dLbl><c:idx val="0"\/>/u,
+    '</c:ser><c:dLbls><c:dLbl><c:idx val="7"/>',
+  );
+  assert.notEqual(scatter, invalid);
+  entries[scatterPart] = strToU8(invalid);
+  const recovered = await importPptx(zipSync(entries));
+  assert.deepEqual(
+    recovered.report.diagnostics.map((issue) => {
+      assert.equal(issue.code, "invalid-xml-value");
+      return [
+        issue.rawValue,
+        issue.location.part,
+        issue.location.xpath?.endsWith("/c:dLbl/c:idx/@val"),
+      ];
+    }),
+    [["7", scatterPart, true]],
+  );
+  await buildPublic(recovered.document);
 });

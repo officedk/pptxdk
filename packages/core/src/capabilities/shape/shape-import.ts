@@ -12,6 +12,10 @@ import {
 import { isLineNormalizedSpElement } from "#/capabilities/shared/line-match.ts";
 import { isPlaceholderSpElement } from "#/capabilities/shared/placeholder-import.ts";
 import {
+  readListTextEffects,
+  resolveParagraphTextEffects,
+} from "#/capabilities/shared/rich-text-import.ts";
+import {
   createShapeNode,
   type ShapeDeclarationProps,
 } from "#/capabilities/shared/shape-declaration.ts";
@@ -59,7 +63,6 @@ import {
   type ShapeTreeImportOutcome,
   type XmlElementCursor,
 } from "#/kernel/pptx-read/index.ts";
-import { isTextGradient } from "#/kernel/theme.ts";
 
 const BodyPrAttrSchema = z.object({
   wrap: z.enum(["square", "none"]).optional(),
@@ -295,6 +298,7 @@ function readShapeParagraph(
   pCursor: XmlElementCursor,
   location: ImportLocation,
   diagnostics: ImportDiagnostic[],
+  listTextEffects: ReturnType<typeof readListTextEffects>,
 ): ImportedShapeParagraph {
   let align: TextAlignment | undefined;
   let lineHeight: ParagraphStyle["lineHeight"] | undefined;
@@ -528,10 +532,7 @@ function readShapeParagraph(
   }
 
   const pStyle: ParagraphStyle = {
-    ...(isTextGradient(defRunStyle?.color) ? { color: defRunStyle.color } : {}),
-    ...(defRunStyle?.textStroke === undefined
-      ? {}
-      : { textStroke: defRunStyle.textStroke }),
+    ...resolveParagraphTextEffects(listTextEffects?.[level], defRunStyle, runs),
     ...(align === undefined ? {} : { align }),
     ...(lineHeight === undefined ? {} : { lineHeight }),
     ...(spacingAfter === undefined ? {} : { spacingAfter }),
@@ -614,11 +615,17 @@ function readShapeTxBody(
     bodyPr.ignoreEmptyChild(A_NS, "spAutoFit");
   }
 
-  txBodyCursor.ignoreEmptyChild(A_NS, "lstStyle");
+  const listTextEffects = readListTextEffects(
+    txBodyCursor,
+    location,
+    diagnostics,
+  );
 
   const paragraphs = txBodyCursor
     .children(A_NS, "p")
-    .map((pCursor) => readShapeParagraph(pCursor, location, diagnostics));
+    .map((pCursor) =>
+      readShapeParagraph(pCursor, location, diagnostics, listTextEffects),
+    );
 
   return {
     ...(paddingTop === undefined ? {} : { paddingTop }),

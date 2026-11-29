@@ -2432,9 +2432,36 @@ type ImportedGroupDraft =
       readonly markers: boolean;
     };
 
+function reportInvalidGroupPointLabelIndexes(
+  labels: XmlElementCursor | undefined,
+  pointCount: number,
+  location: ImportLocation,
+  diagnostics: ImportDiagnostic[],
+): void {
+  for (const label of labels?.children(C_NS, "dLbl") ?? []) {
+    const idx = label.child(C_NS, "idx");
+    const value = readIntVal(idx);
+    if (
+      idx === undefined ||
+      (value !== undefined && value >= 0 && value < pointCount)
+    )
+      continue;
+    diagnostics.push({
+      code: "invalid-xml-value",
+      category: "corrupt-input",
+      disposition: "recovered",
+      location: { ...location, xpath: `${idx.xpath}/@val` },
+      attributeOrElement: "c:idx/@val",
+      rawValue: idx.attr("val"),
+    });
+  }
+}
+
 function readChartGroupElement(
   groupCursor: XmlElementCursor,
   inheritedChartStyle: ChartTextStyle | undefined,
+  location: ImportLocation,
+  diagnostics: ImportDiagnostic[],
 ): ImportedGroupDraft | undefined {
   const local = groupCursor.localName;
   const varyColors = groupCursor.child(C_NS, "varyColors");
@@ -2497,6 +2524,12 @@ function readChartGroupElement(
       )
       .toSorted((a, b) => a.order - b.order);
     const rawSeries = rawEntries.map((entry) => entry.series);
+    reportInvalidGroupPointLabelIndexes(
+      dLblsCursor,
+      rawSeries.reduce((max, series) => Math.max(max, series.x.length), 0),
+      location,
+      diagnostics,
+    );
     const seriesDataLabelsStyle = commonSeriesDataLabelsStyle(rawEntries);
 
     const axisIds = groupCursor
@@ -2580,6 +2613,16 @@ function readChartGroupElement(
       ),
     )
     .toSorted((a, b) => a.order - b.order);
+  reportInvalidGroupPointLabelIndexes(
+    dLblsCursor,
+    rawSeries.reduce(
+      (max, series) =>
+        Math.max(max, series.categories.length, series.values.length),
+      0,
+    ),
+    location,
+    diagnostics,
+  );
   const seriesDataLabelsStyle = commonSeriesDataLabelsStyle(rawSeries);
 
   let gapWidth: number | undefined;
@@ -3800,7 +3843,12 @@ export function readChartGraphicFrame(
       if (ax !== undefined) importedAxes.push(ax);
       continue;
     }
-    const group = readChartGroupElement(child, rawChartStyle);
+    const group = readChartGroupElement(
+      child,
+      rawChartStyle,
+      { ...chartLocation, part: chartPartPath },
+      diagnostics,
+    );
     if (group !== undefined) {
       groupDrafts.push(group);
       continue;

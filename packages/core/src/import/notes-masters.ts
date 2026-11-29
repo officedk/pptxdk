@@ -5,6 +5,7 @@ import {
   consumeIdentityShapeTreeBoilerplate,
 } from "#/import/masters.ts";
 import type { ImportDiagnostic } from "#/kernel/pptx-read/diagnostics.ts";
+import type { PrintMasterReader } from "#/kernel/pptx-read/mechanism.ts";
 import {
   A_NS,
   P14_CREATION_ID_EXT_URI,
@@ -100,7 +101,10 @@ function isBaselineBgRef(bg: XmlElementCursor): boolean {
   }
   const schemeClr = bgRef.child(A_NS, "schemeClr");
   if (schemeClr === undefined) return false;
-  return schemeClr.attr("val") === "bg1";
+  return (
+    schemeClr.attr("val") === "bg1" &&
+    schemeClr.allElementChildren().length === 0
+  );
 }
 
 function consumeBenignCreationIdExtLst(cSld: XmlElementCursor): void {
@@ -144,6 +148,7 @@ function inspectPrintMasterPart(
   masterPartPath: string,
   kind: "notesMaster" | "handoutMaster",
   diagnostics: ImportDiagnostic[],
+  reader?: PrintMasterReader,
 ): void {
   const xmlText = pkg.readTextPart(masterPartPath);
   if (xmlText === undefined) return;
@@ -175,7 +180,11 @@ function inspectPrintMasterPart(
   }
 
   const retainedAs =
-    kind === "notesMaster" ? "default-notes-master" : "omitted";
+    kind === "notesMaster"
+      ? "default-notes-master"
+      : reader === undefined
+        ? "omitted"
+        : "handout-master-header-footer";
   const allowedPlaceholders =
     kind === "notesMaster"
       ? standardNotesMasterPlaceholders
@@ -189,15 +198,18 @@ function inspectPrintMasterPart(
   const rels = pkg.readRelationships(masterPartPath);
   diagnostics.push(...rels.diagnostics);
 
-  let reportedCustomLoss = false;
+  const placeholders = new Map<string, XmlElementCursor>();
 
   const cSld = masterCursor.child(P_NS, "cSld");
   if (cSld !== undefined) {
     cSld.consumeAttr("name");
     const bg = cSld.child(P_NS, "bg");
     if (bg !== undefined) {
-      if (!isBaselineBgRef(bg)) {
-        reportedCustomLoss = true;
+      if (
+        !isBaselineBgRef(
+          XmlElementCursor.createRoot(bg.element, bg.part, bg.xpath),
+        )
+      ) {
         diagnostics.push({
           code: "unsupported-mechanism",
           category: "unsupported",
@@ -211,8 +223,8 @@ function inspectPrintMasterPart(
             retainedAs,
           },
         });
-        bg.suppressUnconsumed();
       }
+      bg.suppressUnconsumed();
     }
 
     const spTree = cSld.child(P_NS, "spTree");
@@ -220,14 +232,24 @@ function inspectPrintMasterPart(
       consumeIdentityShapeTreeBoilerplate(spTree);
       for (const item of spTree.remainingElementChildren()) {
         if (item.namespaceUri === P_NS && item.localName === "sp") {
-          const phType = readPlaceholderTypeOnSp(item);
+          const probe = XmlElementCursor.createRoot(
+            item.element,
+            item.part,
+            item.xpath,
+          );
+          const phType = readPlaceholderTypeOnSp(probe);
           if (phType !== undefined && allowedPlaceholders.has(phType)) {
-            // Standard baseline placeholder template (geometry/prompt/lstStyle): consume cleanly.
+            if (
+              standardHandoutMasterPlaceholders.has(phType) &&
+              !placeholders.has(phType)
+            ) {
+              placeholders.set(phType, probe);
+            }
+            // Native placeholders use standard geometry and text styles.
             item.suppressUnconsumed();
             continue;
           }
         }
-        reportedCustomLoss = true;
         const identity = peekShapeTreeObjectIdentity(item.element);
         diagnostics.push({
           code: "unsupported-mechanism",
@@ -255,7 +277,6 @@ function inspectPrintMasterPart(
 
   const clrMap = masterCursor.child(P_NS, "clrMap");
   if (clrMap !== undefined && !isStandardColorMap(clrMap)) {
-    reportedCustomLoss = true;
     diagnostics.push({
       code: "unsupported-mechanism",
       category: "unsupported",
@@ -279,7 +300,21 @@ function inspectPrintMasterPart(
     masterStyle.suppressUnconsumed();
   }
 
-  if (kind === "handoutMaster" && !reportedCustomLoss) {
+  const headerFooter = masterCursor.child(P_NS, "hf");
+  if (reader !== undefined) {
+    reader({ kind, headerFooter, placeholders });
+  } else if (
+    kind === "handoutMaster" ||
+    [...standardHandoutMasterPlaceholders].some((slot) => {
+      const flag = headerFooter?.attr(slot);
+      return (
+        flag === "1" ||
+        flag === "true" ||
+        (flag === undefined && headerFooter !== undefined) ||
+        placeholders.get(slot)?.child(P_NS, "txBody") !== undefined
+      );
+    })
+  ) {
     diagnostics.push({
       code: "unsupported-mechanism",
       category: "unsupported",
@@ -287,29 +322,26 @@ function inspectPrintMasterPart(
       location: { part: masterPartPath, xpath: masterCursor.xpath },
       namespaceUri: P_NS,
       localName: kind,
-      mechanismHint: "handout-master-print-layout",
-      loss: {
-        lost: "custom-print-layout",
-        retainedAs: "omitted",
-      },
+      mechanismHint: "print-header-footer",
     });
   }
 
+  headerFooter?.suppressUnconsumed();
   appendUnconsumedDiagnostics(masterCursor, undefined, diagnostics);
 }
 
 /**
  * Inspects `<p:notesMasterIdLst>` and `<p:handoutMasterIdLst>` from `presentation.xml`.
  *
- * Standard baseline `notesMaster` parts produce zero false-loss diagnostics, while custom
- * non-placeholder print graphics/backgrounds and `handoutMaster` layouts report exact part
- * locations and `custom-print-layout` editability loss without blocking slide notes import.
+ * Both masters retain standard placeholders through the registered reader. Print objects and
+ * backgrounds outside that template produce localized diagnostics independently of metadata.
  */
 export function inspectNotesAndHandoutMasters(
   presCursor: XmlElementCursor,
   pkg: PptxPackage,
   presRelById: ReadonlyMap<string, ParsedRelationshipEntry>,
   diagnostics: ImportDiagnostic[],
+  reader?: PrintMasterReader,
 ): void {
   const visitedParts = new Set<string>();
 
@@ -362,7 +394,7 @@ export function inspectNotesAndHandoutMasters(
       }
       if (visitedParts.has(targetPart)) continue;
       visitedParts.add(targetPart);
-      inspectPrintMasterPart(pkg, targetPart, kind, diagnostics);
+      inspectPrintMasterPart(pkg, targetPart, kind, diagnostics, reader);
     }
   };
 

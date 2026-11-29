@@ -209,3 +209,7 @@ export { Video, type VideoProps } from "#/author/video-elements.ts";
 export { Audio, type AudioProps } from "#/author/audio-elements.ts";
 
 export type { DateTimeFormat } from "@pptxdk/core/document";
+export type {
+  PrintDateTimeValue,
+  PrintHeaderFooter,
+} from "@pptxdk/core/document";

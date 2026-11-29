@@ -25,7 +25,9 @@ export type BatchCodegenCase = {
   readonly scenarioId: string;
   readonly originLabel: "direct" | "roundtrip-imported";
   readonly result: CodegenResult;
-  readonly assertRebuilt?: ((validation: ValidationResult) => void) | undefined;
+  readonly assertRebuilt?:
+    | ((validation: ValidationResult, pptx: Uint8Array) => void)
+    | undefined;
 };
 
 async function writeCodegenFiles(
@@ -175,13 +177,14 @@ for (const entry of targets) {
     );
 
     for (const [index, entry] of manifestEntries.entries()) {
-      const validated = await validatePptx(await readFile(entry.output));
+      const pptx = await readFile(entry.output);
+      const validated = await validatePptx(pptx);
       assert.deepEqual(
         validated.errors,
         [],
         `Relocated rebuild validation errors for ${entry.scenarioId} (${entry.target})`,
       );
-      relocatedTargets[index]?.item.assertRebuilt?.(validated);
+      relocatedTargets[index]?.item.assertRebuilt?.(validated, pptx);
     }
 
     return {

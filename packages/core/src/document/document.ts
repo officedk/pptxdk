@@ -14,6 +14,7 @@ import {
   type ChartNode,
   type ChartProps,
 } from "#/capabilities/chart/chart-declaration.ts";
+import type { PrintHeaderFooter } from "#/capabilities/footer-placeholder/print-header-footer.ts";
 import {
   createGroupNode,
   type GroupDeclarationProps,
@@ -129,7 +130,7 @@ import {
   createSlideNode,
   type CommonContainer,
   type DeckContainer,
-  type DeckProps,
+  type DeckProps as DeckCoreProps,
   type RichTextContainer,
   type RichTextItem,
   type SectionProps,
@@ -168,7 +169,18 @@ import {
  * and are loaded again by every formal build.
  */
 
-export type { DeckProps, SlideStyle };
+export type { SlideStyle };
+export type {
+  PrintDateTimeValue,
+  PrintHeaderFooter,
+} from "#/capabilities/footer-placeholder/print-header-footer.ts";
+
+export type DeckProps = DeckCoreProps & {
+  /** Header, date, footer and page number on the notes print master. */
+  readonly notesHeaderFooter?: PrintHeaderFooter | undefined;
+  /** Header, date, footer and page number on the handout print master. */
+  readonly handoutHeaderFooter?: PrintHeaderFooter | undefined;
+};
 export { slideStyleSchema };
 
 type AnimatedContainerProps = {

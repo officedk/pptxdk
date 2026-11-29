@@ -84,6 +84,7 @@ export type {
   ShapeTreeImportOutcome,
   SlideImportContext,
   SlideImportHandler,
+  PrintMasterReader,
   SlideImportOutcome,
   TextInlineImportContext,
   TextInlineImportHandler,

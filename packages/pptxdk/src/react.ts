@@ -373,3 +373,7 @@ export { Video, type VideoProps } from "@pptxdk/react";
 export { Audio, type AudioProps } from "@pptxdk/react";
 
 export type { DateTimeFormat } from "@pptxdk/core/document";
+export type {
+  PrintDateTimeValue,
+  PrintHeaderFooter,
+} from "@pptxdk/core/document";

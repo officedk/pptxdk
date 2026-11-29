@@ -26,6 +26,7 @@ import {
   type ResolvedFooter,
   type ResolvedFooterSlot,
   type SealedCanvasMechanism,
+  type SealedShowMechanism,
   type SlideCapabilityModule,
   type SlideCapabilityParseContext,
   type SlideEmitContext,
@@ -70,6 +71,11 @@ import {
 import { pxToEmu, xmlEscape } from "#/kernel/pptx-write/xml.ts";
 
 import { footerPlaceholderCodegen } from "./footer-placeholder-codegen.ts";
+import {
+  bindPrintHeaderFooter,
+  printHeaderFooterMechanism,
+} from "./print-header-footer.ts";
+export { printHeaderFooterMechanism } from "./print-header-footer.ts";
 
 export type FooterPlaceholderSlotKey = "dateTime" | "footer" | "slideNumber";
 
@@ -1143,13 +1149,17 @@ export const footerPlaceholderMechanism = defineCanvasMechanism({
 /** Slide capability resolving, painting, emitting, and importing `dateTime`, `footer`, `slideNumber`, and master/layout `footerPlaceholders`. */
 export const footerPlaceholderCapability: SlideCapabilityModule<
   BoundSlideCapability,
-  readonly [SealedCanvasMechanism<"footer-placeholder">]
+  readonly [
+    SealedCanvasMechanism<"footer-placeholder">,
+    SealedShowMechanism<"print-header-footer">,
+  ]
 > = {
   ...footerSlots,
   slot: "shape-tree",
   always: true,
-  mechanisms: [footerPlaceholderMechanism] as const,
+  mechanisms: [footerPlaceholderMechanism, printHeaderFooterMechanism] as const,
   codegen: footerPlaceholderCodegen,
+  bindDeck: bindPrintHeaderFooter,
   bindSlide(
     input: CapabilityInput,
     context: SlideCapabilityParseContext,

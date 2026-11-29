@@ -5,6 +5,10 @@ import {
   readAuthorId,
   type AuthorId,
 } from "#/kernel/author-ids.ts";
+import {
+  dateTimeFormatSchema,
+  type DateTimeContent,
+} from "#/kernel/date-time-format.ts";
 import { BuildError, CapabilityError } from "#/kernel/diagnostics.ts";
 import type { SlideLayoutContainer } from "#/kernel/document.ts";
 import { isSlideLayoutDefinition } from "#/kernel/layout-definition.ts";
@@ -208,7 +212,7 @@ export const footerPlaceholderStyleSchema: z.ZodType<FooterPlaceholderStyle> =
       : never
   >;
 
-/** Per-slide dateTime/footer override declaration (`false` hides; string sets text; object overrides text/style/slot). */
+/** Per-slide footer override declaration (`false` hides; string sets text; object overrides text/style/slot). */
 export type SlideFooterValue =
   | boolean
   | string
@@ -220,20 +224,21 @@ export type SlideFooterValue =
       readonly visible?: boolean | undefined;
     };
 
+const footerSlotShape = {
+  style: rawFooterPlaceholderStyleSchema.optional(),
+  idx: z.number().int().nonnegative().optional(),
+  size: placeholderSizeSchema.optional(),
+  visible: z.boolean().optional(),
+};
+
 const rawSlideFooterValueSchema = z.union([
   z.boolean(),
   xml10StringSchema,
   z
-    .strictObject({
-      text: xml10StringSchema.optional(),
-      style: rawFooterPlaceholderStyleSchema.optional(),
-      idx: z.number().int().nonnegative().optional(),
-      size: placeholderSizeSchema.optional(),
-      visible: z.boolean().optional(),
-    })
+    .strictObject({ ...footerSlotShape, text: xml10StringSchema.optional() })
     .readonly(),
 ]);
-/** Per-slide dateTime/footer override declaration (`false` hides; string sets text; object overrides text/style/slot). */
+/** Per-slide footer override declaration (`false` hides; string sets text; object overrides text/style/slot). */
 export const slideFooterValueSchema: z.ZodType<SlideFooterValue> =
   rawSlideFooterValueSchema satisfies z.ZodType<
     AssertExact<
@@ -243,6 +248,32 @@ export const slideFooterValueSchema: z.ZodType<SlideFooterValue> =
       ? SlideFooterValue
       : never
   >;
+
+/** Per-slide date override, with inherited content when only style or slot metadata is specified. */
+export type SlideDateTimeValue =
+  | boolean
+  | string
+  | (Omit<Exclude<SlideFooterValue, boolean | string>, "text"> &
+      DateTimeContent);
+
+export const slideDateTimeValueSchema: z.ZodType<SlideDateTimeValue> = z.union([
+  z.boolean(),
+  xml10StringSchema,
+  z
+    .strictObject({
+      ...footerSlotShape,
+      text: xml10StringSchema.optional(),
+      format: z.undefined().optional(),
+    })
+    .readonly(),
+  z
+    .strictObject({
+      ...footerSlotShape,
+      text: z.undefined().optional(),
+      format: dateTimeFormatSchema,
+    })
+    .readonly(),
+]);
 
 /** Per-slide slide-number override declaration (`false` hides; `true` enables; object overrides style/slot). */
 export type SlideNumberValue =

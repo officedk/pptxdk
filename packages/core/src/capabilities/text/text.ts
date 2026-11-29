@@ -30,7 +30,7 @@ import {
 import {
   alignMeasuredTextWidthsForOuterEmu,
   computeTextMetrics,
-  emitSlideNumberRunXml,
+  emitTextFieldRunXml,
   emitTextBody,
   measureTextLayoutFromParagraphs,
   parseTextContent,
@@ -84,6 +84,7 @@ import type { ResolveWork } from "#/kernel/resolve-work.ts";
 import { textCodegen } from "./text-codegen.ts";
 import {
   textBoxImportHandler,
+  textFieldDateTimeImportHandler,
   textFieldSlideNumImportHandler,
   textPlaceholderImportHandler,
 } from "./text-import.ts";
@@ -91,6 +92,7 @@ import { textBoxXml } from "./text-xml.ts";
 
 export type {
   ParagraphDeclarationProps,
+  DateTimeDeclarationProps,
   SlideNumberDeclarationProps,
   ShapeTextStyle,
   SpanDeclarationProps,
@@ -253,48 +255,61 @@ export const textPlaceholderMechanism = defineCanvasMechanism({
   import: textPlaceholderImportHandler,
 });
 
-type ResolvedSlideNumberFieldModel = {
+type ResolvedTextFieldModel = {
   readonly run: Run;
   readonly box: Rect;
   readonly idPrefix: string;
 };
 
-/** Typed native canvas mechanism connecting emit, paint, and import for `text-field-slidenum`. */
+function emitTextField(
+  model: ResolvedTextFieldModel,
+  context: EmitContext,
+): EmitOutput {
+  return {
+    xml: emitTextFieldRunXml(
+      model.run,
+      context.theme,
+      context.createTextFieldId,
+    ),
+  };
+}
+
+function paintTextField(
+  model: ResolvedTextFieldModel,
+  context: PaintContext,
+): PaintOutput {
+  const svg = renderTextOutlinesSvg({
+    paragraphs: [
+      {
+        runs: [model.run],
+        style: {},
+        endStyle: model.run.style,
+        wrap: "normal",
+      },
+    ],
+    box: context.box ?? model.box,
+    theme: context.theme,
+    idPrefix: model.idPrefix,
+  });
+  return { svg };
+}
+
+/** Native inline slide number field. */
 export const textFieldSlideNumMechanism = defineCanvasMechanism({
   key: "text-field-slidenum",
   role: "canvas",
-  emit(
-    model: ResolvedSlideNumberFieldModel,
-    emitContext: EmitContext,
-  ): EmitOutput {
-    return {
-      xml: emitSlideNumberRunXml(
-        model.run,
-        emitContext.theme,
-        emitContext.createTextFieldId,
-      ),
-    };
-  },
-  paint(
-    model: ResolvedSlideNumberFieldModel,
-    paintContext: PaintContext,
-  ): PaintOutput {
-    const svg = renderTextOutlinesSvg({
-      paragraphs: [
-        {
-          runs: [model.run],
-          style: {},
-          endStyle: model.run.style,
-          wrap: "normal",
-        },
-      ],
-      box: paintContext.box ?? model.box,
-      theme: paintContext.theme,
-      idPrefix: model.idPrefix,
-    });
-    return { svg };
-  },
+  emit: emitTextField,
+  paint: paintTextField,
   import: textFieldSlideNumImportHandler,
+});
+
+/** Native inline date/time field. */
+export const textFieldDateTimeMechanism = defineCanvasMechanism({
+  key: "text-field-datetime",
+  role: "canvas",
+  emit: emitTextField,
+  paint: paintTextField,
+  import: textFieldDateTimeImportHandler,
 });
 
 type ResolvedEmbeddedFontModel = {
@@ -325,6 +340,7 @@ export const textCapability: ObjectCapabilityModule<
     SealedCanvasMechanism<"text-box">,
     SealedCanvasMechanism<"text-placeholder">,
     SealedCanvasMechanism<"text-field-slidenum">,
+    SealedCanvasMechanism<"text-field-datetime">,
     SealedShowMechanism<"embedded-font">,
   ]
 > = {
@@ -334,6 +350,7 @@ export const textCapability: ObjectCapabilityModule<
     textBoxMechanism,
     textPlaceholderMechanism,
     textFieldSlideNumMechanism,
+    textFieldDateTimeMechanism,
     embeddedFontMechanism,
   ] as const,
 
@@ -410,6 +427,7 @@ export const textCapability: ObjectCapabilityModule<
       placeholder?.masterTheme ?? context.theme,
       {
         slideNumber: context.slideNumber,
+        referenceDate: context.options.referenceDate,
       },
       "Text.style",
       placeholder,

@@ -384,7 +384,10 @@ export type FileChart = {
 
 export type FileTextRun = {
   readonly text: string;
-  readonly field?: "slidenum";
+  readonly field?:
+    | "slidenum"
+    | "datetimeFigureOut"
+    | `datetime${1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13}`;
   readonly fontFamily?: string;
   readonly fontSizePt?: number;
   readonly bold?: boolean;
@@ -460,6 +463,10 @@ export type FileFooterPlaceholder = {
   };
   readonly text?: string;
   readonly hasSlideNumberField?: boolean;
+  readonly dateTimeFormat?: Exclude<
+    FileTextRun["field"],
+    "slidenum" | undefined
+  >;
 };
 
 export type FileSlideLayout = {
@@ -2269,6 +2276,40 @@ function readRunColor(
   return hex === undefined ? undefined : `#${shadedThemeColor(hex, scheme)}`;
 }
 
+function isNativeTextFieldType(
+  value: string,
+): value is NonNullable<FileTextRun["field"]> {
+  return /^(?:slidenum|datetime(?:FigureOut|[1-9]|1[0-3]))$/u.test(value);
+}
+
+function validateNativeTextFields(
+  documents: Documents,
+  errors: ValidationIssue[],
+): void {
+  for (const [part, document] of documents) {
+    const fields = document.getElementsByTagNameNS(drawingNamespace, "fld");
+    for (const field of Array.from(fields)) {
+      const type = attribute(field, "type");
+      const id = attribute(field, "id");
+      const guid =
+        id.startsWith("{") && id.endsWith("}") ? id.slice(1, -1) : id;
+      if (
+        !isNativeTextFieldType(type) ||
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu.test(
+          guid,
+        )
+      ) {
+        issue(
+          errors,
+          part,
+          "invalid-text-field",
+          "Native text field type or identifier is invalid",
+        );
+      }
+    }
+  }
+}
+
 function readTextRun(
   run: XmlElement,
   theme: ThemeTextReader,
@@ -2277,26 +2318,12 @@ function readTextRun(
 ): FileTextRun {
   const text = first(run, drawingNamespace, "t")?.textContent ?? "";
   const fieldType = run.localName === "fld" ? attribute(run, "type") : "";
-  const fieldId = run.localName === "fld" ? attribute(run, "id") : "";
-  if (
-    run.localName === "fld" &&
-    (fieldType !== "slidenum" ||
-      !/^\{?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\}?$/iu.test(
-        fieldId,
-      ))
-  ) {
-    issue(
-      errors,
-      part,
-      "invalid-text-field",
-      "Native text field type or identifier is invalid",
-    );
-  }
+  const field = isNativeTextFieldType(fieldType) ? fieldType : undefined;
   const properties = first(run, drawingNamespace, "rPr");
   if (properties === undefined)
     return {
       text,
-      ...(fieldType === "slidenum" ? { field: "slidenum" as const } : {}),
+      ...(field === undefined ? {} : { field }),
     };
 
   const latin = first(properties, drawingNamespace, "latin");
@@ -2345,7 +2372,7 @@ function readTextRun(
   const lang = attribute(properties, "lang");
   return {
     text,
-    ...(fieldType === "slidenum" ? { field: "slidenum" as const } : {}),
+    ...(field === undefined ? {} : { field }),
     ...(fontFamily === "" ? {} : { fontFamily }),
     ...(fontSize === undefined ? {} : { fontSizePt: fontSize / 100 }),
     ...(bold === "" ? {} : { bold: bold === "1" || bold === "true" }),
@@ -7974,6 +8001,16 @@ function readHeaderFooterRecord(
   };
 }
 
+function isDateTextPlaceholder(
+  nvSpPr: XmlElement | undefined,
+  type: string | undefined,
+): boolean {
+  if (nvSpPr === undefined || type !== "dt") return false;
+  const props = first(nvSpPr, presentationNamespace, "cNvSpPr");
+  const textBox = props === undefined ? "" : attribute(props, "txBox");
+  return textBox === "1" || textBox === "true";
+}
+
 function readFooterPlaceholders(
   parent: XmlNode,
   part: string,
@@ -8003,6 +8040,7 @@ function readFooterPlaceholders(
     if (ph === undefined) continue;
     const type = attribute(ph, "type");
     if (type !== "dt" && type !== "ftr" && type !== "sldNum") continue;
+    if (isDateTextPlaceholder(nvSpPr, type)) continue;
 
     const idx = integerAttribute(ph, "idx");
     const size = ph.hasAttribute("sz") ? attribute(ph, "sz") : undefined;
@@ -8029,6 +8067,7 @@ function readFooterPlaceholders(
     validateTextValueRanges(spEl, part, errors);
     const txBody = first(spEl, presentationNamespace, "txBody");
     let hasSlideNumberField = false;
+    let dateTimeFormat: FileFooterPlaceholder["dateTimeFormat"];
     const paragraphsText: string[] = [];
     if (txBody !== undefined) {
       for (const p of elements(txBody, drawingNamespace, "p")) {
@@ -8038,8 +8077,18 @@ function readFooterPlaceholders(
             continue;
           }
           const el = node as XmlElement;
-          if (el.localName === "fld" && attribute(el, "type") === "slidenum") {
-            hasSlideNumberField = true;
+          if (el.localName === "fld") {
+            const fieldType = attribute(el, "type");
+            if (fieldType === "slidenum") {
+              hasSlideNumberField = true;
+            }
+            if (
+              dateTimeFormat === undefined &&
+              isNativeTextFieldType(fieldType) &&
+              fieldType !== "slidenum"
+            ) {
+              dateTimeFormat = fieldType;
+            }
           }
           if (el.localName === "r" || el.localName === "fld") {
             const t = first(el, drawingNamespace, "t");
@@ -8057,6 +8106,7 @@ function readFooterPlaceholders(
       ...(boxEmu === undefined ? {} : { boxEmu }),
       ...(text === "" ? {} : { text }),
       ...(hasSlideNumberField ? { hasSlideNumberField: true } : {}),
+      ...(dateTimeFormat === undefined ? {} : { dateTimeFormat }),
     });
   }
   return result;
@@ -8106,7 +8156,7 @@ function readObjects(
         if (
           ph !== undefined &&
           (skipAllPlaceholders ||
-            phType === "dt" ||
+            (phType === "dt" && !isDateTextPlaceholder(nvSpPr, phType)) ||
             phType === "ftr" ||
             phType === "sldNum")
         ) {
@@ -11502,6 +11552,7 @@ export async function validatePptx(
     };
   }
   const documents = parseXmlFiles(files, errors);
+  validateNativeTextFields(documents, errors);
   for (const requiredPart of [
     "[Content_Types].xml",
     "_rels/.rels",

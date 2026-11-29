@@ -97,6 +97,7 @@ export const {
   Line,
   MotionScope,
   Notes,
+  DateTime,
   P,
   Placeholder,
   Row,

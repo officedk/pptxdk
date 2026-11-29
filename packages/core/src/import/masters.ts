@@ -1,5 +1,10 @@
 import { z } from "zod";
 
+import { footerPlaceholderStyleSchema } from "#/kernel/author-schemas.ts";
+import {
+  dateTimeFormatSchema,
+  type DateTimeFormat,
+} from "#/kernel/date-time-format.ts";
 import {
   createSlideLayoutNode,
   createSlideMasterNode,
@@ -19,7 +24,9 @@ import {
   placeholderStyleSchema,
   schemeColorNameSchema,
   slideLayoutTypeSchema,
+  dateTimeFooterPlaceholderSpecSchema,
   type ColorMap,
+  type FooterPlaceholders,
   type ColorMapOverride,
   type ColorValue,
   type ContentPlaceholderRole,
@@ -704,11 +711,13 @@ function readPlaceholderSpList(
   readPlaceholderVisuals?: PlaceholderVisualReader,
 ): {
   readonly placeholders?: PlaceholderMap | MasterPlaceholderMap;
+  readonly footerPlaceholders?: FooterPlaceholders;
   readonly placeholderKeyBySpid: ReadonlyMap<number, string>;
 } {
   const placeholderKeyBySpid = new Map<number, string>();
   if (spTree === undefined) return { placeholderKeyBySpid };
   const rawSpecs: LayoutPlaceholderSpec[] = [];
+  let footerPlaceholders: FooterPlaceholders | undefined;
   const rawSpids: (number | undefined)[] = [];
   for (const sp of spTree.matchingChildren(
     (el) =>
@@ -773,6 +782,8 @@ function readPlaceholderSpList(
     }
     let listStyles: PlaceholderListStyles | undefined;
     let promptText: string | undefined;
+    let dateTimeFormat: DateTimeFormat | undefined;
+    let dateFieldStyle: Partial<PlaceholderLevelStyle> | undefined;
     const txBody = sp.child(P_NS, "txBody");
     if (txBody !== undefined) {
       const bodyPr = txBody.child(A_NS, "bodyPr");
@@ -861,10 +872,26 @@ function readPlaceholderSpList(
             runTexts.push(t.textContent);
           }
         }
-        const fld = p.child(A_NS, "fld");
-        if (fld !== undefined) {
+        for (const fld of p.children(A_NS, "fld")) {
           fld.consumeAttr("id");
-          fld.consumeAttr("type");
+          const fieldType = fld.attr("type");
+          const format = dateTimeFormatSchema.safeParse(fieldType);
+          const isDateField =
+            phType === "dt" &&
+            format.success &&
+            dateTimeFormat === undefined &&
+            footerPlaceholders?.dateTime === undefined;
+          if (!isDateField && fieldType !== "slidenum") {
+            diagnostics.push({
+              code: "unsupported-mechanism",
+              category: "unsupported",
+              disposition: "omitted",
+              location: { part: partPath, xpath: fld.xpath },
+              namespaceUri: A_NS,
+              localName: "fld",
+              mechanismHint: `text-field:${fieldType ?? "unknown"}`,
+            });
+          }
           const rPr = fld.child(A_NS, "rPr");
           const rStyle =
             rPr === undefined
@@ -876,11 +903,15 @@ function readPlaceholderSpList(
           ) {
             promptLvl1Fallback = { ...pStyle, ...rStyle };
           }
+          if (isDateField) {
+            dateTimeFormat = format.data;
+            dateFieldStyle = { ...pStyle, ...rStyle };
+          }
           fld.ignoreEmptyChild(A_NS, "pPr");
           const t = fld.child(A_NS, "t");
           if (t !== undefined) {
             t.consumeAttr("space", XML_NS);
-            runTexts.push(t.textContent);
+            if (fieldType === "slidenum") runTexts.push(t.textContent);
           }
         }
         const endPara = p.child(A_NS, "endParaRPr");
@@ -931,6 +962,28 @@ function readPlaceholderSpList(
       rawStyle !== undefined && Object.keys(rawStyle).length > 0
         ? rawStyle
         : undefined;
+    if (
+      dateTimeFormat !== undefined &&
+      footerPlaceholders?.dateTime === undefined
+    ) {
+      const dateSlot = dateTimeFooterPlaceholderSpecSchema.safeParse({
+        format: dateTimeFormat,
+        size: sizeParsed.success ? sizeParsed.data : undefined,
+        idx,
+        style: sanitizeObjectBySchema(
+          { ...style, ...listStyles?.[1], ...dateFieldStyle },
+          footerPlaceholderStyleSchema,
+          (key, value) =>
+            footerPlaceholderStyleSchema.safeParse({ [key]: value }).success,
+        ),
+        // Only slides with a realized footer shape display an imported owner slot.
+        visible: false,
+      });
+      if (dateSlot.success) {
+        footerPlaceholders = { dateTime: dateSlot.data };
+        continue;
+      }
+    }
     const candidate: LayoutPlaceholderSpec = {
       type: phType,
       ...(idx === undefined ? {} : { idx }),
@@ -978,7 +1031,9 @@ function readPlaceholderSpList(
       rawSpids.push(spid);
     }
   }
-  if (rawSpecs.length === 0) return { placeholderKeyBySpid };
+  const footerSlots =
+    footerPlaceholders === undefined ? {} : { footerPlaceholders };
+  if (rawSpecs.length === 0) return { placeholderKeyBySpid, ...footerSlots };
   const keys = allocatePlaceholderAuthorKeys(rawSpecs);
   const map: Record<string, LayoutPlaceholderSpec | MasterPlaceholderSpec> = {};
   for (let i = 0; i < rawSpecs.length; i += 1) {
@@ -989,7 +1044,11 @@ function readPlaceholderSpList(
       placeholderKeyBySpid.set(spid, key);
     }
   }
-  return { placeholders: Object.freeze(map), placeholderKeyBySpid };
+  return {
+    placeholders: Object.freeze(map),
+    placeholderKeyBySpid,
+    ...footerSlots,
+  };
 }
 
 /** Allocates a deterministic unique author id within `used`, disambiguating collisions with `-2`, `-3`, ... */
@@ -1512,6 +1571,7 @@ function readSlideLayoutPart(
   consumeCommonSlideCreationId(cSld);
   const spTree = cSld.child(P_NS, "spTree");
   let placeholders: PlaceholderMap | undefined;
+  let footerPlaceholders: FooterPlaceholders | undefined;
   let layoutPlaceholderKeyBySpid: ReadonlyMap<number, string> | undefined;
   if (spTree !== undefined) {
     consumeIdentityShapeTreeBoilerplate(spTree);
@@ -1526,6 +1586,7 @@ function readSlideLayoutPart(
     );
     placeholders = placeholderRead.placeholders;
     layoutPlaceholderKeyBySpid = placeholderRead.placeholderKeyBySpid;
+    footerPlaceholders = placeholderRead.footerPlaceholders;
   }
   const clrMapOvr = layoutCursor.child(P_NS, "clrMapOvr");
   let colorMapOverride: ColorMapOverride | undefined;
@@ -1602,25 +1663,28 @@ function readSlideLayoutPart(
     usedLayoutIds,
     `layout-${layoutOrder}`,
   );
-  const props: SlideLayoutCoreProps & { readonly headerFooter?: HeaderFooter } =
-    {
-      id: layoutId,
-      ...(layoutName === undefined ? {} : { name: layoutName }),
-      ...(layoutType === undefined ? {} : { type: layoutType }),
-      ...(preserve === undefined ? {} : { preserve }),
-      ...(matchingName === undefined ? {} : { matchingName }),
-      ...(userDrawn === undefined ? {} : { userDrawn }),
-      ...(showMasterShapes === undefined ? {} : { showMasterShapes }),
-      ...(showMasterPlaceholderAnimations === undefined
-        ? {}
-        : { showMasterPlaceholderAnimations }),
-      ...(placeholders === undefined ? {} : { placeholders }),
-      ...(colorMapOverride === undefined ? {} : { colorMapOverride }),
-      ...(themeOverride === undefined ? {} : { themeOverride }),
-      ...(layoutHeaderFooter === undefined
-        ? {}
-        : { headerFooter: layoutHeaderFooter }),
-    };
+  const props: SlideLayoutCoreProps & {
+    readonly headerFooter?: HeaderFooter;
+    readonly footerPlaceholders?: FooterPlaceholders;
+  } = {
+    id: layoutId,
+    ...(layoutName === undefined ? {} : { name: layoutName }),
+    ...(layoutType === undefined ? {} : { type: layoutType }),
+    ...(preserve === undefined ? {} : { preserve }),
+    ...(matchingName === undefined ? {} : { matchingName }),
+    ...(userDrawn === undefined ? {} : { userDrawn }),
+    ...(showMasterShapes === undefined ? {} : { showMasterShapes }),
+    ...(showMasterPlaceholderAnimations === undefined
+      ? {}
+      : { showMasterPlaceholderAnimations }),
+    ...(placeholders === undefined ? {} : { placeholders }),
+    ...(colorMapOverride === undefined ? {} : { colorMapOverride }),
+    ...(themeOverride === undefined ? {} : { themeOverride }),
+    ...(footerPlaceholders === undefined ? {} : { footerPlaceholders }),
+    ...(layoutHeaderFooter === undefined
+      ? {}
+      : { headerFooter: layoutHeaderFooter }),
+  };
   const layoutNode = createSlideLayoutNode(props);
   const layoutObjectBySpid = new Map<number, CommonNode>();
   const layoutOmittedSpids = new Map<number, OmittedSlideObjectInfo>();
@@ -1775,6 +1839,7 @@ function readSlideMasterPart(
 
   const spTree = cSld.child(P_NS, "spTree");
   let masterPlaceholders: MasterPlaceholderMap | undefined;
+  let footerPlaceholders: FooterPlaceholders | undefined;
   let masterPlaceholderKeyBySpid: ReadonlyMap<number, string> | undefined;
   if (spTree !== undefined) {
     consumeIdentityShapeTreeBoilerplate(spTree);
@@ -1789,6 +1854,7 @@ function readSlideMasterPart(
     );
     masterPlaceholders = placeholderRead.placeholders;
     masterPlaceholderKeyBySpid = placeholderRead.placeholderKeyBySpid;
+    footerPlaceholders = placeholderRead.footerPlaceholders;
   }
 
   const txStylesCursor = masterCursor.child(P_NS, "txStyles");
@@ -1849,6 +1915,7 @@ function readSlideMasterPart(
   );
   const masterProps: SlideMasterCoreProps & {
     readonly headerFooter?: HeaderFooter;
+    readonly footerPlaceholders?: FooterPlaceholders;
   } = {
     id: masterId,
     ...(masterName === undefined ? {} : { name: masterName }),
@@ -1859,6 +1926,7 @@ function readSlideMasterPart(
     ...(textStyles === undefined ? {} : { textStyles }),
     ...(masterTheme === undefined ? {} : { theme: masterTheme }),
     ...(colorMap === undefined ? {} : { colorMap }),
+    ...(footerPlaceholders === undefined ? {} : { footerPlaceholders }),
     ...(masterHeaderFooter === undefined
       ? {}
       : { headerFooter: masterHeaderFooter }),

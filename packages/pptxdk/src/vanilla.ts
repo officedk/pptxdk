@@ -45,6 +45,7 @@ export type {
   FontSize,
   FontStyleDescriptor,
   FontUsage,
+  DateTimeFooterPlaceholderSpec,
   FooterPlaceholderSpec,
   FooterPlaceholders,
   FormatScheme,
@@ -90,6 +91,7 @@ export type {
   ScreenPoint,
   Shadow,
   SlideBackground,
+  SlideDateTimeValue,
   SlideFooterValue,
   SlideLocator,
   SlideNumberValue,
@@ -149,6 +151,7 @@ export {
   slide,
   slideLayout,
   slideMaster,
+  dateTime,
   slideNumber,
   span,
   spin,
@@ -336,6 +339,8 @@ export type {
   SlideMasterAuthorProps,
   SlideMasterNode,
   SlideNode,
+  DateTimeAuthorProps,
+  DateTimeNode,
   SlideNumberAuthorProps,
   SlideNumberNode,
   SpanAuthorProps,
@@ -379,3 +384,5 @@ export type {
 } from "@pptxdk/core/document";
 
 export { isSlideLayoutDefinition } from "@pptxdk/core/document";
+
+export type { DateTimeFormat } from "@pptxdk/core/document";

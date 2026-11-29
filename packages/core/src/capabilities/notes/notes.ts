@@ -87,6 +87,7 @@ function parseNotes(
   input: CapabilityInput,
   pageTheme: ThemeContext,
   slideNumber: number,
+  referenceDate: Date | string | undefined,
 ): BoundNotesEntry {
   const parsedProps = notesDeclarationPropsSchema.safeParse(input.props);
   if (!parsedProps.success) {
@@ -106,7 +107,7 @@ function parseNotes(
     input.children,
     input.props["style"],
     theme,
-    { slideNumber },
+    { slideNumber, referenceDate },
     "Notes.style",
   );
   return { ...parsed, theme };
@@ -261,7 +262,12 @@ export const notesCapability: SlideCapabilityModule<
             "Notes declaration requires slide theme and number context",
           );
         }
-        const entry = parseNotes(input, context.theme, context.slideNumber);
+        const entry = parseNotes(
+          input,
+          context.theme,
+          context.slideNumber,
+          context.options?.referenceDate,
+        );
         const token = Object.freeze({});
         boundNotesEntries.set(token, entry);
         return [{ capability: "notes", value: token }];

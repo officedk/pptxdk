@@ -16,6 +16,7 @@ import {
   BuildError,
   CapabilityError,
   buildOptionsSchema,
+  emitOptionsSchema,
   capabilityErrorToDiagnostic,
   formatBaseline,
   targets,
@@ -202,6 +203,14 @@ function mapBuildOptionsIssue(
       { field: "embedFonts", mechanism: "embedFonts" },
     );
   }
+  if (head === "referenceDate") {
+    return diagnostic(
+      "build.referenceDate",
+      "invalid-options",
+      "referenceDate must be a valid Date or ISO date string",
+      { field: "referenceDate" },
+    );
+  }
   if (head === "signal") {
     return diagnostic(
       "build.signal",
@@ -272,15 +281,22 @@ function mapBuildOptionsIssue(
   return diagnostic("build", "invalid-options", issue.message);
 }
 
-/** Validates emit/build options (`target`, `embedFonts`, `signal`) and normalizes the target. */
-export function validateOptions(options: BuildOptions): Target {
-  const parsed = buildOptionsSchema.safeParse(options);
+function validateTargetOptions(
+  options: unknown,
+  schema: z.ZodType<EmitOptions>,
+): Target {
+  const parsed = schema.safeParse(options);
   if (!parsed.success) {
     throw new BuildError(
       parsed.error.issues.map((issue) => mapBuildOptionsIssue(options, issue)),
     );
   }
   return parsed.data.target ?? targets.transitional;
+}
+
+/** Validates the build options and returns the selected output target. */
+export function validateOptions(options: BuildOptions): Target {
+  return validateTargetOptions(options, buildOptionsSchema);
 }
 
 function addResource(
@@ -1609,7 +1625,7 @@ export async function emit(
   resolution: Resolution,
   options: EmitOptions = {},
 ): Promise<EmitResult> {
-  const target = validateOptions(options);
+  const target = validateTargetOptions(options, emitOptionsSchema);
   if (options.signal?.aborted) throw options.signal.reason;
   const internal = getInternalResolution(resolution);
 

@@ -1,11 +1,13 @@
 import {
   createParagraphNode,
+  createDateTimeNode,
   createSlideNumberNode,
   createSpanNode,
   createSubNode,
   createSupNode,
   createTextNode,
   type ParagraphDeclarationProps,
+  type DateTimeDeclarationProps,
   type SlideNumberDeclarationProps,
   type SpanDeclarationProps,
   type SubDeclarationProps,
@@ -21,6 +23,7 @@ import type { TypedElement } from "#/author/typed-element.ts";
 export type {
   ParagraphDeclarationProps,
   ShapeTextStyle,
+  DateTimeDeclarationProps,
   SlideNumberDeclarationProps,
   SpanDeclarationProps,
   SubDeclarationProps,
@@ -49,6 +52,7 @@ export type SubProps = SubDeclarationProps & {
 };
 
 export type SlideNumberProps = SlideNumberDeclarationProps;
+export type DateTimeProps = DateTimeDeclarationProps;
 
 export type { TypedElement } from "#/author/typed-element.ts";
 
@@ -106,9 +110,18 @@ export function SlideNumber(
   }) as unknown as TypedElement<"slide-number">;
 }
 
+/** Declares a native inline date/time field with no children. */
+export function DateTime(props: DateTimeProps): TypedElement<"date-time"> {
+  return createElement("date-time", {
+    ...props,
+    [hostNodeCreator]: createDateTimeNode,
+  }) as unknown as TypedElement<"date-time">;
+}
+
 const inlineTextMarker = Symbol.for("@pptxdk/text-inline-element");
 Object.defineProperty(P, inlineTextMarker, { value: true });
 Object.defineProperty(Span, inlineTextMarker, { value: true });
 Object.defineProperty(Sup, inlineTextMarker, { value: true });
 Object.defineProperty(Sub, inlineTextMarker, { value: true });
 Object.defineProperty(SlideNumber, inlineTextMarker, { value: true });
+Object.defineProperty(DateTime, inlineTextMarker, { value: true });

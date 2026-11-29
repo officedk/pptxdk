@@ -4,7 +4,10 @@ import {
   type ImportedParagraph,
   type ImportedRichTextBody,
 } from "#/capabilities/shared/rich-text-import.ts";
-export { textFieldSlideNumImportHandler } from "#/capabilities/shared/rich-text-import.ts";
+export {
+  textFieldDateTimeImportHandler,
+  textFieldSlideNumImportHandler,
+} from "#/capabilities/shared/rich-text-import.ts";
 import { z } from "zod";
 
 import type { Geometry } from "#/capabilities/shared/geometry.ts";
@@ -12,7 +15,6 @@ import { readNonVisualCommonProperties } from "#/capabilities/shared/identity.ts
 import {
   attachDeferredSlideLink,
   consumeNonPlaceholderNvPr,
-  hasPlaceholderElement,
 } from "#/capabilities/shared/identity.ts";
 import {
   directElementChild,
@@ -72,7 +74,6 @@ const footerPlaceholderRoles = new Set<string>(["dt", "ftr", "sldNum"]);
 
 /** Side-effect-free predicate distinguishing `<p:sp>` text boxes (`txBox="1"`) from shapes and placeholders. */
 function isTextBoxSpElement(cursor: XmlElementCursor): boolean {
-  if (hasPlaceholderElement(cursor)) return false;
   const nvSpPr = directElementChild(cursor.element, P_NS, "nvSpPr");
   if (nvSpPr === undefined) return false;
   const cNvSpPr = directElementChild(nvSpPr, P_NS, "cNvSpPr");
@@ -92,7 +93,10 @@ export function isTextPlaceholderSpElement(cursor: XmlElementCursor): boolean {
   }
   const rawType = ph.getAttribute("type");
   const role = rawType === null || rawType === "" ? "obj" : rawType;
-  return !footerPlaceholderRoles.has(role);
+  return (
+    !footerPlaceholderRoles.has(role) ||
+    (role === "dt" && isTextBoxSpElement(cursor))
+  );
 }
 
 function textBoxVisualStyle(
@@ -514,7 +518,12 @@ export function readTextPlaceholderSp(
       },
     });
     const hasText = imported?.importedParagraphs.some(({ runs }) =>
-      runs.some((run) => run.kind === "slide-number" || run.text.length > 0),
+      runs.some(
+        (run) =>
+          run.kind === "slide-number" ||
+          run.kind === "date-time" ||
+          run.text.length > 0,
+      ),
     );
     if (!hasText && !hasVisibleBoxStyle(freeVisualStyle)) {
       emitPlaceholderUnbindDiagnostic({

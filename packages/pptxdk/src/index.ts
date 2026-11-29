@@ -134,6 +134,7 @@ export {
   borderValueSchema,
   boxShadowValueSchema,
   externalResourceSourceSchema,
+  dateTimeFooterPlaceholderSpecSchema,
   footerPlaceholderSpecSchema,
   footerPlaceholdersSchema,
   headerFooterSchema,
@@ -191,6 +192,7 @@ export {
   schemeColorSlots,
   sectionPropsSchema,
   slideBackgroundSchema,
+  slideDateTimeValueSchema,
   slideFooterValueSchema,
   slideNumberValueSchema,
   SlideContainer,
@@ -257,6 +259,7 @@ export type {
   FontStyleDescriptor,
   FontUsage,
   FontEmbeddingMode,
+  DateTimeFooterPlaceholderSpec,
   FooterPlaceholderSpec,
   FooterPlaceholders,
   FormatScheme,
@@ -320,6 +323,7 @@ export type {
   SectionProps,
   Shadow,
   SlideBackground,
+  SlideDateTimeValue,
   SlideFooterValue,
   SlideNumberValue,
   SlideLayoutType,
@@ -562,3 +566,5 @@ export type {
 } from "@pptxdk/core/capabilities/transition";
 
 export { isSlideLayoutDefinition } from "@pptxdk/core/document";
+
+export type { DateTimeFormat } from "@pptxdk/core/document";

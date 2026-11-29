@@ -188,12 +188,14 @@ export {
 } from "#/author/table-elements.ts";
 export {
   P,
+  DateTime,
   SlideNumber,
   Span,
   Sub,
   Sup,
   Text,
   type ParagraphProps,
+  type DateTimeProps,
   type SlideNumberProps,
   type SpanProps,
   type SubProps,
@@ -202,3 +204,5 @@ export {
 } from "#/author/text-elements.ts";
 export type { TypedElement } from "#/author/typed-element.ts";
 export type { JsxPlaceholders } from "#/author/placeholder-fills.ts";
+
+export type { DateTimeFormat } from "@pptxdk/core/document";

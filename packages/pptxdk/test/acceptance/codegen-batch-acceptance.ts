@@ -14,7 +14,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import type { CodegenResult } from "@pptxdk/core/stages";
-import { validatePptx } from "@pptxdk/validation";
+import { validatePptx, type ValidationResult } from "@pptxdk/validation";
 
 import { prepareConsumerNodeModules } from "./adapters.ts";
 
@@ -25,6 +25,7 @@ export type BatchCodegenCase = {
   readonly scenarioId: string;
   readonly originLabel: "direct" | "roundtrip-imported";
   readonly result: CodegenResult;
+  readonly assertRebuilt?: ((validation: ValidationResult) => void) | undefined;
 };
 
 async function writeCodegenFiles(
@@ -136,73 +137,27 @@ export async function verifyBatchGeneratedSourcesAndRelocatedRebuilds(
       readonly item: BatchCodegenCase;
       readonly dir: string;
     }[] = [];
-    const reactIncludePaths: string[] = [];
-
     for (const [idx, entry] of selectedRelocate.entries()) {
       const relocatedDir = join(relocateRoot, "nested", `proj-${idx}`);
       await mkdir(dirname(relocatedDir), { recursive: true });
       await rename(entry.caseDir, relocatedDir);
       relocatedTargets.push({ item: entry.item, dir: relocatedDir });
-      if (entry.item.result.target === "react") {
-        reactIncludePaths.push(`nested/proj-${idx}/${entry.item.result.entry}`);
-      }
-    }
-
-    // Emit JS modules for relocated React TSX entries so Node imports them from their relocated directories.
-    if (reactIncludePaths.length > 0) {
-      await writeFile(
-        join(relocateRoot, "tsconfig.emit.json"),
-        JSON.stringify({
-          compilerOptions: {
-            target: "es2024",
-            module: "nodenext",
-            moduleResolution: "nodenext",
-            jsx: "react-jsx",
-            jsxImportSource: "react",
-            strict: true,
-            skipLibCheck: true,
-            types: ["node"],
-          },
-          include: reactIncludePaths,
-        }),
-      );
-      const emitResult = spawnSync(
-        tscBin,
-        ["-p", "tsconfig.emit.json", "--pretty", "false"],
-        { cwd: relocateRoot, encoding: "utf8" },
-      );
-      assert.equal(
-        emitResult.status,
-        0,
-        `Relocated React tsc emit failed:\n${emitResult.stdout}\n${emitResult.stderr}`,
-      );
     }
 
     const manifestEntries = relocatedTargets.map(({ item, dir }) => ({
       scenarioId: item.scenarioId,
       target: item.result.target,
       output: join(dir, "rebuilt.pptx"),
-      entryUrl: pathToFileURL(
-        join(
-          dir,
-          item.result.target === "react"
-            ? item.result.entry.replace(/\.tsx$/u, ".js")
-            : item.result.entry,
-        ),
-      ).href,
+      entryUrl: pathToFileURL(join(dir, item.result.entry)).href,
     }));
 
     const runnerScript = `import { writeFile } from "node:fs/promises";
-import { createElement } from "react";
-import { build } from "@officedk/pptxdk";
-import { CommonNode } from "@officedk/pptxdk/vanilla";
+import { buildFromSource } from "@officedk/pptxdk/node";
 
 const targets = ${JSON.stringify(manifestEntries)};
 
 for (const entry of targets) {
-  const mod = await import(entry.entryUrl);
-  const exported = mod.default;
-  const emitted = await build(exported instanceof CommonNode ? exported : createElement(exported));
+  const emitted = await buildFromSource(new URL(entry.entryUrl));
   await writeFile(entry.output, emitted.pptx);
 }
 `;
@@ -219,13 +174,14 @@ for (const entry of targets) {
       `Relocated rebuild failed:\n${rebuildResult.stdout}\n${rebuildResult.stderr}`,
     );
 
-    for (const entry of manifestEntries) {
+    for (const [index, entry] of manifestEntries.entries()) {
       const validated = await validatePptx(await readFile(entry.output));
       assert.deepEqual(
         validated.errors,
         [],
         `Relocated rebuild validation errors for ${entry.scenarioId} (${entry.target})`,
       );
+      relocatedTargets[index]?.item.assertRebuilt?.(validated);
     }
 
     return {

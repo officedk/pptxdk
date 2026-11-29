@@ -1,4 +1,5 @@
 import type {
+  DateTimeDeclarationProps,
   ParagraphDeclarationProps,
   SlideNumberDeclarationProps,
   SpanDeclarationProps,
@@ -11,6 +12,7 @@ import { CommonNode, RichTextContainer } from "#/kernel/document.ts";
 
 /** Pure text box declaration shared by JSX and command authoring. */
 export type {
+  DateTimeDeclarationProps,
   ParagraphDeclarationProps,
   SlideNumberDeclarationProps,
   SpanDeclarationProps,
@@ -110,4 +112,19 @@ export function createSlideNumberNode(
     SlideNumberDeclarationProps,
     NonNullable<SlideNumberDeclarationProps["style"]>
   >("slide-number", "slide-number", props);
+}
+
+/** Creates the native dynamic date field shared by the command factory and JSX element. */
+export function createDateTimeNode(
+  props: DateTimeDeclarationProps,
+): CommonNode<
+  "date-time",
+  DateTimeDeclarationProps,
+  NonNullable<DateTimeDeclarationProps["style"]>
+> {
+  return new CommonNode<
+    "date-time",
+    DateTimeDeclarationProps,
+    NonNullable<DateTimeDeclarationProps["style"]>
+  >("date-time", "date-time", props);
 }

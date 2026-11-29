@@ -25,6 +25,7 @@ const shapeAllowedChildKinds = new Set([
   "sup",
   "sub",
   "slide-number",
+  "date-time",
   "br",
   "motion-step",
 ]);

@@ -425,7 +425,10 @@ export const shapeCapability: Omit<
           input.children,
           effectiveTextStyle,
           context.theme,
-          { slideNumber: context.slideNumber },
+          {
+            slideNumber: context.slideNumber,
+            referenceDate: context.options.referenceDate,
+          },
           "Shape.style",
           undefined,
           undefined,
@@ -438,7 +441,10 @@ export const shapeCapability: Omit<
             [],
             {},
             context.theme,
-            { slideNumber: context.slideNumber },
+            {
+              slideNumber: context.slideNumber,
+              referenceDate: context.options.referenceDate,
+            },
             "Shape.style",
           ).style,
         };

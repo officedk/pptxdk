@@ -36,6 +36,7 @@ import {
   exportNameSchema,
   previewFromSource,
   previewFromSourceOptionsSchema,
+  resolveFromSource,
   resolveFromSourceOptionsSchema,
 } from "@officedk/pptxdk/node";
 import {
@@ -613,5 +614,48 @@ it("selects print header and footer independently of the notes capability", asyn
         item.mechanismHint === "print-header-footer",
     ).length,
     2,
+  );
+});
+
+it("rejects invalid referenceDate options uniformly across root, ./build, ./preview, and ./node entrypoints", async () => {
+  const document = deck({ width: 320, height: 180 }).append(
+    slide({ id: "date" }),
+  );
+  const checkDiagnostic = (error: unknown): boolean =>
+    error instanceof BuildError &&
+    error.diagnostics.some(
+      (diagnostic) =>
+        diagnostic.code === "invalid-options" &&
+        diagnostic.field === "referenceDate",
+    );
+
+  for (const run of [resolve, build, preview]) {
+    await assert.rejects(
+      run(document, { referenceDate: "2026-02-30" }),
+      checkDiagnostic,
+    );
+  }
+  await assert.rejects(
+    resolveTrimmed(document, {
+      capabilities: ["text"],
+      referenceDate: "2026-02-30",
+    }),
+    checkDiagnostic,
+  );
+  await assert.rejects(
+    buildTrimmed(document, {
+      capabilities: ["text"],
+      referenceDate: "2026-02-30",
+    }),
+    checkDiagnostic,
+  );
+  const dummyEntry = new URL("./stage-schemas.test.ts", import.meta.url);
+  await assert.rejects(
+    previewFromSource(dummyEntry, { referenceDate: "2026-02-30" }),
+    checkDiagnostic,
+  );
+  await assert.rejects(
+    resolveFromSource(dummyEntry, { referenceDate: "2026-02-30" }),
+    checkDiagnostic,
   );
 });

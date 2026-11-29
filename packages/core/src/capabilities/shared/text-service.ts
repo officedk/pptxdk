@@ -64,6 +64,10 @@ import {
   type UnmeasuredFontIssue,
 } from "#/kernel/capability.ts";
 import {
+  isInlineRichTextNodeType,
+  isInlineTextFieldNodeType,
+} from "#/kernel/document.ts";
+import {
   pxToEmu,
   textFillXml,
   textStrokeXml,
@@ -1407,13 +1411,7 @@ function collectRuns(
       }
       continue;
     }
-    if (
-      child.type !== "span" &&
-      child.type !== "sup" &&
-      child.type !== "sub" &&
-      child.type !== "slide-number" &&
-      child.type !== "date-time"
-    ) {
+    if (!isInlineRichTextNodeType(child.type)) {
       throw new CapabilityError(
         "unsupported-text-child",
         `${child.type} cannot be used as text paragraph or run`,
@@ -1494,7 +1492,7 @@ function collectRuns(
       localDeclared === undefined
         ? undefined
         : mergeLocalRunDeclared(localDeclared, spanStyle, theme);
-    if (child.type === "slide-number" || child.type === "date-time") {
+    if (isInlineTextFieldNodeType(child.type)) {
       const isDateTime = child.type === "date-time";
       if (child.children.length > 0) {
         throw new CapabilityError(

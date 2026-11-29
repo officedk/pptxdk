@@ -17,7 +17,9 @@ import type {
   NativeColorSlot,
   PlaceholderMap,
   RegisteredCapabilityModule,
+  SlideCapabilityModule,
 } from "#/kernel/capability.ts";
+import { createContainerSlotRegistry } from "#/kernel/container-slots.ts";
 import {
   type CommonNode,
   type SlideLayoutContainer,
@@ -136,7 +138,13 @@ function collectHandlers(
   const shapeTree: ShapeTreeImportHandler[] = [];
   const slide: SlideImportHandler[] = [];
   const deck: DeckImportHandler[] = [];
-  let readsFooterPlaceholders = false;
+  const slideModules = capabilities.filter(
+    (mod): mod is SlideCapabilityModule => "bindSlide" in mod,
+  );
+  const readsFooterPlaceholders =
+    createContainerSlotRegistry(slideModules).owners.master.has(
+      "footerPlaceholders",
+    );
   const literalMorphNames = new Set<string>();
   for (const mod of capabilities) {
     if (!("mechanisms" in mod) || mod.mechanisms === undefined) continue;
@@ -146,7 +154,6 @@ function collectHandlers(
       switch (handler.target) {
         case "shape-tree":
           shapeTree.push(handler);
-          readsFooterPlaceholders ||= mechanism.key === "footer-placeholder";
           if (handler.importsMorphName === false)
             literalMorphNames.add(mod.declaration);
           break;

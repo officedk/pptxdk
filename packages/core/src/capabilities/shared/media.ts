@@ -14,6 +14,7 @@ import type { ResolveWork } from "#/kernel/resolve-work.ts";
 
 import type { LoadedImage } from "./image-decode.ts";
 import {
+  audioDeclarationPropsObjectSchema,
   mediaPlaybackPropsSchema,
   mediaPlaybackPropsShape,
   supportsMediaProperty,
@@ -137,14 +138,17 @@ export function* bindMediaPicture(
     volume = muted ? 0 : 1,
     trim,
   } = parsed.data;
-  const hide = input.props["hideDuringShow"];
-  if (hide !== undefined && typeof hide !== "boolean") {
+  const parsedHide =
+    audioDeclarationPropsObjectSchema.shape.hideDuringShow.safeParse(
+      input.props["hideDuringShow"],
+    );
+  if (!parsedHide.success) {
     throw new CapabilityError(
       "invalid-parameter",
       "hideDuringShow must be a boolean",
     );
   }
-  const hideDuringShow = !isVideo && (hide ?? autoPlay);
+  const hideDuringShow = !isVideo && (parsedHide.data ?? autoPlay);
   const media = yield* readMediaSource(input.props["src"], options.detectMedia);
   const duration =
     media.kind === "embedded" ? media.format.duration : undefined;

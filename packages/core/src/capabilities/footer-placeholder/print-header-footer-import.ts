@@ -1,4 +1,4 @@
-import type { DeckProps } from "#/kernel/author-schemas.ts";
+import type { DeckCoreProps } from "#/kernel/author-schemas.ts";
 import { dateTimeFormatSchema } from "#/kernel/date-time-format.ts";
 import type { DeckContainer } from "#/kernel/document.ts";
 import {
@@ -168,7 +168,7 @@ function reportNotesOverrides(
         location: {
           part: notesPath,
           xpath: corner.xpath,
-          slideIndex: index + 1,
+          slideIndex: index,
           ...peekShapeTreeObjectIdentity(corner.element),
         },
         preferredMechanism: "notes-page-header-footer-override",
@@ -188,7 +188,7 @@ export const printHeaderFooterImportHandler: DeckImportHandler = {
   stage: "post-slides",
   read(context) {
     const deckNode: DeckContainer<
-      DeckProps & {
+      DeckCoreProps & {
         readonly notesHeaderFooter?: PrintHeaderFooter;
         readonly handoutHeaderFooter?: PrintHeaderFooter;
       }

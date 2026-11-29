@@ -1,6 +1,7 @@
 import { serializeGeometryProp } from "#/capabilities/shared/geometry-codegen.ts";
 import { serializeImageDescriptorValue } from "#/capabilities/shared/image-codegen.ts";
 import { motionPropKeySet } from "#/capabilities/shared/motion-schemas.ts";
+import { steppableRichTextChildKinds } from "#/capabilities/shared/rich-text-codegen.ts";
 import {
   shapeAllowedPropKeyList,
   shapeStyleSchema,
@@ -19,16 +20,7 @@ const objectMotionPropKeys = motionPropKeySet;
 
 const shapeAllowedPropKeys = new Set(shapeAllowedPropKeyList);
 
-const shapeAllowedChildKinds = new Set([
-  "paragraph",
-  "span",
-  "sup",
-  "sub",
-  "slide-number",
-  "date-time",
-  "br",
-  "motion-step",
-]);
+const shapeAllowedChildKinds = new Set([...steppableRichTextChildKinds, "br"]);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);

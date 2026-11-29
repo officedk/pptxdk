@@ -123,8 +123,8 @@ export const slideBackgroundSchema: z.ZodType<SlideBackground> =
       : never
   >;
 
-/** Root deck properties defining slide canvas dimensions in pixels (`1280 × 720` default), theme, default text style, and presentation title. */
-export type DeckProps = {
+/** Core deck properties defining slide canvas dimensions in pixels (`1280 × 720` default), theme, default text style, and presentation title. */
+export type DeckCoreProps = {
   /** Slide canvas width in CSS pixels (`px`); defaults to `1280` (16:9 widescreen) when omitted. */
   readonly width?: number | undefined;
   /** Slide canvas height in CSS pixels (`px`); defaults to `720` (16:9 widescreen) when omitted. */
@@ -144,11 +144,14 @@ export const deckCorePropsObjectSchema = z.strictObject({
   style: textStyleSchema.optional(),
   title: xml10StringSchema.optional(),
 });
-const rawDeckPropsSchema = deckCorePropsObjectSchema.readonly();
-export const deckPropsSchema: z.ZodType<DeckProps> =
-  rawDeckPropsSchema satisfies z.ZodType<
-    AssertExact<DeckProps, z.infer<typeof rawDeckPropsSchema>> extends true
-      ? DeckProps
+const rawDeckCorePropsSchema = deckCorePropsObjectSchema.readonly();
+export const deckCorePropsSchema: z.ZodType<DeckCoreProps> =
+  rawDeckCorePropsSchema satisfies z.ZodType<
+    AssertExact<
+      DeckCoreProps,
+      z.infer<typeof rawDeckCorePropsSchema>
+    > extends true
+      ? DeckCoreProps
       : never
   >;
 

@@ -34,7 +34,6 @@ import type {
   TextList,
 } from "#/capabilities/shared/text-service.ts";
 import {
-  readDrawingColor,
   readEffectList,
   readSpPrVisuals,
 } from "#/capabilities/shared/visual.ts";
@@ -51,8 +50,7 @@ import {
   P_NS,
   readOoxmlBoxInsets,
   readOoxmlRunAttrStyles,
-  readGradientFill,
-  readTextStroke,
+  readRunFillAndStroke,
   readRunFontSlots,
   XML_NS,
   type ImportDiagnostic,
@@ -177,15 +175,11 @@ function readShapeRunProperties(
     diagnoseUnsupportedEnums: true,
   });
 
-  const solidFill = rPrCursor.child(A_NS, "solidFill");
-  const gradient = rPrCursor.child(A_NS, "gradFill");
-  const color =
-    gradient === undefined
-      ? solidFill === undefined
-        ? undefined
-        : readDrawingColor(solidFill, location, diagnostics)
-      : readGradientFill(gradient, location, diagnostics);
-  const textStroke = readTextStroke(rPrCursor, location, diagnostics);
+  const { color, textStroke } = readRunFillAndStroke(
+    rPrCursor,
+    location,
+    diagnostics,
+  );
 
   const effectLst = rPrCursor.child(A_NS, "effectLst");
   const effects =

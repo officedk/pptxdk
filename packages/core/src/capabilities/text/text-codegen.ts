@@ -5,6 +5,7 @@ import {
   collectRichTextNodeProps,
 } from "#/capabilities/shared/rich-text-codegen.ts";
 import {
+  dateTimeAuthorPropsKeys,
   paragraphAuthorPropsKeys,
   slideNumberAuthorPropsKeys,
   spanAuthorPropsKeys,
@@ -101,7 +102,7 @@ export const textCodegen = defineObjectCodegen({
     "date-time": inlineFieldCodegen(
       "dateTime",
       "DateTime",
-      new Set([...slideNumberAuthorPropsKeys, "format"]),
+      new Set(dateTimeAuthorPropsKeys),
     ),
   },
 });

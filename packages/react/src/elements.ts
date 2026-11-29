@@ -17,6 +17,7 @@ import {
   createSlideLayoutNode,
   createSlideMasterNode,
   createSlideNode,
+  isPlaceholderRichTextNodeType,
 } from "@pptxdk/core/kernel";
 import { hostNodeCreator, type DocumentNodeCreator } from "@pptxdk/core/kernel";
 import {
@@ -62,25 +63,11 @@ function isInlineTextElement(value: unknown): boolean {
   if (typeof value.type === "function") {
     return inlineTextMarker in value.type;
   }
-  return (
-    value.type === "paragraph" ||
-    value.type === "span" ||
-    value.type === "sup" ||
-    value.type === "sub" ||
-    value.type === "slide-number" ||
-    value.type === "date-time"
-  );
+  return isPlaceholderRichTextNodeType(value.type);
 }
 
 function isInlineTextNode(node: CommonNode): boolean {
-  return (
-    node.type === "paragraph" ||
-    node.type === "span" ||
-    node.type === "sup" ||
-    node.type === "sub" ||
-    node.type === "slide-number" ||
-    node.type === "date-time"
-  );
+  return isPlaceholderRichTextNodeType(node.type);
 }
 
 function expandPlaceholderEntry(key: string, value: unknown): ReactNode {

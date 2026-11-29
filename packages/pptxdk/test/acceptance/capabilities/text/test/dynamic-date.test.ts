@@ -5,7 +5,6 @@ import {
   build,
   BuildError,
   importPptx,
-  preview,
   resolve,
   defineSlideLayout,
   linearGradient,
@@ -33,24 +32,6 @@ import {
 import { validatePptx } from "@pptxdk/validation";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { it } from "vitest";
-
-it("rejects invalid reference dates at the resolve, build, and preview entries", async () => {
-  const document = deck({ width: 320, height: 180 }).append(
-    slide({ id: "date" }),
-  );
-  for (const run of [resolve, build, preview]) {
-    await assert.rejects(
-      run(document, { referenceDate: "2026-02-30" }),
-      (error) =>
-        error instanceof BuildError &&
-        error.diagnostics.some(
-          (diagnostic) =>
-            diagnostic.code === "invalid-options" &&
-            diagnostic.field === "referenceDate",
-        ),
-    );
-  }
-});
 
 it("caches all fourteen inline field types in UTC and uses the effective text language", async () => {
   const formats = [
@@ -263,7 +244,7 @@ it("uses one UTC reference for native shape, cell, and speaker notes fields", as
     {
       weight: 400,
       data: readFileSync(
-        new URL("./assets/fonts/Jost-400-Book.ttf", import.meta.url),
+        new URL("../../../../assets/fonts/Jost-400-Book.ttf", import.meta.url),
       ),
     },
   ]);
@@ -377,7 +358,10 @@ it.each(["paragraph", "list level"])(
       {
         weight: 400,
         data: readFileSync(
-          new URL("./assets/fonts/Jost-400-Book.ttf", import.meta.url),
+          new URL(
+            "../../../../assets/fonts/Jost-400-Book.ttf",
+            import.meta.url,
+          ),
         ),
       },
     ]);

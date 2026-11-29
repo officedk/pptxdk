@@ -33,9 +33,8 @@ import {
   ooxmlPositiveLineWidthEmuSchema,
   ooxmlWritableExtentEmuSchema,
   P_NS,
+  readRunFillAndStroke,
   readRunFontSlots,
-  readGradientFill,
-  readTextStroke,
   REL_CHART,
   R_NS,
   XmlElementCursor,
@@ -473,7 +472,11 @@ function readChartOuterShadow(rPrCursor: XmlElementCursor): Shadow | undefined {
   };
 }
 
-function readChartRunProperties(rPrCursor: XmlElementCursor): ChartTextStyle {
+function readChartRunProperties(
+  rPrCursor: XmlElementCursor,
+  location: ImportLocation,
+  diagnostics: ImportDiagnostic[],
+): ChartTextStyle {
   const rawLang = rPrCursor.attr("lang");
   const parsedLang =
     rawLang === undefined ? undefined : bcp47LangSchema.safeParse(rawLang);
@@ -527,17 +530,16 @@ function readChartRunProperties(rPrCursor: XmlElementCursor): ChartTextStyle {
       ? spcParsed.data / 75
       : undefined;
 
-  const solidFill = rPrCursor.child(A_NS, "solidFill");
-  const gradient = rPrCursor.child(A_NS, "gradFill");
-  const location = { part: rPrCursor.part };
-  const color =
-    gradient === undefined
-      ? solidFill === undefined
-        ? undefined
-        : readSolidFillColor(solidFill)
-      : readGradientFill(gradient, location, []);
-  const textStroke = readTextStroke(rPrCursor, location, []);
-  if (solidFill !== undefined) consumeSubtree(solidFill);
+  const { color, textStroke } = readRunFillAndStroke(
+    rPrCursor,
+    location,
+    diagnostics,
+    (solidFill) => {
+      const parsed = readSolidFillColor(solidFill);
+      consumeSubtree(solidFill);
+      return parsed;
+    },
+  );
   const textShadow = readChartOuterShadow(rPrCursor);
 
   const { fontFamily, eastAsianFontFamily } = readRunFontSlots(rPrCursor);
@@ -561,6 +563,8 @@ function readChartRunProperties(rPrCursor: XmlElementCursor): ChartTextStyle {
 
 function readChartTextProperties(
   txPrCursor: XmlElementCursor,
+  location: ImportLocation,
+  diagnostics: ImportDiagnostic[],
 ): ChartTextStyle | undefined {
   let verticalAlign: ChartTextStyle["verticalAlign"];
   const bodyPr = txPrCursor.child(A_NS, "bodyPr");
@@ -612,7 +616,7 @@ function readChartTextProperties(
 
       const defRPr = pPr.child(A_NS, "defRPr");
       if (defRPr !== undefined) {
-        defStyle = readChartRunProperties(defRPr);
+        defStyle = readChartRunProperties(defRPr, location, diagnostics);
       }
       consumeSubtree(pPr);
     }
@@ -621,7 +625,7 @@ function readChartTextProperties(
     if (r !== undefined) {
       const rPr = r.child(A_NS, "rPr");
       if (rPr !== undefined) {
-        runStyle = readChartRunProperties(rPr);
+        runStyle = readChartRunProperties(rPr, location, diagnostics);
       }
       consumeSubtree(r);
     }
@@ -760,6 +764,8 @@ function normalizeRootChartStyle(
 function readChartTitle(
   titleCursor: XmlElementCursor,
   inheritedStyle: ChartTextStyle | undefined,
+  location: ImportLocation,
+  diagnostics: ImportDiagnostic[],
 ): ChartTitle | undefined {
   let titleText: string | undefined;
   let richStyle: ChartTextStyle | undefined;
@@ -826,7 +832,7 @@ function readChartTitle(
             }
             const defRPr = pPr.child(A_NS, "defRPr");
             if (defRPr !== undefined) {
-              defRun = readChartRunProperties(defRPr);
+              defRun = readChartRunProperties(defRPr, location, diagnostics);
             }
             consumeSubtree(pPr);
           }
@@ -838,7 +844,11 @@ function readChartTitle(
             if (paraIndex === 0 && Object.keys(explicitRun).length === 0) {
               const rPr = child.child(A_NS, "rPr");
               if (rPr !== undefined) {
-                explicitRun = readChartRunProperties(rPr);
+                explicitRun = readChartRunProperties(
+                  rPr,
+                  location,
+                  diagnostics,
+                );
               }
             }
             const t = child.child(A_NS, "t");
@@ -885,7 +895,9 @@ function readChartTitle(
   }
   const txPr = titleCursor.child(C_NS, "txPr");
   const txPrStyle =
-    txPr === undefined ? undefined : readChartTextProperties(txPr);
+    txPr === undefined
+      ? undefined
+      : readChartTextProperties(txPr, location, diagnostics);
   consumeSubtree(titleCursor);
   if (titleText === undefined || titleText.trim() === "") return undefined;
 
@@ -1149,6 +1161,8 @@ type ImportedDataLabelsResult = {
 function readDataLabelSettingsBody(
   cursor: XmlElementCursor,
   kind: ChartKind,
+  location: ImportLocation,
+  diagnostics: ImportDiagnostic[],
   isPointLevel = false,
 ): {
   readonly settings: ChartDataLabelSettings;
@@ -1174,7 +1188,9 @@ function readDataLabelSettingsBody(
   if (spPr !== undefined) consumeSubtree(spPr);
   const txPr = cursor.child(C_NS, "txPr");
   const rawStyle =
-    txPr === undefined ? undefined : readChartTextProperties(txPr);
+    txPr === undefined
+      ? undefined
+      : readChartTextProperties(txPr, location, diagnostics);
 
   const dLblPos = cursor.child(C_NS, "dLblPos");
   let position: ChartDataLabelPosition | undefined;
@@ -1364,6 +1380,8 @@ function readDataLabelsElement(
   kind: ChartKind,
   isGroupLevel: boolean,
   inheritedChartStyle: ChartTextStyle | undefined,
+  location: ImportLocation,
+  diagnostics: ImportDiagnostic[],
   groupLabels?: ImportedDataLabelsResult,
 ): ImportedDataLabelsResult {
   const pointLabels = new Map<number, false | ChartDataLabelSettings>();
@@ -1382,6 +1400,8 @@ function readDataLabelsElement(
         const { settings, rawStyle } = readDataLabelSettingsBody(
           dLbl,
           kind,
+          location,
+          diagnostics,
           true,
         );
         pointLabels.set(idx, settings);
@@ -1409,6 +1429,8 @@ function readDataLabelsElement(
   const { settings, rawStyle, showDataLabelsRange } = readDataLabelSettingsBody(
     dLblsCursor,
     kind,
+    location,
+    diagnostics,
     false,
   );
   const dataLabelsStyle = diffChartTextStyle(rawStyle, inheritedChartStyle);
@@ -1853,6 +1875,8 @@ function readCategorySeries(
   stacking: "stacked" | "percent" | undefined,
   inheritedChartStyle: ChartTextStyle | undefined,
   groupLabels: ImportedDataLabelsResult | undefined,
+  location: ImportLocation,
+  diagnostics: ImportDiagnostic[],
 ): ImportedCategorySeriesDraft {
   const idx = readIntVal(serCursor.child(C_NS, "idx")) ?? fallbackIndex;
   const order = readIntVal(serCursor.child(C_NS, "order")) ?? idx;
@@ -1934,6 +1958,8 @@ function readCategorySeries(
           kind,
           false,
           inheritedChartStyle,
+          location,
+          diagnostics,
           groupLabels,
         );
 
@@ -2043,6 +2069,8 @@ function readScatterSeries(
   fallbackIndex: number,
   inheritedChartStyle: ChartTextStyle | undefined,
   groupLabels: ImportedDataLabelsResult | undefined,
+  location: ImportLocation,
+  diagnostics: ImportDiagnostic[],
 ): {
   readonly order: number;
   readonly series: ScatterChartSeries;
@@ -2105,6 +2133,8 @@ function readScatterSeries(
           "scatter",
           false,
           inheritedChartStyle,
+          location,
+          diagnostics,
           groupLabels,
         );
 
@@ -2243,6 +2273,8 @@ function readAxisElement(
   axisCursor: XmlElementCursor,
   kind: "category" | "value",
   inheritedChartStyle: ChartTextStyle | undefined,
+  location: ImportLocation,
+  diagnostics: ImportDiagnostic[],
 ): ImportedAxisRecord | undefined {
   const id = readIntVal(axisCursor.child(C_NS, "axId"));
   if (id === undefined) return undefined;
@@ -2282,7 +2314,9 @@ function readAxisElement(
 
   const txPr = axisCursor.child(C_NS, "txPr");
   const rawAxisStyle =
-    txPr === undefined ? undefined : readChartTextProperties(txPr);
+    txPr === undefined
+      ? undefined
+      : readChartTextProperties(txPr, location, diagnostics);
   const style = diffChartTextStyle(rawAxisStyle, inheritedChartStyle);
 
   const titleCursor = axisCursor.child(C_NS, "title");
@@ -2294,6 +2328,8 @@ function readAxisElement(
           rawAxisStyle === undefined && inheritedChartStyle === undefined
             ? undefined
             : { ...inheritedChartStyle, ...rawAxisStyle },
+          location,
+          diagnostics,
         );
 
   const numFmtCursor = axisCursor.child(C_NS, "numFmt");
@@ -2501,6 +2537,8 @@ function readChartGroupElement(
             "scatter",
             true,
             inheritedChartStyle,
+            location,
+            diagnostics,
           );
     const groupLabels = withLiftedDataLabelsStyle(
       groupLabelsResult?.dataLabels,
@@ -2520,6 +2558,8 @@ function readChartGroupElement(
           idx,
           seriesBaseStyle,
           groupLabelsResult,
+          location,
+          diagnostics,
         ),
       )
       .toSorted((a, b) => a.order - b.order);
@@ -2591,7 +2631,14 @@ function readChartGroupElement(
   const groupLabelsResult =
     dLblsCursor === undefined
       ? undefined
-      : readDataLabelsElement(dLblsCursor, kind, true, inheritedChartStyle);
+      : readDataLabelsElement(
+          dLblsCursor,
+          kind,
+          true,
+          inheritedChartStyle,
+          location,
+          diagnostics,
+        );
   const groupLabels = withLiftedDataLabelsStyle(
     groupLabelsResult?.dataLabels,
     groupLabelsResult?.dataLabelsStyle,
@@ -2610,6 +2657,8 @@ function readChartGroupElement(
         stacking,
         seriesBaseStyle,
         groupLabelsResult,
+        location,
+        diagnostics,
       ),
     )
     .toSorted((a, b) => a.order - b.order);
@@ -3675,9 +3724,15 @@ export function readChartGraphicFrame(
   for (const ac of chartSpace.children(MC_NS, "AlternateContent")) {
     consumeChartAlternateContent(ac);
   }
+  const chartPartLocation: ImportLocation = {
+    ...chartLocation,
+    part: chartPartPath,
+  };
   const chartTxPr = chartSpace.child(C_NS, "txPr");
   const rawChartStyle =
-    chartTxPr === undefined ? undefined : readChartTextProperties(chartTxPr);
+    chartTxPr === undefined
+      ? undefined
+      : readChartTextProperties(chartTxPr, chartPartLocation, diagnostics);
   const chartStyle = normalizeRootChartStyle(rawChartStyle);
   for (const tag of ["spPr", "externalData"]) {
     const el = chartSpace.child(C_NS, tag);
@@ -3703,7 +3758,9 @@ export function readChartGraphicFrame(
 
   const titleEl = chartEl.child(C_NS, "title");
   const title =
-    titleEl === undefined ? undefined : readChartTitle(titleEl, rawChartStyle);
+    titleEl === undefined
+      ? undefined
+      : readChartTitle(titleEl, rawChartStyle, chartPartLocation, diagnostics);
   const autoTitleDeleted = chartEl.child(C_NS, "autoTitleDeleted");
   if (autoTitleDeleted !== undefined) consumeSubtree(autoTitleDeleted);
   const pivotFmts = chartEl.child(C_NS, "pivotFmts");
@@ -3728,7 +3785,7 @@ export function readChartGraphicFrame(
     const legendTxPr = legendEl.child(C_NS, "txPr");
     if (legendTxPr !== undefined) {
       legendStyle = diffChartTextStyle(
-        readChartTextProperties(legendTxPr),
+        readChartTextProperties(legendTxPr, chartPartLocation, diagnostics),
         rawChartStyle,
       );
     }
@@ -3834,19 +3891,31 @@ export function readChartGraphicFrame(
   for (const child of plotAreaEl.remainingElementChildren()) {
     if (child.namespaceUri !== C_NS) continue;
     if (child.localName === "catAx") {
-      const ax = readAxisElement(child, "category", rawChartStyle);
+      const ax = readAxisElement(
+        child,
+        "category",
+        rawChartStyle,
+        chartPartLocation,
+        diagnostics,
+      );
       if (ax !== undefined) importedAxes.push(ax);
       continue;
     }
     if (child.localName === "valAx") {
-      const ax = readAxisElement(child, "value", rawChartStyle);
+      const ax = readAxisElement(
+        child,
+        "value",
+        rawChartStyle,
+        chartPartLocation,
+        diagnostics,
+      );
       if (ax !== undefined) importedAxes.push(ax);
       continue;
     }
     const group = readChartGroupElement(
       child,
       rawChartStyle,
-      { ...chartLocation, part: chartPartPath },
+      chartPartLocation,
       diagnostics,
     );
     if (group !== undefined) {

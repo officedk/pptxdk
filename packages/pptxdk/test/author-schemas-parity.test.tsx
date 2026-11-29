@@ -88,7 +88,6 @@ describe("core author Zod schemas & dual-entry parity", () => {
       "backgroundValueSchema",
       "borderValueSchema",
       "buildDiagnosticSchema",
-      "deckPropsSchema",
       "layoutLengthSchema",
       "layoutSpacingSchema",
       "layoutStyleSchema",
@@ -106,7 +105,12 @@ describe("core author Zod schemas & dual-entry parity", () => {
       assert.ok(key in coreKernel, `The kernel must export ${key}`);
       assert.ok(key in pptxdkMain, `The SDK must export ${key}`);
     }
+    assert.ok(
+      "deckCorePropsSchema" in coreKernel,
+      "The kernel must export deckCorePropsSchema",
+    );
     for (const key of [
+      "deckPropsSchema",
       "slidePropsSchema",
       "slideMasterDataPropsSchema",
       "slideLayoutDataPropsSchema",

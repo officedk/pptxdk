@@ -105,8 +105,7 @@ import {
 } from "#/kernel/pptx-read/themes.ts";
 import {
   readPlaceholderSpPrVisuals,
-  readGradientFill,
-  readTextStroke,
+  readRunFillAndStroke,
 } from "#/kernel/pptx-read/visual.ts";
 import {
   hexRgb6Schema,
@@ -267,16 +266,12 @@ function readDefRPr(
     diagnoseUnsupportedEnums: false,
   });
 
-  const solidFill = rPr.child(A_NS, "solidFill");
-  const gradient = rPr.child(A_NS, "gradFill");
-  const location = { part: partPath };
-  const color =
-    gradient === undefined
-      ? solidFill === undefined
-        ? undefined
-        : readStyleColor(solidFill, clrMap)
-      : readGradientFill(gradient, location, diagnostics);
-  const textStroke = readTextStroke(rPr, location, diagnostics);
+  const { color, textStroke } = readRunFillAndStroke(
+    rPr,
+    { part: partPath },
+    diagnostics,
+    (solidFill) => readStyleColor(solidFill, clrMap),
+  );
   rPr.ignoreEmptyChild(A_NS, "noFill");
 
   let textShadow: PlaceholderLevelStyle["textShadow"];

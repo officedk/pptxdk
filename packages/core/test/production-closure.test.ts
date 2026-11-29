@@ -8,12 +8,14 @@ import { describe, it } from "vitest";
 
 import { officialContainerSlots } from "#/capabilities/shared/container-slots.ts";
 import type { MotionProps } from "#/capabilities/shared/motion-schemas.ts";
-import type {
-  ObjectCodegenContribution,
-  ProductionDeclarationKind,
-  SlideCodegenContribution,
+import {
+  isReservedCodegenIdentifier,
+  type ObjectCodegenContribution,
+  type ProductionDeclarationKind,
+  type SlideCodegenContribution,
 } from "#/codegen/index.ts";
 import { documentCapabilities } from "#/document/all.ts";
+import * as documentModule from "#/document/document.ts";
 import { officialCapabilityNames } from "#/document/stages.ts";
 import type { ContainerScope } from "#/kernel/container-slots.ts";
 
@@ -413,6 +415,50 @@ process.stdout.write("ok");
     assert.deepEqual(
       [...coveredObjectProps].toSorted(),
       Object.keys(expectedObjectProps).toSorted(),
+    );
+
+    const internalDocumentExports = new Set([
+      "audioDeclarationPropsSchema",
+      "createAudioNode",
+      "createBoxNode",
+      "createCellNode",
+      "createChartNode",
+      "createCommentNode",
+      "createDateTimeNode",
+      "createGroupNode",
+      "createImageNode",
+      "createLineNode",
+      "createMotionScopeNode",
+      "createMotionStepIdentity",
+      "createMotionStepNode",
+      "createNotesNode",
+      "createParagraphNode",
+      "createPlaceholderNode",
+      "createRowNode",
+      "createShapeNode",
+      "createSlideNumberNode",
+      "createSpanNode",
+      "createSubNode",
+      "createSupNode",
+      "createTableNode",
+      "createTextNode",
+      "createVideoNode",
+      "dateTimeAuthorPropsSchema",
+      "deckPropsSchema",
+      "slideLayoutDataPropsSchema",
+      "slideMasterDataPropsSchema",
+      "slidePropsSchema",
+      "slideStyleSchema",
+      "videoDeclarationPropsSchema",
+    ]);
+    assert.deepEqual(
+      Object.keys(documentModule).filter(
+        (name) =>
+          !internalDocumentExports.has(name) &&
+          !isReservedCodegenIdentifier(name),
+      ),
+      [],
+      "Every public imperative factory or helper in document.ts must be reserved in codegen",
     );
   });
 

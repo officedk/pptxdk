@@ -1,14 +1,23 @@
+import { dateTimeFormatSchema } from "#/capabilities/shared/date-time.ts";
 import { serializeImageDescriptorValue } from "#/capabilities/shared/image-codegen.ts";
 import { motionPropKeySet } from "#/capabilities/shared/motion-schemas.ts";
 import type { DeclarationText } from "#/kernel/build.ts";
-import { readInternalDeclarationProps } from "#/kernel/capability.ts";
+import {
+  authorIdSchema,
+  readInternalDeclarationProps,
+} from "#/kernel/capability.ts";
 import {
   expr,
   type CodegenContext,
   type CodegenExpr,
   type DeclarationCodegenHandler,
 } from "#/kernel/codegen.ts";
-import { CommonNode } from "#/kernel/document.ts";
+import {
+  CommonNode,
+  inlineRichTextNodeTypes,
+  isInlineRichTextNodeType,
+  placeholderRichTextNodeTypes,
+} from "#/kernel/document.ts";
 
 import {
   paragraphStyleSchema,
@@ -45,11 +54,7 @@ export function serializeRichTextStyleProp(
       ? textBoxStyleSchema
       : nodeType === "paragraph"
         ? paragraphStyleSchema
-        : nodeType === "span" ||
-            nodeType === "sup" ||
-            nodeType === "sub" ||
-            nodeType === "slide-number" ||
-            nodeType === "date-time"
+        : isInlineRichTextNodeType(nodeType)
           ? runStyleSchema
           : undefined;
   if (schema !== undefined) {
@@ -81,14 +86,9 @@ export function serializeRichTextStyleProp(
 }
 
 /** Container-level rich-text child declaration types allowed directly inside `Notes` and `Cell`. */
-export const blockRichTextChildKinds: ReadonlySet<string> = new Set([
-  "paragraph",
-  "span",
-  "sup",
-  "sub",
-  "slide-number",
-  "date-time",
-]);
+export const blockRichTextChildKinds: ReadonlySet<string> = new Set(
+  placeholderRichTextNodeTypes,
+);
 
 /** Container-level rich-text child declaration types allowed directly inside `Text`. */
 export const steppableRichTextChildKinds: ReadonlySet<string> = new Set([
@@ -97,13 +97,9 @@ export const steppableRichTextChildKinds: ReadonlySet<string> = new Set([
 ]);
 
 /** Inline-level rich-text child declaration types allowed inside `P` and `Span`. */
-export const inlineRichTextChildKinds: ReadonlySet<string> = new Set([
-  "span",
-  "sup",
-  "sub",
-  "slide-number",
-  "date-time",
-]);
+export const inlineRichTextChildKinds: ReadonlySet<string> = new Set(
+  inlineRichTextNodeTypes,
+);
 
 function singleTextLeaf(node: CommonNode): string | undefined {
   if (node.children.length !== 1) return undefined;
@@ -136,6 +132,28 @@ export function collectRichTextNodeProps(
     }
     if (key === "style") {
       entries.push([key, serializeRichTextStyleProp(node.type, value, ctx)]);
+      continue;
+    }
+    if (key === "id") {
+      if (!authorIdSchema.safeParse(value).success) {
+        ctx.fail(
+          "unexpressible-value",
+          `${node.type}.id must be a valid AuthorId`,
+          "@id",
+        );
+      }
+      entries.push([key, value]);
+      continue;
+    }
+    if (key === "format") {
+      if (!dateTimeFormatSchema.safeParse(value).success) {
+        ctx.fail(
+          "unexpressible-value",
+          "DateTime.format must be a supported date/time format",
+          "@format",
+        );
+      }
+      entries.push([key, value]);
       continue;
     }
     if (supportObjectExtras && objectMotionPropKeys.has(key)) {

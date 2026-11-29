@@ -132,6 +132,7 @@ export function readDrawingColor(
         namespaceUri: child.namespaceUri,
         localName: child.localName,
       });
+      child.suppressUnconsumed();
       continue;
     }
     if (child.localName === "srgbClr" && colorCursor === undefined) {
@@ -571,6 +572,34 @@ export type ImportedLineBorder = {
   readonly endArrow?: ArrowType;
 };
 
+/** Reads `<a:rPr>` or `<a:defRPr>` text fill (`gradFill` over `solidFill`) and `<a:ln>` text stroke. */
+export function readRunFillAndStroke(
+  rPrCursor: XmlElementCursor,
+  location: ImportLocation,
+  diagnostics: ImportDiagnostic[],
+  readSolidFill: (
+    solidFillCursor: XmlElementCursor,
+  ) => ColorValue | undefined = (solidFillCursor) =>
+    readDrawingColor(solidFillCursor, location, diagnostics),
+): {
+  readonly color?: ColorValue | LinearGradient | RadialGradient;
+  readonly textStroke?: BorderValue;
+} {
+  const solidFill = rPrCursor.child(A_NS, "solidFill");
+  const gradient = rPrCursor.child(A_NS, "gradFill");
+  const color =
+    gradient !== undefined
+      ? readGradientFill(gradient, location, diagnostics)
+      : solidFill === undefined
+        ? undefined
+        : readSolidFill(solidFill);
+  const textStroke = readTextStroke(rPrCursor, location, diagnostics);
+  return {
+    ...(color === undefined ? {} : { color }),
+    ...(textStroke === undefined ? {} : { textStroke }),
+  };
+}
+
 /** Reads DrawingML `<a:ln>` stroke width, fill, dash preset, join, and line end arrows. */
 export function readTextStroke(
   properties: XmlElementCursor,
@@ -630,6 +659,7 @@ export function readLineBorder(
         namespaceUri: child.namespaceUri,
         localName: child.localName,
       });
+      child.suppressUnconsumed();
       continue;
     }
     switch (child.localName) {
@@ -707,6 +737,7 @@ export function readLineBorder(
           localName: child.localName,
           mechanismHint: `line:${child.localName}`,
         });
+        child.suppressUnconsumed();
         break;
     }
   }
@@ -762,6 +793,7 @@ export function readEffectList(
         namespaceUri: child.namespaceUri,
         localName: child.localName,
       });
+      child.suppressUnconsumed();
       continue;
     }
     if (child.localName === "outerShdw") {

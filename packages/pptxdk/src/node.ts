@@ -8,7 +8,6 @@ import {
   buildOptionsShape,
   resolveOptionsShape,
   toBuildDiagnostic,
-  validateResolveOptions,
 } from "@pptxdk/core/kernel";
 import { CommonNode } from "@pptxdk/core/kernel";
 import { validateOptions } from "@pptxdk/core/stages";
@@ -16,6 +15,7 @@ import { transformSync, type Loader } from "esbuild";
 import type { ComponentType, ReactNode } from "react";
 import { z } from "zod";
 
+import { throwIfInvalidReferenceDateOption } from "./compose.ts";
 import {
   BuildError,
   ImportError,
@@ -478,9 +478,7 @@ export async function previewFromSource(
         "Preview options exportName must be a non-empty string",
       );
     }
-    if (issue?.path[0] === "referenceDate") {
-      validateResolveOptions({ referenceDate: options.referenceDate });
-    }
+    throwIfInvalidReferenceDateOption(issue?.path[0], options);
     if (issue?.path[0] === "signal") {
       throw new TypeError("Preview options signal must be an AbortSignal");
     }
@@ -540,9 +538,7 @@ export async function resolveFromSource(
         ),
       ]);
     }
-    if (issue?.path[0] === "referenceDate") {
-      validateResolveOptions({ referenceDate: options.referenceDate });
-    }
+    throwIfInvalidReferenceDateOption(issue?.path[0], options);
     if (issue?.path[0] === "signal") {
       throw new BuildError([
         toBuildDiagnostic(

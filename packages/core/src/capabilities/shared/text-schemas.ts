@@ -1,6 +1,9 @@
 import { z } from "zod";
 
-import type { DateTimeFormat } from "#/capabilities/shared/date-time.ts";
+import {
+  dateTimeFormatSchema,
+  type DateTimeFormat,
+} from "#/capabilities/shared/date-time.ts";
 import {
   motionPropsShape,
   type MotionProps,
@@ -311,11 +314,30 @@ export const spanAuthorPropsSchema: z.ZodType<SpanDeclarationProps> =
       : never
   >;
 
-export type DateTimeDeclarationProps = Readonly<{
-  id?: string | undefined;
-  format?: DateTimeFormat | undefined;
-  style?: SpanDeclarationProps["style"];
-}>;
+export type DateTimeDeclarationProps = {
+  readonly id?: AuthorId | undefined;
+  readonly format?: DateTimeFormat | undefined;
+  readonly style?: SpanDeclarationProps["style"];
+};
+
+const dateTimeAuthorPropsObjectSchema = z.strictObject({
+  id: authorIdSchema.optional(),
+  format: dateTimeFormatSchema.optional(),
+  style: rawRunStyleSchema.optional(),
+});
+export const dateTimeAuthorPropsKeys: readonly string[] = Object.keys(
+  dateTimeAuthorPropsObjectSchema.shape,
+);
+const rawDateTimeAuthorPropsSchema = dateTimeAuthorPropsObjectSchema.readonly();
+export const dateTimeAuthorPropsSchema: z.ZodType<DateTimeDeclarationProps> =
+  rawDateTimeAuthorPropsSchema satisfies z.ZodType<
+    AssertExact<
+      DateTimeDeclarationProps,
+      z.infer<typeof rawDateTimeAuthorPropsSchema>
+    > extends true
+      ? DateTimeDeclarationProps
+      : never
+  >;
 
 export type SlideNumberDeclarationProps = SpanDeclarationProps;
 export const slideNumberAuthorPropsKeys = spanAuthorPropsKeys;

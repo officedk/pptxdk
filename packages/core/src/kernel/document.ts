@@ -2,7 +2,7 @@ export { authorIdSchema } from "#/kernel/author-ids.ts";
 export type { AuthorId } from "#/kernel/author-ids.ts";
 export {
   backgroundRefSchema,
-  deckPropsSchema,
+  deckCorePropsSchema,
   linkTargetSchema,
   placeholderSizeSchema,
   sectionPropKeys,
@@ -16,7 +16,7 @@ export {
 } from "#/kernel/author-schemas.ts";
 export type {
   BackgroundRef,
-  DeckProps,
+  DeckCoreProps,
   LinkTarget,
   PlaceholderSize,
   SectionProps,
@@ -94,13 +94,58 @@ export type {
   ThemeInput,
 } from "#/kernel/theme.ts";
 import type {
-  DeckProps,
+  DeckCoreProps,
   SectionProps,
   SlideCoreProps,
 } from "#/kernel/types.ts";
 
 export type DocumentProps = Readonly<Record<string, unknown>>;
 export type DocumentStyle = Readonly<Record<string, unknown>>;
+
+export const inlineTextFieldNodeTypes = ["slide-number", "date-time"] as const;
+export type InlineTextFieldNodeType = (typeof inlineTextFieldNodeTypes)[number];
+const inlineTextFieldNodeTypeSet: ReadonlySet<string> = new Set(
+  inlineTextFieldNodeTypes,
+);
+/** Whether `type` names a childless inline text field (`"slide-number"` or `"date-time"`). */
+export function isInlineTextFieldNodeType(
+  type: unknown,
+): type is InlineTextFieldNodeType {
+  return typeof type === "string" && inlineTextFieldNodeTypeSet.has(type);
+}
+
+export const inlineRichTextNodeTypes = [
+  "span",
+  "sup",
+  "sub",
+  ...inlineTextFieldNodeTypes,
+] as const;
+export type InlineRichTextNodeType = (typeof inlineRichTextNodeTypes)[number];
+const inlineRichTextNodeTypeSet: ReadonlySet<string> = new Set(
+  inlineRichTextNodeTypes,
+);
+/** Whether `type` names an inline rich-text run or field (`"span"`, `"sup"`, `"sub"`, `"slide-number"`, `"date-time"`). */
+export function isInlineRichTextNodeType(
+  type: unknown,
+): type is InlineRichTextNodeType {
+  return typeof type === "string" && inlineRichTextNodeTypeSet.has(type);
+}
+
+export const placeholderRichTextNodeTypes = [
+  "paragraph",
+  ...inlineRichTextNodeTypes,
+] as const;
+export type PlaceholderRichTextNodeType =
+  (typeof placeholderRichTextNodeTypes)[number];
+const placeholderRichTextNodeTypeSet: ReadonlySet<string> = new Set(
+  placeholderRichTextNodeTypes,
+);
+/** Whether `type` names a paragraph or inline rich-text node wrapped into a `Text` object when filling a placeholder slot. */
+export function isPlaceholderRichTextNodeType(
+  type: unknown,
+): type is PlaceholderRichTextNodeType {
+  return typeof type === "string" && placeholderRichTextNodeTypeSet.has(type);
+}
 
 export type DocumentUpdate<Props extends object> = {
   [Key in keyof Omit<Props, "children" | "style">]?:
@@ -678,7 +723,7 @@ export class SlideMasterContainer<
 
 /** Editable Deck root node exposing its explicit SlideMasters. */
 export class DeckContainer<
-  Props extends object = DeckProps,
+  Props extends object = DeckCoreProps,
   Master extends CommonNode = SlideMasterContainer,
 > extends CommonContainer<"deck", Props, TextStyle> {
   /** Direct SlideMaster children owned by this deck in `<p:sldMasterIdLst>` order. */
@@ -694,7 +739,7 @@ export class DeckContainer<
 
 /** Creates the editable Deck node used by both React host expansion and command authoring. */
 export function createDeckNode<
-  Props extends object = DeckProps,
+  Props extends object = DeckCoreProps,
   Master extends CommonNode = SlideMasterContainer,
 >(props: Props): DeckContainer<Props, Master> {
   return new DeckContainer("deck", "deck", props);

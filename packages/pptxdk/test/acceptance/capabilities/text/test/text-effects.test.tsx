@@ -52,7 +52,7 @@ const face = font("Jost*", [
   {
     weight: 400,
     data: readFileSync(
-      new URL("./assets/fonts/Jost-400-Book.ttf", import.meta.url),
+      new URL("../../../../assets/fonts/Jost-400-Book.ttf", import.meta.url),
     ),
   },
 ]);

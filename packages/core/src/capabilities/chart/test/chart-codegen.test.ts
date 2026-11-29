@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { describe, it } from "vitest";
 
 import { chartCapability } from "#/capabilities/chart/chart.ts";
 import { CodegenError, createCodegen } from "#/codegen/index.ts";
 import { documentCapabilities } from "#/document/all.ts";
 import { chart, deck, font, slide, text } from "#/document/document.ts";
+import { createResolver, emit } from "#/document/stages.ts";
 import { createImporter } from "#/import/index.ts";
 import { createMorphScope } from "#/kernel/capability.ts";
 import { CommonContainer } from "#/kernel/document.ts";
@@ -441,5 +443,62 @@ describe("chart capability codegen", () => {
         }
       }
     }
+  });
+
+  it("propagates text gradient and textStroke diagnostics from chart txPr into ImportReport.diagnostics", async () => {
+    const resolve = createResolver(documentCapabilities);
+    const resolution = await resolve(
+      deck({ width: 960, height: 540 }).append(
+        slide({ id: "s1" }).append(
+          chart({
+            id: "c1",
+            title: { text: "Sales", style: { fontSize: 16 } },
+            style: {
+              position: "absolute",
+              left: 40,
+              top: 40,
+              width: 400,
+              height: 260,
+              fontSize: 12,
+            },
+            groups: [
+              {
+                kind: "column",
+                data: { kind: "shared-categories", categories: ["A", "B"] },
+                series: [{ name: "S1", values: [10, 20] }],
+              },
+            ],
+          }),
+        ),
+      ),
+    );
+    const { pptx } = await emit(resolution);
+    const archive = unzipSync(pptx);
+    const chartXml = strFromU8(archive["ppt/charts/chart1.xml"]!);
+    // Inject a gradient text stroke (<a:ln><a:gradFill>...) on <c:txPr>'s <a:defRPr>, which is unsupported
+    // and must record a diagnostic on ppt/charts/chart1.xml rather than being silently dropped.
+    const gradientStrokeXml =
+      '<a:ln w="12700"><a:gradFill><a:gsLst><a:gs pos="0"><a:srgbClr val="FF0000"/></a:gs><a:gs pos="100000"><a:srgbClr val="0000FF"/></a:gs></a:gsLst><a:lin ang="0"/></a:gradFill></a:ln>';
+    const mutatedChartXml = chartXml.replace(
+      /(<c:txPr>[\s\S]*?<a:defRPr[^>]*>)/u,
+      `$1${gradientStrokeXml}`,
+    );
+    assert.notEqual(mutatedChartXml, chartXml);
+    archive["ppt/charts/chart1.xml"] = strToU8(mutatedChartXml);
+
+    const imported = await createImporter(documentCapabilities)(
+      zipSync(archive),
+    );
+    const strokeDiag = imported.report.diagnostics.find(
+      (d) =>
+        d.location.part === "ppt/charts/chart1.xml" &&
+        d.code === "unsupported-mechanism" &&
+        d.mechanismHint === "line:gradFill",
+    );
+    assert.ok(
+      strokeDiag,
+      `Expected unsupported-mechanism line:gradFill diagnostic on chart1.xml, got: ${JSON.stringify(imported.report.diagnostics)}`,
+    );
+    assert.equal(strokeDiag.location.slideIndex, 0);
   });
 });

@@ -8,7 +8,10 @@ import { slideBackgroundCapability } from "#/capabilities/slide-background/slide
 import { createCodegen, defineSlideCodegen, expr } from "#/codegen/index.ts";
 import { deck, slide, slideLayout, slideMaster } from "#/document/document.ts";
 import {
+  dateTimeAuthorPropsSchema,
+  deckPropsSchema,
   slidePropsSchema,
+  type DeckProps,
   type SlideAuthorProps,
 } from "#/document/document.ts";
 import { createResolver } from "#/document/stages.ts";
@@ -22,13 +25,12 @@ import {
 import {
   BuildError,
   createMorphScope,
-  deckPropsSchema,
+  deckCorePropsSchema,
   layoutPlaceholderSpecSchema,
   sectionPropsSchema,
   slideBackgroundSchema,
   slideFooterValueSchema,
   slideNumberValueSchema,
-  type DeckProps,
   type LayoutPlaceholderSpec,
   type SectionProps,
   type SlideBackground,
@@ -47,8 +49,42 @@ describe("Slice 3: Deck/Slide/Section schemas, resolve validation, and declarati
       height: 540,
       title: "Quarterly Review",
       style: { fontSize: "32pt", color: "#112233" },
+      notesHeaderFooter: {
+        header: "Internal Notes",
+        dateTime: { format: "datetime1", lang: "zh-CN" },
+      },
+      handoutHeaderFooter: {
+        footer: "Handout Copy",
+        pageNumber: true,
+      },
     });
     assert.equal(deckProps.style?.fontSize, "32pt");
+    assert.equal(deckProps.notesHeaderFooter?.header, "Internal Notes");
+    assert.equal(deckProps.handoutHeaderFooter?.pageNumber, true);
+    assert.equal(
+      deckCorePropsSchema.safeParse({ notesHeaderFooter: { header: "Notes" } })
+        .success,
+      false,
+    );
+    assert.equal(
+      deckPropsSchema.safeParse({
+        notesHeaderFooter: { dateTime: { lang: "bad lang!" } },
+      }).success,
+      false,
+    );
+    assert.equal(
+      dateTimeAuthorPropsSchema.safeParse({ id: "dt1", format: "datetime2" })
+        .success,
+      true,
+    );
+    assert.equal(
+      dateTimeAuthorPropsSchema.safeParse({ id: "" }).success,
+      false,
+    );
+    assert.equal(
+      dateTimeAuthorPropsSchema.safeParse({ format: "not-a-format" }).success,
+      false,
+    );
 
     const slideProps: SlideAuthorProps = slidePropsSchema.parse({
       id: "cover",

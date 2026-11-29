@@ -42,7 +42,7 @@ import type {
 export type { AuthorId } from "#/kernel/author-ids.ts";
 export type {
   BackgroundRef,
-  DeckProps,
+  DeckCoreProps,
   LinkTarget,
   PlaceholderSize,
   SectionProps,

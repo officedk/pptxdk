@@ -1,10 +1,31 @@
 import { z } from "zod";
 
+import { geometrySchema } from "#/capabilities/shared/geometry.ts";
+import { optionalNameSchema } from "#/capabilities/shared/identity.ts";
+import { morphKeySchema } from "#/capabilities/shared/morph-api.ts";
+import {
+  authorIdSchema,
+  layoutStyleSchema,
+  resourceSourceSchema,
+  type LayoutStyle,
+  type ResourceSource,
+} from "#/kernel/capability.ts";
 import type { MediaKind } from "#/kernel/pptx-read/media.ts";
-import type { ResourceSource } from "#/kernel/resource-source.ts";
-import type { LayoutStyle, MediaTrim } from "#/kernel/types.ts";
+import type { MediaTrim } from "#/kernel/types.ts";
 
-import type { ImageDeclarationProps, ImageSource } from "./image-schemas.ts";
+import {
+  imageAltSchema,
+  imageCropInputSchema,
+  imageFitSchema,
+  imageStyleSchema,
+  type ImageDeclarationProps,
+  type ImageSource,
+} from "./image-schemas.ts";
+
+type AssertExact<A, B> =
+  (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2
+    ? true
+    : never;
 
 const trimTimeSchema = z.number().finite().nonnegative();
 
@@ -12,9 +33,13 @@ export const mediaTrimSchema: z.ZodType<MediaTrim> = z
   .strictObject({
     start: trimTimeSchema.optional(),
     end: z
-      .union([trimTimeSchema, z.strictObject({ fromEnd: trimTimeSchema })])
+      .union([
+        trimTimeSchema,
+        z.strictObject({ fromEnd: trimTimeSchema }).readonly(),
+      ])
       .optional(),
   })
+  .readonly()
   .refine(({ start, end }) => typeof end !== "number" || end > (start ?? 0), {
     message: "Media trim end must be greater than start",
     path: ["end"],
@@ -38,8 +63,9 @@ export type MediaPlaybackProps = {
   readonly trim?: MediaTrim | undefined;
 };
 
-export const mediaPlaybackPropsSchema: z.ZodType<MediaPlaybackProps> =
-  z.strictObject(mediaPlaybackPropsShape);
+export const mediaPlaybackPropsSchema: z.ZodType<MediaPlaybackProps> = z
+  .strictObject(mediaPlaybackPropsShape)
+  .readonly();
 
 type CommonMediaProps = Pick<ImageDeclarationProps, "id" | "name" | "alt"> &
   MediaPlaybackProps & {
@@ -59,35 +85,61 @@ export type VideoDeclarationProps = CommonMediaProps &
     "placeholder" | "morphKey" | "geometry" | "style" | "fit" | "crop"
   >;
 
-const commonMediaProps = {
-  id: true,
-  name: true,
-  alt: true,
-  src: true,
-  poster: true,
+const commonMediaPropsShape = {
+  id: authorIdSchema.optional(),
+  name: optionalNameSchema.optional(),
+  alt: imageAltSchema,
+  src: resourceSourceSchema,
+  poster: resourceSourceSchema.optional(),
   ...mediaPlaybackPropsShape,
-} satisfies Record<keyof CommonMediaProps, unknown>;
+};
 
-const mediaProps = {
-  audio: {
-    ...commonMediaProps,
-    style: true,
-    hideDuringShow: true,
-  } satisfies Record<keyof AudioDeclarationProps, unknown>,
-  video: {
-    ...commonMediaProps,
-    style: true,
-    placeholder: true,
-    morphKey: true,
-    geometry: true,
-    fit: true,
-    crop: true,
-  } satisfies Record<keyof VideoDeclarationProps, unknown>,
+export const audioDeclarationPropsObjectSchema = z.strictObject({
+  ...commonMediaPropsShape,
+  style: layoutStyleSchema.optional(),
+  hideDuringShow: z.boolean().optional(),
+});
+const rawAudioDeclarationPropsSchema =
+  audioDeclarationPropsObjectSchema.readonly();
+export const audioDeclarationPropsSchema: z.ZodType<AudioDeclarationProps> =
+  rawAudioDeclarationPropsSchema satisfies z.ZodType<
+    AssertExact<
+      AudioDeclarationProps,
+      z.infer<typeof rawAudioDeclarationPropsSchema>
+    > extends true
+      ? AudioDeclarationProps
+      : never
+  >;
+
+export const videoDeclarationPropsObjectSchema = z.strictObject({
+  ...commonMediaPropsShape,
+  placeholder: z.string().optional(),
+  morphKey: morphKeySchema.optional(),
+  geometry: geometrySchema.optional(),
+  style: imageStyleSchema.optional(),
+  fit: imageFitSchema.optional(),
+  crop: imageCropInputSchema.optional(),
+});
+const rawVideoDeclarationPropsSchema =
+  videoDeclarationPropsObjectSchema.readonly();
+export const videoDeclarationPropsSchema: z.ZodType<VideoDeclarationProps> =
+  rawVideoDeclarationPropsSchema satisfies z.ZodType<
+    AssertExact<
+      VideoDeclarationProps,
+      z.infer<typeof rawVideoDeclarationPropsSchema>
+    > extends true
+      ? VideoDeclarationProps
+      : never
+  >;
+
+const mediaAllowedPropSets: Readonly<Record<MediaKind, ReadonlySet<string>>> = {
+  audio: new Set(Object.keys(audioDeclarationPropsObjectSchema.shape)),
+  video: new Set(Object.keys(videoDeclarationPropsObjectSchema.shape)),
 };
 
 /** Whether a native audio or video declaration accepts the named author property. */
 export function supportsMediaProperty(kind: MediaKind, name: string): boolean {
-  return Object.hasOwn(mediaProps[kind], name);
+  return mediaAllowedPropSets[kind].has(name);
 }
 
 export type { MediaTrim };

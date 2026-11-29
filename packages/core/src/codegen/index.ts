@@ -1,4 +1,5 @@
 export { createCodegen } from "#/codegen/codegen.ts";
+export { isReservedCodegenIdentifier } from "#/codegen/identifiers.ts";
 export {
   CodegenError,
   codegenDiagnosticCodeSchema,

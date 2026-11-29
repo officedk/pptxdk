@@ -1,4 +1,8 @@
 export {
+  dateTimeFormatSchema,
+  type DateTimeFormat,
+} from "#/kernel/date-time-format.ts";
+export {
   externalResourceSourceSchema,
   resourceSourceSchema,
   type ExternalResourceSource,
@@ -8,7 +12,7 @@ export { authorIdSchema } from "#/kernel/author-ids.ts";
 export type { AuthorId } from "#/kernel/author-ids.ts";
 export {
   backgroundRefSchema,
-  deckPropsSchema,
+  deckCorePropsSchema,
   linkTargetSchema,
   placeholderSizeSchema,
   sectionPropsSchema,
@@ -61,6 +65,12 @@ export {
   SlideContainer,
   SlideLayoutContainer,
   SlideMasterContainer,
+  inlineRichTextNodeTypes,
+  inlineTextFieldNodeTypes,
+  isInlineRichTextNodeType,
+  isInlineTextFieldNodeType,
+  isPlaceholderRichTextNodeType,
+  placeholderRichTextNodeTypes,
 } from "#/kernel/document.ts";
 export {
   dateTimeFooterPlaceholderSpecSchema,
@@ -286,7 +296,7 @@ export type {
   CapabilitySubPart,
   ContentPlaceholderRole,
   ContributionResolver,
-  DeckProps,
+  DeckCoreProps,
   EmitContext,
   EmitOutput,
   EmitResult,
@@ -303,6 +313,7 @@ export type {
   MasterPlaceholderMap,
   MasterPlaceholderSpec,
   MasterTextStyles,
+  MediaTrim,
   NonNegativeLayoutSpacing,
   ObjectTransform,
   PaddingStyle,

@@ -144,6 +144,7 @@ export type {
   PlaceholderStyle,
   RadialGradient,
   Rect,
+  ResolvedAudio,
   ResolvedComment,
   ResolvedFooter,
   ResolvedFooterSlot,
@@ -156,6 +157,7 @@ export type {
   ResolvedTable,
   ResolvedTableCell,
   ResolvedTableRow,
+  ResolvedVideo,
   RichTextItem,
   SchemeColorName,
   SchemeColorSlot,
@@ -374,8 +376,12 @@ export { isSlideLayoutDefinition } from "@pptxdk/core/document";
 export { Video, type VideoProps } from "@pptxdk/react";
 export { Audio, type AudioProps } from "@pptxdk/react";
 
-export type { DateTimeFormat } from "@pptxdk/core/document";
 export type {
+  AudioSource,
+  DateTimeFormat,
+  MediaPlaybackProps,
+  MediaTrim,
   PrintDateTimeValue,
   PrintHeaderFooter,
+  VideoSource,
 } from "@pptxdk/core/document";

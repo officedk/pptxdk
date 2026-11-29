@@ -14,7 +14,7 @@ import {
   type ThemeInput,
   type ThemeOverride,
 } from "#/kernel/capability.ts";
-import { CommonNode } from "#/kernel/document.ts";
+import { CommonNode, isInlineRichTextNodeType } from "#/kernel/document.ts";
 import {
   P_NS,
   readEmbeddedFontList,
@@ -309,13 +309,7 @@ function upgradeStyleRecordFontAndWeight(
 }
 
 function hasUnstyledTextLeaf(node: CommonNode): boolean {
-  if (
-    node.type === "span" ||
-    node.type === "sup" ||
-    node.type === "sub" ||
-    node.type === "slide-number" ||
-    node.type === "date-time"
-  ) {
+  if (isInlineRichTextNodeType(node.type)) {
     return true;
   }
   if (

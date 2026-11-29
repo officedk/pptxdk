@@ -14,7 +14,11 @@ import {
   type ChartNode,
   type ChartProps,
 } from "#/capabilities/chart/chart-declaration.ts";
-import type { PrintHeaderFooter } from "#/capabilities/footer-placeholder/print-header-footer.ts";
+import {
+  printHeaderFooterSchema,
+  type PrintDateTimeValue,
+  type PrintHeaderFooter,
+} from "#/capabilities/footer-placeholder/print-header-footer.ts";
 import {
   createGroupNode,
   type GroupDeclarationProps,
@@ -47,6 +51,10 @@ import {
 } from "#/capabilities/placeholder/placeholder-schemas.ts";
 import { font, fromFontCollection } from "#/capabilities/shared/font/font.ts";
 import {
+  audioDeclarationPropsSchema,
+  videoDeclarationPropsSchema,
+} from "#/capabilities/shared/media-schemas.ts";
+import {
   createMotionScopeNode,
   createMotionStepIdentity,
   createMotionStepNode,
@@ -77,6 +85,7 @@ import {
   type SupDeclarationProps,
   type TextDeclarationProps,
 } from "#/capabilities/shared/text-declaration.ts";
+import { dateTimeAuthorPropsSchema } from "#/capabilities/shared/text-schemas.ts";
 import {
   createCellNode,
   createRowNode,
@@ -107,12 +116,14 @@ import {
   type VideoNode,
 } from "#/capabilities/video/video-declaration.ts";
 import {
+  deckCorePropsObjectSchema,
   slideBackgroundSchema,
   slideCorePropsObjectSchema,
   slideDateTimeValueSchema,
   slideFooterValueSchema,
   slideNumberValueSchema,
   slideStyleSchema,
+  type DeckCoreProps,
   type SlideBackground,
   type SlideCoreDataProps,
   type SlideDateTimeValue,
@@ -128,9 +139,9 @@ import {
   createSlideLayoutNode,
   createSlideMasterNode,
   createSlideNode,
+  isPlaceholderRichTextNodeType,
   type CommonContainer,
   type DeckContainer,
-  type DeckProps as DeckCoreProps,
   type RichTextContainer,
   type RichTextItem,
   type SectionProps,
@@ -169,11 +180,12 @@ import {
  * and are loaded again by every formal build.
  */
 
-export type { SlideStyle };
-export type {
-  PrintDateTimeValue,
-  PrintHeaderFooter,
-} from "#/capabilities/footer-placeholder/print-header-footer.ts";
+type AssertExact<A, B> =
+  (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2
+    ? true
+    : never;
+
+export type { PrintDateTimeValue, PrintHeaderFooter, SlideStyle };
 
 export type DeckProps = DeckCoreProps & {
   /** Header, date, footer and page number on the notes print master. */
@@ -181,7 +193,27 @@ export type DeckProps = DeckCoreProps & {
   /** Header, date, footer and page number on the handout print master. */
   readonly handoutHeaderFooter?: PrintHeaderFooter | undefined;
 };
-export { slideStyleSchema };
+
+const rawDeckPropsSchema = deckCorePropsObjectSchema
+  .extend({
+    notesHeaderFooter: printHeaderFooterSchema.optional(),
+    handoutHeaderFooter: printHeaderFooterSchema.optional(),
+  })
+  .readonly();
+/** Complete root `DeckProps` schema including capability-owned print header/footer properties. */
+export const deckPropsSchema: z.ZodType<DeckProps> =
+  rawDeckPropsSchema satisfies z.ZodType<
+    AssertExact<DeckProps, z.infer<typeof rawDeckPropsSchema>> extends true
+      ? DeckProps
+      : never
+  >;
+
+export {
+  audioDeclarationPropsSchema,
+  dateTimeAuthorPropsSchema,
+  slideStyleSchema,
+  videoDeclarationPropsSchema,
+};
 
 type AnimatedContainerProps = {
   readonly background?: SlideBackground | undefined;
@@ -553,14 +585,7 @@ export function slide<
     if (typeof value === "string" || Array.isArray(value)) {
       node.append(text(value as TextContent, { placeholder: key }));
     } else if (value instanceof CommonNode) {
-      if (
-        value.type === "paragraph" ||
-        value.type === "span" ||
-        value.type === "sup" ||
-        value.type === "sub" ||
-        value.type === "slide-number" ||
-        value.type === "date-time"
-      ) {
+      if (isPlaceholderRichTextNodeType(value.type)) {
         node.append(text(value, { placeholder: key }));
       } else {
         value.set({ placeholder: key });
@@ -1027,4 +1052,8 @@ export function audio(props: AudioDeclarationProps): AudioNode {
 export { createAudioNode, type AudioNode, type AudioDeclarationProps };
 export type { AudioSource } from "#/capabilities/audio/audio-declaration.ts";
 
+export type {
+  MediaPlaybackProps,
+  MediaTrim,
+} from "#/capabilities/shared/media-schemas.ts";
 export type { DateTimeFormat } from "#/kernel/date-time-format.ts";

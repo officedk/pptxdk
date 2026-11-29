@@ -38,20 +38,21 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 export function serializeImageSrcProp(
   value: unknown,
   ctx: CodegenContext,
+  field = "@src",
 ): CodegenExpr {
   if (isPlainObject(value) && Object.hasOwn(value, "externalUrl")) {
     const parsedExternal = externalResourceSourceSchema.safeParse(value);
     if (!parsedExternal.success) {
       ctx.fail(
         "unexpressible-value",
-        "Image.src externalUrl must be a non-empty string",
-        "@src",
+        `${field === "@poster" ? "Media.poster" : "Image.src"} externalUrl must be a non-empty string`,
+        field,
       );
     }
     return expr(
       ctx.emitValueExpr(
         { externalUrl: parsedExternal.data.externalUrl },
-        "@src",
+        field,
       ),
     );
   }
@@ -64,8 +65,8 @@ export function serializeImageSrcProp(
       "unexpressible-value",
       error instanceof Error
         ? error.message
-        : "Image.src could not be read or decoded",
-      "@src",
+        : `${field === "@poster" ? "Media.poster" : "Image.src"} could not be read or decoded`,
+      field,
     );
   }
 }

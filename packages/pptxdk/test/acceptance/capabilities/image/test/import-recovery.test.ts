@@ -225,7 +225,7 @@ describe("Image roundtrip, external links, and partial loss recovery", () => {
           entry.mechanismHint === "media-in-main-sequence",
       ),
     );
-    const clickTiming = strFromU8(files[slidePart]!).replace(
+    const clickTiming = strFromU8(files[slidePart]).replace(
       '<p:cond evt="onBegin" delay="0"><p:tn val="3"/></p:cond>',
       "",
     );

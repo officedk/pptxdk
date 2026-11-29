@@ -211,7 +211,7 @@ export type PlaceholderClaimResult =
 export function resolvePlaceholderImportClaim(args: {
   readonly context: ShapeTreeImportContext;
   readonly nativeRef: NativePlaceholderRef;
-  readonly objectKind?: PlaceholderObjectKind;
+  readonly objectKind?: PlaceholderObjectKind | "audio";
 }): PlaceholderClaimResult {
   const { context, nativeRef, objectKind } = args;
   const matchedKey = matchLayoutPlaceholderKey(context.layoutPlaceholders, {
@@ -227,9 +227,13 @@ export function resolvePlaceholderImportClaim(args: {
     context.masterPlaceholders,
     effectiveRole,
   );
+  // Only unfilled <Placeholder> omits objectKind for wildcard matching; audio cannot fill any placeholder role.
   const roleCompatible =
-    objectKind === undefined ||
-    compatiblePlaceholderRoles[objectKind].has(effectiveRole);
+    objectKind === undefined
+      ? true
+      : objectKind === "audio"
+        ? false
+        : compatiblePlaceholderRoles[objectKind].has(effectiveRole);
   const alreadyClaimed =
     matchedKey !== undefined &&
     context.claimedPlaceholderKeys?.has(matchedKey) === true;

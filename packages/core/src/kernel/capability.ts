@@ -9,7 +9,7 @@ export type { AuthorId } from "#/kernel/author-ids.ts";
 export { readInternalDeclarationProps } from "#/kernel/document-internals.ts";
 export {
   backgroundRefSchema,
-  deckPropsSchema,
+  deckCorePropsSchema,
   linkTargetSchema,
   parseLinkTarget,
   placeholderSizeSchema,

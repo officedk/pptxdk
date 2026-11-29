@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "vitest";
 
 import { createDeckNode } from "#/kernel/document.ts";
-import { CapabilityError, deckPropsSchema } from "#/kernel/index.ts";
+import { CapabilityError, deckCorePropsSchema } from "#/kernel/index.ts";
 import {
   backgroundValueSchema,
   borderObjectSchema,
@@ -423,17 +423,17 @@ describe("Slice 2: theme, color, font, and textStyle Zod schemas", () => {
 
     assert.throws(() => defaultTheme.set({ name: "Mutated" }), TypeError);
 
-    // deckPropsSchema accepts both identity-bearing Theme instances and inline ThemeInput.
-    const parsedBrandDeck = deckPropsSchema.parse({ theme: brand });
+    // deckCorePropsSchema accepts both identity-bearing Theme instances and inline ThemeInput.
+    const parsedBrandDeck = deckCorePropsSchema.parse({ theme: brand });
     assert.equal(parsedBrandDeck.theme, brand);
     assert.equal(isTheme(parsedBrandDeck.theme), true);
-    const parsedInlineDeck = deckPropsSchema.parse({
+    const parsedInlineDeck = deckCorePropsSchema.parse({
       theme: { name: "Inline", colors: { accent1: "#abc" } },
     });
     assert.equal(isTheme(parsedInlineDeck.theme), false);
     assert.equal(parsedInlineDeck.theme?.colors?.accent1, "#AABBCC");
     assert.equal(
-      deckPropsSchema.safeParse({
+      deckCorePropsSchema.safeParse({
         theme: { colors: { followHlink: "#112233" } },
       }).success,
       false,

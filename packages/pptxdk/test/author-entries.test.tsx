@@ -9,7 +9,9 @@ import { fileURLToPath } from "node:url";
 import {
   BuildError,
   build,
+  codegen,
   CommonContainer,
+  deckPropsSchema,
   defineTheme,
   font,
   fromFontCollection,
@@ -341,6 +343,89 @@ export const stringWidthDeck = (
           diagnostic.path.includes("slide[nested]"),
       ),
       `Unexpected diagnostics: ${JSON.stringify(structuralError.diagnostics)}`,
+    );
+    const subpathTypesResult = await runConsumerTsc(`
+import type {
+  DateTimeFormat as BuildDateTimeFormat,
+  MediaTrim as BuildMediaTrim,
+  ResolvedComment as BuildResolvedComment,
+} from "@officedk/pptxdk/build";
+import type {
+  AudioSource as ReactAudioSource,
+  MediaPlaybackProps as ReactMediaPlaybackProps,
+  MediaTrim as ReactMediaTrim,
+  ResolvedAudio as ReactResolvedAudio,
+  ResolvedVideo as ReactResolvedVideo,
+  VideoSource as ReactVideoSource,
+} from "@officedk/pptxdk/react";
+import type {
+  MediaPlaybackProps as VanillaMediaPlaybackProps,
+  MediaTrim as VanillaMediaTrim,
+  ResolvedAudio as VanillaResolvedAudio,
+  ResolvedVideo as VanillaResolvedVideo,
+} from "@officedk/pptxdk/vanilla";
+
+export type SubpathParityCheck = [
+  BuildDateTimeFormat,
+  BuildMediaTrim,
+  BuildResolvedComment,
+  ReactAudioSource,
+  ReactMediaPlaybackProps,
+  ReactMediaTrim,
+  ReactResolvedAudio,
+  ReactResolvedVideo,
+  ReactVideoSource,
+  VanillaMediaPlaybackProps,
+  VanillaMediaTrim,
+  VanillaResolvedAudio,
+  VanillaResolvedVideo,
+];
+`);
+    assert.equal(
+      subpathTypesResult.status,
+      0,
+      `Expected subpath types to pass tsc:\n${subpathTypesResult.stdout}\n${subpathTypesResult.stderr}`,
+    );
+
+    const parsedPrintDeck = deckPropsSchema.parse({
+      width: 960,
+      height: 540,
+      notesHeaderFooter: {
+        header: "Speaker Header",
+        dateTime: { format: "datetime1", lang: "en-US" },
+      },
+      handoutHeaderFooter: { footer: "Handout Footer", pageNumber: true },
+    });
+    assert.equal(parsedPrintDeck.notesHeaderFooter?.header, "Speaker Header");
+
+    const vanillaExports = Object.keys(
+      await import("@officedk/pptxdk/vanilla"),
+    );
+    const reactExports = Object.keys(await import("@officedk/pptxdk/react"));
+    const { isReservedCodegenIdentifier } = await import("@pptxdk/core/stages");
+    const { slideMaster } = await import("@officedk/pptxdk/vanilla");
+    const allExportNames = [...new Set([...vanillaExports, ...reactExports])];
+    assert.deepEqual(
+      allExportNames.filter((name) => !isReservedCodegenIdentifier(name)),
+      [],
+      "Every public component and factory exported from ./vanilla and ./react must be reserved in codegen",
+    );
+    const collisionDoc = deck({ width: 960, height: 540 }).append(
+      ...allExportNames.map((name) => slideMaster({ id: name, name })),
+      slide({ id: "s1" }).append(
+        text("No collision", {
+          style: { width: 200, height: 40 },
+        }),
+      ),
+    );
+    const generatedReact = codegen(collisionDoc, { target: "react" });
+    const generatedReactCheck = await runConsumerTsc(
+      generatedReact.files[generatedReact.entry] as string,
+    );
+    assert.equal(
+      generatedReactCheck.status,
+      0,
+      `Expected generated React source to avoid symbol collisions:\n${generatedReactCheck.stdout}\n${generatedReactCheck.stderr}`,
     );
   }, 45_000);
 });

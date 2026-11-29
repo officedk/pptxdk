@@ -34,9 +34,7 @@ import {
   ooxmlWritableExtentEmuSchema,
   readOoxmlBoxInsets,
   readOoxmlRunAttrStyles,
-  readDrawingColor,
-  readGradientFill,
-  readTextStroke,
+  readRunFillAndStroke,
   readRunFontSlots,
   XML_NS,
   emuToPx,
@@ -212,20 +210,7 @@ export function readListTextEffects(
   const readEffects = (name: string): TextEffects => {
     const properties = list.child(A_NS, name)?.child(A_NS, "defRPr");
     if (properties === undefined) return {};
-    const fill = properties.child(A_NS, "gradFill");
-    const solid =
-      fill === undefined ? properties.child(A_NS, "solidFill") : undefined;
-    const color =
-      fill !== undefined
-        ? readGradientFill(fill, location, diagnostics)
-        : solid === undefined
-          ? undefined
-          : readDrawingColor(solid, location, diagnostics);
-    const textStroke = readTextStroke(properties, location, diagnostics);
-    return {
-      ...(color === undefined ? {} : { color }),
-      ...(textStroke === undefined ? {} : { textStroke }),
-    };
+    return readRunFillAndStroke(properties, location, diagnostics);
   };
   const defaults = readEffects("defPPr");
   return Array.from({ length: 9 }, (_, level) => ({
@@ -272,17 +257,12 @@ function readRunProperties(
     diagnoseUnsupportedEnums: true,
   });
 
-  let color: NonNullable<TextStyle["color"]> | undefined;
-  const solidFill = rPrCursor.child(A_NS, "solidFill");
-  if (solidFill !== undefined) {
-    color = readColorElement(solidFill, part, slideIndex, diagnostics);
-  }
-
-  const location = { part, slideIndex };
-  const gradient = rPrCursor.child(A_NS, "gradFill");
-  if (gradient !== undefined)
-    color = readGradientFill(gradient, location, diagnostics);
-  const textStroke = readTextStroke(rPrCursor, location, diagnostics);
+  const { color, textStroke } = readRunFillAndStroke(
+    rPrCursor,
+    { part, slideIndex },
+    diagnostics,
+    (solidFill) => readColorElement(solidFill, part, slideIndex, diagnostics),
+  );
   const textShadow = readOuterShadow(
     rPrCursor,
     part,

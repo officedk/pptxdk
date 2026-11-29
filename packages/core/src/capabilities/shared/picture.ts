@@ -41,6 +41,7 @@ import {
 } from "#/capabilities/shared/visual.ts";
 import {
   CapabilityError,
+  layoutStyleKeys,
   parseCapabilityLayoutContract,
   resourceSourceSchema,
   type BoundObjectCapability,
@@ -634,7 +635,9 @@ export function* bindPicture(
   }
   const altValue = altParsed.data;
 
-  const allowedStyleKeys = new Set<string>(imageStyleKeys);
+  const allowedStyleKeys = new Set<string>(
+    options.label === "Audio" ? layoutStyleKeys : imageStyleKeys,
+  );
 
   const contract = parseCapabilityLayoutContract({
     nativeKind: "pic",

@@ -159,7 +159,6 @@ export {
   CommonNode,
   DeckContainer,
   darker,
-  deckPropsSchema,
   defaultColorMap,
   defaultTheme,
   defineTheme,
@@ -212,6 +211,7 @@ export {
   themeSchema,
 } from "@pptxdk/core/kernel";
 export {
+  deckPropsSchema,
   slideLayoutDataPropsSchema,
   slideMasterDataPropsSchema,
   slidePropsSchema,

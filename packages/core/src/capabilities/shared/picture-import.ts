@@ -962,9 +962,7 @@ export function readPicture(
       : resolvePlaceholderImportClaim({
           context,
           nativeRef,
-          ...(options.objectKind === "audio"
-            ? {}
-            : { objectKind: options.objectKind }),
+          objectKind: options.objectKind,
         });
   const matchedKey = claim?.bound === true ? claim.key : undefined;
   const xfrm = spPr.child(A_NS, "xfrm");
@@ -1066,12 +1064,15 @@ export function readPicture(
       });
       return { diagnostics };
     }
-    const materialized = materializeUnboundVisualStyle({
-      inheritanceContext: claim.inheritanceContext,
-      localVisualStyle,
-      ...(geometry === undefined ? {} : { localGeometry: geometry }),
-      boxSize: { width: resolvedBox.width, height: resolvedBox.height },
-    });
+    const isAudio = options.objectKind === "audio";
+    const materialized = isAudio
+      ? localVisualStyle
+      : materializeUnboundVisualStyle({
+          inheritanceContext: claim.inheritanceContext,
+          localVisualStyle,
+          ...(geometry === undefined ? {} : { localGeometry: geometry }),
+          boxSize: { width: resolvedBox.width, height: resolvedBox.height },
+        });
     const imageVisual: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(materialized)) {
       if (imageVisualStyleKeys.has(k)) {
@@ -1087,10 +1088,11 @@ export function readPicture(
       ...imageVisual,
     };
     const parsedFreeStyle = imageStyleSchema.safeParse(rawFreeStyle);
-    const effectiveGeom =
-      geometry ??
-      claim.layoutPlaceholder?.geometry ??
-      claim.masterPlaceholder?.geometry;
+    const effectiveGeom = isAudio
+      ? geometry
+      : (geometry ??
+        claim.layoutPlaceholder?.geometry ??
+        claim.masterPlaceholder?.geometry);
     const freeNode = options.createNode({
       src,
       ...(objectName === undefined ? {} : { name: objectName }),

@@ -73,6 +73,7 @@ export type {
   PlaceholderStyle,
   RadialGradient,
   Rect,
+  ResolvedAudio,
   ResolvedComment,
   ResolvedFooter,
   ResolvedFooterSlot,
@@ -85,6 +86,7 @@ export type {
   ResolvedTable,
   ResolvedTableCell,
   ResolvedTableRow,
+  ResolvedVideo,
   RichTextItem,
   HexColor,
   SchemeColorName,
@@ -400,8 +402,10 @@ export {
   type AudioSource,
 } from "@pptxdk/core/document";
 
-export type { DateTimeFormat } from "@pptxdk/core/document";
 export type {
+  DateTimeFormat,
+  MediaPlaybackProps,
+  MediaTrim,
   PrintDateTimeValue,
   PrintHeaderFooter,
 } from "@pptxdk/core/document";

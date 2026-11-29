@@ -8,6 +8,7 @@ import {
 import { registerPrintMaster } from "#/capabilities/shared/print-xml.ts";
 import { xml10StringSchema } from "#/kernel/author-schemas.ts";
 import {
+  bcp47LangSchema,
   CapabilityError,
   type DeckCapabilityBinding,
   type DeckEmitContext,
@@ -42,7 +43,7 @@ const printDateTimeValueSchema: z.ZodType<PrintDateTimeValue> = z.union([
   z
     .strictObject({
       format: dateTimeFormatSchema.optional(),
-      lang: xml10StringSchema.optional(),
+      lang: bcp47LangSchema.optional(),
     })
     .readonly(),
 ]);

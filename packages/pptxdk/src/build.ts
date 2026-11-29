@@ -18,7 +18,6 @@ import {
   targetSchema,
   targets,
   toBuildDiagnostic,
-  validateResolveOptions,
   type BuildOptions,
   type BuildResult,
   type CapabilityModule,
@@ -62,6 +61,7 @@ import {
   emitBuildResult,
   prepareDocumentInput,
   resolveDocumentInput,
+  throwIfInvalidReferenceDateOption,
 } from "./compose.ts";
 
 type AssertExact<A, B> =
@@ -283,9 +283,7 @@ export async function resolve(
         ),
       ]);
     }
-    if (issue?.path[0] === "referenceDate") {
-      validateResolveOptions({ referenceDate: options.referenceDate });
-    }
+    throwIfInvalidReferenceDateOption(issue?.path[0], options);
     if (issue?.path[0] === "signal") {
       throw new BuildError([
         toBuildDiagnostic(
@@ -420,6 +418,7 @@ export type {
   DeclarationContainer,
   DeclarationNode,
   DeclarationText,
+  DateTimeFormat,
   EmitOptions,
   EmitResult,
   Extension,
@@ -428,6 +427,7 @@ export type {
   FontUsage,
   Locator,
   LocatorResource,
+  MediaTrim,
   ObjectTransform,
   PreviewError,
   PreviewPlaceholder,
@@ -435,6 +435,7 @@ export type {
   Resolution,
   ResolutionDimensionsSummary,
   ResolutionReport,
+  ResolvedComment,
   ResolvedFooter,
   ResolvedFooterSlot,
   ResolvedImage,

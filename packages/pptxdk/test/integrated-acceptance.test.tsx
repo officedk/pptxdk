@@ -10,21 +10,18 @@ import {
   createMorphScope,
   createMotionScopeHandle,
   defineTheme,
-  emit,
   fade,
   font,
   linearGradient,
   motionSchedule,
   preset,
   radialGradient,
-  resolve,
   transitions,
   type ChartGroup,
   type FontReference,
   type MotionSchedule,
   type ThemeColor,
 } from "@officedk/pptxdk";
-import { paint } from "@officedk/pptxdk/preview";
 import {
   appendJSX,
   Box,
@@ -54,6 +51,9 @@ import { validatePptx, type FileObject } from "@pptxdk/validation";
 import { strFromU8, unzipSync } from "fflate";
 import { createContext, createElement, Fragment, useContext } from "react";
 import { describe, it } from "vitest";
+
+import { emit, resolve } from "./sync-stages.ts";
+import { paint } from "./sync-stages.ts";
 
 const jost = font("Jost*", [
   {

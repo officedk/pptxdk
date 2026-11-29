@@ -7,11 +7,9 @@ import {
   BuildQueryError,
   build,
   defineSlideLayout,
-  emit,
   fade,
   font,
   motionSchedule,
-  resolve,
   type Locator,
   type MotionSchedule,
   type PreviewNode,
@@ -29,7 +27,7 @@ import {
   type SlideLocator,
 } from "@officedk/pptxdk";
 import { previewFromSource } from "@officedk/pptxdk/node";
-import { paint, preview } from "@officedk/pptxdk/preview";
+import { preview } from "@officedk/pptxdk/preview";
 import {
   Box,
   Cell,
@@ -47,6 +45,9 @@ import {
 } from "@officedk/pptxdk/react";
 import { createElement } from "react";
 import { describe, it } from "vitest";
+
+import { emit, resolve } from "./sync-stages.ts";
+import { paint } from "./sync-stages.ts";
 
 const jostBookBytes = new Uint8Array(
   readFileSync(new URL("./assets/fonts/Jost-400-Book.ttf", import.meta.url)),

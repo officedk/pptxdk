@@ -10,7 +10,6 @@ import {
   BuildError,
   boxCapability,
   createMorphScope,
-  emit,
   font,
   shapeCapability,
   targets,
@@ -19,7 +18,6 @@ import {
   type FontSize,
   type ResolveOptions,
 } from "@officedk/pptxdk";
-import { createResolver } from "@officedk/pptxdk/build";
 import {
   Box,
   Cell,
@@ -56,6 +54,9 @@ import {
   type ComponentType,
 } from "react";
 import { describe, it } from "vitest";
+
+import { emit } from "./sync-stages.ts";
+import { createResolver } from "./sync-stages.ts";
 
 function deck(shape: ReturnType<typeof createElement>) {
   return createElement(
@@ -899,8 +900,8 @@ describe("public build entry", () => {
     const pageNumberClaims: string[] = [];
     const observedShapeCapability: BoundObjectCapabilityModule = {
       declaration: shapeCapability.declaration,
-      bind(input, context) {
-        const bound = shapeCapability.bind(input, context);
+      *bind(input, context) {
+        const bound = yield* shapeCapability.bind(input, context);
         return {
           ...bound,
           resolve(resolveContext) {
@@ -4794,9 +4795,9 @@ describe("public build entry", () => {
     const cleanupSeenAtCompile: number[] = [];
     const observedShape: BoundObjectCapabilityModule = {
       declaration: shapeCapability.declaration,
-      bind(input, context) {
+      *bind(input, context) {
         cleanupSeenAtParse.push(cleaned);
-        const bound = shapeCapability.bind(input, context);
+        const bound = yield* shapeCapability.bind(input, context);
         return {
           ...bound,
           resolve(resolveContext) {
@@ -4860,9 +4861,9 @@ describe("public build entry", () => {
     const emitOptions: EmitOptions[] = [];
     const observedShape: BoundObjectCapabilityModule = {
       declaration: shapeCapability.declaration,
-      bind(input, context) {
+      *bind(input, context) {
         parseOptions.push(context.options);
-        const bound = shapeCapability.bind(input, context);
+        const bound = yield* shapeCapability.bind(input, context);
         return {
           ...bound,
           resolve(resolveContext) {

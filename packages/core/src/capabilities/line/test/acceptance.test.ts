@@ -7,17 +7,17 @@ import { describe, it } from "vitest";
 import { createCodegen } from "#/codegen/index.ts";
 import { documentCapabilities } from "#/document/all.ts";
 import { deck, line, shape, slide } from "#/document/document.ts";
-import { createResolver } from "#/document/stages.ts";
-import { emit } from "#/emit/index.ts";
-import { createImporter } from "#/import/index.ts";
 import { BuildError, CommonNode } from "#/kernel/index.ts";
 
 import {
   runCapabilityScenario,
   type StageCounters,
 } from "../../../../test/acceptance-runner.ts";
-import { paint } from "../../../../test/adapters.ts";
+import { paintSync as paint } from "../../../../test/adapters.ts";
 import { verifyBatchGeneratedSourcesAndRelocatedRebuilds } from "../../../../test/codegen-batch-acceptance.ts";
+import { createResolver } from "../../../../test/sync-stages.ts";
+import { emit } from "../../../../test/sync-stages.ts";
+import { createImporter } from "../../../../test/sync-stages.ts";
 import { connectorLineRoundtripScenario } from "./mechanisms.ts";
 
 const resolveDeck = createResolver(documentCapabilities);

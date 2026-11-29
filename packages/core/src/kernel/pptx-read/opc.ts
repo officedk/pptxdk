@@ -1,6 +1,6 @@
 import { posix } from "node:path";
 
-import { strFromU8, unzipSync } from "fflate";
+import { strFromU8, unzip, unzipSync } from "fflate";
 import { z } from "zod";
 
 import {
@@ -159,16 +159,57 @@ export function openPptxPackage(input: Uint8Array): PptxPackage {
   try {
     rawEntries = unzipSync(input);
   } catch (error) {
-    throw new ImportError(
-      {
-        code: "corrupt-archive",
-        category: "corrupt-input",
-        disposition: "aborted",
-      },
-      `Failed to unzip PPTX archive: ${error instanceof Error ? error.message : String(error)}`,
-    );
+    throw archiveError(error);
   }
+  return openPackageEntries(rawEntries);
+}
 
+function archiveError(error: unknown): ImportError {
+  return new ImportError(
+    {
+      code: "corrupt-archive",
+      category: "corrupt-input",
+      disposition: "aborted",
+    },
+    `Failed to unzip PPTX archive: ${error instanceof Error ? error.message : String(error)}`,
+  );
+}
+
+/** Decodes the archive after taking ownership of a copy of the caller's bytes. */
+export async function openPptxPackageAsync(
+  input: Uint8Array,
+  signal?: AbortSignal,
+): Promise<PptxPackage> {
+  if (signal?.aborted) throw signal.reason;
+  if (!(input instanceof Uint8Array)) {
+    throw archiveError(new TypeError("PPTX input must be a Uint8Array"));
+  }
+  const snapshot = new Uint8Array(input);
+  const entries = await new Promise<Record<string, Uint8Array>>(
+    (resolve, reject) => {
+      const onAbort = () => {
+        signal?.removeEventListener?.("abort", onAbort);
+        terminate();
+        reject(signal?.reason);
+      };
+      const terminate = unzip(snapshot, (error, files) => {
+        signal?.removeEventListener?.("abort", onAbort);
+        if (error) reject(error);
+        else resolve(files);
+      });
+      signal?.addEventListener?.("abort", onAbort, { once: true });
+    },
+  ).catch((error: unknown) => {
+    if (signal?.aborted) throw signal.reason;
+    throw archiveError(error);
+  });
+  if (signal?.aborted) throw signal.reason;
+  return openPackageEntries(entries);
+}
+
+function openPackageEntries(
+  rawEntries: Readonly<Record<string, Uint8Array>>,
+): PptxPackage {
   // Detach every entry from any shared buffer slice immediately so callers may mutate or zero input.
   const entries = new Map<string, Uint8Array>();
   for (const [name, bytes] of Object.entries(rawEntries)) {

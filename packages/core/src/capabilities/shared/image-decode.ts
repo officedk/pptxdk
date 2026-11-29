@@ -1,11 +1,9 @@
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
-
 import {
   CapabilityError,
   isImmutableBytes,
   markImmutableBytes,
 } from "#/kernel/capability.ts";
+import type { ResolveWork } from "#/kernel/resolve-work.ts";
 
 export type ImageFormatExtension = "png" | "jpeg" | "gif";
 
@@ -233,41 +231,11 @@ function gifMetadata(data: Uint8Array): ImageMetadata | undefined {
   return undefined;
 }
 
-/** Reads and validates PNG, JPEG, or GIF header metadata from a file path, URL, or byte buffer. */
-export function readImage(source: unknown): LoadedImage {
-  if (
-    typeof source !== "string" &&
-    !(source instanceof URL) &&
-    !(source instanceof Uint8Array)
-  ) {
-    throw new CapabilityError(
-      "invalid-image-source",
-      "Image.src must be a file path, file URL, or image bytes",
-    );
-  }
-  let bytes: Uint8Array;
-  try {
-    if (source instanceof Uint8Array) {
-      if (isImmutableBytes(source)) {
-        bytes = source;
-      } else {
-        const copy = new Uint8Array(source);
-        markImmutableBytes(copy);
-        bytes = copy;
-      }
-    } else {
-      const copy = new Uint8Array(
-        readFileSync(source instanceof URL ? fileURLToPath(source) : source),
-      );
-      markImmutableBytes(copy);
-      bytes = copy;
-    }
-  } catch {
-    throw new CapabilityError(
-      "image-read-failed",
-      "Failed to read image resource",
-    );
-  }
+/** Validates PNG, JPEG, or GIF header metadata from owned or caller-provided bytes. */
+export function readImageBytes(source: Uint8Array): LoadedImage {
+  const bytes = isImmutableBytes(source)
+    ? source
+    : markImmutableBytes(new Uint8Array(source));
   const metadata =
     pngMetadata(bytes) ?? jpegMetadata(bytes) ?? gifMetadata(bytes);
   if (metadata === undefined) {
@@ -277,4 +245,25 @@ export function readImage(source: unknown): LoadedImage {
     );
   }
   return { ...metadata, bytes };
+}
+
+/** Resolves embedded image bytes at their binding site, preserving source diagnostics. */
+export function* readImage(source: unknown): ResolveWork<LoadedImage> {
+  if (source instanceof Uint8Array) return readImageBytes(source);
+  if (typeof source !== "string" && !(source instanceof URL)) {
+    throw new CapabilityError(
+      "invalid-image-source",
+      "Image.src must be a file path, file URL, or image bytes",
+    );
+  }
+  let bytes: Uint8Array;
+  try {
+    bytes = yield source;
+  } catch {
+    throw new CapabilityError(
+      "image-read-failed",
+      "Failed to read image resource",
+    );
+  }
+  return readImageBytes(bytes);
 }

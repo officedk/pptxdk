@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { build, codegen, defineTheme, importPptx } from "@officedk/pptxdk";
+import { build, codegen, defineTheme } from "@officedk/pptxdk";
 import { buildFromSource } from "@officedk/pptxdk/node";
 import {
   cell,
@@ -49,6 +49,8 @@ import {
 import { validatePptx } from "@pptxdk/validation";
 import { strFromU8, unzipSync } from "fflate";
 import { describe, expect, it } from "vitest";
+
+import { importPptx } from "../sync-stages.ts";
 
 const packageRoot = fileURLToPath(new URL("../../", import.meta.url));
 const cliBin = join(packageRoot, "dist/cli.js");

@@ -14,6 +14,7 @@ import type {
   MasterTextStyles,
   PlaceholderResolutionContext,
 } from "#/kernel/placeholders.ts";
+import type { ResolveWork } from "#/kernel/resolve-work.ts";
 import {
   formatBaseline,
   targets,
@@ -591,7 +592,13 @@ export type CapabilityPresentationContribution = {
     /** Points to the corresponding shared resource claim when awaiting completion of deck character collection. */
     readonly resourceClaim?: { readonly kind: string; readonly key: string };
     /** Called once after core aggregates characters for this resource claim, returning final part bytes to write. */
-    readonly resolveBytes?: (characters: string) => Uint8Array;
+    readonly resolveBytes?: (
+      characters: string,
+      options: {
+        readonly signal?: AbortSignal | undefined;
+        readonly synchronous: boolean;
+      },
+    ) => Uint8Array | Promise<Uint8Array>;
     readonly content: (relationshipId: string) => string;
     /** Optional domain-specific diagnostic emitted instead of the generic presentation-item conflict error when this item conflicts with an existing item under the same record. */
     readonly onConflict?: {
@@ -833,8 +840,8 @@ export type PaintContext = {
   /**
    * Registers raster image bytes for the current preview page and returns an SVG `href` token
    * for `<image href="..."/>`. Set `normalizeToPng` to decode PNG, JPEG, or the first
-   * GIF frame and register the resulting PNG. Corrupt image data throws a
-   * `preview-corrupt-image` capability error.
+   * GIF frame and register the resulting PNG. The preview stage reports corrupt image data
+   * at the supplied diagnostic location.
    *
    * When provided by `@pptxdk/preview`, identical raster payloads on the same page are encoded
    * to Base64 at most once after offscreen/clip sanitization: a single surviving `<image>`
@@ -843,7 +850,10 @@ export type PaintContext = {
    */
   readonly registerRasterResource: (
     resource: PaintRasterResource,
-    options?: { readonly normalizeToPng?: boolean },
+    options?: {
+      readonly normalizeToPng?: boolean;
+      readonly diagnostic?: { readonly path?: string; readonly field: string };
+    },
   ) => string;
 };
 
@@ -898,7 +908,10 @@ export type ObjectCapabilityModule<
   readonly declaration: string;
   readonly mechanisms?: Mechanisms;
   readonly codegen?: unknown;
-  bind(input: CapabilityInput, context: CapabilityParseContext): Bound;
+  bind(
+    input: CapabilityInput,
+    context: CapabilityParseContext,
+  ): Bound | ResolveWork<Bound>;
 };
 
 /** Alias for the unified bound object capability contract. */
@@ -1135,7 +1148,7 @@ export type SlideCapabilityModule<
   bindSlide(
     input: CapabilityInput,
     context: SlideCapabilityParseContext,
-  ): Bound;
+  ): Bound | ResolveWork<Bound>;
 };
 
 /** Alias for the unified bound slide capability contract. */

@@ -18,8 +18,6 @@ import {
   slide,
   span,
 } from "#/document/document.ts";
-import { createResolver } from "#/document/stages.ts";
-import { emit } from "#/emit/index.ts";
 import {
   BuildError,
   type CapabilityModule,
@@ -28,8 +26,10 @@ import {
 
 import { Group } from "../../../../test/adapters.ts";
 import { Shape } from "../../../../test/adapters.ts";
-import { paint } from "../../../../test/adapters.ts";
+import { paintSync as paint } from "../../../../test/adapters.ts";
 import { Deck, Slide, expandDocument } from "../../../../test/adapters.ts";
+import { createResolver } from "../../../../test/sync-stages.ts";
+import { emit } from "../../../../test/sync-stages.ts";
 
 const jostFont = font("Jost*", [
   {

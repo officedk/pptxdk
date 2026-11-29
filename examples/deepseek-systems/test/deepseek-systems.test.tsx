@@ -75,7 +75,7 @@ it("full deck preserves 15 slides, zero-error static preview, native charts and 
       stargazers_count: projects.get(name),
     });
   };
-  const resolution = resolve(
+  const resolution = await resolve(
     await expandDocument(<DeepSeekSystemsDeck fetchProject={fetchProject} />),
   );
   assert.deepEqual(requests, [...projects.keys()]);
@@ -139,13 +139,13 @@ it("full deck preserves 15 slides, zero-error static preview, native charts and 
     }
   }
 
-  const result = emit(resolution, {
+  const result = await emit(resolution, {
     embedFonts: "full",
   });
   assert.equal(resolution.slides.length, 15);
   assert.equal(result.report.slides.length, 15);
 
-  const painted = paint(resolution);
+  const painted = await paint(resolution);
   assert.equal(painted.pages.length, 15);
   for (const page of painted.pages) {
     assert.deepEqual(page.errors, [], `preview page ${page.page} errors`);
@@ -469,13 +469,13 @@ it("full deck preserves 15 slides, zero-error static preview, native charts and 
   }
 }, 60_000);
 
-it("renders the vanilla DualPipe schedule diagram cleanly without React at custom panel origins", () => {
+it("renders the vanilla DualPipe schedule diagram cleanly without React at custom panel origins", async () => {
   const standalone = deck({ theme }).append(
     slide({ id: "dualpipe-standalone" }).append(
       createDualPipeSchedule({ x: 100, y: 50 }),
     ),
   );
-  const resolution = resolve(standalone);
+  const resolution = await resolve(standalone);
   const objects = resolution.slide("dualpipe-standalone").objects;
   assert.equal(objects.length, 14);
   for (const object of objects) {

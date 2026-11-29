@@ -14,13 +14,10 @@ import {
 import {
   BuildError,
   build as buildTrimmed,
-  createImporter,
-  emit,
   officialCapabilityNames,
   resolve as resolveTrimmed,
   selectCapabilities,
 } from "@officedk/pptxdk/build";
-import { paint } from "@officedk/pptxdk/preview";
 import {
   Deck,
   P,
@@ -43,6 +40,9 @@ import { createPlaceholderNode } from "@pptxdk/core/capabilities/placeholder";
 import { validatePptx } from "@pptxdk/validation";
 import { PNG } from "pngjs";
 import { describe, it } from "vitest";
+
+import { createImporter, emit } from "./sync-stages.ts";
+import { paint } from "./sync-stages.ts";
 
 const jostBook = new Uint8Array(
   readFileSync(new URL("./assets/fonts/Jost-400-Book.ttf", import.meta.url)),

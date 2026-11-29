@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 
 import { describe, it } from "vitest";
 
-import { createResolver } from "#/document/stages.ts";
 import { BuildError } from "#/kernel/build.ts";
 import {
   CapabilityError,
@@ -16,6 +15,8 @@ import {
   createDeckNode,
   createSlideNode,
 } from "#/kernel/document.ts";
+
+import { createResolver } from "./sync-stages.ts";
 
 const boxOnlyModule: ObjectCapabilityModule = {
   declaration: "test-box",

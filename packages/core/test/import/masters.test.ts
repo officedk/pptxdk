@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import { strToU8, zipSync } from "fflate";
 import { describe, it } from "vitest";
 
-import { createResolver } from "#/document/stages.ts";
 import {
   A_NS,
   OPC_REL_NS,
@@ -15,7 +14,6 @@ import {
   REL_THEME,
   R_NS,
   XmlElementCursor,
-  createImporter,
   parseXmlPart,
   readLineBorder,
 } from "#/import/index.ts";
@@ -28,6 +26,8 @@ import {
   type ResolvedSlideLayout,
 } from "#/kernel/index.ts";
 
+import { createResolver } from "../sync-stages.ts";
+import { createImporter } from "../sync-stages.ts";
 import { testMastersCap } from "./test-masters-cap.ts";
 
 const minimalThemeXml = `<a:theme xmlns:a="${A_NS}" name="T"><a:themeElements><a:clrScheme name="C"><a:dk1><a:srgbClr val="111111"/></a:dk1><a:lt1><a:srgbClr val="FFFFFF"/></a:lt1><a:dk2><a:srgbClr val="222222"/></a:dk2><a:lt2><a:srgbClr val="EEEEEE"/></a:lt2><a:accent1><a:srgbClr val="2563EB"/></a:accent1><a:accent2><a:srgbClr val="10B981"/></a:accent2><a:accent3><a:srgbClr val="F59E0B"/></a:accent3><a:accent4><a:srgbClr val="EF4444"/></a:accent4><a:accent5><a:srgbClr val="8B5CF6"/></a:accent5><a:accent6><a:srgbClr val="06B6D4"/></a:accent6><a:hlink><a:srgbClr val="0000FF"/></a:hlink><a:folHlink><a:srgbClr val="800080"/></a:folHlink></a:clrScheme><a:fontScheme name="F"><a:majorFont><a:latin typeface="Arial"/></a:majorFont><a:minorFont><a:latin typeface="Arial"/></a:minorFont></a:fontScheme><a:fmtScheme name="O"><a:fillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:fillStyleLst><a:lnStyleLst><a:ln w="6350"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln></a:lnStyleLst><a:effectStyleLst><a:effectStyle><a:effectLst/></a:effectStyle></a:effectStyleLst><a:bgFillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:bgFillStyleLst></a:fmtScheme></a:themeElements></a:theme>`;

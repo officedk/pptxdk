@@ -10,7 +10,6 @@ import {
   codegen,
   defineSlideLayout,
   font,
-  importPptx,
   linearGradient,
   radialGradient,
   spin,
@@ -56,6 +55,8 @@ import {
 import { validatePptx } from "@pptxdk/validation";
 import { strFromU8, unzipSync } from "fflate";
 import { afterAll, describe, it } from "vitest";
+
+import { importPptx } from "./sync-stages.ts";
 
 const jostBookBytes = new Uint8Array(
   readFileSync(new URL("./assets/fonts/Jost-400-Book.ttf", import.meta.url)),

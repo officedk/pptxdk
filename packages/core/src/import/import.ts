@@ -1,3 +1,5 @@
+import { setImmediate } from "node:timers/promises";
+
 import { z } from "zod";
 
 import {
@@ -51,6 +53,7 @@ import {
 } from "#/kernel/pptx-read/namespaces.ts";
 import {
   openPptxPackage,
+  openPptxPackageAsync,
   resolvePartPath,
   type ParsedRelationshipEntry,
   type PptxPackage,
@@ -550,234 +553,114 @@ function readSlidePart(
  */
 export function createImporter(
   capabilities: readonly RegisteredCapabilityModule[],
-): (input: Uint8Array, options?: ImportOptions) => ImportResult {
+) {
   const handlers = collectHandlers(capabilities);
 
-  return function importPptx(
+  return async function importPptx(
     input: Uint8Array,
     options: ImportOptions = {},
-  ): ImportResult {
+  ): Promise<ImportResult> {
     importOptionsSchema.parse(options);
-    if (options.signal?.aborted) {
-      throw options.signal.reason;
+    const pkg = await openPptxPackageAsync(input, options.signal);
+    const work = importPackage(pkg, handlers, options);
+    let step = work.next();
+    while (!step.done) {
+      await setImmediate();
+      step = work.next();
     }
+    if (options.signal?.aborted) throw options.signal.reason;
+    return step.value;
+  };
+}
 
-    const pkg = openPptxPackage(input);
-    const diagnostics: ImportDiagnostic[] = [...pkg.relDiagnostics];
+/** Temporary synchronous adapter for tests migrating to createImporter. */
+export function createImporterSync(
+  capabilities: readonly RegisteredCapabilityModule[],
+) {
+  const handlers = collectHandlers(capabilities);
+  return (input: Uint8Array, options: ImportOptions = {}): ImportResult => {
+    importOptionsSchema.parse(options);
+    if (options.signal?.aborted) throw options.signal.reason;
+    const work = importPackage(openPptxPackage(input), handlers, options);
+    let step = work.next();
+    while (!step.done) step = work.next();
+    return step.value;
+  };
+}
 
-    const presCursor = pkg.presentationRoot;
-    consumePresentationHeaderBoilerplate(presCursor);
-    const size = readSlideSize(presCursor, diagnostics);
-    const deckNode = createDeckNode({
-      width: size.width,
-      height: size.height,
-    });
+function* importPackage(
+  pkg: PptxPackage,
+  handlers: RegisteredImportHandlers,
+  options: ImportOptions,
+): Generator<void, ImportResult> {
+  const diagnostics: ImportDiagnostic[] = [...pkg.relDiagnostics];
 
-    const relById = new Map<string, ParsedRelationshipEntry>();
-    for (const rel of pkg.presentationRels) {
-      relById.set(rel.Id, rel);
-    }
+  const presCursor = pkg.presentationRoot;
+  consumePresentationHeaderBoilerplate(presCursor);
+  const size = readSlideSize(presCursor, diagnostics);
+  const deckNode = createDeckNode({
+    width: size.width,
+    height: size.height,
+  });
 
-    const usedDeckIds = new Set<string>();
-    const clrMapByLayoutPartPath = new Map<
-      string,
-      Readonly<Record<string, NativeColorSlot>>
-    >();
-    const layoutNodeByPartPath = new Map<string, SlideLayoutContainer>();
-    const slideIdByPartPath = new Map<string, string>();
-    const slideNodeByPresentationSldId = new Map<number, CommonNode>();
-    const deferredSlideLinks: DeferredSlideLink[] = [];
-    const registerDeferredSlideLink = (link: DeferredSlideLink): void => {
-      deferredSlideLinks.push(link);
-    };
+  const relById = new Map<string, ParsedRelationshipEntry>();
+  for (const rel of pkg.presentationRels) {
+    relById.set(rel.Id, rel);
+  }
 
-    const seenDeckReaders = new Set<DeckImportHandler["read"]>();
-    const uniqueDeckHandlers = handlers.deck.filter((handler) => {
-      if (seenDeckReaders.has(handler.read)) return false;
-      seenDeckReaders.add(handler.read);
-      return true;
-    });
-    const preSlideDeckHandlers = uniqueDeckHandlers.filter(
-      (handler) => handler.stage === "pre-slides",
-    );
-    const postSlideDeckHandlers = uniqueDeckHandlers.filter(
-      (handler) => handler.stage !== "pre-slides",
-    );
+  const usedDeckIds = new Set<string>();
+  const clrMapByLayoutPartPath = new Map<
+    string,
+    Readonly<Record<string, NativeColorSlot>>
+  >();
+  const layoutNodeByPartPath = new Map<string, SlideLayoutContainer>();
+  const slideIdByPartPath = new Map<string, string>();
+  const slideNodeByPresentationSldId = new Map<number, CommonNode>();
+  const deferredSlideLinks: DeferredSlideLink[] = [];
+  const registerDeferredSlideLink = (link: DeferredSlideLink): void => {
+    deferredSlideLinks.push(link);
+  };
 
-    if (preSlideDeckHandlers.length > 0) {
-      for (const deckHandler of preSlideDeckHandlers) {
-        const outcome = deckHandler.read({
-          presentationCursor: presCursor,
-          readMasters(visualReader) {
-            if (deckNode.masters.length > 0) return {};
-            const masterDiagnostics: ImportDiagnostic[] = [];
-            const layouts = importMastersAndLayouts(
-              presCursor,
-              pkg,
-              relById,
-              deckNode,
-              usedDeckIds,
-              masterDiagnostics,
-              handlers.slide,
-              handlers.shapeTree,
-              registerDeferredSlideLink,
-              clrMapByLayoutPartPath,
-              visualReader,
-            );
-            for (const [partPath, layout] of layouts) {
-              layoutNodeByPartPath.set(partPath, layout);
-            }
-            return masterDiagnostics.length === 0
-              ? {}
-              : { diagnostics: masterDiagnostics };
-          },
-          deckNode,
-          package: pkg,
-          relById,
-          usedDeckIds,
-          slideHandlers: handlers.slide,
-          shapeTreeHandlers: handlers.shapeTree,
-          registerDeferredSlideLink,
-          layoutNodeByPartPath,
-          clrMapByLayoutPartPath,
-          existingDiagnostics: diagnostics,
-        });
-        if (outcome.diagnostics !== undefined) {
-          diagnostics.push(...outcome.diagnostics);
-        }
-      }
-    } else {
-      // Master and layout mechanisms are omitted; skip master/layout part parsing cleanly.
-      presCursor.child(P_NS, "sldMasterIdLst")?.suppressUnconsumed();
-    }
-    const morphScope = createMorphScope();
-    const morphHandleByToken = new Map<string, MorphKey>();
-    let slideCount = 0;
-    const sldIdLst = presCursor.child(P_NS, "sldIdLst");
-    if (sldIdLst !== undefined) {
-      const sldIds = sldIdLst.children(P_NS, "sldId");
-      for (let index = 0; index < sldIds.length; index += 1) {
-        if (options.signal?.aborted) {
-          throw options.signal.reason;
-        }
-        const sldIdCursor = sldIds[index]!;
-        const rawId = sldIdCursor.attr("id");
-        const parsedSlideNumId =
-          rawId === undefined ? undefined : ooxmlIntSchema.safeParse(rawId);
-        if (parsedSlideNumId !== undefined && !parsedSlideNumId.success) {
-          diagnostics.push({
-            code: "invalid-xml-value",
-            category: "corrupt-input",
-            disposition: "recovered",
-            location: {
-              part: pkg.presentationPath,
-              xpath: `${sldIdCursor.xpath}/@id`,
-              slideIndex: index,
-            },
-            attributeOrElement: "@id",
-            rawValue: rawId,
-          });
-        }
-        const rId = sldIdCursor.attr("id", R_NS);
-        if (rId === undefined) {
-          diagnostics.push({
-            code: "broken-relationship",
-            category: "corrupt-input",
-            disposition: "omitted",
-            location: {
-              part: pkg.presentationPath,
-              xpath: sldIdCursor.xpath,
-              slideIndex: index,
-            },
-            relationshipId: "",
-          });
-          continue;
-        }
-        const rel = relById.get(rId);
-        if (
-          rel === undefined ||
-          rel.Type !== REL_SLIDE ||
-          rel.TargetMode === "External"
-        ) {
-          diagnostics.push({
-            code: "broken-relationship",
-            category: "corrupt-input",
-            disposition: "omitted",
-            location: {
-              part: pkg.presentationPath,
-              xpath: sldIdCursor.xpath,
-              slideIndex: index,
-            },
-            relationshipId: rId,
-          });
-          continue;
-        }
-        const targetPart = resolvePartPath(pkg.presentationPath, rel.Target);
-        if (targetPart === undefined || !pkg.hasPart(targetPart)) {
-          diagnostics.push({
-            code: "missing-target-part",
-            category: "corrupt-input",
-            disposition: "omitted",
-            location: {
-              part: pkg.presentationPath,
-              xpath: sldIdCursor.xpath,
-              slideIndex: index,
-            },
-            relationshipId: rId,
-            targetPart: targetPart ?? rel.Target,
-          });
-          continue;
-        }
+  const seenDeckReaders = new Set<DeckImportHandler["read"]>();
+  const uniqueDeckHandlers = handlers.deck.filter((handler) => {
+    if (seenDeckReaders.has(handler.read)) return false;
+    seenDeckReaders.add(handler.read);
+    return true;
+  });
+  const preSlideDeckHandlers = uniqueDeckHandlers.filter(
+    (handler) => handler.stage === "pre-slides",
+  );
+  const postSlideDeckHandlers = uniqueDeckHandlers.filter(
+    (handler) => handler.stage !== "pre-slides",
+  );
 
-        const slideResult = readSlidePart(
-          pkg,
-          targetPart,
-          index,
-          usedDeckIds,
-          layoutNodeByPartPath,
-          clrMapByLayoutPartPath,
-          handlers,
-          registerDeferredSlideLink,
-          morphScope,
-          morphHandleByToken,
-          size,
-          diagnostics,
-        );
-        if (slideResult !== undefined) {
-          slideIdByPartPath.set(targetPart, slideResult.slideId);
-          if (parsedSlideNumId?.success) {
-            slideNodeByPresentationSldId.set(
-              parsedSlideNumId.data,
-              slideResult.node,
-            );
-          }
-          deckNode.append(slideResult.node);
-          slideCount += 1;
-        }
-      }
-    }
-
-    for (const pending of deferredSlideLinks) {
-      const targetSlideId = slideIdByPartPath.get(pending.targetPart);
-      if (targetSlideId === undefined) {
-        diagnostics.push({
-          code: "missing-target-part",
-          category: "corrupt-input",
-          disposition: "omitted",
-          location: pending.location,
-          relationshipId: pending.relationshipId,
-          targetPart: pending.targetPart,
-        });
-        continue;
-      }
-      pending.apply(targetSlideId);
-    }
-
-    inspectNotesAndHandoutMasters(presCursor, pkg, relById, diagnostics);
-
-    for (const deckHandler of postSlideDeckHandlers) {
+  if (preSlideDeckHandlers.length > 0) {
+    for (const deckHandler of preSlideDeckHandlers) {
       const outcome = deckHandler.read({
         presentationCursor: presCursor,
+        readMasters(visualReader) {
+          if (deckNode.masters.length > 0) return {};
+          const masterDiagnostics: ImportDiagnostic[] = [];
+          const layouts = importMastersAndLayouts(
+            presCursor,
+            pkg,
+            relById,
+            deckNode,
+            usedDeckIds,
+            masterDiagnostics,
+            handlers.slide,
+            handlers.shapeTree,
+            registerDeferredSlideLink,
+            clrMapByLayoutPartPath,
+            visualReader,
+          );
+          for (const [partPath, layout] of layouts) {
+            layoutNodeByPartPath.set(partPath, layout);
+          }
+          return masterDiagnostics.length === 0
+            ? {}
+            : { diagnostics: masterDiagnostics };
+        },
         deckNode,
         package: pkg,
         relById,
@@ -787,25 +670,172 @@ export function createImporter(
         registerDeferredSlideLink,
         layoutNodeByPartPath,
         clrMapByLayoutPartPath,
-        slideNodeByPresentationSldId,
         existingDiagnostics: diagnostics,
       });
       if (outcome.diagnostics !== undefined) {
         diagnostics.push(...outcome.diagnostics);
       }
     }
+  } else {
+    // Master and layout mechanisms are omitted; skip master/layout part parsing cleanly.
+    presCursor.child(P_NS, "sldMasterIdLst")?.suppressUnconsumed();
+  }
+  const morphScope = createMorphScope();
+  const morphHandleByToken = new Map<string, MorphKey>();
+  let slideCount = 0;
+  const sldIdLst = presCursor.child(P_NS, "sldIdLst");
+  if (sldIdLst !== undefined) {
+    const sldIds = sldIdLst.children(P_NS, "sldId");
+    for (let index = 0; index < sldIds.length; index += 1) {
+      if (options.signal !== undefined && index > 0) yield;
+      if (options.signal?.aborted) {
+        throw options.signal.reason;
+      }
+      const sldIdCursor = sldIds[index]!;
+      const rawId = sldIdCursor.attr("id");
+      const parsedSlideNumId =
+        rawId === undefined ? undefined : ooxmlIntSchema.safeParse(rawId);
+      if (parsedSlideNumId !== undefined && !parsedSlideNumId.success) {
+        diagnostics.push({
+          code: "invalid-xml-value",
+          category: "corrupt-input",
+          disposition: "recovered",
+          location: {
+            part: pkg.presentationPath,
+            xpath: `${sldIdCursor.xpath}/@id`,
+            slideIndex: index,
+          },
+          attributeOrElement: "@id",
+          rawValue: rawId,
+        });
+      }
+      const rId = sldIdCursor.attr("id", R_NS);
+      if (rId === undefined) {
+        diagnostics.push({
+          code: "broken-relationship",
+          category: "corrupt-input",
+          disposition: "omitted",
+          location: {
+            part: pkg.presentationPath,
+            xpath: sldIdCursor.xpath,
+            slideIndex: index,
+          },
+          relationshipId: "",
+        });
+        continue;
+      }
+      const rel = relById.get(rId);
+      if (
+        rel === undefined ||
+        rel.Type !== REL_SLIDE ||
+        rel.TargetMode === "External"
+      ) {
+        diagnostics.push({
+          code: "broken-relationship",
+          category: "corrupt-input",
+          disposition: "omitted",
+          location: {
+            part: pkg.presentationPath,
+            xpath: sldIdCursor.xpath,
+            slideIndex: index,
+          },
+          relationshipId: rId,
+        });
+        continue;
+      }
+      const targetPart = resolvePartPath(pkg.presentationPath, rel.Target);
+      if (targetPart === undefined || !pkg.hasPart(targetPart)) {
+        diagnostics.push({
+          code: "missing-target-part",
+          category: "corrupt-input",
+          disposition: "omitted",
+          location: {
+            part: pkg.presentationPath,
+            xpath: sldIdCursor.xpath,
+            slideIndex: index,
+          },
+          relationshipId: rId,
+          targetPart: targetPart ?? rel.Target,
+        });
+        continue;
+      }
 
-    appendUnconsumedDiagnostics(presCursor, undefined, diagnostics);
+      const slideResult = readSlidePart(
+        pkg,
+        targetPart,
+        index,
+        usedDeckIds,
+        layoutNodeByPartPath,
+        clrMapByLayoutPartPath,
+        handlers,
+        registerDeferredSlideLink,
+        morphScope,
+        morphHandleByToken,
+        size,
+        diagnostics,
+      );
+      if (slideResult !== undefined) {
+        slideIdByPartPath.set(targetPart, slideResult.slideId);
+        if (parsedSlideNumId?.success) {
+          slideNodeByPresentationSldId.set(
+            parsedSlideNumId.data,
+            slideResult.node,
+          );
+        }
+        deckNode.append(slideResult.node);
+        slideCount += 1;
+      }
+    }
+  }
 
-    const report: ImportReport = Object.freeze({
-      evidence: "import",
-      sourceFormat: "ECMA-376 5th edition Transitional",
-      slideCount,
-      diagnostics: Object.freeze(diagnostics),
+  for (const pending of deferredSlideLinks) {
+    const targetSlideId = slideIdByPartPath.get(pending.targetPart);
+    if (targetSlideId === undefined) {
+      diagnostics.push({
+        code: "missing-target-part",
+        category: "corrupt-input",
+        disposition: "omitted",
+        location: pending.location,
+        relationshipId: pending.relationshipId,
+        targetPart: pending.targetPart,
+      });
+      continue;
+    }
+    pending.apply(targetSlideId);
+  }
+
+  inspectNotesAndHandoutMasters(presCursor, pkg, relById, diagnostics);
+
+  for (const deckHandler of postSlideDeckHandlers) {
+    const outcome = deckHandler.read({
+      presentationCursor: presCursor,
+      deckNode,
+      package: pkg,
+      relById,
+      usedDeckIds,
+      slideHandlers: handlers.slide,
+      shapeTreeHandlers: handlers.shapeTree,
+      registerDeferredSlideLink,
+      layoutNodeByPartPath,
+      clrMapByLayoutPartPath,
+      slideNodeByPresentationSldId,
+      existingDiagnostics: diagnostics,
     });
+    if (outcome.diagnostics !== undefined) {
+      diagnostics.push(...outcome.diagnostics);
+    }
+  }
 
-    return { document: deckNode, report };
-  };
+  appendUnconsumedDiagnostics(presCursor, undefined, diagnostics);
+
+  const report: ImportReport = Object.freeze({
+    evidence: "import",
+    sourceFormat: "ECMA-376 5th edition Transitional",
+    slideCount,
+    diagnostics: Object.freeze(diagnostics),
+  });
+
+  return { document: deckNode, report };
 }
 
 export { MalformedXmlPartError };

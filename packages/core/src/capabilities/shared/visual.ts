@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import {
   readImage,
+  readImageBytes,
   type LoadedImage,
 } from "#/capabilities/shared/image-decode.ts";
 import {
@@ -55,6 +56,7 @@ import {
   resolvedColorXml,
   xmlEscape,
 } from "#/kernel/pptx-write/xml.ts";
+import { finishResolveWork, type ResolveWork } from "#/kernel/resolve-work.ts";
 
 import {
   evaluateGeometry,
@@ -615,9 +617,9 @@ function rotationUnits(style: VisualStyleRecord): {
   return { degrees, units };
 }
 
-function resolveImageFillSource(
+function* resolveImageFillSource(
   source: ResourceSource,
-): ResolvedImageFillSource {
+): ResolveWork<ResolvedImageFillSource> {
   if (
     typeof source === "object" &&
     "externalUrl" in source &&
@@ -637,7 +639,7 @@ function resolveImageFillSource(
   ) {
     return { kind: "external", externalUrl: source };
   }
-  return { kind: "embedded", ...readImage(source) };
+  return { kind: "embedded", ...(yield* readImage(source)) };
 }
 
 function resolvePositionCoordinate(
@@ -688,10 +690,10 @@ export function resolveImageBackgroundPosition(
 }
 
 /** Validates and resolves `{ image, fit?, position?, opacity? }` background declarations. */
-export function resolveImageBackgroundSpec(
+export function* resolveImageBackgroundSpec(
   spec: unknown,
   opacity: number | undefined,
-): ResolvedImageFill {
+): ResolveWork<ResolvedImageFill> {
   const parsed = imageBackgroundSchema.safeParse(spec);
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
@@ -706,7 +708,7 @@ export function resolveImageBackgroundSpec(
       issue?.message ?? "Invalid image background declaration",
     );
   }
-  const source = resolveImageFillSource(parsed.data.image);
+  const source = yield* resolveImageFillSource(parsed.data.image);
   const combinedOpacity = (parsed.data.opacity ?? 1) * (opacity ?? 1);
   return {
     kind: "image",
@@ -718,16 +720,16 @@ export function resolveImageBackgroundSpec(
 }
 
 /** Resolves a unified `BackgroundValue` (`"none"`, color, gradient, or `{ image, fit?, position?, opacity? }`). */
-export function resolveBackgroundValue(
+export function* resolveBackgroundValue(
   theme: ThemeContext,
   value: unknown,
   opacity: number | undefined,
-): ResolvedFill {
+): ResolveWork<ResolvedFill> {
   if (value === undefined || value === "none") {
     return { kind: "none" };
   }
   if (isRecord(value) && Object.hasOwn(value, "image")) {
-    return resolveImageBackgroundSpec(value, opacity);
+    return yield* resolveImageBackgroundSpec(value, opacity);
   }
   if (
     isRecord(value) &&
@@ -741,13 +743,13 @@ export function resolveBackgroundValue(
   };
 }
 
-function resolveVisualFill(
+function* resolveVisualFill(
   theme: ThemeContext,
   style: VisualStyleRecord,
   opacity: number | undefined,
-): ResolvedFill {
+): ResolveWork<ResolvedFill> {
   try {
-    return resolveBackgroundValue(theme, style["background"], opacity);
+    return yield* resolveBackgroundValue(theme, style["background"], opacity);
   } catch (error) {
     if (
       error instanceof CapabilityError &&
@@ -876,7 +878,20 @@ export function hasVisibleBoxStyle(
  */
 export function resolveVisualModel(
   options: ShapePropertiesOptions,
+  boundFill: ResolvedFill,
 ): ResolvedVisualModel {
+  return finishResolveWork(
+    bindVisualModel(
+      options,
+      boundFill.kind === "image" ? boundFill : undefined,
+    ),
+  );
+}
+
+export function* bindVisualModel(
+  options: ShapePropertiesOptions,
+  imageFill?: ResolvedImageFill,
+): ResolveWork<ResolvedVisualModel> {
   const { theme, style, box } = options;
 
   for (const [name, value] of [
@@ -914,7 +929,7 @@ export function resolveVisualModel(
     );
   }
 
-  const fill = resolveVisualFill(theme, style, opacity);
+  const fill = imageFill ?? (yield* resolveVisualFill(theme, style, opacity));
   const border =
     options.borderOverride !== undefined
       ? (options.borderOverride ?? undefined)
@@ -1772,7 +1787,7 @@ export function readBlipFill(
     location,
     diagnostics,
     (bytes) => {
-      readImage(bytes);
+      readImageBytes(bytes);
     },
   );
 }
@@ -2183,6 +2198,9 @@ export function paintImageFillSvg(
   id: string,
   box: ShapeBox,
   registerRasterResource: PaintContext["registerRasterResource"],
+  diagnostic: { readonly path?: string; readonly field: string } = {
+    field: "style.background",
+  },
 ): string {
   if (!isFinitePositiveBox(box)) {
     return "";
@@ -2198,21 +2216,10 @@ export function paintImageFillSvg(
     return `<pattern id="${id}" patternUnits="userSpaceOnUse" x="${bx}" y="${by}" width="${bw}" height="${bh}"><rect x="0" y="0" width="${bw}" height="${bh}" fill="#F1F5F9" fill-opacity="${imgOpacity}"/></pattern>`;
   }
 
-  let href: string;
-  try {
-    href = registerRasterResource(fill.source, { normalizeToPng: true });
-  } catch (error) {
-    if (
-      error instanceof CapabilityError &&
-      error.details?.["field"] === undefined
-    ) {
-      throw new CapabilityError(error.code, error.message, error.path, {
-        ...error.details,
-        field: "style.background",
-      });
-    }
-    throw error;
-  }
+  const href = registerRasterResource(fill.source, {
+    normalizeToPng: true,
+    diagnostic,
+  });
   let drawX = 0;
   let drawY = 0;
   let drawW = box.width;

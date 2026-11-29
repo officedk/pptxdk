@@ -131,15 +131,15 @@ const doc = vanilla.deck({ width: 960, height: 540 }).append(
   ),
 );
 
-const resolution = root.resolve(doc);
-const emitted = root.emit(resolution);
+const resolution = await root.resolve(doc);
+const emitted = await root.emit(resolution);
 const built = await root.build(doc);
 assert.ok(emitted.pptx.byteLength > 0 && built.pptx.byteLength > 0);
 assert.equal(built.report.slides[0]?.objects.length, 7);
 
-const imported = root.importPptx(new Uint8Array(built.pptx));
+const imported = await root.importPptx(new Uint8Array(built.pptx));
 assert.equal(imported.report.slideCount, 1);
-const reEmitted = root.emit(root.resolve(imported.document));
+const reEmitted = await root.emit(await root.resolve(imported.document));
 assert.ok(reEmitted.pptx.byteLength > 0);
 const generated = root.codegen(imported.document, { target: "vanilla" });
 assert.equal(typeof generated.files[generated.entry], "string");
@@ -264,7 +264,7 @@ const d = createDeckNode({ width: 320, height: 180 });
 const s = createSlideNode({ id: "s1" });
 s.append(createShapeNode({ id: "box", style: { position: "absolute", left: 10, top: 10, width: 40, height: 40, background: "#2563EB" } }));
 d.append(s);
-const painted = paint(createResolver([shapeCapability])({ children: [d] }));
+const painted = await paint(await createResolver([shapeCapability])({ children: [d] }));
 assert.ok(painted.pages[0]?.png && painted.pages[0].png.byteLength > 0);
 process.stdout.write("ok");
 `;
@@ -287,7 +287,7 @@ const { resolve } = await import("@officedk/pptxdk");
 const { deck, slide } = await import("@officedk/pptxdk/vanilla");
 assert.equal(previewEntry.previewPageNumberSchema.safeParse(2).success, true);
 const doc = deck({ width: 320, height: 180 }).append(slide({ id: "s1" }));
-const painted = previewEntry.paint(resolve(doc), { pages: [] });
+const painted = await previewEntry.paint(await resolve(doc), { pages: [] });
 assert.equal(painted.pages.length, 0);
 process.stdout.write("ok");
 `;
@@ -527,11 +527,12 @@ const { createImporter, selectCapabilities, createResolver, emit } = await impor
 const modules = await selectCapabilities(["text"]);
 const importer = createImporter(modules);
 const bytes = new Uint8Array(Buffer.from("${sampleBase64}", "base64"));
-const imported = importer(bytes);
+const pendingImport = importer(bytes);
 bytes.fill(0);
+const imported = await pendingImport;
 assert.equal(imported.report.slideCount, 1);
 assert.deepEqual(imported.report.diagnostics, []);
-const emitted = emit(createResolver(modules)(imported.document));
+const emitted = await emit(await createResolver(modules)(imported.document));
 assert.ok(emitted.pptx instanceof Uint8Array && emitted.pptx.byteLength > 0);
 process.stdout.write("ok");
 `;
@@ -586,9 +587,9 @@ s1.append(
   }),
 );
 doc.append(s1);
-const resolution = createResolver([tableCapability, chartCapability])({ children: [doc] });
-if (emit(resolution).pptx.byteLength === 0) throw new Error("Expected PPTX output");
-const page = paint(resolution).pages[0];
+const resolution = await createResolver([tableCapability, chartCapability])({ children: [doc] });
+if ((await emit(resolution)).pptx.byteLength === 0) throw new Error("Expected PPTX output");
+const page = (await paint(resolution)).pages[0];
 if (!page || page.errors.length > 0 || !page.png || page.png.byteLength === 0 || !page.svg?.includes("<path")) {
   throw new Error("Expected clean page paint without textCapability");
 }

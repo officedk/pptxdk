@@ -17,13 +17,10 @@ import {
   slideLayout,
   slideMaster,
 } from "#/document/document.ts";
-import { createResolver } from "#/document/stages.ts";
-import { emit } from "#/emit/index.ts";
-import { createImporter } from "#/import/index.ts";
 import { CommonNode } from "#/kernel/index.ts";
 
 import type { CapabilityScenario } from "../../../../test/acceptance-runner.ts";
-import { paint } from "../../../../test/adapters.ts";
+import { paintSync as paint } from "../../../../test/adapters.ts";
 import {
   Deck,
   Slide,
@@ -34,6 +31,9 @@ import type {
   ExhaustiveMechanismVerificationMap,
   MechanismVerificationEntry,
 } from "../../../../test/mechanism-verification.ts";
+import { createResolver } from "../../../../test/sync-stages.ts";
+import { emit } from "../../../../test/sync-stages.ts";
+import { createImporter } from "../../../../test/sync-stages.ts";
 
 const importDocument = createImporter(documentCapabilities);
 const resolveDocument = createResolver(documentCapabilities);

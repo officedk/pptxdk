@@ -42,7 +42,7 @@ import {
 import type { PreviewOptions, PreviewResult } from "@pptxdk/preview";
 import type { ReactNode } from "react";
 
-import { createStagePipeline } from "./compose.ts";
+import { createStagePipeline, prepareDocumentInput } from "./compose.ts";
 
 const pipeline = createStagePipeline(resolveDocument);
 
@@ -89,12 +89,12 @@ export type {
 };
 
 /**
- * Synchronously resolves an editable CommonNode document into an immutable Resolution snapshot.
+ * Resolves an editable document or JSX into an immutable Resolution.
  */
 export const resolve = pipeline.resolve;
 
 /**
- * Synchronously emits a PPTX archive and BuildReport from an existing Resolution.
+ * Emits a PPTX archive and BuildReport from an existing Resolution.
  */
 export { emit };
 
@@ -112,8 +112,9 @@ export async function preview(
   input: ReactNode | DocumentCommonNode,
   options: PreviewOptions = {},
 ): Promise<PreviewResult> {
-  const { preview: runPreview } = await import("./preview.ts");
-  return runPreview(input, options);
+  const prepared = prepareDocumentInput(input);
+  const { runPreview } = await import("./preview-result.ts");
+  return runPreview(prepared, options);
 }
 
 export type {

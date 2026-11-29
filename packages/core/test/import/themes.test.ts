@@ -4,7 +4,6 @@ import { readFileSync } from "node:fs";
 import { strToU8, zipSync } from "fflate";
 import { describe, it } from "vitest";
 
-import { createResolver } from "#/document/stages.ts";
 import {
   A_NS,
   OPC_REL_NS,
@@ -15,7 +14,6 @@ import {
   REL_SLIDE_MASTER,
   REL_THEME,
   R_NS,
-  createImporter,
   type ImportDiagnostic,
 } from "#/import/index.ts";
 import {
@@ -27,6 +25,8 @@ import {
   type ThemeOverride,
 } from "#/kernel/index.ts";
 
+import { createResolver } from "../sync-stages.ts";
+import { createImporter } from "../sync-stages.ts";
 import { testMastersCap } from "./test-masters-cap.ts";
 
 describe("Native themes, color maps, and theme overrides import", () => {

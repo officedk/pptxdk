@@ -16,6 +16,7 @@ import {
   type ContainerSlotRegistry,
   type ContainerSlots,
 } from "#/kernel/container-slots.ts";
+import { captureDeclaration } from "#/kernel/declaration-snapshot.ts";
 import {
   componentLabel,
   declarationIdentity,
@@ -72,6 +73,12 @@ import {
   type ResolvedSectionRecord,
   type ResolvedSlideCapabilityRecord,
 } from "#/kernel/resolution.ts";
+import {
+  completeBinding,
+  createResolveFileCache,
+  finishResolveWork,
+  type ResolveWork,
+} from "#/kernel/resolve-work.ts";
 import { resolveOptionsSchema } from "#/kernel/stage-options.ts";
 import {
   createThemeContext,
@@ -213,6 +220,7 @@ type FontUsageAccumulator = {
 };
 
 type DocumentResolveState = {
+  readonly readPreparedResource: (source: string | URL) => Uint8Array;
   readonly usedExtensions: Set<Extension>;
   readonly resourceClaims: Map<
     string,
@@ -502,7 +510,7 @@ function nativeObjectName(
   return name;
 }
 
-function validateResolveOptions(options: ResolveOptions): void {
+export function validateResolveOptions(options: ResolveOptions): void {
   const parsed = resolveOptionsSchema.safeParse(options);
   if (parsed.success) return;
 
@@ -1906,13 +1914,18 @@ function resolveChildrenPass(
       const bound =
         context.layout.bound.get(child) ??
         validateBoundObjectCapability(
-          module.bind(child, {
-            path,
-            theme,
-            options: context.options,
-            slideNumber: context.slideNumber,
-            ...(placeholder === undefined ? {} : { placeholder }),
-          }),
+          finishResolveWork(
+            completeBinding(
+              module.bind(child, {
+                path,
+                theme,
+                options: context.options,
+                slideNumber: context.slideNumber,
+                ...(placeholder === undefined ? {} : { placeholder }),
+              }),
+            ),
+            context.document.readPreparedResource,
+          ),
         );
       if (bound.container !== undefined) {
         resolveBoundContainer({
@@ -2937,7 +2950,7 @@ type OwnerSlideCapabilityResult = {
   readonly continuityByDeclaration: ReadonlyMap<string, boolean | undefined>;
 };
 
-function resolveOwnerSlideCapabilities(args: {
+function* resolveOwnerSlideCapabilities(args: {
   readonly type: "slide-master" | "slide-layout";
   readonly props: Readonly<Record<string, unknown>>;
   readonly path: string;
@@ -2946,7 +2959,7 @@ function resolveOwnerSlideCapabilities(args: {
   readonly document: DocumentResolveState;
   readonly options: ResolveOptions;
   readonly theme: ThemeContext;
-}): OwnerSlideCapabilityResult {
+}): ResolveWork<OwnerSlideCapabilityResult> {
   const { type, props, path, modules, dimensions, document, options, theme } =
     args;
   const slideCapabilities: ResolvedSlideCapabilityRecord[] = [];
@@ -2965,14 +2978,16 @@ function resolveOwnerSlideCapabilities(args: {
     if (!hasSlideProps) continue;
     try {
       const boundSlide = validateBoundSlideCapability(
-        module.bindSlide(input, {
-          path,
-          dimensions,
-          theme,
-          options,
-          slideNumber: 0,
-          contributions: [],
-        }),
+        yield* completeBinding(
+          module.bindSlide(input, {
+            path,
+            dimensions,
+            theme,
+            options,
+            slideNumber: 0,
+            contributions: [],
+          }),
+        ),
       );
       continuityByDeclaration.set(
         module.declaration,
@@ -3036,7 +3051,7 @@ function isCustomColorMap(colorMap: ColorMap): boolean {
   );
 }
 
-function resolveSlideDeclaration(
+function* resolveSlideDeclaration(
   parsed: ParsedSlideNode,
   modules: BoundCapabilityRegistry,
   dimensions: ResolutionDimensions,
@@ -3051,7 +3066,7 @@ function resolveSlideDeclaration(
   masterLayers?: readonly ResolvedObjectLayer[],
   layoutLayers?: readonly ResolvedObjectLayer[],
   inheritance?: SlideMasterInheritanceContext,
-): ResolvedSlideResult {
+): ResolveWork<ResolvedSlideResult> {
   const {
     node,
     id,
@@ -3114,7 +3129,7 @@ function resolveSlideDeclaration(
     if (!(error instanceof CapabilityError)) throw error;
     throw new BuildError([diagnostic(path, error.code, error.message)]);
   }
-  const layout = new LayoutPass(
+  const layout = yield* new LayoutPass(
     modules.declarations,
     dimensions,
     index,
@@ -3184,15 +3199,17 @@ function resolveSlideDeclaration(
     }
     try {
       const boundSlide = validateBoundSlideCapability(
-        module.bindSlide(input, {
-          path,
-          dimensions,
-          theme,
-          options,
-          slideNumber: index,
-          contributions,
-          ...(inheritance === undefined ? {} : { inheritance }),
-        }),
+        yield* completeBinding(
+          module.bindSlide(input, {
+            path,
+            dimensions,
+            theme,
+            options,
+            slideNumber: index,
+            contributions,
+            ...(inheritance === undefined ? {} : { inheritance }),
+          }),
+        ),
       );
       const effectiveContinuity =
         boundSlide.continuity?.matchSourceKinds ??
@@ -3354,7 +3371,7 @@ function resolveSlideDeclaration(
   };
 }
 
-function resolveSharedCanvasLayers(args: {
+function* resolveSharedCanvasLayers(args: {
   readonly children: readonly CapabilityChild[];
   readonly path: string;
   readonly style: unknown;
@@ -3364,10 +3381,10 @@ function resolveSharedCanvasLayers(args: {
   readonly theme: ThemeContext;
   readonly document: DocumentResolveState;
   readonly initialNextId?: number;
-}): {
+}): ResolveWork<{
   readonly layers: readonly ResolvedObjectLayer[];
   readonly objects: readonly ResolvedObject[];
-} {
+}> {
   const {
     children,
     path,
@@ -3381,7 +3398,7 @@ function resolveSharedCanvasLayers(args: {
   } = args;
   if (children.length === 0) {
     if (style !== undefined) {
-      new LayoutPass(modules.declarations, dimensions, 1, options).run(
+      yield* new LayoutPass(modules.declarations, dimensions, 1, options).run(
         [],
         path,
         theme,
@@ -3403,7 +3420,7 @@ function resolveSharedCanvasLayers(args: {
     layoutDerivedObjectIds: new Set(),
     transformsById: new Map(),
   };
-  const layout = new LayoutPass(
+  const layout = yield* new LayoutPass(
     modules.declarations,
     dimensions,
     1,
@@ -3456,7 +3473,7 @@ function resolveSharedCanvasLayers(args: {
   };
 }
 
-function resolveMasterOrLayoutSlideCapability(args: {
+function* resolveMasterOrLayoutSlideCapability(args: {
   readonly module: SlideCapabilityModule;
   readonly targetType: "slide-master" | "slide-layout" | "slide";
   readonly props: Readonly<Record<string, unknown>>;
@@ -3466,7 +3483,7 @@ function resolveMasterOrLayoutSlideCapability(args: {
   readonly options: ResolveOptions;
   readonly slideNumber: number;
   readonly document: DocumentResolveState;
-}): ResolvedSlideCapabilityRecord {
+}): ResolveWork<ResolvedSlideCapabilityRecord> {
   const {
     module,
     targetType,
@@ -3485,14 +3502,16 @@ function resolveMasterOrLayoutSlideCapability(args: {
       children: [],
     };
     const bound = validateBoundSlideCapability(
-      module.bindSlide(input, {
-        path,
-        dimensions,
-        theme,
-        options,
-        slideNumber,
-        contributions: [],
-      }),
+      yield* completeBinding(
+        module.bindSlide(input, {
+          path,
+          dimensions,
+          theme,
+          options,
+          slideNumber,
+          contributions: [],
+        }),
+      ),
     );
     const resolvedCap = bound.resolveSlide({
       path,
@@ -3707,11 +3726,12 @@ function deriveFooterPlaceholdersFromMap(
   return Object.keys(parsed.data).length > 0 ? parsed.data : undefined;
 }
 
-function resolveDocument(
+function* resolveDocument(
   container: DeclarationContainer,
   modules: BoundCapabilityRegistry,
   options: ResolveOptions,
-): Resolution {
+  readPreparedResource: (source: string | URL) => Uint8Array,
+): ResolveWork<Resolution> {
   const decks = childNodes(container.children);
   if (decks.length !== 1 || decks[0]?.type !== "deck") {
     throw new BuildError([
@@ -3798,6 +3818,7 @@ function resolveDocument(
     ),
   ];
   const document: DocumentResolveState = {
+    readPreparedResource,
     usedExtensions: new Set(boundSections?.extensions ?? []),
     resourceClaims: new Map(),
     fontUsages: new Map(),
@@ -3848,7 +3869,7 @@ function resolveDocument(
         diagnostic(parsedMaster.path, error.code, error.message),
       ]);
     }
-    const masterCapResult = resolveOwnerSlideCapabilities({
+    const masterCapResult = yield* resolveOwnerSlideCapabilities({
       type: "slide-master",
       props: parsedMaster.props,
       path: parsedMaster.path,
@@ -3874,7 +3895,7 @@ function resolveDocument(
           ),
         ]);
       }
-      masterBackground = resolveMasterOrLayoutSlideCapability({
+      masterBackground = yield* resolveMasterOrLayoutSlideCapability({
         module: bgModule,
         targetType: "slide-master",
         props: { background: parsedMaster.background },
@@ -3897,7 +3918,7 @@ function resolveDocument(
           ),
         ]);
       }
-      masterFooterPlaceholders = resolveMasterOrLayoutSlideCapability({
+      masterFooterPlaceholders = yield* resolveMasterOrLayoutSlideCapability({
         module: footerModule,
         targetType: "slide-master",
         props: { footerPlaceholders: parsedMaster.footerPlaceholders },
@@ -3911,7 +3932,7 @@ function resolveDocument(
     }
     const masterPlaceholderVisuals =
       parsedMaster.placeholders !== undefined && mastersModule !== undefined
-        ? resolveMasterOrLayoutSlideCapability({
+        ? yield* resolveMasterOrLayoutSlideCapability({
             module: mastersModule,
             targetType: "slide-master",
             props: { placeholders: parsedMaster.placeholders },
@@ -3923,7 +3944,7 @@ function resolveDocument(
             document,
           })
         : undefined;
-    const masterShared = resolveSharedCanvasLayers({
+    const masterShared = yield* resolveSharedCanvasLayers({
       children: parsedMaster.canvasChildren.map(capabilityChild),
       path: parsedMaster.path,
       style: readInternalDeclarationProps(parsedMaster.node)["style"],
@@ -3971,7 +3992,7 @@ function resolveDocument(
           ]);
         }
       }
-      const layoutCapResult = resolveOwnerSlideCapabilities({
+      const layoutCapResult = yield* resolveOwnerSlideCapabilities({
         type: "slide-layout",
         props: parsedLayout.props,
         path: parsedLayout.path,
@@ -4007,7 +4028,7 @@ function resolveDocument(
             ),
           ]);
         }
-        layoutBackground = resolveMasterOrLayoutSlideCapability({
+        layoutBackground = yield* resolveMasterOrLayoutSlideCapability({
           module: bgModule,
           targetType: "slide-layout",
           props: { background: parsedLayout.background },
@@ -4030,7 +4051,7 @@ function resolveDocument(
             ),
           ]);
         }
-        layoutFooterPlaceholders = resolveMasterOrLayoutSlideCapability({
+        layoutFooterPlaceholders = yield* resolveMasterOrLayoutSlideCapability({
           module: footerModule,
           targetType: "slide-layout",
           props: { footerPlaceholders: parsedLayout.footerPlaceholders },
@@ -4044,7 +4065,7 @@ function resolveDocument(
       }
       const layoutPlaceholderVisuals =
         parsedLayout.placeholders !== undefined && mastersModule !== undefined
-          ? resolveMasterOrLayoutSlideCapability({
+          ? yield* resolveMasterOrLayoutSlideCapability({
               module: mastersModule,
               targetType: "slide-layout",
               props: { placeholders: parsedLayout.placeholders },
@@ -4056,7 +4077,7 @@ function resolveDocument(
               document,
             })
           : undefined;
-      const layoutShared = resolveSharedCanvasLayers({
+      const layoutShared = yield* resolveSharedCanvasLayers({
         children: parsedLayout.node.children.map(capabilityChild),
         path: parsedLayout.path,
         style: parsedLayout.style,
@@ -4171,7 +4192,9 @@ function resolveDocument(
     });
   }
 
-  const resolvedSlides = slides.map((parsedSlide) => {
+  const resolvedSlides: ResolvedSlideResult[] = [];
+  for (const parsedSlide of slides) {
+    options.signal?.throwIfAborted();
     const boundMaster =
       parsedSlide.layoutKey === undefined
         ? undefined
@@ -4235,7 +4258,7 @@ function resolveDocument(
       const inheritedDecl =
         parsedLayout?.background ?? parsedMaster?.background;
       if (inheritedDecl !== undefined) {
-        inheritedBackground = resolveMasterOrLayoutSlideCapability({
+        inheritedBackground = yield* resolveMasterOrLayoutSlideCapability({
           module: bgModule,
           targetType: "slide",
           props: { background: inheritedDecl },
@@ -4298,25 +4321,27 @@ function resolveDocument(
         ? boundLayout!.layers
         : undefined;
 
-    return resolveSlideDeclaration(
-      parsedSlide,
-      modules,
-      size,
-      document,
-      options,
-      slideThemeBase,
-      layoutIdByKey,
-      layoutByKey,
-      masterByKey,
-      parsedSlide.layoutKey === undefined
-        ? undefined
-        : continuityByLayoutKey.get(parsedSlide.layoutKey),
-      inheritedBackground,
-      activeMasterLayers,
-      activeLayoutLayers,
-      inheritance,
+    resolvedSlides.push(
+      yield* resolveSlideDeclaration(
+        parsedSlide,
+        modules,
+        size,
+        document,
+        options,
+        slideThemeBase,
+        layoutIdByKey,
+        layoutByKey,
+        masterByKey,
+        parsedSlide.layoutKey === undefined
+          ? undefined
+          : continuityByLayoutKey.get(parsedSlide.layoutKey),
+        inheritedBackground,
+        activeMasterLayers,
+        activeLayoutLayers,
+        inheritance,
+      ),
     );
-  });
+  }
 
   const morphDiagnostics: BuildDiagnostic[] = [];
   for (let index = 0; index < slides.length; index += 1) {
@@ -4408,37 +4433,48 @@ function resolveDocument(
   return resolution;
 }
 
-function normalizeDeclarationInput(
-  input: DeclarationContainer | DeclarationNode,
-): DeclarationContainer {
-  if (isDeclarationNode(input)) return { children: [input] };
-  if (
-    typeof input === "object" &&
-    input !== null &&
-    "children" in input &&
-    Array.isArray(input.children)
-  ) {
-    return input;
-  }
-  return { children: [] };
-}
-
 export function createResolver(
   modules: readonly CapabilityModule[],
   catalog: readonly ContainerSlots[] = [],
 ) {
   const bound = bindCapabilityModules(modules, catalog);
 
-  return function resolve(
+  return async function resolve(
     declaration: DeclarationContainer | DeclarationNode,
     options: ResolveOptions = {},
-  ): Resolution {
+  ): Promise<Resolution> {
     validateResolveOptions(options);
-    if (options.signal?.aborted) throw options.signal.reason;
-    return resolveDocument(
-      normalizeDeclarationInput(declaration),
-      bound,
-      options,
+    options.signal?.throwIfAborted();
+    const snapshot = captureDeclaration(declaration);
+    const files = createResolveFileCache();
+    return files.complete(
+      resolveDocument(snapshot, bound, options, files.readPrepared),
+      options.signal,
+    );
+  };
+}
+
+/** Temporary synchronous adapter for tests migrating to createResolver. */
+export function createResolverSync(
+  modules: readonly CapabilityModule[],
+  catalog: readonly ContainerSlots[] = [],
+) {
+  const bound = bindCapabilityModules(modules, catalog);
+  return (
+    declaration: DeclarationContainer | DeclarationNode,
+    options: ResolveOptions = {},
+  ): Resolution => {
+    validateResolveOptions(options);
+    options.signal?.throwIfAborted();
+    const files = createResolveFileCache();
+    return finishResolveWork(
+      resolveDocument(
+        captureDeclaration(declaration),
+        bound,
+        options,
+        files.readSync,
+      ),
+      files.readSync,
     );
   };
 }

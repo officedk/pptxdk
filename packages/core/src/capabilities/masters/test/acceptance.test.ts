@@ -19,9 +19,6 @@ import {
   slideMaster,
   text,
 } from "#/document/document.ts";
-import { createResolver } from "#/document/stages.ts";
-import { emit } from "#/emit/index.ts";
-import { createImporter } from "#/import/index.ts";
 import {
   CommonNode,
   DeckContainer,
@@ -39,13 +36,16 @@ import {
   type CapabilityScenario,
 } from "../../../../test/acceptance-runner.ts";
 import { Text } from "../../../../test/adapters.ts";
-import { paint } from "../../../../test/adapters.ts";
+import { paintSync as paint } from "../../../../test/adapters.ts";
 import {
   Deck,
   Slide,
   SlideLayout,
   SlideMaster,
 } from "../../../../test/adapters.ts";
+import { createResolver } from "../../../../test/sync-stages.ts";
+import { emit } from "../../../../test/sync-stages.ts";
+import { createImporter } from "../../../../test/sync-stages.ts";
 import { footerPlaceholderScenario } from "./footer-mechanisms.ts";
 import { masterLayoutOwnershipScenario } from "./master-layout-mechanisms.ts";
 import { masterSharedCanvasScenario } from "./shared-canvas-mechanisms.ts";
@@ -312,7 +312,7 @@ describe("Masters capability acceptance, external fixtures, inheritance & isolat
     }
 
     // Extra font environment observation on an independent editable instance (never mutating themeExec.roundtrip).
-    const editableTheme = themeExec.openEditableRoundtripDocument();
+    const editableTheme = await themeExec.openEditableRoundtripDocument();
     assert.ok(editableTheme.document instanceof DeckContainer);
     for (const master of editableTheme.document.masters) {
       const existingTheme = master.theme as Theme | undefined;
@@ -407,7 +407,7 @@ describe("Masters capability acceptance, external fixtures, inheritance & isolat
     );
 
     // 2. Open an independent editable instance, mutate layout title fontSize 32pt -> 20pt, and re-emit.
-    const editable = execution.openEditableRoundtripDocument();
+    const editable = await execution.openEditableRoundtripDocument();
     assert.ok(editable.document instanceof DeckContainer);
     const layoutNode = editable.document.masters[0]?.layouts[0];
     assert.ok(layoutNode instanceof SlideLayoutContainer);

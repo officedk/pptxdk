@@ -129,10 +129,14 @@ export let appendJSX: (
   options?: ExpandOptions,
 ) => Promise<readonly CommonNode[]>;
 export let useMotionScope: () => MotionScopeHandle;
-export let paint: (
+export let paintSync: (
   resolution: Resolution,
   options?: PreviewOptions,
 ) => { readonly pages: readonly PreviewPageResult[] };
+export let paint: (
+  resolution: Resolution,
+  options?: PreviewOptions,
+) => Promise<{ readonly pages: readonly PreviewPageResult[] }>;
 export let validatePaintOptions: (options: unknown) => PreviewOptions;
 export let prepareConsumerNodeModules: (
   nodeModulesDir: string,
@@ -168,6 +172,7 @@ type AcceptanceAdapters = {
   readonly appendJSX: typeof appendJSX;
   readonly useMotionScope: typeof useMotionScope;
   readonly paint: typeof paint;
+  readonly paintSync: typeof paintSync;
   readonly validatePaintOptions: typeof validatePaintOptions;
   readonly prepareConsumerNodeModules: typeof prepareConsumerNodeModules;
   readonly runSdkNode: typeof runSdkNode;
@@ -204,6 +209,7 @@ export function setupAcceptanceAdapters(adapters: AcceptanceAdapters): void {
     appendJSX,
     useMotionScope,
     paint,
+    paintSync,
     validatePaintOptions,
     prepareConsumerNodeModules,
     runSdkNode,

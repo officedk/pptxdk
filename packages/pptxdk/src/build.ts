@@ -57,7 +57,11 @@ import {
 import type { ReactNode } from "react";
 import { z } from "zod";
 
-import { emitBuildResult, resolveDocumentInput } from "./compose.ts";
+import {
+  emitBuildResult,
+  prepareDocumentInput,
+  resolveDocumentInput,
+} from "./compose.ts";
 
 type AssertExact<A, B> =
   (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2
@@ -236,8 +240,9 @@ async function resolveSelected(
   signal?: AbortSignal,
 ): Promise<Resolution> {
   const signalOption = signal === undefined ? {} : { signal };
+  const prepared = prepareDocumentInput(input);
   const modules = await selectCapabilities(capabilities, signalOption);
-  return resolveDocumentInput(createResolver(modules), input, signalOption);
+  return resolveDocumentInput(createResolver(modules), prepared, signalOption);
 }
 
 /**

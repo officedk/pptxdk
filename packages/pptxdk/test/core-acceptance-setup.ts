@@ -10,6 +10,7 @@ import {
   type SlideProps,
 } from "@pptxdk/core/test/acceptance";
 import { paint, validatePaintOptions } from "@pptxdk/preview";
+import { paintSync } from "@pptxdk/preview/test/sync-stage";
 import type { ReactNode } from "react";
 
 const sdkRoot = fileURLToPath(new URL("../", import.meta.url));
@@ -36,6 +37,7 @@ setupAcceptanceAdapters({
     props: SlideProps & { readonly children?: ReactNode },
   ) => ReactNode,
   paint,
+  paintSync,
   validatePaintOptions,
   prepareConsumerNodeModules,
   runSdkNode: (args) =>

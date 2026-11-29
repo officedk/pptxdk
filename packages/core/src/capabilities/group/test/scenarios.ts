@@ -27,8 +27,6 @@ import {
   text,
 } from "#/document/document.ts";
 import { createMorphScope } from "#/document/index.ts";
-import { createResolver } from "#/document/stages.ts";
-import { emit } from "#/emit/index.ts";
 import { BuildError } from "#/kernel/index.ts";
 
 import type { CapabilityScenario } from "../../../../test/acceptance-runner.ts";
@@ -38,6 +36,8 @@ import { Image } from "../../../../test/adapters.ts";
 import { Shape } from "../../../../test/adapters.ts";
 import { Text } from "../../../../test/adapters.ts";
 import { Deck, Slide, expandDocument } from "../../../../test/adapters.ts";
+import { createResolver } from "../../../../test/sync-stages.ts";
+import { emit } from "../../../../test/sync-stages.ts";
 
 const corruptGroupMemberPng = (() => {
   const png = new PNG({ width: 4, height: 4 });

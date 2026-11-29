@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 
-import { createResolver, emit } from "@officedk/pptxdk/build";
 import { describe, it } from "vitest";
+
+import { createResolver, emit } from "./sync-stages.ts";
 
 describe("pure formal build entry", () => {
   it("rejects a pre-cancelled resolve or emit before running", () => {

@@ -7,9 +7,9 @@ import { describe, it } from "vitest";
 
 import { documentCapabilities } from "#/document/all.ts";
 import { deck, image, slide } from "#/document/document.ts";
-import { createResolver } from "#/document/stages.ts";
 
 import { runCapabilityScenario } from "../../../../test/acceptance-runner.ts";
+import { createResolver } from "../../../../test/sync-stages.ts";
 import {
   imageMasksAndEffectsScenario,
   imagePositiveScenario,

@@ -1,4 +1,6 @@
+import { addAbortListener } from "node:events";
 import { readFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 
 type HarfBuzzSubset = {
@@ -28,8 +30,9 @@ type HarfBuzzSubset = {
 const hbMemoryModeReadonly = 1;
 const require = createRequire(import.meta.url);
 let harfBuzzSubset: HarfBuzzSubset | undefined;
+let pendingHarfBuzzSubset: Promise<HarfBuzzSubset> | undefined;
 
-function loadHarfBuzzSubset(): HarfBuzzSubset {
+function loadHarfBuzzSubsetSync(): HarfBuzzSubset {
   harfBuzzSubset ??= new WebAssembly.Instance(
     new WebAssembly.Module(
       readFileSync(require.resolve("harfbuzzjs/dist/harfbuzz-subset.wasm")),
@@ -39,13 +42,52 @@ function loadHarfBuzzSubset(): HarfBuzzSubset {
 }
 
 /** Subsets font bytes to retain real TrueType glyphs and their layout closure according to a set of Unicode characters. */
-export function subsetFont(
+export function subsetFontSync(
+  fontBytes: Uint8Array,
+  characters: string,
+): Uint8Array {
+  return subsetWithHarfBuzz(loadHarfBuzzSubsetSync(), fontBytes, characters);
+}
+
+export async function subsetFont(
+  fontBytes: Uint8Array,
+  characters: string,
+  signal?: AbortSignal,
+): Promise<Uint8Array> {
+  signal?.throwIfAborted();
+  pendingHarfBuzzSubset ??= readFile(
+    require.resolve("harfbuzzjs/dist/harfbuzz-subset.wasm"),
+  )
+    .then((bytes) => WebAssembly.instantiate(bytes))
+    .then(({ instance }) => instance.exports as unknown as HarfBuzzSubset)
+    .catch((error: unknown) => {
+      pendingHarfBuzzSubset = undefined;
+      throw error;
+    });
+  const initialization = pendingHarfBuzzSubset;
+  let listener: Disposable | undefined;
+  try {
+    const hb =
+      signal === undefined
+        ? await initialization
+        : await new Promise<HarfBuzzSubset>((resolve, reject) => {
+            listener = addAbortListener(signal, () => reject(signal.reason));
+            void initialization.then(resolve, reject);
+          });
+    signal?.throwIfAborted();
+    return subsetWithHarfBuzz(hb, fontBytes, characters);
+  } finally {
+    listener?.[Symbol.dispose]();
+  }
+}
+
+function subsetWithHarfBuzz(
+  hb: HarfBuzzSubset,
   fontBytes: Uint8Array,
   characters: string,
 ): Uint8Array {
   if (fontBytes.byteLength === 0) throw new Error("Font data is empty");
 
-  const hb = loadHarfBuzzSubset();
   const fontPointer = hb.malloc(fontBytes.byteLength);
   if (fontPointer === 0)
     throw new Error("HarfBuzz failed to allocate font memory");

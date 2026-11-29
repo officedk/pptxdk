@@ -8,14 +8,11 @@ import {
   CommonContainer,
   CommonNode,
   createMotionScopeHandle,
-  emit,
   floatUp,
   font,
-  resolve as resolveDocument,
   RichTextContainer,
   wipe,
 } from "@officedk/pptxdk";
-import { paint } from "@officedk/pptxdk/preview";
 import {
   Box,
   Cell,
@@ -67,6 +64,9 @@ import {
   type ReactNode,
 } from "react";
 import { describe, it } from "vitest";
+
+import { emit, resolve as resolveDocument } from "./sync-stages.ts";
+import { paint } from "./sync-stages.ts";
 
 function reactDeck(children: ReactNode) {
   return createElement(

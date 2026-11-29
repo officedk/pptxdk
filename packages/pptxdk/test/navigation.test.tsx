@@ -4,7 +4,6 @@ import {
   CommonContainer,
   build,
   createMorphScope,
-  importPptx,
   linearGradient,
   transitions,
 } from "@officedk/pptxdk";
@@ -30,6 +29,8 @@ import { validatePptx } from "@pptxdk/validation";
 import { strFromU8, unzipSync, zipSync } from "fflate";
 import { createElement } from "react";
 import { describe, it } from "vitest";
+
+import { importPptx } from "./sync-stages.ts";
 
 const pixelPng = new Uint8Array([
   0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49,

@@ -13,8 +13,6 @@ import {
 import { documentCapabilities } from "#/document/all.ts";
 import { box, chart, deck, group, shape, slide } from "#/document/document.ts";
 import { slideBackgroundCapability } from "#/document/index.ts";
-import { createResolver } from "#/document/stages.ts";
-import { emit } from "#/emit/index.ts";
 import {
   BuildError,
   CommonContainer,
@@ -28,8 +26,10 @@ import {
   type MorphKey,
 } from "#/kernel/index.ts";
 
-import { paint } from "../../../../test/adapters.ts";
+import { paintSync as paint } from "../../../../test/adapters.ts";
 import { Deck, Slide } from "../../../../test/adapters.ts";
+import { createResolver } from "../../../../test/sync-stages.ts";
+import { emit } from "../../../../test/sync-stages.ts";
 
 function docBuildWith(modules: readonly CapabilityModule[]) {
   const resolveWith = createResolver(modules);

@@ -14,15 +14,15 @@ import {
   transitions,
 } from "#/capabilities/transition/transition.ts";
 import { slideBackgroundCapability } from "#/document/index.ts";
-import { createResolver } from "#/document/stages.ts";
-import { emit } from "#/emit/index.ts";
 import { BuildError, createMorphScope, targets } from "#/kernel/index.ts";
 
 import { runCapabilityScenario } from "../../../../test/acceptance-runner.ts";
 import { Image } from "../../../../test/adapters.ts";
 import { Shape } from "../../../../test/adapters.ts";
-import { paint } from "../../../../test/adapters.ts";
+import { paintSync as paint } from "../../../../test/adapters.ts";
 import { Deck, Slide, expandDocument } from "../../../../test/adapters.ts";
+import { createResolver } from "../../../../test/sync-stages.ts";
+import { emit } from "../../../../test/sync-stages.ts";
 import {
   runTransitionRejectionScenarios,
   transitionBaselineVariantsScenario,

@@ -12,8 +12,7 @@ import { describe, expect, it } from "vitest";
 import { shapeCapability } from "#/capabilities/shape/shape.ts";
 import { documentCapabilities } from "#/document/all.ts";
 import { deck, font, shape, slide } from "#/document/document.ts";
-import { createResolver } from "#/document/stages.ts";
-import { emit, pxToEmu, xmlEscape } from "#/emit/index.ts";
+import { pxToEmu, xmlEscape } from "#/emit/index.ts";
 import { parseCapabilityLayoutContract } from "#/kernel/capability.ts";
 import {
   BuildError,
@@ -30,8 +29,10 @@ import {
   runCapabilityScenario,
   type StageCounters,
 } from "../../../../test/acceptance-runner.ts";
-import { paint } from "../../../../test/adapters.ts";
+import { paintSync as paint } from "../../../../test/adapters.ts";
 import { Deck, Slide, expandDocument } from "../../../../test/adapters.ts";
+import { createResolver } from "../../../../test/sync-stages.ts";
+import { emit } from "../../../../test/sync-stages.ts";
 import {
   customBezierShape,
   shapeAndGroupRoundtripScenario,
@@ -498,7 +499,7 @@ describe("Shape capability acceptance & bound extension contracts", () => {
       expectedImportedGeometry,
     );
 
-    const editable = execution.openEditableRoundtripDocument();
+    const editable = await execution.openEditableRoundtripDocument();
     const editableCustom = findShape(editable.document, "Custom Radial");
     assert.ok(editableCustom !== undefined);
     editableCustom.set({ name: "Edited Radial", geometry: "diamond" });

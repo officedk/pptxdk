@@ -6,9 +6,7 @@ import {
   BuildError,
   build,
   defineSlideLayout,
-  emit,
   font,
-  resolve,
   type FontUsage,
   type Rect,
   type TextMetrics,
@@ -35,6 +33,8 @@ import {
 } from "@officedk/pptxdk/react";
 import { createElement } from "react";
 import { describe, it } from "vitest";
+
+import { emit, resolve } from "./sync-stages.ts";
 
 const jostBookBytes = new Uint8Array(
   readFileSync(new URL("./assets/fonts/Jost-400-Book.ttf", import.meta.url)),

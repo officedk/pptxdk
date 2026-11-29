@@ -51,6 +51,9 @@
     },
     "./test/acceptance": {
       "pptxdk-acceptance": "./test/support.ts"
+    },
+    "./test/sync-stages": {
+      "source": "./test/sync-stages.ts"
     }
   },
   "scripts": {

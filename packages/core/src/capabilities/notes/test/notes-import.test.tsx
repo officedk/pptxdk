@@ -19,8 +19,6 @@ import {
   span,
   text,
 } from "#/document/document.ts";
-import { createResolver } from "#/document/stages.ts";
-import { emit } from "#/emit/index.ts";
 import {
   A_NS,
   OPC_REL_NS,
@@ -34,11 +32,13 @@ import {
   REL_SLIDE_LAYOUT,
   REL_SLIDE_MASTER,
   R_NS,
-  createImporter,
 } from "#/import/index.ts";
 import { CommonContainer, CommonNode, DeckContainer } from "#/kernel/index.ts";
 
-import { paint } from "../../../../test/adapters.ts";
+import { paintSync as paint } from "../../../../test/adapters.ts";
+import { createResolver } from "../../../../test/sync-stages.ts";
+import { emit } from "../../../../test/sync-stages.ts";
+import { createImporter } from "../../../../test/sync-stages.ts";
 
 const jostFont = font("Jost*", [
   {

@@ -10,14 +10,14 @@ import { describe, it } from "vitest";
 import { font } from "#/capabilities/shared/font/font.ts";
 import { documentCapabilities } from "#/document/all.ts";
 import { deck, shape, slide } from "#/document/document.ts";
-import { createResolver } from "#/document/stages.ts";
-import { emit } from "#/emit/index.ts";
-import { createImporter } from "#/import/index.ts";
 import { defineTheme } from "#/kernel/index.ts";
 
 import { P, Span, Text } from "../../../../test/adapters.ts";
-import { paint } from "../../../../test/adapters.ts";
+import { paintSync as paint } from "../../../../test/adapters.ts";
 import { Deck, Slide, expandDocument } from "../../../../test/adapters.ts";
+import { createResolver } from "../../../../test/sync-stages.ts";
+import { emit } from "../../../../test/sync-stages.ts";
+import { createImporter } from "../../../../test/sync-stages.ts";
 
 const resolveDocument = createResolver(documentCapabilities);
 const importDocument = createImporter(documentCapabilities);

@@ -18,6 +18,7 @@ import {
   type PreviewResult,
 } from "./adapters.ts";
 import { expandDocument } from "./adapters.ts";
+import { resolve as resolveSync } from "./sync-stages.ts";
 
 const resolveDefault = createResolver(documentCapabilities);
 
@@ -28,7 +29,7 @@ export function resolve(
   document: CommonNode,
   options: ResolveOptions = {},
 ): Resolution {
-  return resolveDefault(document, options);
+  return resolveSync(document, options);
 }
 
 /**
@@ -48,8 +49,8 @@ export async function build(
           input,
           options.signal === undefined ? {} : { signal: options.signal },
         );
-  const resolution = resolveDefault(document, resolveOptions);
-  const emitted = emit(resolution, options);
+  const resolution = await resolveDefault(document, resolveOptions);
+  const emitted = await emit(resolution, options);
   const query = emittedBuildQuery(emitted.report, resolution);
   return Object.freeze({
     pptx: emitted.pptx,
@@ -83,8 +84,8 @@ export async function preview(
     input instanceof CommonNode
       ? input
       : await expandDocument(input, signalOption);
-  const resolution = resolveDefault(document, signalOption);
-  const { pages } = paint(resolution, validatedOptions);
+  const resolution = await resolveDefault(document, signalOption);
+  const { pages } = await paint(resolution, validatedOptions);
   return Object.freeze({
     report: resolution.report,
     slides: resolution.slides,

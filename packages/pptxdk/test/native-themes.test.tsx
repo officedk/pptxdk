@@ -8,7 +8,6 @@ import {
   defineSlideLayout,
   defineTheme,
   font,
-  importPptx,
   isTheme,
   type Theme,
 } from "@officedk/pptxdk";
@@ -32,6 +31,8 @@ import { validatePptx } from "@pptxdk/validation";
 import { strFromU8, unzipSync } from "fflate";
 import { PNG } from "pngjs";
 import { describe, it } from "vitest";
+
+import { importPptx } from "./sync-stages.ts";
 
 const jostFont = font("Jost*", [
   {

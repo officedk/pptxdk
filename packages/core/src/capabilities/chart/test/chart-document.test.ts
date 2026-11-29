@@ -6,11 +6,11 @@ import { describe, it } from "vitest";
 
 import type { ChartSeries } from "#/capabilities/chart/chart.ts";
 import { chart, deck, slide } from "#/document/document.ts";
-import { createResolver } from "#/document/stages.ts";
-import { emit } from "#/emit/index.ts";
 import { CommonContainer, CommonNode } from "#/kernel/document.ts";
 import { BuildError } from "#/kernel/index.ts";
 
+import { createResolver } from "../../../../test/sync-stages.ts";
+import { emit } from "../../../../test/sync-stages.ts";
 import { build } from "../../../../test/test-helpers.ts";
 
 function slideXml(result: { readonly pptx: Uint8Array }, index = 1): string {

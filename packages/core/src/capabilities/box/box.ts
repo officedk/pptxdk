@@ -14,6 +14,7 @@ import {
   hasVisibleBoxStyle,
   paintVisualModel,
   resolveVisualModel,
+  bindVisualModel,
 } from "#/capabilities/shared/visual.ts";
 import {
   CapabilityError,
@@ -34,6 +35,7 @@ import {
   type ObjectResolution,
 } from "#/kernel/capability.ts";
 import { xmlEscape } from "#/kernel/pptx-write/xml.ts";
+import type { ResolveWork } from "#/kernel/resolve-work.ts";
 
 import { boxCodegen } from "./box-codegen.ts";
 import { boxDeclarationPropsKeys, boxStyleKeys } from "./box-declaration.ts";
@@ -72,10 +74,10 @@ export const boxCapability: ObjectCapabilityModule = {
   declaration: "box",
   codegen: boxCodegen,
 
-  bind(
+  *bind(
     input: CapabilityInput,
     context: CapabilityParseContext,
-  ): BoundObjectCapability {
+  ): ResolveWork<BoundObjectCapability> {
     const unknown = Object.keys(input.props).find(
       (key) => !boxAllowedParameters.includes(key),
     );
@@ -108,7 +110,7 @@ export const boxCapability: ObjectCapabilityModule = {
 
     const theme = context.theme.with(textStyleFrom(style));
 
-    resolveVisualModel({
+    const initialVisual = yield* bindVisualModel({
       theme,
       style,
       box: { x: 0, y: 0, width: 100, height: 100 },
@@ -156,12 +158,15 @@ export const boxCapability: ObjectCapabilityModule = {
             "Box.name contains characters not allowed in XML 1.0",
           );
         }
-        const visual = resolveVisualModel({
-          theme: resolveContext.theme,
-          style,
-          box,
-          layoutOnlyWhenInvisible: true,
-        });
+        const visual = resolveVisualModel(
+          {
+            theme: resolveContext.theme,
+            style,
+            box,
+            layoutOnlyWhenInvisible: true,
+          },
+          initialVisual.fill,
+        );
         if (visual.hasVisibleStyle) {
           assertVisualBoxExtent(box);
         }

@@ -13,9 +13,6 @@ import {
 } from "#/capabilities/chart/chart.ts";
 import { documentCapabilities } from "#/document/all.ts";
 import { chart, deck, font, slide } from "#/document/document.ts";
-import { createResolver } from "#/document/stages.ts";
-import { emit } from "#/emit/index.ts";
-import { createImporter } from "#/import/index.ts";
 import type { CommonContainer, CommonNode } from "#/kernel/document.ts";
 import {
   BuildError,
@@ -24,7 +21,10 @@ import {
   isTheme,
 } from "#/kernel/index.ts";
 
-import { paint } from "../../../../test/adapters.ts";
+import { paintSync as paint } from "../../../../test/adapters.ts";
+import { createResolver } from "../../../../test/sync-stages.ts";
+import { emit } from "../../../../test/sync-stages.ts";
+import { createImporter } from "../../../../test/sync-stages.ts";
 
 const jostFont = font("Jost*", [
   {

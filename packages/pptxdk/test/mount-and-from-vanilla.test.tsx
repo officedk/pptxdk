@@ -9,7 +9,6 @@ import {
   defineTheme,
   fade,
   motionSchedule,
-  resolve,
   type ThemeColor,
 } from "@officedk/pptxdk";
 import {
@@ -38,6 +37,8 @@ import {
   useState,
 } from "react";
 import { describe, it } from "vitest";
+
+import { resolve } from "./sync-stages.ts";
 
 describe("public React Mount adoption", () => {
   it("adopts single node, node array, and empty values without adding wrapper nodes", async () => {

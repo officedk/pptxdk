@@ -11,8 +11,6 @@ import { describe, it } from "vitest";
 import { chartCapability } from "#/capabilities/chart/chart.ts";
 import { chart, deck, font, shape, slide } from "#/document/document.ts";
 import { slideBackgroundCapability } from "#/document/index.ts";
-import { createResolver } from "#/document/stages.ts";
-import { emit } from "#/emit/index.ts";
 import {
   BuildError,
   type CapabilityModule,
@@ -21,8 +19,10 @@ import {
 
 import { runCapabilityScenario } from "../../../../test/acceptance-runner.ts";
 import { Chart } from "../../../../test/adapters.ts";
-import { paint } from "../../../../test/adapters.ts";
+import { paintSync as paint } from "../../../../test/adapters.ts";
 import { Deck, Slide, expandDocument } from "../../../../test/adapters.ts";
+import { createResolver } from "../../../../test/sync-stages.ts";
+import { emit } from "../../../../test/sync-stages.ts";
 import {
   chartAxesAndCompactScenario,
   chartBarColumnVariantsScenario,

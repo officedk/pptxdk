@@ -15,7 +15,6 @@ import { transformSync, type Loader } from "esbuild";
 import type { ComponentType, ReactNode } from "react";
 import { z } from "zod";
 
-import { resolveDocumentInput } from "./compose.ts";
 import {
   BuildError,
   ImportError,
@@ -163,11 +162,17 @@ export async function importPptxFile(
   if (options.signal?.aborted) {
     throw options.signal.reason;
   }
-  const bytes = await readFile(
-    entry,
-    options.signal === undefined ? undefined : { signal: options.signal },
-  );
-  return importPptx(new Uint8Array(bytes), options);
+  let bytes: Uint8Array;
+  try {
+    bytes = await readFile(
+      entry,
+      options.signal === undefined ? undefined : { signal: options.signal },
+    );
+  } catch (error) {
+    if (options.signal?.aborted) throw options.signal.reason;
+    throw error;
+  }
+  return importPptx(bytes, options);
 }
 
 /** Error thrown when loading author deck source fails. */
@@ -566,7 +571,7 @@ export async function resolveFromSource(
   const hooks = registerSourceLoader();
   try {
     const deck = await loadDeck(url, exportName, resolveOptions.signal);
-    return await resolveDocumentInput(resolve, deck, resolveOptions);
+    return await resolve(deck, resolveOptions);
   } finally {
     hooks.deregister();
   }

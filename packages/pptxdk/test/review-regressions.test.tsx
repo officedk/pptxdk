@@ -8,9 +8,7 @@ import {
   defineSlideLayout,
   defineTheme,
   font,
-  importPptx,
   previewErrorSchema,
-  resolve,
 } from "@officedk/pptxdk";
 import { resolve as resolveTrimmed } from "@officedk/pptxdk/build";
 import { preview } from "@officedk/pptxdk/preview";
@@ -34,6 +32,8 @@ import { validatePptx } from "@pptxdk/validation";
 import { strFromU8, unzipSync } from "fflate";
 import { PNG } from "pngjs";
 import { describe, expect, it } from "vitest";
+
+import { importPptx, resolve } from "./sync-stages.ts";
 
 const jostRegularBytes = new Uint8Array(
   readFileSync(new URL("./assets/fonts/Jost-400-Book.ttf", import.meta.url)),

@@ -8,7 +8,8 @@ import { describe, it, vi } from "vitest";
 
 import { font } from "#/capabilities/shared/font/font.ts";
 import { tableCapability } from "#/capabilities/table/table.ts";
-import { BuildError } from "#/kernel/index.ts";
+import { BuildError, type BoundObjectCapability } from "#/kernel/index.ts";
+import { completeBinding } from "#/kernel/resolve-work.ts";
 
 import { runSdkNode } from "../../../../test/adapters.ts";
 import { Box } from "../../../../test/adapters.ts";
@@ -912,7 +913,15 @@ process.stdout.write(JSON.stringify({ kind: file.slides[0]?.objects[0]?.kind, te
     assert.equal("parse" in tableCapability, false);
     assert.equal("measureLayout" in tableCapability, false);
 
-    const bindSpy = vi.spyOn(tableCapability, "bind");
+    const originalBind = tableCapability.bind.bind(tableCapability);
+    const handles: BoundObjectCapability[] = [];
+    const bindSpy = vi
+      .spyOn(tableCapability, "bind")
+      .mockImplementation(function* (input, context) {
+        const handle = yield* completeBinding(originalBind(input, context));
+        handles.push(handle);
+        return handle;
+      });
 
     try {
       const result = await build(
@@ -950,7 +959,7 @@ process.stdout.write(JSON.stringify({ kind: file.slides[0]?.objects[0]?.kind, te
         `Expected tableCapability.bind to be called exactly 1 time, got ${bindSpy.mock.calls.length}`,
       );
 
-      const boundHandle = bindSpy.mock.results[0]?.value;
+      const boundHandle = handles[0];
       assert.ok(boundHandle);
       assert.equal(boundHandle.contract.nativeKind, "graphicFrame");
       assert.equal("parsed" in boundHandle, false);

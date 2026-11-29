@@ -16,7 +16,7 @@ import {
   readClickLink,
   type ClickLinkReadResult,
 } from "#/capabilities/shared/identity.ts";
-import { readImage } from "#/capabilities/shared/image-decode.ts";
+import { readImageBytes } from "#/capabilities/shared/image-decode.ts";
 import {
   alphaModFixFragmentSchema,
   customPathAttributesSchema,
@@ -856,7 +856,7 @@ export function readImagePic(
       return { diagnostics };
     }
     try {
-      readImage(resolved.bytes);
+      readImageBytes(resolved.bytes);
     } catch {
       const cascaded: CascadedOmission[] = [
         { location: { part: resolved.targetPart }, role: "media" },

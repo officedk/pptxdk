@@ -6,7 +6,6 @@ import {
   defineSlideLayout,
   font,
   placeholderSizeSchema,
-  resolve,
   type PlaceholderSize,
 } from "@officedk/pptxdk";
 import {
@@ -43,6 +42,8 @@ import {
 import { validatePptx } from "@pptxdk/validation";
 import { createElement } from "react";
 import { describe, it } from "vitest";
+
+import { resolve } from "./sync-stages.ts";
 
 const jostBookBytes = new Uint8Array(
   readFileSync(new URL("./assets/fonts/Jost-400-Book.ttf", import.meta.url)),

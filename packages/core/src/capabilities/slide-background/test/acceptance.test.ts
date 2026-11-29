@@ -11,8 +11,6 @@ import { describe, expect, it } from "vitest";
 
 import { shapeCapability } from "#/capabilities/shape/shape.ts";
 import { deck, shape, slide } from "#/document/document.ts";
-import { createResolver } from "#/document/stages.ts";
-import { emit } from "#/emit/index.ts";
 import {
   CapabilityError,
   type CapabilityModule,
@@ -22,8 +20,10 @@ import {
 
 import { runCapabilityScenario } from "../../../../test/acceptance-runner.ts";
 import { Shape } from "../../../../test/adapters.ts";
-import { paint } from "../../../../test/adapters.ts";
+import { paintSync as paint } from "../../../../test/adapters.ts";
 import { Deck, Slide, expandDocument } from "../../../../test/adapters.ts";
+import { createResolver } from "../../../../test/sync-stages.ts";
+import { emit } from "../../../../test/sync-stages.ts";
 import {
   slideBackgroundPositiveScenario,
   slideBackgroundRejectionScenario,

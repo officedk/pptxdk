@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { getEventListeners } from "node:events";
 import { createServer, type ServerResponse } from "node:http";
 
-import { BuildError, build, emit, resolve } from "@officedk/pptxdk";
+import { BuildError, build } from "@officedk/pptxdk";
 import { Deck, expandDocument, Slide, Text } from "@officedk/pptxdk/react";
 import { validatePptx } from "@pptxdk/validation";
 import {
@@ -17,6 +17,8 @@ import {
   type ReactNode,
 } from "react";
 import { describe, it } from "vitest";
+
+import { emit, resolve } from "./sync-stages.ts";
 
 function deck(children: ReactNode) {
   return createElement(

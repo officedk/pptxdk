@@ -7,12 +7,12 @@ import { describe, it } from "vitest";
 
 import { linearGradient } from "#/capabilities/shape/shape.ts";
 import { slideBackgroundCapability } from "#/document/index.ts";
-import { createResolver } from "#/document/stages.ts";
-import { emit } from "#/emit/index.ts";
 import { BuildError } from "#/kernel/index.ts";
 
-import { paint } from "../../../../test/adapters.ts";
+import { paintSync as paint } from "../../../../test/adapters.ts";
 import { Deck, Slide, expandDocument } from "../../../../test/adapters.ts";
+import { createResolver } from "../../../../test/sync-stages.ts";
+import { emit } from "../../../../test/sync-stages.ts";
 
 const png1x1 = new Uint8Array(
   Buffer.from(

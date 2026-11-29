@@ -1,8 +1,8 @@
 import { describe, it } from "vitest";
 
 import { documentCapabilities } from "#/document/all.ts";
+import { createResolver } from "#/document/stages.ts";
 
-import { createResolver } from "../../../../test/sync-stages.ts";
 import { verifyMasterLogoSingleEditPropagates } from "./shared-canvas-mechanisms.ts";
 
 describe("SlideMaster and SlideLayout shared canvas", () => {

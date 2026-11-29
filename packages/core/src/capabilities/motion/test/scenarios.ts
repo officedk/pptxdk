@@ -35,6 +35,8 @@ import {
   step,
   text,
 } from "#/document/document.ts";
+import { createResolver } from "#/document/stages.ts";
+import { emit } from "#/emit/index.ts";
 import {
   BuildError,
   targets,
@@ -59,8 +61,6 @@ import {
   Section,
   Slide,
 } from "../../../../test/adapters.ts";
-import { createResolver } from "../../../../test/sync-stages.ts";
-import { emit } from "../../../../test/sync-stages.ts";
 
 const jostFont = font("Jost*", [
   {
@@ -682,7 +682,7 @@ export async function verifyMotionCollaborationAndRejections(): Promise<void> {
     options?.signal === undefined ? {} : { signal: options.signal };
   const buildJsx = async (element: ReactNode, options?: BuildOptions) =>
     emit(
-      resolveDefault(
+      await resolveDefault(
         await expandDocument(
           element,
           options?.signal === undefined ? {} : { signal: options.signal },
@@ -692,7 +692,7 @@ export async function verifyMotionCollaborationAndRejections(): Promise<void> {
       options,
     );
   const buildDocument = async (document: CommonNode, options?: BuildOptions) =>
-    emit(resolveDefault(document, resolveOptionsFrom(options)), options);
+    emit(await resolveDefault(document, resolveOptionsFrom(options)), options);
 
   // 1. Preserve 100% Group and Chart native motion target collaboration via formal build + validatePptx.
   const chartGroups = [

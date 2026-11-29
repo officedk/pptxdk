@@ -23,10 +23,9 @@ import {
   shapeCapability,
   createShapeNode,
 } from "#/capabilities/shape/shape.ts";
+import { createResolver } from "#/document/stages.ts";
 import { BuildError } from "#/kernel/build.ts";
 import { createDeckNode, createSlideNode } from "#/kernel/document.ts";
-
-import { createResolver } from "../../../../test/sync-stages.ts";
 
 const resolveLineDeck = createResolver([
   lineCapability,
@@ -35,8 +34,11 @@ const resolveLineDeck = createResolver([
   groupCapability,
 ]);
 
-function expectBuildErrorCode(fn: () => unknown, code: string): void {
-  assert.throws(
+async function expectBuildErrorCode(
+  fn: () => Promise<unknown>,
+  code: string,
+): Promise<void> {
+  await assert.rejects(
     fn,
     (error) =>
       error instanceof BuildError &&
@@ -114,7 +116,7 @@ describe("Line schemas and L1 contract", () => {
     );
   });
 
-  it("supports single-axis zero extent in box mode while rejecting 0x0 and children", () => {
+  it("supports single-axis zero extent in box mode while rejecting 0x0 and children", async () => {
     const doc = createDeckNode({ width: 960, height: 540 }).append(
       createSlideNode({ id: "s1" }).append(
         createLineNode({
@@ -168,7 +170,7 @@ describe("Line schemas and L1 contract", () => {
       ),
     );
 
-    const res = resolveLineDeck(doc);
+    const res = await resolveLineDeck(doc);
     assert.deepEqual(res.slide("s1").get("horiz").box, {
       x: 40,
       y: 80,
@@ -183,7 +185,7 @@ describe("Line schemas and L1 contract", () => {
     });
     assert.equal(res.slide("s1").get("horiz").objects[0]?.kind, "line");
 
-    expectBuildErrorCode(
+    await expectBuildErrorCode(
       () =>
         resolveLineDeck(
           createDeckNode({ width: 960, height: 540 }).append(
@@ -204,7 +206,7 @@ describe("Line schemas and L1 contract", () => {
     );
   });
 
-  it("resolves endpoint mode geometry, port transforms, flip direction, and rejects invalid combinations", () => {
+  it("resolves endpoint mode geometry, port transforms, flip direction, and rejects invalid combinations", async () => {
     const doc = createDeckNode({ width: 960, height: 540 }).append(
       createSlideNode({ id: "s1" }).append(
         createShapeNode({
@@ -260,7 +262,7 @@ describe("Line schemas and L1 contract", () => {
       ),
     );
 
-    const res = resolveLineDeck(doc);
+    const res = await resolveLineDeck(doc);
     // source.left = (300, 230); target.bottom = (140, 90)
     assert.deepEqual(res.slide("s1").get("conn").box, {
       x: 140,
@@ -277,7 +279,7 @@ describe("Line schemas and L1 contract", () => {
     });
 
     // Single endpoint rejected
-    expectBuildErrorCode(
+    await expectBuildErrorCode(
       () =>
         resolveLineDeck(
           createDeckNode({ width: 960, height: 540 }).append(
@@ -290,7 +292,7 @@ describe("Line schemas and L1 contract", () => {
     );
 
     // Endpoint + manual width/left rejected
-    expectBuildErrorCode(
+    await expectBuildErrorCode(
       () =>
         resolveLineDeck(
           createDeckNode({ width: 960, height: 540 }).append(
@@ -307,7 +309,7 @@ describe("Line schemas and L1 contract", () => {
     );
 
     // Out of bounds numeric port rejected
-    expectBuildErrorCode(
+    await expectBuildErrorCode(
       () =>
         resolveLineDeck(
           createDeckNode({ width: 960, height: 540 }).append(
@@ -333,7 +335,7 @@ describe("Line schemas and L1 contract", () => {
     );
 
     // Non-native Box rejected as broken-reference
-    expectBuildErrorCode(
+    await expectBuildErrorCode(
       () =>
         resolveLineDeck(
           createDeckNode({ width: 960, height: 540 }).append(
@@ -359,7 +361,7 @@ describe("Line schemas and L1 contract", () => {
     );
   });
 
-  it("resolves ECMA-376 connection sites >= 4 on preset octagon (with flip/rotate) and rejects out-of-range port 8", () => {
+  it("resolves ECMA-376 connection sites >= 4 on preset octagon (with flip/rotate) and rejects out-of-range port 8", async () => {
     // Octagon 100x100 at (100, 100) with default adj=29289:
     // x1 = 29.289px, x2 = 70.711px, y2 = 70.711px
     // ECMA-376 octagon sites:
@@ -408,7 +410,7 @@ describe("Line schemas and L1 contract", () => {
         }),
       ),
     );
-    const res = resolveLineDeck(doc);
+    const res = await resolveLineDeck(doc);
     // site 4 on unrotated 100x100 octagon at (100,100): (100, ~170.711) -> box to (0, 200) has x=0, width=100
     const l4Box = res.slide("s1").get("l4").box!;
     assert.equal(l4Box.x, 0);
@@ -428,7 +430,7 @@ describe("Line schemas and L1 contract", () => {
     assert.ok(Math.abs(l4RotBox.height - 150) < 0.05);
 
     // Out-of-bounds port 8 on 8-site octagon rejected
-    expectBuildErrorCode(
+    await expectBuildErrorCode(
       () =>
         resolveLineDeck(
           createDeckNode({ width: 960, height: 540 }).append(

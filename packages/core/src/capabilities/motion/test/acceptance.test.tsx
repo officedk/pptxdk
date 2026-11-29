@@ -20,6 +20,8 @@ import { shapeCapability } from "#/capabilities/shape/shape.ts";
 import { textCapability } from "#/capabilities/text/text.ts";
 import { createMotionScopeHandle, font } from "#/document/document.ts";
 import { slideBackgroundCapability } from "#/document/index.ts";
+import { createResolver } from "#/document/stages.ts";
+import { emit } from "#/emit/index.ts";
 import { BuildError, createMorphScope } from "#/kernel/index.ts";
 
 import { runCapabilityScenario } from "../../../../test/acceptance-runner.ts";
@@ -27,10 +29,8 @@ import { Group } from "../../../../test/adapters.ts";
 import { MotionScope, Step } from "../../../../test/adapters.ts";
 import { Shape } from "../../../../test/adapters.ts";
 import { P, Text } from "../../../../test/adapters.ts";
-import { paintSync as paint } from "../../../../test/adapters.ts";
+import { paint } from "../../../../test/adapters.ts";
 import { Deck, Slide, expandDocument } from "../../../../test/adapters.ts";
-import { createResolver } from "../../../../test/sync-stages.ts";
-import { emit } from "../../../../test/sync-stages.ts";
 import {
   motionPositiveScenario,
   verifyMotionCollaborationAndRejections,
@@ -137,7 +137,7 @@ describe("Motion capability acceptance & bound slide contract", () => {
       ),
     );
 
-    const resolution = resolve(doc);
+    const resolution = await resolve(doc);
 
     // motionSchedule works immediately on Resolution before emit().
     const resolvedSlide = resolution.report.slides[0]!;
@@ -156,13 +156,13 @@ describe("Motion capability acceptance & bound slide contract", () => {
     assert.equal(motionObs.nativeProjections?.length, 1);
 
     // Paint succeeds without diagnostics from the same Resolution.
-    const painted = paint(resolution);
+    const painted = await paint(resolution);
     assert.equal(painted.pages.length, 1);
     assert.deepEqual(painted.pages[0]?.errors, []);
     assert.ok(painted.pages[0]?.png !== undefined);
 
     // Emit preserves slide observation identity so motionSchedule works identically on BuildReport.
-    const emitted = emit(resolution);
+    const emitted = await emit(resolution);
     const emittedMotion = motionSchedule(emitted.report.slides[0]!);
     assert.equal(emittedMotion, resolvedMotion);
     assert.equal(
@@ -209,8 +209,8 @@ describe("Motion capability acceptance & bound slide contract", () => {
         ),
       ),
     );
-    assert.throws(
-      () => resolve(invalidDoc),
+    await assert.rejects(
+      async () => resolve(invalidDoc),
       (error: unknown) =>
         error instanceof BuildError && error.diagnostics.length > 0,
     );
@@ -242,8 +242,8 @@ describe("Motion capability acceptance & bound slide contract", () => {
         ),
       ),
     );
-    assert.throws(
-      () => resolve(doc),
+    await assert.rejects(
+      async () => resolve(doc),
       (error: unknown) =>
         error instanceof BuildError &&
         error.diagnostics.map(({ code }) => code).join(",") === "unknown-prop",

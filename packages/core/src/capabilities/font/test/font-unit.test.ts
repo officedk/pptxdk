@@ -15,6 +15,8 @@ import {
   slide,
   text,
 } from "#/document/document.ts";
+import { createResolver } from "#/document/stages.ts";
+import { emit } from "#/emit/index.ts";
 import {
   CapabilityError,
   defineTheme,
@@ -29,8 +31,6 @@ import {
   createMinimalCffOtf,
   replaceSfntNameTable,
 } from "../../../../test/sfnt-test-helpers.ts";
-import { createResolver } from "../../../../test/sync-stages.ts";
-import { emit } from "../../../../test/sync-stages.ts";
 
 const jostBook = new Uint8Array(
   readFileSync(
@@ -70,7 +70,7 @@ const notoSansScWoff2 = new Uint8Array(
 const resolveText = createResolver([slideBackgroundCapability, textCapability]);
 
 describe("Font OS/2 panose and pitchFamily metadata emission", () => {
-  it("emits panose and pitchFamily on <a:latin>, <a:ea>, and <p:font> for static Font values including substitute: true", () => {
+  it("emits panose and pitchFamily on <a:latin>, <a:ea>, and <p:font> for static Font values including substitute: true", async () => {
     const cffBytes = createMinimalCffOtf({ familyName: "Synthetic Sans" });
     const substituteCff = font(
       "Alias Sans",
@@ -123,7 +123,7 @@ describe("Font OS/2 panose and pitchFamily metadata emission", () => {
       ),
     );
 
-    const emitted = emit(resolveText(doc));
+    const emitted = await emit(await resolveText(doc));
     const parts = unzipSync(emitted.pptx);
     const themeXml = strFromU8(parts["ppt/theme/theme1.xml"]!);
     const slideXml = strFromU8(parts["ppt/slides/slide1.xml"]!);
@@ -143,7 +143,9 @@ describe("Font OS/2 panose and pitchFamily metadata emission", () => {
         }),
       ),
     );
-    const embeddedPptx = emit(resolveText(embedDoc), { embedFonts: "subset" });
+    const embeddedPptx = await emit(await resolveText(embedDoc), {
+      embedFonts: "subset",
+    });
     const presentationXml = strFromU8(
       unzipSync(embeddedPptx.pptx)["ppt/presentation.xml"]!,
     );
@@ -172,7 +174,7 @@ describe("Font OS/2 panose and pitchFamily metadata emission", () => {
 });
 
 describe("fromFontCollection (.ttc / .otc) unpacking", () => {
-  it("unpacks matching static faces from single-family and multi-family TTC/OTC containers into sealed Font values", () => {
+  it("unpacks matching static faces from single-family and multi-family TTC/OTC containers into sealed Font values", async () => {
     assert.equal(fromFontCollection, fromFontCollectionDirect);
     assert.equal(fromFontCollection, fromFontCollectionText);
 
@@ -267,7 +269,9 @@ describe("fromFontCollection (.ttc / .otc) unpacking", () => {
         }),
       ),
     );
-    const emitted = emit(resolveText(doc), { embedFonts: "subset" });
+    const emitted = await emit(await resolveText(doc), {
+      embedFonts: "subset",
+    });
     assert.ok(
       Object.keys(unzipSync(emitted.pptx)).some((k) => k.endsWith(".fntdata")),
     );
@@ -294,7 +298,7 @@ describe("fromFontCollection (.ttc / .otc) unpacking", () => {
     assert.equal(extractedOtc.faces?.length, 2);
   });
 
-  it("rejects corrupt containers, missing families, multi-family substitute ambiguity, fvar collections, and raw ttcf passed to font()", () => {
+  it("rejects corrupt containers, missing families, multi-family substitute ambiguity, fvar collections, and raw ttcf passed to font()", async () => {
     assert.throws(
       () => fromFontCollection(jostBook, "Jost*"),
       (err: unknown) =>
@@ -355,8 +359,8 @@ describe("fromFontCollection (.ttc / .otc) unpacking", () => {
         }),
       ),
     );
-    assert.throws(
-      () => resolveText(badDoc),
+    await assert.rejects(
+      async () => resolveText(badDoc),
       (err: unknown) =>
         err instanceof BuildError &&
         err.diagnostics.some((d) => d.code === "font-unavailable"),

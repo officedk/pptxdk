@@ -25,16 +25,16 @@ import {
   table,
   text,
 } from "#/document/document.ts";
+import { createResolver } from "#/document/stages.ts";
+import { emit } from "#/emit/index.ts";
+import { createImporter } from "#/import/index.ts";
 import { CommonContainer, CommonNode, defineTheme } from "#/kernel/index.ts";
 
-import { paintSync as paint } from "../../../../test/adapters.ts";
+import { paint } from "../../../../test/adapters.ts";
 import {
   patchSfntOs2AndPost,
   replaceSfntNameTable,
 } from "../../../../test/sfnt-test-helpers.ts";
-import { createResolver } from "../../../../test/sync-stages.ts";
-import { emit } from "../../../../test/sync-stages.ts";
-import { createImporter } from "../../../../test/sync-stages.ts";
 
 const resolveDocument = createResolver(documentCapabilities);
 const importDocument = createImporter(documentCapabilities);
@@ -283,8 +283,10 @@ describe("Imported embedded font weight preservation & backfill", () => {
     );
 
     for (const embedFonts of ["full", "subset"] as const) {
-      const initialEmit = emit(resolveDocument(doc), { embedFonts });
-      const imported = importDocument(new Uint8Array(initialEmit.pptx));
+      const initialEmit = await emit(await resolveDocument(doc), {
+        embedFonts,
+      });
+      const imported = await importDocument(new Uint8Array(initialEmit.pptx));
       assert.deepEqual(imported.report.diagnostics, []);
 
       // Theme fonts preserve exact 1..1000 FontFace weights.
@@ -399,7 +401,7 @@ describe("Imported embedded font weight preservation & backfill", () => {
       );
 
       // Resolve, paint, and codegen (vanilla & react) succeed cleanly with exact weights.
-      const reResolved = resolveDocument(imported.document);
+      const reResolved = await resolveDocument(imported.document);
       assert.deepEqual(
         reResolved.report.fonts.map((u) => [u.family, u.weight, u.hasResource]),
         [
@@ -410,7 +412,7 @@ describe("Imported embedded font weight preservation & backfill", () => {
           ["Jost*", 800, true],
         ],
       );
-      const painted = paint(reResolved);
+      const painted = await paint(reResolved);
       assert.deepEqual(painted.pages[0]?.errors, []);
 
       for (const target of ["vanilla", "react"] as const) {
@@ -426,7 +428,7 @@ describe("Imported embedded font weight preservation & backfill", () => {
         assert.match(source, /fontWeight:\s*800\b/u);
       }
 
-      const reEmitted = emit(reResolved, { embedFonts });
+      const reEmitted = await emit(reResolved, { embedFonts });
       const validation = await validatePptx(reEmitted.pptx);
       assert.deepEqual(validation.errors, []);
     }
@@ -761,8 +763,10 @@ describe("Imported embedded font weight preservation & backfill", () => {
       ),
     );
 
-    const emitted = emit(resolveDocument(doc), { embedFonts: "full" });
-    const imported = importDocument(new Uint8Array(emitted.pptx));
+    const emitted = await emit(await resolveDocument(doc), {
+      embedFonts: "full",
+    });
+    const imported = await importDocument(new Uint8Array(emitted.pptx));
     assert.deepEqual(imported.report.diagnostics, []);
 
     const importedMaster = imported.document.children.find(
@@ -904,10 +908,10 @@ describe("Imported embedded font weight preservation & backfill", () => {
     assert.equal(importedGroups[0]?.dataLabels?.style?.fontWeight, 600);
 
     // Rebuild & validate after import + codegen (vanilla & react).
-    const reResolved = resolveDocument(imported.document);
-    const painted = paint(reResolved);
+    const reResolved = await resolveDocument(imported.document);
+    const painted = await paint(reResolved);
     assert.deepEqual(painted.pages[0]?.errors, []);
-    const reEmitted = emit(reResolved, { embedFonts: "full" });
+    const reEmitted = await emit(reResolved, { embedFonts: "full" });
     const validation = await validatePptx(reEmitted.pptx);
     assert.deepEqual(validation.errors, []);
 
@@ -1022,8 +1026,10 @@ describe("Imported embedded font weight preservation & backfill", () => {
       ),
     );
 
-    const emitted = emit(resolveDocument(sourceDeck), { embedFonts: "full" });
-    const imported = importDocument(emitted.pptx);
+    const emitted = await emit(await resolveDocument(sourceDeck), {
+      embedFonts: "full",
+    });
+    const imported = await importDocument(emitted.pptx);
     assert.deepEqual(imported.report.diagnostics, []);
 
     const importedSlide = imported.document.children.find(
@@ -1081,7 +1087,7 @@ describe("Imported embedded font weight preservation & backfill", () => {
       500,
     );
 
-    const reEmitted = emit(resolveDocument(imported.document), {
+    const reEmitted = await emit(await resolveDocument(imported.document), {
       embedFonts: "full",
     });
     assert.deepEqual((await validatePptx(reEmitted.pptx)).errors, []);

@@ -54,6 +54,8 @@ import {
   zoom,
   zoomOut,
 } from "#/document/index.ts";
+import { createResolver } from "#/document/stages.ts";
+import { emit } from "#/emit/index.ts";
 import { BuildError } from "#/kernel/index.ts";
 
 import {
@@ -69,8 +71,6 @@ import {
   useMotionScope,
 } from "../../../../test/adapters.ts";
 import { Deck, Slide, expandDocument } from "../../../../test/adapters.ts";
-import { createResolver } from "../../../../test/sync-stages.ts";
-import { emit } from "../../../../test/sync-stages.ts";
 import {
   build,
   build as buildDocument,
@@ -7547,7 +7547,7 @@ describe("object motion", () => {
     await assert.rejects(
       async () =>
         emit(
-          createResolver([shapeCapability, transitionCapability])(
+          await createResolver([shapeCapability, transitionCapability])(
             await expandDocument(
               createElement(
                 Deck,
@@ -7833,8 +7833,8 @@ describe("object motion", () => {
       transitionCapability,
       shapeCapability,
     ]);
-    const result = emit(
-      resolveReversed(
+    const result = await emit(
+      await resolveReversed(
         await expandDocument(
           createElement(
             Deck,

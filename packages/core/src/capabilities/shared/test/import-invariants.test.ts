@@ -7,7 +7,10 @@ import { describe, it } from "vitest";
 import { font } from "#/capabilities/shared/font/font.ts";
 import { createCodegen } from "#/codegen/index.ts";
 import { documentCapabilities } from "#/document/all.ts";
+import { createResolver } from "#/document/stages.ts";
+import { emit } from "#/emit/index.ts";
 import {
+  createImporter,
   A_NS,
   C_NS,
   DIAGRAM_NS,
@@ -25,10 +28,6 @@ import {
   R_NS,
 } from "#/import/index.ts";
 import { CommonNode, DeckContainer } from "#/kernel/document.ts";
-
-import { createResolver } from "../../../../test/sync-stages.ts";
-import { emit } from "../../../../test/sync-stages.ts";
-import { createImporter } from "../../../../test/sync-stages.ts";
 
 const jostFont = font("Jost*", [
   {
@@ -90,10 +89,10 @@ function baseDeckFiles(args: {
   });
 }
 
-function assertCodegenAndEmitPass(
-  document: ReturnType<typeof importAll>["document"],
+async function assertCodegenAndEmitPass(
+  document: Awaited<ReturnType<typeof importAll>>["document"],
   options?: { readonly attachJostFont?: boolean },
-): void {
+): Promise<void> {
   const vanilla = codegenAll(document, { target: "vanilla" });
   const react = codegenAll(document, { target: "react" });
   assert.ok(Object.keys(vanilla.files).length > 0);
@@ -111,8 +110,8 @@ function assertCodegenAndEmitPass(
       });
     }
   }
-  const resolved = resolveAll(document);
-  const emitted = emit(resolved);
+  const resolved = await resolveAll(document);
+  const emitted = await emit(resolved);
   assert.ok(emitted.pptx.byteLength > 0);
 }
 
@@ -121,7 +120,7 @@ function chartFrameXml(id: number, name: string, rId: string): string {
 }
 
 describe("importPptx postcondition invariants", () => {
-  it("trims out-of-bounds chart dPt/dLbl indices, synthesizes missing categories, strips empty/axis-broken groups, and omits axisless broken charts", () => {
+  it("trims out-of-bounds chart dPt/dLbl indices, synthesizes missing categories, strips empty/axis-broken groups, and omits axisless broken charts", async () => {
     const chart1Xml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <c:chartSpace xmlns:c="${C_NS}" xmlns:a="${A_NS}" xmlns:r="${R_NS}">
   <c:chart>
@@ -210,7 +209,7 @@ describe("importPptx postcondition invariants", () => {
       },
     });
 
-    const imported = importAll(pptx);
+    const imported = await importAll(pptx);
     const slideNode = imported.document.children.find(
       (c): c is CommonNode => c instanceof CommonNode && c.kind === "slide",
     )!;
@@ -249,10 +248,10 @@ describe("importPptx postcondition invariants", () => {
       ),
     );
 
-    assertCodegenAndEmitPass(imported.document);
+    await assertCodegenAndEmitPass(imported.document);
   });
 
-  it("sanitizes illegal fillColor/breathe targets, unsupported repeats, out-of-bounds pRg, and dangling master/layout timing spids", () => {
+  it("sanitizes illegal fillColor/breathe targets, unsupported repeats, out-of-bounds pRg, and dangling master/layout timing spids", async () => {
     // Master has one placeholder (spid=2) and one extra shape (spid=3), plus timing referencing valid spid=2 and dangling spid=99.
     const masterXml = `<p:sldMaster xmlns:a="${A_NS}" xmlns:r="${R_NS}" xmlns:p="${P_NS}">
   <p:cSld name="M1">
@@ -354,7 +353,7 @@ describe("importPptx postcondition invariants", () => {
         "ppt/slideMasters/slideMaster1.xml": masterXml,
       },
     });
-    const imported = importAll(pptx);
+    const imported = await importAll(pptx);
 
     // Master timing should drop spid=99 while keeping spid=2 ("title")
     const masterNode = (
@@ -436,10 +435,10 @@ describe("importPptx postcondition invariants", () => {
       ),
     );
 
-    assertCodegenAndEmitPass(imported.document, { attachJostFont: true });
+    await assertCodegenAndEmitPass(imported.document, { attachJostFont: true });
   });
 
-  it("materializes 5-layer inheritance and unbinds duplicate, cross-role, and orphan placeholders", () => {
+  it("materializes 5-layer inheritance and unbinds duplicate, cross-role, and orphan placeholders", async () => {
     const png1x1Base64 =
       "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
     const pngBytes = Uint8Array.from(Buffer.from(png1x1Base64, "base64"));
@@ -536,7 +535,7 @@ describe("importPptx postcondition invariants", () => {
       },
     });
 
-    const imported = importAll(pptx);
+    const imported = await importAll(pptx);
     const slideNode = imported.document.children.find(
       (c): c is CommonNode => c instanceof CommonNode && c.kind === "slide",
     )!;
@@ -620,10 +619,10 @@ describe("importPptx postcondition invariants", () => {
     );
     assert.equal(fallbacks.length, 5);
 
-    assertCodegenAndEmitPass(imported.document, { attachJostFont: true });
+    await assertCodegenAndEmitPass(imported.document, { attachJostFont: true });
   });
 
-  it("recovers SmartArt with pre-computed dsp:drawing into editable Group and omits SmartArt missing drawing", () => {
+  it("recovers SmartArt with pre-computed dsp:drawing into editable Group and omits SmartArt missing drawing", async () => {
     const DSP_NS = "http://schemas.microsoft.com/office/drawing/2008/diagram";
     const png1x1Base64 =
       "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
@@ -693,7 +692,7 @@ describe("importPptx postcondition invariants", () => {
       },
     });
 
-    const imported = importAll(pptx);
+    const imported = await importAll(pptx);
     const slideNode = imported.document.children.find(
       (c): c is CommonNode => c instanceof CommonNode && c.kind === "slide",
     )!;
@@ -726,10 +725,10 @@ describe("importPptx postcondition invariants", () => {
       ),
     );
 
-    assertCodegenAndEmitPass(imported.document, { attachJostFont: true });
+    await assertCodegenAndEmitPass(imported.document, { attachJostFont: true });
   });
 
-  it("handles flat-text paragraph animations, omits zero-width collapsed groups, and remaps layout connector ownerMotion spids", () => {
+  it("handles flat-text paragraph animations, omits zero-width collapsed groups, and remaps layout connector ownerMotion spids", async () => {
     const slideXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <p:sld xmlns:a="${A_NS}" xmlns:r="${R_NS}" xmlns:p="${P_NS}">
   <p:cSld name="s1">
@@ -800,7 +799,7 @@ describe("importPptx postcondition invariants", () => {
   </p:timing>
 </p:sldLayout>`;
 
-    const imported = importAll(
+    const imported = await importAll(
       baseDeckFiles({
         slideXml,
         extraFiles: {
@@ -827,7 +826,7 @@ describe("importPptx postcondition invariants", () => {
     };
     assert.equal(layoutMotion.steps[0]?.effects[0]?.target.spid, 2);
 
-    assertCodegenAndEmitPass(imported.document, { attachJostFont: true });
+    await assertCodegenAndEmitPass(imported.document, { attachJostFont: true });
   });
 
   it("strips out-of-bounds scalar run/paragraph/master/motion XML values with invalid-xml-value diagnostics", async () => {
@@ -955,7 +954,7 @@ describe("importPptx postcondition invariants", () => {
         "ppt/slideLayouts/slideLayout1.xml": layoutXml,
       },
     });
-    const imported = importAll(pptx);
+    const imported = await importAll(pptx);
     const deck = imported.document as DeckContainer;
     const slideNode = deck.children.find(
       (c): c is CommonNode => c instanceof CommonNode && c.kind === "slide",
@@ -1048,10 +1047,10 @@ describe("importPptx postcondition invariants", () => {
         .length >= 8,
     );
 
-    assertCodegenAndEmitPass(deck, { attachJostFont: true });
+    await assertCodegenAndEmitPass(deck, { attachJostFont: true });
   });
 
-  it("enforces DrawingML geometry transform, line width, shadow/softEdge, and inset upper bounds across master, layout, footer, table, and slide objects", () => {
+  it("enforces DrawingML geometry transform, line width, shadow/softEdge, and inset upper bounds across master, layout, footer, table, and slide objects", async () => {
     const png1x1Bytes = Uint8Array.from(
       Buffer.from(
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
@@ -1201,7 +1200,7 @@ describe("importPptx postcondition invariants", () => {
       },
     });
 
-    const imported = importAll(pptx);
+    const imported = await importAll(pptx);
     const deck = imported.document as DeckContainer;
     const slideNode = deck.children.find(
       (c): c is CommonNode => c instanceof CommonNode && c.kind === "slide",
@@ -1284,10 +1283,10 @@ describe("importPptx postcondition invariants", () => {
         .length >= 10,
     );
 
-    assertCodegenAndEmitPass(deck, { attachJostFont: true });
+    await assertCodegenAndEmitPass(deck, { attachJostFont: true });
   });
 
-  it("strips <p:pic><a:custGeom> with out-of-bounds point x=-2147483648 and uses EMU/1000 fallback when <a:path w/h> is omitted", () => {
+  it("strips <p:pic><a:custGeom> with out-of-bounds point x=-2147483648 and uses EMU/1000 fallback when <a:path w/h> is omitted", async () => {
     const png1x1Bytes = Uint8Array.from(
       Buffer.from(
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
@@ -1331,7 +1330,7 @@ describe("importPptx postcondition invariants", () => {
       extraFiles: { "ppt/media/image1.png": png1x1Bytes },
     });
 
-    const imported = importAll(pptx);
+    const imported = await importAll(pptx);
     const deck = imported.document as DeckContainer;
     const slideNode = deck.children.find(
       (c): c is CommonNode => c instanceof CommonNode && c.kind === "slide",
@@ -1371,10 +1370,10 @@ describe("importPptx postcondition invariants", () => {
     assert.equal(omittedGeom?.width, 0.001);
     assert.equal(omittedGeom?.height, 952.5);
 
-    assertCodegenAndEmitPass(deck, { attachJostFont: true });
+    await assertCodegenAndEmitPass(deck, { attachJostFont: true });
   });
 
-  it("strips out-of-range theme outerShdw/@dir, omits overflowing multi-col/row tables, and retains exact upper DrawingML boundaries", () => {
+  it("strips out-of-range theme outerShdw/@dir, omits overflowing multi-col/row tables, and retains exact upper DrawingML boundaries", async () => {
     const themeXml = `<a:theme xmlns:a="${A_NS}" name="DirBoundsTheme">
   <a:themeElements>
     <a:clrScheme name="C"><a:dk1><a:srgbClr val="111111"/></a:dk1><a:lt1><a:srgbClr val="FFFFFF"/></a:lt1><a:dk2><a:srgbClr val="222222"/></a:dk2><a:lt2><a:srgbClr val="EEEEEE"/></a:lt2><a:accent1><a:srgbClr val="2563EB"/></a:accent1><a:accent2><a:srgbClr val="10B981"/></a:accent2><a:accent3><a:srgbClr val="F59E0B"/></a:accent3><a:accent4><a:srgbClr val="EF4444"/></a:accent4><a:accent5><a:srgbClr val="8B5CF6"/></a:accent5><a:accent6><a:srgbClr val="06B6D4"/></a:accent6><a:hlink><a:srgbClr val="0000FF"/></a:hlink><a:folHlink><a:srgbClr val="800080"/></a:folHlink></a:clrScheme>
@@ -1442,7 +1441,7 @@ describe("importPptx postcondition invariants", () => {
       extraFiles: { "ppt/theme/theme1.xml": themeXml },
     });
 
-    const imported = importAll(pptx);
+    const imported = await importAll(pptx);
     const deck = imported.document as DeckContainer;
     const slideNode = deck.children.find(
       (c): c is CommonNode => c instanceof CommonNode && c.kind === "slide",
@@ -1522,8 +1521,8 @@ describe("importPptx postcondition invariants", () => {
       2_147_483_647,
     );
 
-    assertCodegenAndEmitPass(deck, { attachJostFont: true });
-    const emitted = emit(resolveAll(deck));
+    await assertCodegenAndEmitPass(deck, { attachJostFont: true });
+    const emitted = await emit(await resolveAll(deck));
     const emittedThemeXml = strFromU8(
       unzipSync(emitted.pptx)["ppt/theme/theme1.xml"]!,
     );

@@ -7,7 +7,10 @@ import { describe, it } from "vitest";
 
 import { documentCapabilities } from "#/document/all.ts";
 import { deck, image, slide, text } from "#/document/document.ts";
+import { createResolver } from "#/document/stages.ts";
+import { emit } from "#/emit/index.ts";
 import {
+  createImporter,
   A_NS,
   DIAGRAM_NS,
   MC_NS,
@@ -21,10 +24,7 @@ import {
 } from "#/import/index.ts";
 import { CommonNode } from "#/kernel/document.ts";
 
-import { paintSync as paint } from "../../../../test/adapters.ts";
-import { createResolver } from "../../../../test/sync-stages.ts";
-import { emit } from "../../../../test/sync-stages.ts";
-import { createImporter } from "../../../../test/sync-stages.ts";
+import { paint } from "../../../../test/adapters.ts";
 
 const importDocument = createImporter(documentCapabilities);
 const resolveDocument = createResolver(documentCapabilities);
@@ -90,11 +90,12 @@ describe("Image roundtrip, external links, and partial loss recovery", () => {
       ),
     );
 
-    const emitted = emit(resolveDocument(doc));
+    const emitted = await emit(await resolveDocument(doc));
     const inputCopy = new Uint8Array(emitted.pptx);
-    const imported = importDocument(inputCopy);
+    const pendingImported = importDocument(inputCopy);
     // Prove zero retention of caller-owned ZIP bytes.
     inputCopy.fill(0);
+    const imported = await pendingImported;
 
     assert.deepEqual(imported.report.diagnostics, []);
     const slide1 = firstSlideNode(imported.document);
@@ -111,9 +112,9 @@ describe("Image roundtrip, external links, and partial loss recovery", () => {
 
     // Edit crop & position on the imported image node, then re-emit and paint offline.
     importedHero.style({ left: 80 }).set({ crop: { right: 0.5 } });
-    const reResolved = resolveDocument(imported.document);
-    const reEmitted = emit(reResolved);
-    const rePainted = paint(reResolved);
+    const reResolved = await resolveDocument(imported.document);
+    const reEmitted = await emit(reResolved);
+    const rePainted = await paint(reResolved);
     const validation = await validatePptx(reEmitted.pptx);
 
     assert.deepEqual(validation.errors, []);
@@ -164,7 +165,7 @@ describe("Image roundtrip, external links, and partial loss recovery", () => {
         ),
       );
 
-      const initialEmit = emit(resolveDocument(doc));
+      const initialEmit = await emit(await resolveDocument(doc));
       const initialValidation = await validatePptx(initialEmit.pptx);
       assert.deepEqual(initialValidation.errors, []);
       assert.equal(
@@ -172,7 +173,7 @@ describe("Image roundtrip, external links, and partial loss recovery", () => {
         "https://cdn.example.com/banner.png",
       );
 
-      const imported = importDocument(new Uint8Array(initialEmit.pptx));
+      const imported = await importDocument(new Uint8Array(initialEmit.pptx));
       assert.equal(networkCalls, 0);
       assert.deepEqual(imported.report.diagnostics, []);
 
@@ -187,9 +188,9 @@ describe("Image roundtrip, external links, and partial loss recovery", () => {
         { url: "https://example.com/landing" },
       );
 
-      const reResolved = resolveDocument(imported.document);
-      const reEmitted = emit(reResolved);
-      const rePainted = paint(reResolved);
+      const reResolved = await resolveDocument(imported.document);
+      const reEmitted = await emit(reResolved);
+      const rePainted = await paint(reResolved);
       const reValidation = await validatePptx(reEmitted.pptx);
 
       assert.equal(networkCalls, 0);
@@ -240,8 +241,8 @@ describe("Image roundtrip, external links, and partial loss recovery", () => {
         color: "#0F172A",
       },
     });
-    const base = emit(
-      resolveDocument(
+    const base = await emit(
+      await resolveDocument(
         deck({ width: 640, height: 360 }).append(
           slide({ id: "recovery-slide" }).append(
             image({
@@ -269,7 +270,7 @@ describe("Image roundtrip, external links, and partial loss recovery", () => {
       k.startsWith("ppt/media/"),
     )!;
     delete zipEntries[mediaKey];
-    const missingMediaResult = importDocument(zipSync(zipEntries));
+    const missingMediaResult = await importDocument(zipSync(zipEntries));
     const missingDiag = missingMediaResult.report.diagnostics.find(
       (d) => d.code === "missing-target-part",
     );
@@ -296,13 +297,15 @@ describe("Image roundtrip, external links, and partial loss recovery", () => {
         style(patch: Readonly<Record<string, unknown>>): unknown;
       }
     ).style({ left: 60 });
-    const reEmitted = emit(resolveDocument(missingMediaResult.document));
+    const reEmitted = await emit(
+      await resolveDocument(missingMediaResult.document),
+    );
     const reValidated = await validatePptx(reEmitted.pptx);
     assert.deepEqual(reValidated.errors, []);
 
     // 2. Replace media bytes with corrupt non-image bytes -> corrupt-part diagnostic + sibling preserved.
     zipEntries[mediaKey] = new Uint8Array([0x00, 0x11, 0x22, 0x33]);
-    const corruptBytesResult = importDocument(zipSync(zipEntries));
+    const corruptBytesResult = await importDocument(zipSync(zipEntries));
     const corruptDiag = corruptBytesResult.report.diagnostics.find(
       (d) => d.code === "corrupt-part",
     );
@@ -322,33 +325,35 @@ describe("Image roundtrip, external links, and partial loss recovery", () => {
 
     // 3. Corrupt a link relationship on a healthy image -> broken-relationship omits ONLY the link and keeps the image!
     const healthyBase = unzipSync(
-      emit(
-        resolveDocument(
-          deck({ width: 640, height: 360 }).append(
-            slide({ id: "broken-link-slide" }).append(
-              image({
-                id: "healthy-img",
-                name: "HealthyImage",
-                src: samplePng,
-                style: {
-                  position: "absolute",
-                  left: 40,
-                  top: 40,
-                  width: 120,
-                  height: 60,
-                },
-                link: { url: "https://example.com/ok" },
-              }),
+      (
+        await emit(
+          await resolveDocument(
+            deck({ width: 640, height: 360 }).append(
+              slide({ id: "broken-link-slide" }).append(
+                image({
+                  id: "healthy-img",
+                  name: "HealthyImage",
+                  src: samplePng,
+                  style: {
+                    position: "absolute",
+                    left: 40,
+                    top: 40,
+                    width: 120,
+                    height: 60,
+                  },
+                  link: { url: "https://example.com/ok" },
+                }),
+              ),
             ),
           ),
-        ),
+        )
       ).pptx,
     );
     const relsXml = strFromU8(
       healthyBase["ppt/slides/_rels/slide1.xml.rels"]!,
     ).replace(/Target="https:\/\/example\.com\/ok"/u, 'Target=""');
     healthyBase["ppt/slides/_rels/slide1.xml.rels"] = strToU8(relsXml);
-    const brokenRelResult = importDocument(zipSync(healthyBase));
+    const brokenRelResult = await importDocument(zipSync(healthyBase));
     const brokenRelDiag = brokenRelResult.report.diagnostics.find(
       (d) => d.code === "broken-relationship",
     );
@@ -426,7 +431,7 @@ describe("Image roundtrip, external links, and partial loss recovery", () => {
 </p:sld>`),
     });
 
-    const imported = importDocument(pptx);
+    const imported = await importDocument(pptx);
     const slideNode = imported.document.children[0] as CommonNode;
     assert.equal(slideNode.children.length, 1);
     const fallbackPic = slideNode.children[0] as CommonNode;
@@ -460,9 +465,9 @@ describe("Image roundtrip, external links, and partial loss recovery", () => {
     });
 
     // Re-resolve, re-emit, paint, and validate the recovered fallback image!
-    const resolved = resolveDocument(imported.document);
-    const reEmitted = emit(resolved);
-    const painted = paint(resolved);
+    const resolved = await resolveDocument(imported.document);
+    const reEmitted = await emit(resolved);
+    const painted = await paint(resolved);
     const validation = await validatePptx(reEmitted.pptx);
     assert.deepEqual(validation.errors, []);
     assert.deepEqual(painted.pages[0]?.errors, []);

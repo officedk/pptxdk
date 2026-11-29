@@ -10,15 +10,15 @@ import { describe, expect, it } from "vitest";
 
 import { documentCapabilities } from "#/document/all.ts";
 import { font } from "#/document/document.ts";
+import { createResolver } from "#/document/stages.ts";
+import { emit } from "#/emit/index.ts";
 import { RichTextContainer } from "#/kernel/document.ts";
 import type { CapabilityModule, CommonNode } from "#/kernel/index.ts";
 
 import { runCapabilityScenario } from "../../../../test/acceptance-runner.ts";
 import { Text } from "../../../../test/adapters.ts";
-import { paintSync as paint } from "../../../../test/adapters.ts";
+import { paint } from "../../../../test/adapters.ts";
 import { Deck, Slide, expandDocument } from "../../../../test/adapters.ts";
-import { createResolver } from "../../../../test/sync-stages.ts";
-import { emit } from "../../../../test/sync-stages.ts";
 import {
   textDualScriptScenario,
   textPositiveScenario,
@@ -30,11 +30,11 @@ import {
 function previewDocWith(modules: readonly CapabilityModule[]) {
   const resolveWith = createResolver(modules);
   return async (document: CommonNode) => {
-    const resolution = resolveWith(document);
+    const resolution = await resolveWith(document);
     return {
       resolution,
-      ...emit(resolution),
-      ...paint(resolution),
+      ...(await emit(resolution)),
+      ...(await paint(resolution)),
     };
   };
 }

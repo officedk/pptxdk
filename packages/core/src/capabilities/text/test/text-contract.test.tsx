@@ -17,15 +17,15 @@ import {
   text,
 } from "#/document/document.ts";
 import { slideBackgroundCapability } from "#/document/index.ts";
+import { createResolver } from "#/document/stages.ts";
+import { emit } from "#/emit/index.ts";
 import { CommonNode } from "#/kernel/document.ts";
 import { BuildError } from "#/kernel/index.ts";
 
 import { Shape } from "../../../../test/adapters.ts";
 import { P, SlideNumber, Text } from "../../../../test/adapters.ts";
-import { paintSync as paint } from "../../../../test/adapters.ts";
+import { paint } from "../../../../test/adapters.ts";
 import { Deck, expandDocument, Slide } from "../../../../test/adapters.ts";
-import { createResolver } from "../../../../test/sync-stages.ts";
-import { emit } from "../../../../test/sync-stages.ts";
 
 const jostBook = readFileSync(
   new URL("../../../../test/assets/fonts/Jost-400-Book.ttf", import.meta.url),
@@ -72,7 +72,7 @@ describe("textCapability resolved contract", () => {
       ),
     );
 
-    const resolution = resolve(doc);
+    const resolution = await resolve(doc);
     const locator = resolution.slide("cover").get("wrapped");
     assert.equal(locator.kind, "text");
     assert.equal(
@@ -87,7 +87,7 @@ describe("textCapability resolved contract", () => {
     );
     assert.ok(locator.textMetrics.content.lineCount > 1);
 
-    const painted = paint(resolution);
+    const painted = await paint(resolution);
     assert.equal(painted.pages.length, 1);
     const page = painted.pages[0]!;
     assert.deepEqual(page.errors, []);
@@ -157,8 +157,8 @@ describe("textCapability resolved contract", () => {
     );
 
     // Resolve without embedFonts; emit with subset embedding must embed .fntdata from resolve claims.
-    const validResolution = resolve(validDoc);
-    const emittedSubset = emit(validResolution, { embedFonts: "subset" });
+    const validResolution = await resolve(validDoc);
+    const emittedSubset = await emit(validResolution, { embedFonts: "subset" });
     const validation = await validatePptx(emittedSubset.pptx);
     assert.deepEqual(validation.errors, []);
     const zip = unzipSync(emittedSubset.pptx);
@@ -174,14 +174,14 @@ describe("textCapability resolved contract", () => {
     assert.equal(slide1Xml.includes("<a:br"), false);
 
     // Paint and non-embedded emit also work independently from the same resolution.
-    const emittedPlain = emit(validResolution);
+    const emittedPlain = await emit(validResolution);
     assert.equal(
       Object.keys(unzipSync(emittedPlain.pptx)).some((entry) =>
         entry.startsWith("ppt/fonts/"),
       ),
       false,
     );
-    const painted = paint(validResolution);
+    const painted = await paint(validResolution);
     assert.deepEqual(painted.pages[0]?.errors, []);
     assert.deepEqual(painted.pages[1]?.errors, []);
 
@@ -212,7 +212,7 @@ describe("textCapability resolved contract", () => {
         ),
       ),
     );
-    const missingResolution = resolve(missingGlyphDoc);
+    const missingResolution = await resolve(missingGlyphDoc);
     const cjkMetrics = missingResolution.slide("cover").get("cjk").textMetrics;
     assert.equal(cjkMetrics?.status, "unmeasured");
     assert.equal(cjkMetrics.reason, "missing-glyphs");
@@ -221,15 +221,15 @@ describe("textCapability resolved contract", () => {
       "中",
       "文",
     ]);
-    const missingPainted = paint(missingResolution);
+    const missingPainted = await paint(missingResolution);
     assert.equal(missingPainted.pages[0]?.svg, undefined);
     assert.equal(missingPainted.pages[0]?.png, undefined);
     assert.equal(
       missingPainted.pages[0]?.errors[0]?.code,
       "preview-missing-glyph",
     );
-    assert.throws(
-      () => emit(missingResolution, { embedFonts: "full" }),
+    await assert.rejects(
+      async () => emit(missingResolution, { embedFonts: "full" }),
       (error: unknown) =>
         error instanceof BuildError &&
         error.diagnostics.some(({ code }) => code === "font-missing-glyph"),
@@ -262,19 +262,19 @@ describe("textCapability resolved contract", () => {
         ),
       ),
     );
-    assert.throws(
-      () => resolve(autoHeightMissingDoc),
+    await assert.rejects(
+      async () => resolve(autoHeightMissingDoc),
       (error: unknown) =>
         error instanceof BuildError &&
         error.diagnostics.some(({ code }) => code === "font-missing-glyph"),
     );
   });
 
-  it("validates XML 1.0 characters and text shadows during resolve before emit", () => {
+  it("validates XML 1.0 characters and text shadows during resolve before emit", async () => {
     const resolve = createResolver([slideBackgroundCapability, textCapability]);
 
-    assert.throws(
-      () =>
+    await assert.rejects(
+      async () =>
         resolve(
           deck({ width: 480, height: 270 }).append(
             slide({ id: "cover" }).append(
@@ -301,8 +301,8 @@ describe("textCapability resolved contract", () => {
         ),
     );
 
-    assert.throws(
-      () =>
+    await assert.rejects(
+      async () =>
         resolve(
           deck({ width: 480, height: 270 }).append(
             slide({ id: "cover" }).append(
@@ -324,8 +324,8 @@ describe("textCapability resolved contract", () => {
         error.diagnostics.some(({ code }) => code === "invalid-prop"),
     );
 
-    assert.throws(
-      () =>
+    await assert.rejects(
+      async () =>
         resolve(
           deck({ width: 480, height: 270 }).append(
             slide({ id: "cover" }).append(
@@ -348,8 +348,8 @@ describe("textCapability resolved contract", () => {
         error.diagnostics.some(({ code }) => code === "invalid-prop"),
     );
 
-    assert.throws(
-      () =>
+    await assert.rejects(
+      async () =>
         resolve(
           deck({ width: 480, height: 270 }).append(
             slide({ id: "cover" }).append(
@@ -389,12 +389,12 @@ describe("textCapability resolved contract", () => {
       slide({ id: "cover" }).append(textNode),
     );
 
-    const resolution = resolve(doc);
+    const resolution = await resolve(doc);
     // Mutate the editable document after resolve.
     textNode.content("Mutated text");
 
-    const painted = paint(resolution);
-    const emitted = emit(resolution);
+    const painted = await paint(resolution);
+    const emitted = await emit(resolution);
     assert.deepEqual((await validatePptx(emitted.pptx)).errors, []);
     assert.equal(resolution.slide("cover").get("mutable").text, "Snapshot 1");
     const slideXml = strFromU8(
@@ -421,7 +421,7 @@ describe("textCapability resolved contract", () => {
         }),
       ),
     );
-    const noFontResolution = resolve(noFontDoc);
+    const noFontResolution = await resolve(noFontDoc);
     assert.ok(
       noFontResolution.report.fonts.some(
         (usage) => usage.family === "MissingFamily" && !usage.hasResource,
@@ -432,11 +432,11 @@ describe("textCapability resolved contract", () => {
       .get("no-font").textMetrics;
     assert.equal(noFontMetrics?.status, "unmeasured");
     assert.equal(noFontMetrics.reason, "missing-font-resource");
-    const noFontPaint = paint(noFontResolution);
+    const noFontPaint = await paint(noFontResolution);
     assert.equal(noFontPaint.pages[0]?.svg, undefined);
     assert.equal(noFontPaint.pages[0]?.png, undefined);
     assert.equal(noFontPaint.pages[0]?.errors[0]?.code, "preview-missing-font");
-    const noFontEmit = emit(noFontResolution);
+    const noFontEmit = await emit(noFontResolution);
     assert.deepEqual((await validatePptx(noFontEmit.pptx)).errors, []);
   });
 
@@ -475,8 +475,8 @@ describe("textCapability resolved contract", () => {
         ),
       ),
     );
-    assert.throws(
-      () => resolve(shapeInTextDoc),
+    await assert.rejects(
+      async () => resolve(shapeInTextDoc),
       (error: unknown) =>
         error instanceof BuildError &&
         error.diagnostics.some((d) => d.code === "invalid-structure"),
@@ -518,8 +518,8 @@ describe("textCapability resolved contract", () => {
         ),
       ),
     );
-    assert.throws(
-      () => resolve(shapeInParagraphDoc),
+    await assert.rejects(
+      async () => resolve(shapeInParagraphDoc),
       (error: unknown) =>
         error instanceof BuildError &&
         error.diagnostics.some((d) => d.code === "invalid-structure"),
@@ -540,8 +540,8 @@ describe("textCapability resolved contract", () => {
     const malformedDoc = deck({ width: 480, height: 270 }).append(
       slide({ id: "cover" }).append(badText),
     );
-    assert.throws(
-      () => resolve(malformedDoc),
+    await assert.rejects(
+      async () => resolve(malformedDoc),
       (error: unknown) =>
         error instanceof BuildError &&
         error.diagnostics.some((d) => d.code === "invalid-structure"),

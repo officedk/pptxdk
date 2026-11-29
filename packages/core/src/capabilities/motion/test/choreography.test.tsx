@@ -24,11 +24,11 @@ import {
   motionSchedule,
   transitions,
 } from "#/document/index.ts";
+import { createResolver } from "#/document/stages.ts";
+import { emit } from "#/emit/index.ts";
 import { BuildError } from "#/kernel/index.ts";
 
 import * as reactAuthor from "../../../../test/adapters.ts";
-import { createResolver } from "../../../../test/sync-stages.ts";
-import { emit } from "../../../../test/sync-stages.ts";
 import {
   build as buildAny,
   buildDocument as build,
@@ -286,13 +286,13 @@ describe("plain authoring choreography", () => {
     ]);
     const manualCroppedResolve = createResolver(manualModules);
     const filtered = async (doc: Parameters<typeof build>[0]) =>
-      emit(filteredResolve(doc));
+      emit(await filteredResolve(doc));
     const fullBuilds = [
       ["default-full", build],
       [
         "manual-full",
         async (doc: Parameters<typeof build>[0]) =>
-          emit(manualFullResolve(doc)),
+          emit(await manualFullResolve(doc)),
       ],
     ] as const;
     const croppedBuilds = [
@@ -300,7 +300,7 @@ describe("plain authoring choreography", () => {
       [
         "manual-cropped",
         async (doc: Parameters<typeof build>[0]) =>
-          emit(manualCroppedResolve(doc)),
+          emit(await manualCroppedResolve(doc)),
       ],
     ] as const;
     const style = { width: 100, height: 60 };
@@ -473,13 +473,13 @@ describe("plain authoring choreography", () => {
     ]);
     const manualCroppedResolve = createResolver(manualModules);
     const filtered = async (doc: Parameters<typeof build>[0]) =>
-      emit(filteredResolve(doc));
+      emit(await filteredResolve(doc));
     const manualFull = async (
       element: Parameters<typeof jsx.expandDocument>[0],
-    ) => emit(manualFullResolve(await jsx.expandDocument(element)));
+    ) => emit(await manualFullResolve(await jsx.expandDocument(element)));
     const manualCropped = async (
       element: Parameters<typeof jsx.expandDocument>[0],
-    ) => emit(manualCroppedResolve(await jsx.expandDocument(element)));
+    ) => emit(await manualCroppedResolve(await jsx.expandDocument(element)));
     const style = { width: 100, height: 60 };
     const cases = [
       {

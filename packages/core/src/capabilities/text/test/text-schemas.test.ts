@@ -28,8 +28,10 @@ import {
   table,
   text,
 } from "#/document/document.ts";
-import { pxToEmu } from "#/emit/index.ts";
+import { createResolver } from "#/document/stages.ts";
+import { emit, pxToEmu } from "#/emit/index.ts";
 import {
+  createImporter,
   A_NS,
   OPC_REL_NS,
   P_NS,
@@ -58,9 +60,6 @@ import {
   SlideMaster,
   expandDocument,
 } from "../../../../test/adapters.ts";
-import { createResolver } from "../../../../test/sync-stages.ts";
-import { emit } from "../../../../test/sync-stages.ts";
-import { createImporter } from "../../../../test/sync-stages.ts";
 
 const jostBookBytes = new Uint8Array(
   readFileSync(
@@ -141,7 +140,7 @@ describe("Text & font public contract schemas", () => {
       ),
     );
 
-    const resolution = resolveText(validDoc);
+    const resolution = await resolveText(validDoc);
     assert.equal(resolution.slides.length, 1);
   });
 
@@ -220,8 +219,8 @@ describe("Text & font public contract schemas", () => {
           ),
         ),
       );
-      assert.throws(
-        () => resolveText(doc),
+      await assert.rejects(
+        async () => resolveText(doc),
         (error: unknown) =>
           error instanceof BuildError &&
           error.diagnostics.some((d) => d.code === item.code),
@@ -254,8 +253,8 @@ describe("Text & font public contract schemas", () => {
         ),
       ),
     );
-    assert.throws(
-      () => resolveText(badPaddingDoc),
+    await assert.rejects(
+      async () => resolveText(badPaddingDoc),
       (error: unknown) =>
         error instanceof BuildError &&
         error.diagnostics.some((d) => d.code === "invalid-style"),
@@ -268,7 +267,7 @@ describe("Text & font public contract schemas", () => {
     );
   });
 
-  it("measures content-sized proportional lineHeight from font metrics, preserves <a:spcPct> on emit, and roundtrips across Text, Shape, Master, and Chart", () => {
+  it("measures content-sized proportional lineHeight from font metrics, preserves <a:spcPct> on emit, and roundtrips across Text, Shape, Master, and Chart", async () => {
     const resolveAll = createResolver(documentCapabilities);
     const importAll = createImporter(documentCapabilities);
     const codegenAll = createCodegen(documentCapabilities);
@@ -348,7 +347,7 @@ describe("Text & font public contract schemas", () => {
       ),
     );
 
-    const res = resolveAll(doc);
+    const res = await resolveAll(doc);
     const h100 = res.slide("s1").get("auto-100").box!.height;
     const h150 = res.slide("s1").get("auto-150").box!.height;
     assert.ok(
@@ -356,7 +355,7 @@ describe("Text & font public contract schemas", () => {
       `Expected 150% height (${h150}) to be 1.5x natural height (${h100})`,
     );
 
-    const emitted = emit(res);
+    const emitted = await emit(res);
     const parts = unzipSync(emitted.pptx);
     const slideXml = strFromU8(parts["ppt/slides/slide1.xml"]!);
     const masterXml = strFromU8(parts["ppt/slideMasters/slideMaster1.xml"]!);
@@ -368,7 +367,7 @@ describe("Text & font public contract schemas", () => {
     assert.match(chartXml, /<a:lnSpc><a:spcPct val="125000"\/><\/a:lnSpc>/u);
     assert.match(chartXml, /<a:lnSpc><a:spcPct val="120000"\/><\/a:lnSpc>/u);
 
-    const imported = importAll(emitted.pptx);
+    const imported = await importAll(emitted.pptx);
     assert.deepEqual(imported.report.diagnostics, []);
 
     const importedMaster = imported.document.children.find(
@@ -458,8 +457,8 @@ describe("Text & font public contract schemas", () => {
           ),
         ),
       );
-      assert.throws(
-        () => resolveAll(badDoc),
+      await assert.rejects(
+        async () => resolveAll(badDoc),
         (err: unknown) =>
           err instanceof BuildError &&
           err.diagnostics.some((d) => d.code === "invalid-style"),
@@ -559,7 +558,7 @@ describe("Text & font public contract schemas", () => {
       ),
     );
 
-    const res = resolveAll(jsxDoc);
+    const res = await resolveAll(jsxDoc);
     const supBox = res.slide("s-jsx").get("single-sup").box!;
     const normalBox = res.slide("s-jsx").get("single-normal").box!;
     // Superscript scales advance width (2 / 3) while keeping natural line height (~1.0x).
@@ -622,7 +621,7 @@ describe("Text & font public contract schemas", () => {
       ),
     );
 
-    const emitted = emit(resolveAll(vanillaDoc));
+    const emitted = await emit(await resolveAll(vanillaDoc));
     const parts = unzipSync(emitted.pptx);
     const slideXml = strFromU8(parts["ppt/slides/slide1.xml"]!);
     const notesPath = Object.keys(parts).find((name) =>
@@ -639,7 +638,7 @@ describe("Text & font public contract schemas", () => {
     assert.match(slideXml, /baseline="-12500"/u);
     assert.match(notesXml, /baseline="30000"/u);
 
-    const imported = importAll(emitted.pptx);
+    const imported = await importAll(emitted.pptx);
     assert.deepEqual(imported.report.diagnostics, []);
 
     const impSlide = imported.document.query.get("s-van").node;
@@ -670,7 +669,8 @@ describe("Text & font public contract schemas", () => {
     );
 
     // Ensure single-sup in JSX slide is NOT flattened into Text.style!
-    const importedJsx = importAll(emit(res).pptx);
+    const { pptx } = await emit(res);
+    const importedJsx = await importAll(pptx);
     const impSingleSup = importedJsx.document.query
       .get("s-jsx")
       .node.children.find(
@@ -712,8 +712,8 @@ describe("Text & font public contract schemas", () => {
           }),
         ),
       );
-      assert.throws(
-        () => resolveAll(badDoc),
+      await assert.rejects(
+        async () => resolveAll(badDoc),
         (err: unknown) =>
           err instanceof BuildError &&
           err.diagnostics.some((d) => d.code === "invalid-style"),
@@ -736,15 +736,15 @@ describe("Text & font public contract schemas", () => {
         }),
       ),
     );
-    assert.throws(
-      () => resolveAll(badContainerDoc),
+    await assert.rejects(
+      async () => resolveAll(badContainerDoc),
       (err: unknown) =>
         err instanceof BuildError &&
         err.diagnostics.some((d) => d.code === "unknown-prop"),
     );
   });
 
-  it("materializes hanging list indents on non-placeholder Text/Shape/Cell without injecting defaults onto placeholders", () => {
+  it("materializes hanging list indents on non-placeholder Text/Shape/Cell without injecting defaults onto placeholders", async () => {
     const resolveAll = createResolver(documentCapabilities);
     const importAll = createImporter(documentCapabilities);
 
@@ -838,7 +838,7 @@ describe("Text & font public contract schemas", () => {
       ),
     );
 
-    const emitted = emit(resolveAll(doc));
+    const emitted = await emit(await resolveAll(doc));
     const parts = unzipSync(emitted.pptx);
     const slideXml = strFromU8(parts["ppt/slides/slide1.xml"]!);
 
@@ -877,11 +877,11 @@ describe("Text & font public contract schemas", () => {
     assert.ok(phMatch !== null);
     assert.doesNotMatch(phMatch[1]!, /\b(?:marL|indent)=/u);
 
-    const imported = importAll(emitted.pptx);
+    const imported = await importAll(emitted.pptx);
     assert.deepEqual(imported.report.diagnostics, []);
   });
 
-  it("recovers multi-code-point and empty <a:buChar> values across Text, Shape, and Master list styles so resolve and codegen succeed", () => {
+  it("recovers multi-code-point and empty <a:buChar> values across Text, Shape, and Master list styles so resolve and codegen succeed", async () => {
     const pptx = zipSync({
       "_rels/.rels": strToU8(
         `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="${OPC_REL_NS}"><Relationship Id="rId1" Type="${REL_OFFICE_DOCUMENT}" Target="ppt/presentation.xml"/></Relationships>`,
@@ -916,7 +916,7 @@ describe("Text & font public contract schemas", () => {
     });
 
     const importer = createImporter(documentCapabilities);
-    const imported = importer(pptx);
+    const imported = await importer(pptx);
     const bulletDiags = imported.report.diagnostics.filter(
       (d) =>
         d.code === "invalid-xml-value" &&

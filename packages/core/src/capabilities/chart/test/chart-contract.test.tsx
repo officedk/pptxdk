@@ -20,15 +20,15 @@ import {
   slide as impSlide,
 } from "#/document/document.ts";
 import { slideBackgroundCapability } from "#/document/index.ts";
+import { createResolver } from "#/document/stages.ts";
+import { emit } from "#/emit/index.ts";
+import { createImporter } from "#/import/index.ts";
 import { BuildError, createMorphScope, targets } from "#/kernel/index.ts";
 
 import { Chart } from "../../../../test/adapters.ts";
-import { paintSync as paint } from "../../../../test/adapters.ts";
+import { paint } from "../../../../test/adapters.ts";
 import { expandDocument } from "../../../../test/adapters.ts";
 import { Deck, Slide } from "../../../../test/adapters.ts";
-import { createResolver } from "../../../../test/sync-stages.ts";
-import { emit } from "../../../../test/sync-stages.ts";
-import { createImporter } from "../../../../test/sync-stages.ts";
 
 const jostBook = readFileSync(
   new URL("../../../../test/assets/fonts/Jost-400-Book.ttf", import.meta.url),
@@ -82,7 +82,7 @@ describe("chartCapability resolved contract", () => {
       ),
     );
 
-    const resolution = resolve(doc);
+    const resolution = await resolve(doc);
 
     const salesLocator = resolution.slide("overview").get("sales");
     assert.equal(salesLocator.kind, "chart");
@@ -104,7 +104,7 @@ describe("chartCapability resolved contract", () => {
     assert.equal(observed?.name, "SalesChart");
 
     // Paint runs independently without calling emit.
-    const painted = paint(resolution);
+    const painted = await paint(resolution);
     assert.equal(painted.pages.length, 1);
     const page = painted.pages[0]!;
     assert.ok(page.png !== undefined);
@@ -112,7 +112,7 @@ describe("chartCapability resolved contract", () => {
     assert.deepEqual(page.errors, []);
 
     // Native emit keeps automatic <c:layout/> without preview's computed plot area.
-    const emitted = emit(resolution);
+    const emitted = await emit(resolution);
     const validation = await validatePptx(emitted.pptx);
     assert.deepEqual(validation.errors, []);
     const zip = unzipSync(emitted.pptx);
@@ -127,14 +127,14 @@ describe("chartCapability resolved contract", () => {
     );
   });
 
-  it("validates XML 1.0 characters, text styles, chart colors, and plotArea bounds during resolve before emit", () => {
+  it("validates XML 1.0 characters, text styles, chart colors, and plotArea bounds during resolve before emit", async () => {
     const resolve = createResolver([
       slideBackgroundCapability,
       chartCapability,
     ]);
 
-    assert.throws(
-      () =>
+    await assert.rejects(
+      async () =>
         resolve(
           impDeck({ width: 640, height: 360 }).append(
             impSlide({ id: "s1" }).append(
@@ -168,8 +168,8 @@ describe("chartCapability resolved contract", () => {
         ),
     );
 
-    assert.throws(
-      () =>
+    await assert.rejects(
+      async () =>
         resolve(
           impDeck({ width: 640, height: 360 }).append(
             impSlide({ id: "s1" }).append(
@@ -201,8 +201,8 @@ describe("chartCapability resolved contract", () => {
         error.diagnostics.some(({ code }) => code === "invalid-prop"),
     );
 
-    assert.throws(
-      () =>
+    await assert.rejects(
+      async () =>
         resolve(
           impDeck({ width: 640, height: 360 }).append(
             impSlide({ id: "s1" }).append(
@@ -232,8 +232,8 @@ describe("chartCapability resolved contract", () => {
         error.diagnostics.some(({ code }) => code === "invalid-style"),
     );
 
-    assert.throws(
-      () =>
+    await assert.rejects(
+      async () =>
         resolve(
           impDeck({ width: 640, height: 360 }).append(
             impSlide({ id: "s1" }).append(
@@ -262,8 +262,8 @@ describe("chartCapability resolved contract", () => {
         error.diagnostics.some(({ code }) => code === "invalid-style"),
     );
 
-    assert.throws(
-      () =>
+    await assert.rejects(
+      async () =>
         resolve(
           impDeck({ width: 640, height: 360 }).append(
             impSlide({ id: "s1" }).append(
@@ -337,7 +337,7 @@ describe("chartCapability resolved contract", () => {
     );
     const doc = impDeck({ width: 640, height: 360 }).append(slideNode);
 
-    const resolution = resolve(doc);
+    const resolution = await resolve(doc);
     assert.deepEqual(resolution.report.extensions, ["c15"]);
 
     // Mutate the editable document after resolve; resolution must remain isolated.
@@ -345,7 +345,7 @@ describe("chartCapability resolved contract", () => {
     assert.equal(slideNode.children.length, 0);
 
     // Paint reports unsupported preview diagnostic for doughnut without failing resolve or emit.
-    const painted = paint(resolution);
+    const painted = await paint(resolution);
     assert.equal(painted.pages.length, 1);
     assert.equal(painted.pages[0]?.png, undefined);
     assert.ok(
@@ -357,15 +357,19 @@ describe("chartCapability resolved contract", () => {
     );
 
     // Baseline target rejects c15 in emit while transitional target succeeds across repeated emits.
-    assert.throws(
-      () => emit(resolution, { target: targets.baselineOnly }),
+    await assert.rejects(
+      async () => emit(resolution, { target: targets.baselineOnly }),
       (error: unknown) =>
         error instanceof BuildError &&
         error.diagnostics.some(({ code }) => code === "target-violation"),
     );
 
-    const emittedFirst = emit(resolution, { target: targets.transitional });
-    const emittedSecond = emit(resolution, { target: targets.transitional });
+    const emittedFirst = await emit(resolution, {
+      target: targets.transitional,
+    });
+    const emittedSecond = await emit(resolution, {
+      target: targets.transitional,
+    });
     assert.deepEqual((await validatePptx(emittedFirst.pptx)).errors, []);
     assert.deepEqual((await validatePptx(emittedSecond.pptx)).errors, []);
     const chartXml = strFromU8(
@@ -407,8 +411,8 @@ describe("chartCapability resolved contract", () => {
       ),
     );
 
-    const validResolution = resolve(validDoc);
-    const emittedPlain = emit(validResolution);
+    const validResolution = await resolve(validDoc);
+    const emittedPlain = await emit(validResolution);
     assert.equal(
       Object.keys(unzipSync(emittedPlain.pptx)).some((entry) =>
         entry.startsWith("ppt/fonts/"),
@@ -416,7 +420,7 @@ describe("chartCapability resolved contract", () => {
       false,
     );
 
-    const emittedSubset = emit(validResolution, { embedFonts: "subset" });
+    const emittedSubset = await emit(validResolution, { embedFonts: "subset" });
     assert.deepEqual((await validatePptx(emittedSubset.pptx)).errors, []);
     const subsetZip = unzipSync(emittedSubset.pptx);
     assert.ok(
@@ -425,7 +429,7 @@ describe("chartCapability resolved contract", () => {
       ),
     );
 
-    const painted = paint(validResolution);
+    const painted = await paint(validResolution);
     assert.ok(painted.pages[0]?.png !== undefined);
 
     // Missing glyph warns in resolve, paints cleanly, and fails in emit when font embedding is enabled.
@@ -454,7 +458,7 @@ describe("chartCapability resolved contract", () => {
       ),
     );
 
-    const missingResolution = resolve(missingDoc);
+    const missingResolution = await resolve(missingDoc);
     assert.ok(
       missingResolution.report.fonts.some(
         (fontUsage) =>
@@ -462,20 +466,20 @@ describe("chartCapability resolved contract", () => {
           (fontUsage.missingGlyphs?.length ?? 0) > 0,
       ),
     );
-    const missingPaint = paint(missingResolution);
+    const missingPaint = await paint(missingResolution);
     assert.equal(missingPaint.pages[0]?.png, undefined);
     assert.ok((missingPaint.pages[0]?.errors.length ?? 0) > 0);
-    const missingPlainEmit = emit(missingResolution);
+    const missingPlainEmit = await emit(missingResolution);
     assert.deepEqual((await validatePptx(missingPlainEmit.pptx)).errors, []);
 
-    assert.throws(
-      () => emit(missingResolution, { embedFonts: "subset" }),
+    await assert.rejects(
+      async () => emit(missingResolution, { embedFonts: "subset" }),
       (error: unknown) =>
         error instanceof BuildError &&
         error.diagnostics.some(({ code }) => code === "font-missing-glyph"),
     );
-    assert.throws(
-      () => emit(missingResolution, { embedFonts: "full" }),
+    await assert.rejects(
+      async () => emit(missingResolution, { embedFonts: "full" }),
       (error: unknown) =>
         error instanceof BuildError &&
         error.diagnostics.some(({ code }) => code === "font-missing-glyph"),
@@ -547,7 +551,7 @@ describe("chartCapability resolved contract", () => {
       ),
     );
 
-    const resolution = resolve(doc);
+    const resolution = await resolve(doc);
     const morphName = resolution.report.slides[0]?.objects[0]?.name;
     assert.ok(morphName?.startsWith("!!"));
     assert.equal(resolution.report.slides[1]?.objects[0]?.name, morphName);
@@ -556,12 +560,12 @@ describe("chartCapability resolved contract", () => {
     assert.ok(motion !== undefined);
     assert.equal(motion.steps.length, 1);
 
-    const painted = paint(resolution);
+    const painted = await paint(resolution);
     assert.equal(painted.pages.length, 2);
     assert.ok(painted.pages[0]?.png !== undefined);
     assert.ok(painted.pages[1]?.png !== undefined);
 
-    const emitted = emit(resolution);
+    const emitted = await emit(resolution);
     const validation = await validatePptx(emitted.pptx);
     assert.deepEqual(validation.errors, []);
     const slide1Xml = strFromU8(
@@ -643,8 +647,8 @@ describe("chartCapability resolved contract", () => {
       ),
     );
 
-    const resolution = resolve(doc);
-    const painted = paint(resolution);
+    const resolution = await resolve(doc);
+    const painted = await paint(resolution);
     assert.deepEqual(painted.pages[0]?.errors, []);
     const svg = painted.pages[0]?.svg ?? "";
     const negRotMatches = svg.match(/<g transform="rotate\(-90\b/gu) ?? [];
@@ -660,7 +664,7 @@ describe("chartCapability resolved contract", () => {
       "Right secondary vertical axis title must not render at +90 degrees",
     );
 
-    const emitted = emit(resolution);
+    const emitted = await emit(resolution);
     const validation = await validatePptx(emitted.pptx);
     assert.deepEqual(validation.errors, []);
     const chartXml = strFromU8(
@@ -675,7 +679,7 @@ describe("chartCapability resolved contract", () => {
       'Both vertical axis titles must materialize rot="-5400000" in OOXML',
     );
 
-    const imported = importChart(emitted.pptx);
+    const imported = await importChart(emitted.pptx);
     assert.deepEqual(imported.report.diagnostics, []);
     const importedSlide = imported.document.children.find(
       (child) => "kind" in child && child.kind === "slide",
@@ -690,8 +694,8 @@ describe("chartCapability resolved contract", () => {
     (importedChart as { style(patch: unknown): unknown }).style({
       fontFamily: jostFont,
     });
-    const rtResolution = resolve(imported.document);
-    const rtPainted = paint(rtResolution);
+    const rtResolution = await resolve(imported.document);
+    const rtPainted = await paint(rtResolution);
     assert.deepEqual(rtPainted.pages[0]?.errors, []);
     const rtSvg = rtPainted.pages[0]?.svg ?? "";
     assert.equal(
@@ -699,7 +703,7 @@ describe("chartCapability resolved contract", () => {
       2,
     );
     assert.equal((rtSvg.match(/<g transform="rotate\(90\b/gu) ?? []).length, 0);
-    const rtEmitted = emit(rtResolution);
+    const rtEmitted = await emit(rtResolution);
     assert.deepEqual((await validatePptx(rtEmitted.pptx)).errors, []);
   });
 });

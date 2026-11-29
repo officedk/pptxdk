@@ -14,14 +14,13 @@ import {
   slideMaster,
   text,
 } from "#/document/document.ts";
+import { createImporter } from "#/import/index.ts";
 import {
   DeckContainer,
   defaultTheme,
   defineTheme,
   lighter,
 } from "#/kernel/index.ts";
-
-import { createImporter } from "../../../../test/sync-stages.ts";
 
 const importDocument = createImporter(documentCapabilities);
 
@@ -196,14 +195,15 @@ describe("masters capability codegen", () => {
     assert.match(reactSource, /fontSize:\s*"28pt"[\s\S]*?>\s*Locked Title/u);
   });
 
-  it("inspects prs-slide-masters.pptx AST and generates dual masters, backgrounds, themes, and idle layouts", () => {
+  it("inspects prs-slide-masters.pptx AST and generates dual masters, backgrounds, themes, and idle layouts", async () => {
     const raw = new Uint8Array(
       readFileSync(
         new URL("./fixtures/prs-slide-masters.pptx", import.meta.url),
       ),
     );
-    const imported = importDocument(raw);
+    const pendingImported = importDocument(raw);
     raw.fill(0);
+    const imported = await pendingImported;
 
     assert.equal(imported.report.slideCount, 0);
     assert.ok(imported.document instanceof DeckContainer);

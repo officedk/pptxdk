@@ -11,6 +11,9 @@ import { chartCapability } from "#/capabilities/chart/chart.ts";
 import { documentCapabilities } from "#/document/all.ts";
 import { chart, deck, font, slide } from "#/document/document.ts";
 import { slideBackgroundCapability } from "#/document/index.ts";
+import { createResolver } from "#/document/stages.ts";
+import { emit } from "#/emit/index.ts";
+import { createImporter } from "#/import/index.ts";
 import {
   type CapabilityModule,
   CommonNode,
@@ -18,20 +21,17 @@ import {
 } from "#/kernel/index.ts";
 
 import { Chart } from "../../../../test/adapters.ts";
-import { paintSync as paint } from "../../../../test/adapters.ts";
+import { paint } from "../../../../test/adapters.ts";
 import { Deck, Slide, expandDocument } from "../../../../test/adapters.ts";
-import { createResolver } from "../../../../test/sync-stages.ts";
-import { emit } from "../../../../test/sync-stages.ts";
-import { createImporter } from "../../../../test/sync-stages.ts";
 
 function runDocPreview(modules: readonly CapabilityModule[]) {
   const resolveWith = createResolver(modules);
   return async (document: CommonNode) => {
-    const resolution = resolveWith(document);
+    const resolution = await resolveWith(document);
     return {
       resolution,
-      ...emit(resolution),
-      ...paint(resolution),
+      ...(await emit(resolution)),
+      ...(await paint(resolution)),
     };
   };
 }
@@ -1954,13 +1954,15 @@ describe("Chart static preview, layout parity, and textCapability isolation", ()
       ),
     );
 
-    const emitted = emit(resolveWith(doc), { embedFonts: "subset" });
+    const emitted = await emit(await resolveWith(doc), {
+      embedFonts: "subset",
+    });
     assert.deepEqual((await validatePptx(emitted.pptx)).errors, []);
 
-    const imported = importPptx(new Uint8Array(emitted.pptx));
+    const imported = await importPptx(new Uint8Array(emitted.pptx));
     assert.deepEqual(imported.report.diagnostics, []);
 
-    const previewed = paint(resolveWith(imported.document));
+    const previewed = await paint(await resolveWith(imported.document));
     const page = previewed.pages[0]!;
     assert.deepEqual(page.errors, []);
     assert.ok(page.png !== undefined);

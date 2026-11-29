@@ -26,6 +26,8 @@ import {
   text,
 } from "#/document/document.ts";
 import { slideBackgroundCapability } from "#/document/index.ts";
+import { createResolver } from "#/document/stages.ts";
+import { emit } from "#/emit/index.ts";
 import type { CommonNode } from "#/kernel/document.ts";
 import {
   BuildError,
@@ -37,10 +39,8 @@ import { runCapabilityScenario } from "../../../../test/acceptance-runner.ts";
 import { Notes } from "../../../../test/adapters.ts";
 import { Shape } from "../../../../test/adapters.ts";
 import { P, SlideNumber, Span } from "../../../../test/adapters.ts";
-import { paintSync as paint } from "../../../../test/adapters.ts";
+import { paint } from "../../../../test/adapters.ts";
 import { Deck, Slide, expandDocument } from "../../../../test/adapters.ts";
-import { createResolver } from "../../../../test/sync-stages.ts";
-import { emit } from "../../../../test/sync-stages.ts";
 import {
   notesPositiveScenario,
   notesPreviewIsolationScenario,
@@ -54,11 +54,11 @@ const jostFont = font("Jost*", [{ weight: 400, data: jostBook }]);
 function previewDocWith(modules: readonly CapabilityModule[]) {
   const resolveWith = createResolver(modules);
   return async (document: CommonNode) => {
-    const resolution = resolveWith(document);
+    const resolution = await resolveWith(document);
     return {
       resolution,
-      ...emit(resolution),
-      ...paint(resolution),
+      ...(await emit(resolution)),
+      ...(await paint(resolution)),
     };
   };
 }
@@ -66,11 +66,11 @@ function previewDocWith(modules: readonly CapabilityModule[]) {
 function previewJsxWith(modules: readonly CapabilityModule[]) {
   const resolveWith = createResolver(modules);
   return async (element: ReactNode) => {
-    const resolution = resolveWith(await expandDocument(element));
+    const resolution = await resolveWith(await expandDocument(element));
     return {
       resolution,
-      ...emit(resolution),
-      ...paint(resolution),
+      ...(await emit(resolution)),
+      ...(await paint(resolution)),
     };
   };
 }
@@ -382,7 +382,7 @@ describe("Notes capability acceptance & bound slide contract", () => {
       ),
     );
 
-    const resolution = resolve(doc);
+    const resolution = await resolve(doc);
     assert.deepEqual(resolution.report.slides[0]?.capabilities?.["notes"], {
       text: "Speaker slide 1",
       paragraphCount: 1,
@@ -397,7 +397,7 @@ describe("Notes capability acceptance & bound slide contract", () => {
     );
 
     // Paint succeeds cleanly without emitting notes parts or leaking notes text into canvas SVG.
-    const painted = paint(resolution);
+    const painted = await paint(resolution);
     assert.equal(painted.pages.length, 3);
     for (const page of painted.pages) {
       assert.deepEqual(page.errors, []);
@@ -406,8 +406,8 @@ describe("Notes capability acceptance & bound slide contract", () => {
     assert.equal(painted.pages[0]?.svg?.includes("Speaker slide"), false);
 
     // Emit registers shared notesMaster, notesTheme, per-slide notesSlides, field IDs, and embedded fonts.
-    const emitted1 = emit(resolution, { embedFonts: "subset" });
-    const emitted2 = emit(resolution, { embedFonts: "subset" });
+    const emitted1 = await emit(resolution, { embedFonts: "subset" });
+    const emitted2 = await emit(resolution, { embedFonts: "subset" });
     assert.deepEqual((await validatePptx(emitted1.pptx)).errors, []);
     assert.deepEqual((await validatePptx(emitted2.pptx)).errors, []);
 
@@ -448,14 +448,17 @@ describe("Notes capability acceptance & bound slide contract", () => {
         ),
       ),
     );
-    const missingGlyphResolution = resolve(missingGlyphDoc);
-    assert.deepEqual(paint(missingGlyphResolution).pages[0]?.errors, []);
+    const missingGlyphResolution = await resolve(missingGlyphDoc);
     assert.deepEqual(
-      (await validatePptx(emit(missingGlyphResolution).pptx)).errors,
+      (await paint(missingGlyphResolution)).pages[0]?.errors,
       [],
     );
-    assert.throws(
-      () => emit(missingGlyphResolution, { embedFonts: "subset" }),
+    assert.deepEqual(
+      (await validatePptx((await emit(missingGlyphResolution)).pptx)).errors,
+      [],
+    );
+    await assert.rejects(
+      async () => emit(missingGlyphResolution, { embedFonts: "subset" }),
       (error: unknown) =>
         error instanceof BuildError &&
         error.diagnostics.some((diag) => diag.code === "font-missing-glyph"),
@@ -474,8 +477,8 @@ describe("Notes capability acceptance & bound slide contract", () => {
         ),
       ),
     );
-    assert.throws(
-      () => resolve(dupDoc),
+    await assert.rejects(
+      async () => resolve(dupDoc),
       (error: unknown) =>
         error instanceof BuildError &&
         error.diagnostics.some((diag) => diag.code === "invalid-structure"),
@@ -492,8 +495,8 @@ describe("Notes capability acceptance & bound slide contract", () => {
         ),
       ),
     );
-    assert.throws(
-      () => resolve(badXmlDoc),
+    await assert.rejects(
+      async () => resolve(badXmlDoc),
       (error: unknown) =>
         error instanceof BuildError &&
         error.diagnostics.some((diag) => diag.code === "invalid-prop"),

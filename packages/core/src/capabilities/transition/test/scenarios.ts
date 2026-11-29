@@ -7,6 +7,8 @@ import { createElement, type ReactNode } from "react";
 import { transitions } from "#/capabilities/transition/transition.ts";
 import { documentCapabilities } from "#/document/all.ts";
 import { box, chart, deck, group, shape, slide } from "#/document/document.ts";
+import { createResolver } from "#/document/stages.ts";
+import { emit } from "#/emit/index.ts";
 import {
   BuildError,
   createMorphScope,
@@ -21,8 +23,6 @@ import { Chart } from "../../../../test/adapters.ts";
 import { Group } from "../../../../test/adapters.ts";
 import { Shape } from "../../../../test/adapters.ts";
 import { Deck, expandDocument, Slide } from "../../../../test/adapters.ts";
-import { createResolver } from "../../../../test/sync-stages.ts";
-import { emit } from "../../../../test/sync-stages.ts";
 
 function readPixel(
   pngBytes: Uint8Array,
@@ -568,7 +568,7 @@ const resolveOptionsFrom = (options?: BuildOptions) =>
   options?.signal === undefined ? {} : { signal: options.signal };
 const runJsxBuild = async (element: ReactNode, options?: BuildOptions) =>
   emit(
-    resolveDefault(
+    await resolveDefault(
       await expandDocument(
         element,
         options?.signal === undefined ? {} : { signal: options.signal },
@@ -578,7 +578,7 @@ const runJsxBuild = async (element: ReactNode, options?: BuildOptions) =>
     options,
   );
 const runDocBuild = async (document: CommonNode, options?: BuildOptions) =>
-  emit(resolveDefault(document, resolveOptionsFrom(options)), options);
+  emit(await resolveDefault(document, resolveOptionsFrom(options)), options);
 
 export const transitionRejectionCases: readonly DualAuthorRejectionCase[] = [
   {

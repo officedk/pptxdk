@@ -7,9 +7,9 @@ import { describe, it } from "vitest";
 
 import { documentCapabilities } from "#/document/all.ts";
 import { deck, image, slide } from "#/document/document.ts";
+import { createResolver } from "#/document/stages.ts";
 
 import { runCapabilityScenario } from "../../../../test/acceptance-runner.ts";
-import { createResolver } from "../../../../test/sync-stages.ts";
 import {
   imageMasksAndEffectsScenario,
   imagePositiveScenario,
@@ -41,7 +41,7 @@ describe("Image capability acceptance", () => {
     }
   }, 15_000);
 
-  it("resolves large Uint8Array PNG buffers without enumerating byte indices in externalUrl schema", () => {
+  it("resolves large Uint8Array PNG buffers without enumerating byte indices in externalUrl schema", async () => {
     const minimalPng = Buffer.from(
       "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
       "base64",
@@ -59,7 +59,7 @@ describe("Image capability acceptance", () => {
 
     const resolveDeck = createResolver(documentCapabilities);
     const start = performance.now();
-    const res = resolveDeck(
+    const res = await resolveDeck(
       deck({ width: 320, height: 180 }).append(
         slide({ id: "s1" }).append(
           image({

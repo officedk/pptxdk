@@ -6,7 +6,6 @@ import { emit, emittedBuildQuery, validateOptions } from "#/emit/index.ts";
 import type {
   BuildOptions,
   BuildResult,
-  Resolution,
   ResolveOptions,
 } from "#/kernel/build.ts";
 import { CommonNode } from "#/kernel/document.ts";
@@ -18,19 +17,8 @@ import {
   type PreviewResult,
 } from "./adapters.ts";
 import { expandDocument } from "./adapters.ts";
-import { resolve as resolveSync } from "./sync-stages.ts";
 
 const resolveDefault = createResolver(documentCapabilities);
-
-/**
- * Synchronously resolves an editable CommonNode document with the default capability set.
- */
-export function resolve(
-  document: CommonNode,
-  options: ResolveOptions = {},
-): Resolution {
-  return resolveSync(document, options);
-}
 
 /**
  * Stage-composed build helper for capability tests across both JSX and CommonNode entries.

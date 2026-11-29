@@ -17,10 +17,13 @@ import {
   slideLayout,
   slideMaster,
 } from "#/document/document.ts";
+import { createResolver } from "#/document/stages.ts";
+import { emit } from "#/emit/index.ts";
+import { createImporter } from "#/import/index.ts";
 import { CommonNode } from "#/kernel/index.ts";
 
 import type { CapabilityScenario } from "../../../../test/acceptance-runner.ts";
-import { paintSync as paint } from "../../../../test/adapters.ts";
+import { paint } from "../../../../test/adapters.ts";
 import {
   Deck,
   Slide,
@@ -31,9 +34,6 @@ import type {
   ExhaustiveMechanismVerificationMap,
   MechanismVerificationEntry,
 } from "../../../../test/mechanism-verification.ts";
-import { createResolver } from "../../../../test/sync-stages.ts";
-import { emit } from "../../../../test/sync-stages.ts";
-import { createImporter } from "../../../../test/sync-stages.ts";
 
 const importDocument = createImporter(documentCapabilities);
 const resolveDocument = createResolver(documentCapabilities);
@@ -197,8 +197,9 @@ export const placeholderMechanismVerifications = {
           ),
         ),
       );
-      const imported = importDocument(fixtureBytes);
+      const pendingImported = importDocument(fixtureBytes);
       fixtureBytes.fill(0);
+      const imported = await pendingImported;
       assert.ok(
         imported.report.diagnostics.every((d) => d.category === "unsupported"),
       );
@@ -210,12 +211,12 @@ export const placeholderMechanismVerifications = {
         ),
         false,
       );
-      const resolution = resolveDocument(imported.document);
-      const { pptx: fixturePptx } = emit(resolution);
+      const resolution = await resolveDocument(imported.document);
+      const { pptx: fixturePptx } = await emit(resolution);
       const fixtureValidation = await validatePptx(fixturePptx);
       assert.deepEqual(fixtureValidation.errors, []);
       assert.equal(fixtureValidation.slides.length, 9);
-      const reimported = importDocument(fixturePptx);
+      const reimported = await importDocument(fixturePptx);
       assert.deepEqual(reimported.report.diagnostics, []);
 
       const entries = unzipSync(fixturePptx);
@@ -229,7 +230,7 @@ export const placeholderMechanismVerifications = {
         assert.equal(obj?.text, undefined);
       }
 
-      const preview = paint(resolution, { pages: [4, 5, 6, 7, 8, 9] });
+      const preview = await paint(resolution, { pages: [4, 5, 6, 7, 8, 9] });
       assert.equal(preview.pages.length, 6);
       for (const page of preview.pages) {
         assert.deepEqual(page.errors, []);

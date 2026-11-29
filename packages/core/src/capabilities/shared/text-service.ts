@@ -2,6 +2,11 @@
 import LineBreakerImplementation from "linebreak";
 
 import {
+  dateTimeFormatSchema,
+  formatDateTime,
+  type DateTimeFormat,
+} from "#/capabilities/shared/date-time.ts";
+import {
   fontPresentationContributions,
   requiresFontGlyph,
   requiresVisibleFontGlyph,
@@ -64,6 +69,7 @@ import {
   textStrokeXml,
   xmlEscape,
 } from "#/kernel/pptx-write/xml.ts";
+import { referenceDateTimestamp } from "#/kernel/stage-options.ts";
 
 import {
   hasLocalDeclaration,
@@ -190,15 +196,19 @@ export type Run = {
   readonly text: string;
   readonly style: RunStyle;
   readonly localDeclared?: RunStyle;
-  readonly field?: { readonly id: string; readonly type: "slidenum" };
+  readonly field?: {
+    readonly id: string;
+    readonly type: "slidenum" | DateTimeFormat;
+  };
 };
 export type TextFieldContext = {
   readonly slideNumber: number;
   readonly createId?: () => string;
+  readonly referenceDate?: Date | string | undefined;
 };
 
 /**
- * Author metadata accepted on P, Span, and SlideNumber declarations.
+ * Author metadata accepted on paragraphs and inline text declarations declarations.
  *
  * Scoped id validation belongs to the formal build around these nodes; the shared text parser must
  * skip the field while resolving styles instead of reporting it as an unimplemented parameter.
@@ -1401,7 +1411,8 @@ function collectRuns(
       child.type !== "span" &&
       child.type !== "sup" &&
       child.type !== "sub" &&
-      child.type !== "slide-number"
+      child.type !== "slide-number" &&
+      child.type !== "date-time"
     ) {
       throw new CapabilityError(
         "unsupported-text-child",
@@ -1409,7 +1420,10 @@ function collectRuns(
       );
     }
     const unknown = Object.keys(child.props).find(
-      (key) => key !== "style" && !textAuthorMetadataKeys.has(key),
+      (key) =>
+        key !== "style" &&
+        !(child.type === "date-time" && key === "format") &&
+        !textAuthorMetadataKeys.has(key),
     );
     if (unknown !== undefined) {
       throw new CapabilityError(
@@ -1424,7 +1438,9 @@ function collectRuns(
           ? "Sub.style"
           : child.type === "slide-number"
             ? "SlideNumber.style"
-            : "Span.style";
+            : child.type === "date-time"
+              ? "DateTime.style"
+              : "Span.style";
     const parsedSpanStyle = readRunStyle(child.props["style"], label);
     let spanStyle: RunStyle = parsedSpanStyle;
     if (child.type === "sup" || child.type === "sub") {
@@ -1478,15 +1494,38 @@ function collectRuns(
       localDeclared === undefined
         ? undefined
         : mergeLocalRunDeclared(localDeclared, spanStyle, theme);
-    if (child.type === "slide-number") {
+    if (child.type === "slide-number" || child.type === "date-time") {
+      const isDateTime = child.type === "date-time";
       if (child.children.length > 0) {
         throw new CapabilityError(
-          "invalid-slide-number",
-          "SlideNumber cannot contain children",
+          isDateTime ? "invalid-date-time" : "invalid-slide-number",
+          `${isDateTime ? "DateTime" : "SlideNumber"} cannot contain children`,
+        );
+      }
+      const format = isDateTime
+        ? dateTimeFormatSchema.safeParse(
+            child.props["format"] === undefined
+              ? "datetimeFigureOut"
+              : child.props["format"],
+          )
+        : undefined;
+      if (format?.success === false) {
+        throw new CapabilityError(
+          "invalid-date-time",
+          "DateTime.format must be a supported date/time format",
+          undefined,
+          { field: "format" },
         );
       }
       runs.push({
-        text: String(fields.slideNumber),
+        text:
+          format === undefined
+            ? String(fields.slideNumber)
+            : formatDateTime(
+                format.data,
+                referenceDateTimestamp(fields.referenceDate),
+                nextStyle.lang,
+              ),
         style: nextStyle,
         ...(nextLocalDeclared === undefined
           ? {}
@@ -1496,7 +1535,7 @@ function collectRuns(
             fields.createId?.() ??
             // Table normalization used only for layout will not emit XML for this field.
             "00000000-0000-4000-8000-000000000001",
-          type: "slidenum",
+          type: format?.data ?? "slidenum",
         },
       });
       continue;
@@ -1802,8 +1841,8 @@ function displayedText(run: Run): string {
     : run.text;
 }
 
-/** Emits a native `<a:fld type="slidenum">` run using a fresh or preallocated field GUID. */
-export function emitSlideNumberRunXml(
+/** Emits a native text field using a fresh or preallocated field GUID. */
+export function emitTextFieldRunXml(
   run: Run,
   theme: ThemeContext,
   createFieldId?: () => string,
@@ -1822,7 +1861,7 @@ export function emitSlideNumberRunXml(
 
 function runXml(run: Run, theme: ThemeContext, differential = false): string {
   if (run.field !== undefined) {
-    return emitSlideNumberRunXml(run, theme, undefined, differential);
+    return emitTextFieldRunXml(run, theme, undefined, differential);
   }
   const text = escapedXml(run.text);
   const rPr = differential
@@ -2347,7 +2386,8 @@ function normalizeParagraphs(
       child.type === "span" ||
       child.type === "sup" ||
       child.type === "sub" ||
-      child.type === "slide-number"
+      child.type === "slide-number" ||
+      child.type === "date-time"
     ) {
       collectRuns(
         [child],

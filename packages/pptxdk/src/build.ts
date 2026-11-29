@@ -18,6 +18,7 @@ import {
   targetSchema,
   targets,
   toBuildDiagnostic,
+  validateResolveOptions,
   type BuildOptions,
   type BuildResult,
   type CapabilityModule,
@@ -240,12 +241,14 @@ export async function selectCapabilities(
 async function resolveSelected(
   input: ReactNode | CommonNode,
   capabilities: readonly OfficialCapabilityName[],
-  signal?: AbortSignal,
+  options: ResolveOptions,
 ): Promise<Resolution> {
-  const signalOption = signal === undefined ? {} : { signal };
   const prepared = prepareDocumentInput(input);
-  const modules = await selectCapabilities(capabilities, signalOption);
-  return resolveDocumentInput(createResolver(modules), prepared, signalOption);
+  const modules = await selectCapabilities(
+    capabilities,
+    options.signal === undefined ? {} : { signal: options.signal },
+  );
+  return resolveDocumentInput(createResolver(modules), prepared, options);
 }
 
 /**
@@ -274,6 +277,9 @@ export async function resolve(
         ),
       ]);
     }
+    if (issue?.path[0] === "referenceDate") {
+      validateResolveOptions({ referenceDate: options.referenceDate });
+    }
     if (issue?.path[0] === "signal") {
       throw new BuildError([
         toBuildDiagnostic(
@@ -293,7 +299,8 @@ export async function resolve(
     ]);
   }
   const capabilities = validateCapabilityNames(parsed.data.capabilities);
-  return resolveSelected(input, capabilities, parsed.data.signal);
+  const { referenceDate, signal } = parsed.data;
+  return resolveSelected(input, capabilities, { referenceDate, signal });
 }
 
 /**
@@ -334,11 +341,11 @@ export async function build(
   }
   const capabilities = validateCapabilityNames(parsed.data.capabilities);
   const { capabilities: _capabilities, ...buildOptions } = parsed.data;
-  const resolution = await resolveSelected(
-    input,
-    capabilities,
-    buildOptions.signal,
-  );
+  const { referenceDate, signal } = buildOptions;
+  const resolution = await resolveSelected(input, capabilities, {
+    referenceDate,
+    signal,
+  });
   return emitBuildResult(resolution, buildOptions);
 }
 

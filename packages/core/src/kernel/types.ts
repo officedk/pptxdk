@@ -1,5 +1,6 @@
 import type { LinkTarget } from "#/kernel/author-schemas.ts";
 import type { ContainerSlots } from "#/kernel/container-slots.ts";
+import type { DateTimeFormat } from "#/kernel/date-time-format.ts";
 import type { LayoutStyle } from "#/kernel/layout-schemas.ts";
 import type {
   FooterPlaceholders,
@@ -46,6 +47,7 @@ export type {
   PlaceholderSize,
   SectionProps,
   SlideBackground,
+  SlideDateTimeValue,
   SlideFooterValue,
   SlideNumberValue,
   SlideCoreProps,
@@ -96,6 +98,7 @@ export type {
 } from "#/kernel/theme.ts";
 
 export type {
+  DateTimeFooterPlaceholderSpec,
   FooterPlaceholderSpec,
   FooterPlaceholders,
   HeaderFooter,
@@ -191,6 +194,7 @@ export type FontUsage = {
 };
 
 export type ResolvedFooterSlot = {
+  readonly format?: DateTimeFormat;
   readonly box: Rect;
   readonly text: string;
   readonly textMetrics: TextMetrics;
@@ -969,6 +973,7 @@ export type TransparentCapabilityModule = {
       readonly path: string;
       readonly theme?: ThemeContext;
       readonly slideNumber?: number;
+      readonly options?: ResolveOptions;
     },
   ): readonly CapabilityAnnotation[];
 };

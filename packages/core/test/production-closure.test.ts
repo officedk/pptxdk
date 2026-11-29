@@ -232,6 +232,7 @@ process.stdout.write("ok");
       row: true,
       shape: true,
       "slide-number": true,
+      "date-time": true,
       span: true,
       sub: true,
       sup: true,

@@ -12,7 +12,11 @@ import {
   supAuthorPropsKeys,
   textAuthorPropsKeys,
 } from "#/capabilities/shared/text-schemas.ts";
-import { defineObjectCodegen, type CodegenContext } from "#/kernel/codegen.ts";
+import {
+  defineObjectCodegen,
+  type CodegenContext,
+  type DeclarationCodegenHandler,
+} from "#/kernel/codegen.ts";
 import type { CommonNode } from "#/kernel/document.ts";
 
 const textAllowedPropKeys = new Set(textAuthorPropsKeys);
@@ -20,19 +24,35 @@ const paragraphAllowedPropKeys = new Set(paragraphAuthorPropsKeys);
 const spanAllowedPropKeys = new Set(spanAuthorPropsKeys);
 const supAllowedPropKeys = new Set(supAuthorPropsKeys);
 const subAllowedPropKeys = new Set(subAuthorPropsKeys);
-const slideNumberAllowedPropKeys = new Set(slideNumberAuthorPropsKeys);
 
-function emitSlideNumberProps(
-  node: CommonNode,
-  ctx: CodegenContext,
-): readonly (readonly [string, unknown])[] {
-  if (node.children.length > 0) {
-    ctx.fail(
-      "invalid-document",
-      "SlideNumber declaration cannot have children",
-    );
-  }
-  return collectRichTextNodeProps(node, ctx, slideNumberAllowedPropKeys, false);
+function inlineFieldCodegen(
+  vanilla: string,
+  react: string,
+  allowedPropKeys: ReadonlySet<string>,
+): DeclarationCodegenHandler {
+  const collectProps = (node: CommonNode, ctx: CodegenContext) => {
+    if (node.children.length > 0) {
+      ctx.fail("invalid-document", `${react} declaration cannot have children`);
+    }
+    return collectRichTextNodeProps(node, ctx, allowedPropKeys, false);
+  };
+  return {
+    emitVanilla(node, ctx) {
+      const callee = ctx.useImport(vanilla);
+      const props = collectProps(node, ctx);
+      return ctx.formatVanillaCall(
+        callee,
+        props.length === 0 ? [] : [ctx.formatProps(props)],
+      );
+    },
+    emitReact(node, ctx) {
+      return ctx.formatJsxElement(
+        ctx.useImport(react),
+        collectProps(node, ctx),
+        [],
+      );
+    },
+  };
 }
 
 /** Source codegen contribution for `text`, `paragraph`, `span`, and `slide-number` declarations. */
@@ -73,19 +93,15 @@ export const textCodegen = defineObjectCodegen({
       allowedChildKinds: inlineRichTextChildKinds,
       supportObjectExtras: false,
     }),
-    "slide-number": {
-      emitVanilla(node, ctx) {
-        const callee = ctx.useImport("slideNumber");
-        const propsEntries = emitSlideNumberProps(node, ctx);
-        const args =
-          propsEntries.length === 0 ? [] : [ctx.formatProps(propsEntries)];
-        return ctx.formatVanillaCall(callee, args);
-      },
-      emitReact(node, ctx) {
-        const tag = ctx.useImport("SlideNumber");
-        const propsEntries = emitSlideNumberProps(node, ctx);
-        return ctx.formatJsxElement(tag, propsEntries, []);
-      },
-    },
+    "slide-number": inlineFieldCodegen(
+      "slideNumber",
+      "SlideNumber",
+      new Set(slideNumberAuthorPropsKeys),
+    ),
+    "date-time": inlineFieldCodegen(
+      "dateTime",
+      "DateTime",
+      new Set([...slideNumberAuthorPropsKeys, "format"]),
+    ),
   },
 });

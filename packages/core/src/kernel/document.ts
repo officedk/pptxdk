@@ -9,6 +9,7 @@ export {
   sectionPropsSchema,
   slideBackgroundSchema,
   slideCorePropsSchema,
+  slideDateTimeValueSchema,
   slideFooterValueSchema,
   slideNumberValueSchema,
   slideStyleSchema,
@@ -20,6 +21,7 @@ export type {
   PlaceholderSize,
   SectionProps,
   SlideBackground,
+  SlideDateTimeValue,
   SlideFooterValue,
   SlideNumberValue,
   SlideCoreProps,
@@ -27,6 +29,7 @@ export type {
 } from "#/kernel/author-schemas.ts";
 import type { SlideCoreStyle, SlideStyle } from "#/kernel/author-schemas.ts";
 export {
+  dateTimeFooterPlaceholderSpecSchema,
   footerPlaceholderSpecSchema,
   footerPlaceholdersSchema,
   headerFooterSchema,

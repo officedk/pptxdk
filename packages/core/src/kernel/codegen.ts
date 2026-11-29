@@ -307,6 +307,7 @@ export type ProductionDeclarationKind =
   | "sup"
   | "sub"
   | "slide-number"
+  | "date-time"
   | "notes"
   | "image"
   | "line"

@@ -48,7 +48,8 @@ export function serializeRichTextStyleProp(
         : nodeType === "span" ||
             nodeType === "sup" ||
             nodeType === "sub" ||
-            nodeType === "slide-number"
+            nodeType === "slide-number" ||
+            nodeType === "date-time"
           ? runStyleSchema
           : undefined;
   if (schema !== undefined) {
@@ -86,6 +87,7 @@ export const blockRichTextChildKinds: ReadonlySet<string> = new Set([
   "sup",
   "sub",
   "slide-number",
+  "date-time",
 ]);
 
 /** Container-level rich-text child declaration types allowed directly inside `Text`. */
@@ -100,6 +102,7 @@ export const inlineRichTextChildKinds: ReadonlySet<string> = new Set([
   "sup",
   "sub",
   "slide-number",
+  "date-time",
 ]);
 
 function singleTextLeaf(node: CommonNode): string | undefined {

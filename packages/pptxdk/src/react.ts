@@ -53,12 +53,14 @@ export {
 } from "@pptxdk/react";
 export {
   P,
+  DateTime,
   SlideNumber,
   Span,
   Sub,
   Sup,
   Text,
   type ParagraphProps,
+  type DateTimeProps,
   type SlideNumberProps,
   type SpanProps,
   type SubProps,
@@ -112,6 +114,7 @@ export type {
   FontSize,
   FontStyleDescriptor,
   FontUsage,
+  DateTimeFooterPlaceholderSpec,
   FooterPlaceholderSpec,
   FooterPlaceholders,
   FormatScheme,
@@ -157,6 +160,7 @@ export type {
   ScreenPoint,
   Shadow,
   SlideBackground,
+  SlideDateTimeValue,
   SlideFooterValue,
   SlideLayoutType,
   SlideLocator,
@@ -366,3 +370,5 @@ export type { SlideLayoutDefinition } from "@pptxdk/core/document";
 export { isSlideLayoutDefinition } from "@pptxdk/core/document";
 
 export { Video, type VideoProps } from "@pptxdk/react";
+
+export type { DateTimeFormat } from "@pptxdk/core/document";

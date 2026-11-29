@@ -1,5 +1,6 @@
 import {
   footerPlaceholdersSchema,
+  slideDateTimeValueSchema,
   slideFooterValueSchema,
   slideNumberValueSchema,
 } from "#/kernel/capability.ts";
@@ -28,7 +29,7 @@ export const footerPlaceholderCodegen = defineSlideCodegen({
     dateTime: (value, ctx) =>
       serializeValidatedValue(
         "dateTime",
-        (candidate) => slideFooterValueSchema.safeParse(candidate),
+        (candidate) => slideDateTimeValueSchema.safeParse(candidate),
         value,
         ctx,
       ),

@@ -18,11 +18,8 @@ export type DeclarationNode = {
   readonly props: Readonly<Record<string, unknown>>;
   readonly children: readonly DeclarationChild[];
   /**
-   * Declaration belongs to the page rather than its slide canvas.
-   *
-   * The formal build still reaches page-affiliated declarations below hidden canvas parents, so a
-   * trimmed owning capability is diagnosed instead of being pruned with the hidden subtree.
-   * Capability registration still decides whether the declaration is consumed and generated.
+   * Declaration belongs directly to a slide. Placement is checked before layout can prune hidden
+   * canvas ancestors, and capability registration decides whether the declaration can be built.
    */
   readonly pageAffiliated?: boolean;
 };

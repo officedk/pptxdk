@@ -11,8 +11,11 @@ import { CommonNode } from "#/kernel/document.ts";
 export type CommentAuthorProps = {
   readonly id?: AuthorId | undefined;
   readonly author: string;
+  /** Defaults to the uppercase first character of each whitespace-delimited word in the author name. */
   readonly initials?: string | undefined;
+  /** Anchor in slide pixels. Defaults to a per-slide diagonal starting at (24, 24). */
   readonly position?: ScreenPoint | undefined;
+  /** XML date-time string or Date. Omit to leave the timestamp unset. */
   readonly createdAt?: Date | string | undefined;
 };
 

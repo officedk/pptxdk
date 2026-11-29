@@ -469,7 +469,7 @@ export type CapabilityElement = {
   readonly type: string;
   readonly props: Readonly<Record<string, unknown>>;
   readonly children: readonly CapabilityChild[];
-  /** Page-affiliated declaration that remains part of the page below hidden canvas parents. */
+  /** Identifies a declaration that must be a direct child of a slide. */
   readonly pageAffiliated?: boolean;
 };
 

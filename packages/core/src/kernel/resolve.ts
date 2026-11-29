@@ -2745,8 +2745,7 @@ function collectOwnedContributions(
       }
       return;
     }
-    // Owned declarations are page-affiliated even below a hidden canvas parent, so this
-    // structure-only walk still reaches them.
+    // The declaration walk also reaches capability-owned nodes outside active canvas layout.
     collectOwnedContributions(
       child.children,
       modules,

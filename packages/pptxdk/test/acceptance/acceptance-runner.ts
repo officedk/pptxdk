@@ -101,7 +101,10 @@ export type CapabilityScenario = {
   document(): CommonNode;
   assert(context: ScenarioAssertContext): void | Promise<void>;
   assertNative?(context: NativeRoundtripAssertContext): void | Promise<void>;
-  readonly assertRelocatedRebuild?: (validation: ValidationResult) => void;
+  readonly assertRelocatedRebuild?: (
+    validation: ValidationResult,
+    pptx: Uint8Array,
+  ) => void;
 };
 
 export type CollectedScenarioArtifact = {

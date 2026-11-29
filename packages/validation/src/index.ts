@@ -2688,6 +2688,11 @@ function validateContentTypes(
       "application/vnd.openxmlformats-officedocument.presentationml.notesMaster+xml",
       "notes master",
     ],
+    [
+      /^ppt\/handoutMasters\/handoutMaster\d+\.xml$/u,
+      "application/vnd.openxmlformats-officedocument.presentationml.handoutMaster+xml",
+      "handout master",
+    ],
   ] as const) {
     for (const path of Object.keys(files).filter((entry) =>
       pattern.test(entry),

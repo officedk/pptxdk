@@ -82,7 +82,9 @@ type SharedPartRecord = {
 };
 
 type PresentationElementRecord = {
-  readonly position: "before-slides" | "after-notes-size";
+  readonly position: NonNullable<
+    CapabilitySharedPackagePart["presentationElement"]
+  >["position"];
   readonly content: string;
 };
 
@@ -94,6 +96,7 @@ type DocumentPackageState = {
   readonly presentationPartPaths: Set<string>;
   readonly sharedParts: Map<string, SharedPartRecord>;
   readonly presentationElements: PresentationElementRecord[];
+  readonly nextCapabilityPartIdByTemplate: Map<string, number>;
   nextPackagePartId: number;
   nextPresentationRelationshipId: number;
   nextTextFieldId: number;
@@ -475,13 +478,13 @@ function packagePartPath(template: string, sequence?: number): string {
 }
 
 /**
- * Allocates a shared part path without colliding with generated deck parts.
+ * Allocates a capability part path without colliding with generated deck parts.
  *
- * Shared part templates normally start at a free sequence number. A template such as
+ * Part numbering starts at 1 for each path template. A template such as
  * `ppt/theme/theme{n}.xml` must nevertheless skip the theme part generated from the deck theme,
  * which is written outside shared part registration but already reserved for the package.
  */
-function allocateSharedPackagePartPath(
+function allocateCapabilityPartPath(
   template: string,
   document: DocumentPackageState,
 ): string {
@@ -495,12 +498,17 @@ function allocateSharedPackagePartPath(
     }
     return path;
   }
-  for (;;) {
-    const path = packagePartPath(template, document.nextPackagePartId++);
+  for (
+    let sequence = document.nextCapabilityPartIdByTemplate.get(template) ?? 1;
+    ;
+    sequence += 1
+  ) {
+    const path = packagePartPath(template, sequence);
     if (
       !document.packageParts.has(path) &&
       !document.presentationPartPaths.has(path)
     ) {
+      document.nextCapabilityPartIdByTemplate.set(template, sequence + 1);
       return path;
     }
   }
@@ -719,13 +727,20 @@ function packagePartDescriptor(
 
 function targetPartPath(
   target: CapabilityPartRelationship["target"],
-  context: PackageContext,
+  document: DocumentPackageState,
+  slideIndex?: number,
 ): string {
   if (target.kind === "slide") {
-    return `ppt/slides/slide${context.slide.index}.xml`;
+    if (slideIndex === undefined) {
+      throw new CapabilityError(
+        "invalid-part",
+        "The package part has no owning slide",
+      );
+    }
+    return `ppt/slides/slide${slideIndex}.xml`;
   }
   if (target.kind === "part") {
-    const shared = context.document.sharedParts.get(target.key);
+    const shared = document.sharedParts.get(target.key);
     if (shared === undefined) {
       throw new CapabilityError(
         "missing-part-target",
@@ -771,24 +786,20 @@ function addSlidePackagePart(
       "Slide part relationship type is required",
     );
   }
-  const partPath = descriptor.pathTemplate.includes("{n}")
-    ? packagePartPath(
-        descriptor.pathTemplate,
-        context.document.nextPackagePartId++,
-      )
-    : packagePartPath(descriptor.pathTemplate);
-  if (
-    context.document.packageParts.has(partPath) ||
-    context.document.presentationPartPaths.has(partPath)
-  ) {
-    throw new CapabilityError("duplicate-part", "Duplicate PPTX part path");
-  }
+  const partPath = allocateCapabilityPartPath(
+    descriptor.pathTemplate,
+    context.document,
+  );
   const relationships = descriptor.relationships.map((relationship, index) => ({
     id: `rId${index + 1}`,
     type: relationship.relationshipType,
     target: relationshipTarget(
       partPath,
-      targetPartPath(relationship.target, context),
+      targetPartPath(
+        relationship.target,
+        context.document,
+        context.slide.index,
+      ),
     ),
   }));
   const content = partContent(
@@ -816,8 +827,8 @@ function addSlidePackagePart(
 function addSharedPackagePart(
   key: string,
   part: CapabilitySharedPackagePart,
-  context: PackageContext,
-): { readonly path: string; readonly relationshipId?: string } {
+  document: DocumentPackageState,
+): ReturnType<SlideEmitContext["registerSharedPart"]> {
   if (typeof key !== "string" || key.trim() === "") {
     throw new CapabilityError(
       "invalid-part",
@@ -841,7 +852,7 @@ function addSharedPackagePart(
       "Shared part presentation element requires a presentation relationship type",
     );
   }
-  const existing = context.document.sharedParts.get(key);
+  const existing = document.sharedParts.get(key);
   if (existing !== undefined) {
     const same =
       existing.descriptor.part.pathTemplate === descriptor.pathTemplate &&
@@ -858,47 +869,48 @@ function addSharedPackagePart(
     }
     return {
       path: existing.path,
+      renderSlideFragment: existing.descriptor.renderSlideFragment,
       ...(existing.relationshipId === undefined
         ? {}
         : { relationshipId: existing.relationshipId }),
     };
   }
-  const partPath = allocateSharedPackagePartPath(
+  const partPath = allocateCapabilityPartPath(
     descriptor.pathTemplate,
-    context.document,
+    document,
   );
   const relationships = descriptor.relationships.map((relationship, index) => ({
     id: `rId${index + 1}`,
     type: relationship.relationshipType,
     target: relationshipTarget(
       partPath,
-      targetPartPath(relationship.target, context),
+      targetPartPath(relationship.target, document),
     ),
   }));
   const content = partContent(
     part.content(relationships.map(({ id }) => id)),
     "Shared part",
   );
-  context.document.presentationPartPaths.add(partPath);
-  context.document.packageParts.set(partPath, {
+  document.presentationPartPaths.add(partPath);
+  document.packageParts.set(partPath, {
     path: partPath,
     content,
     contentType: descriptor.contentType,
   });
   if (relationships.length > 0) {
-    context.document.packageRelationships.set(partPath, relationships);
+    document.packageRelationships.set(partPath, relationships);
   }
   let relationshipId: string | undefined;
   if (presentationRelationshipType !== undefined) {
-    relationshipId = `rId${context.document.nextPresentationRelationshipId++}`;
+    relationshipId = `rId${document.nextPresentationRelationshipId++}`;
     const presentationRelationships =
-      context.document.packageRelationships.get("ppt/presentation.xml") ?? [];
+      document.packageRelationships.get("ppt/presentation.xml") ?? [];
     presentationRelationships.push({
       id: relationshipId,
       type: presentationRelationshipType,
       target: relationshipTarget("ppt/presentation.xml", partPath),
     });
-    context.document.packageRelationships.set(
+    document.packageRelationships.set(
       "ppt/presentation.xml",
       presentationRelationships,
     );
@@ -906,6 +918,7 @@ function addSharedPackagePart(
     if (element !== undefined) {
       if (
         (element.position !== "before-slides" &&
+          element.position !== "after-notes-master" &&
           element.position !== "after-notes-size") ||
         typeof element.content !== "function"
       ) {
@@ -922,13 +935,13 @@ function addSharedPackagePart(
         );
       }
       assertXml10Characters(xml);
-      context.document.presentationElements.push({
+      document.presentationElements.push({
         position: element.position,
         content: xml,
       });
     }
   }
-  context.document.sharedParts.set(key, {
+  document.sharedParts.set(key, {
     path: partPath,
     ...(relationshipId === undefined ? {} : { relationshipId }),
     descriptor: {
@@ -946,10 +959,12 @@ function addSharedPackagePart(
         ? {}
         : { presentationElement: part.presentationElement }),
       content: part.content,
+      renderSlideFragment: part.renderSlideFragment,
     },
   });
   return {
     path: partPath,
+    renderSlideFragment: part.renderSlideFragment,
     ...(relationshipId === undefined ? {} : { relationshipId }),
   };
 }
@@ -1267,13 +1282,13 @@ function presentationContent(document: DocumentEmitState): {
           .join("")}</${tagName}>`,
     )
     .join("");
-  const elements = (position: "before-slides" | "after-notes-size") =>
+  const elements = (position: PresentationElementRecord["position"]) =>
     document.presentationElements
       .filter((element) => element.position === position)
       .map(({ content }) => content)
       .join("");
   return {
-    beforeSlides: elements("before-slides"),
+    beforeSlides: elements("before-slides") + elements("after-notes-master"),
     afterNotesSize: rendered + elements("after-notes-size"),
   };
 }
@@ -1358,6 +1373,7 @@ function createDocumentEmitState(
     presentationCollections: new Map(),
     sharedParts: new Map(),
     presentationElements: [],
+    nextCapabilityPartIdByTemplate: new Map(),
     nextPackagePartId: 1,
     nextPresentationRelationshipId:
       (internal.masters?.length ?? 1) + internal.slides.length + 1,
@@ -1576,7 +1592,7 @@ function emitMasterOrLayoutCapabilities(
         registerResource: (resource) => addResource(resource, packageCtx),
         registerPackagePart: (part) => addSlidePackagePart(part, packageCtx),
         registerSharedPart: (key, part) =>
-          addSharedPackagePart(key, part, packageCtx),
+          addSharedPackagePart(key, part, docEmit),
       });
       if (output.timing !== undefined) {
         timing.push({ path: cap.path, timing: output.timing });
@@ -1631,8 +1647,7 @@ function emitOwnerPlaceholderVisuals(
     createTextFieldId: () => allocateTextFieldId(docEmit),
     registerResource: (resource) => addResource(resource, ownerCtx),
     registerPackagePart: (part) => addSlidePackagePart(part, ownerCtx),
-    registerSharedPart: (key, part) =>
-      addSharedPackagePart(key, part, ownerCtx),
+    registerSharedPart: (key, part) => addSharedPackagePart(key, part, docEmit),
   });
   return phOut.placeholderSpPrByKey;
 }
@@ -1649,6 +1664,18 @@ export async function emit(
   const internal = getInternalResolution(resolution);
 
   const docEmit = createDocumentEmitState(internal);
+  for (const emitDeck of internal.deckEmitters ?? []) {
+    try {
+      emitDeck({
+        createTextFieldId: () => allocateTextFieldId(docEmit),
+        registerSharedPart: (key, part) =>
+          addSharedPackagePart(key, part, docEmit),
+      });
+    } catch (error) {
+      if (!(error instanceof CapabilityError)) throw error;
+      throw new BuildError([capabilityErrorToDiagnostic(error, "deck")]);
+    }
+  }
   let sectionXml = "";
   if (internal.sectionsEmitter !== undefined) {
     const forbiddenExtensions = internal.sectionsEmitter.extensions.filter(
@@ -1724,7 +1751,7 @@ export async function emit(
           registerResource: (resource) => addResource(resource, masterCtx),
           registerPackagePart: (part) => addSlidePackagePart(part, masterCtx),
           registerSharedPart: (key, part) =>
-            addSharedPackagePart(key, part, masterCtx),
+            addSharedPackagePart(key, part, docEmit),
         });
         masterBackgroundXml = bgOut.xml;
       }
@@ -1755,7 +1782,7 @@ export async function emit(
           registerResource: (resource) => addResource(resource, masterCtx),
           registerPackagePart: (part) => addSlidePackagePart(part, masterCtx),
           registerSharedPart: (key, part) =>
-            addSharedPackagePart(key, part, masterCtx),
+            addSharedPackagePart(key, part, docEmit),
         });
         masterShapeFragments.push(fpOut.xml);
         for (const contribution of fpOut.presentationContributions ?? []) {
@@ -1829,7 +1856,7 @@ export async function emit(
             registerResource: (resource) => addResource(resource, layoutCtx),
             registerPackagePart: (part) => addSlidePackagePart(part, layoutCtx),
             registerSharedPart: (key, part) =>
-              addSharedPackagePart(key, part, layoutCtx),
+              addSharedPackagePart(key, part, docEmit),
           });
           layoutBackgroundXml = bgOut.xml;
         }
@@ -1867,7 +1894,7 @@ export async function emit(
             registerResource: (resource) => addResource(resource, layoutCtx),
             registerPackagePart: (part) => addSlidePackagePart(part, layoutCtx),
             registerSharedPart: (key, part) =>
-              addSharedPackagePart(key, part, layoutCtx),
+              addSharedPackagePart(key, part, docEmit),
           });
           layoutShapeFragments.push(fpOut.xml);
           for (const contribution of fpOut.presentationContributions ?? []) {
@@ -2031,7 +2058,7 @@ export async function emit(
           registerResource: (resource) => addResource(resource, packageCtx),
           registerPackagePart: (part) => addSlidePackagePart(part, packageCtx),
           registerSharedPart: (key, part) =>
-            addSharedPackagePart(key, part, packageCtx),
+            addSharedPackagePart(key, part, docEmit),
         };
         const output = slideCap.emit(slideEmitContext);
         if (output.timing !== undefined) {

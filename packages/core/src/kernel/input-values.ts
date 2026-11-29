@@ -49,6 +49,7 @@ function copyValue<T>(value: T, cloneImmutableBytes: boolean): T {
     return (cloneImmutableBytes ? copy : markImmutableBytes(copy)) as T;
   }
   if (value instanceof ArrayBuffer) return value.slice(0) as T;
+  if (value instanceof Date) return new Date(value.getTime()) as T;
   if (value instanceof URL) return new URL(value.href) as T;
   if (Array.isArray(value)) {
     return Object.freeze(
@@ -75,7 +76,7 @@ function copyValue<T>(value: T, cloneImmutableBytes: boolean): T {
 /**
  * Copies author-owned values received by a declaration entry.
  *
- * Record values, arrays, URLs, and byte views are isolated recursively. Enumerable getters are read
+ * Record values, arrays, dates, URLs, and byte views are isolated recursively. Enumerable getters are read
  * at receipt, while behavior handles, sealed fonts, already-immutable bytes, and opaque objects
  * keep their identity. This is a field-level authoring rule, not a general document clone.
  */

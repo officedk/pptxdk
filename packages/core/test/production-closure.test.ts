@@ -221,6 +221,7 @@ process.stdout.write("ok");
       box: true,
       cell: true,
       chart: true,
+      comment: true,
       group: true,
       image: true,
       line: true,

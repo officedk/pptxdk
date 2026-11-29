@@ -12,6 +12,7 @@ export { imageCapability } from "#/capabilities/image/entry.ts";
 export { lineCapability } from "#/capabilities/line/entry.ts";
 export { mastersCapability } from "#/capabilities/masters/entry.ts";
 export { motionCapability } from "#/capabilities/motion/entry.ts";
+export { commentCapability } from "#/capabilities/comment/entry.ts";
 export { notesCapability } from "#/capabilities/notes/entry.ts";
 export { placeholderCapability } from "#/capabilities/placeholder/entry.ts";
 export { shapeCapability } from "#/capabilities/shape/entry.ts";

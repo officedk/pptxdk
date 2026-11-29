@@ -122,6 +122,7 @@ const reservedIdentifiers = new Set([
   "span",
   "slideNumber",
   "dateTime",
+  "comment",
   "notes",
   "image",
   "placeholder",

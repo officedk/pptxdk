@@ -454,19 +454,24 @@ function recordResourceObservation(
   slide.resourceObservations.push({ objectId, ...resource });
 }
 
-function packagePartPath(template: string, sequence: number): string {
+function packagePartPath(template: string, sequence?: number): string {
+  const path =
+    sequence === undefined
+      ? template
+      : template.replace("{n}", String(sequence));
   if (
-    (template.match(/\{n\}/gu) ?? []).length !== 1 ||
-    !/^(?:[a-z0-9_-]+\/)*[a-z0-9_-]+\.[a-z0-9]+$/iu.test(
-      template.replace("{n}", String(sequence)),
-    )
+    (sequence !== undefined &&
+      (template.match(/\{n\}/gu) ?? []).length !== 1) ||
+    !/^(?:[a-z0-9_-]+\/)*[a-z0-9_-]+\.[a-z0-9]+$/iu.test(path)
   ) {
     throw new CapabilityError(
       "invalid-part",
-      "Native part path must be a safe package-relative path containing a single part number",
+      sequence === undefined
+        ? "Native part path must be a safe package-relative path"
+        : "Native part path must be a safe package-relative path containing a single part number",
     );
   }
-  return template.replace("{n}", String(sequence));
+  return path;
 }
 
 /**
@@ -480,6 +485,16 @@ function allocateSharedPackagePartPath(
   template: string,
   document: DocumentPackageState,
 ): string {
+  if (!template.includes("{n}")) {
+    const path = packagePartPath(template);
+    if (
+      document.packageParts.has(path) ||
+      document.presentationPartPaths.has(path)
+    ) {
+      throw new CapabilityError("duplicate-part", "Duplicate PPTX part path");
+    }
+    return path;
+  }
   for (;;) {
     const path = packagePartPath(template, document.nextPackagePartId++);
     if (
@@ -756,8 +771,12 @@ function addSlidePackagePart(
       "Slide part relationship type is required",
     );
   }
-  const sequence = context.document.nextPackagePartId++;
-  const partPath = packagePartPath(descriptor.pathTemplate, sequence);
+  const partPath = descriptor.pathTemplate.includes("{n}")
+    ? packagePartPath(
+        descriptor.pathTemplate,
+        context.document.nextPackagePartId++,
+      )
+    : packagePartPath(descriptor.pathTemplate);
   if (
     context.document.packageParts.has(partPath) ||
     context.document.presentationPartPaths.has(partPath)
@@ -2006,6 +2025,7 @@ export async function emit(
           theme: slideCap.theme,
           options,
           slideNumber: resolvedSlide.index,
+          slides: resolution.report.slides,
           createTextFieldId: () => allocateTextFieldId(docEmit),
           allocateObjectId: () => nextSlideObjectId++,
           registerResource: (resource) => addResource(resource, packageCtx),

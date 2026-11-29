@@ -292,6 +292,7 @@ function assertNativeRoundtripEquivalence(
       is.notes?.text.text,
       `${label} slide[${s}] notes`,
     );
+    assert.deepEqual(rs.comments, is.comments, `${label} slide[${s}] comments`);
     assert.equal(
       rs.background?.type,
       is.background?.type,

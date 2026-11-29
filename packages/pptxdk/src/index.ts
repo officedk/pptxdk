@@ -301,6 +301,7 @@ export type {
   Resolution,
   ResolutionDimensionsSummary,
   ResolutionReport,
+  ResolvedComment,
   ResolvedFooter,
   ResolvedFooterSlot,
   ResolvedImage,
@@ -507,6 +508,8 @@ export type {
   SpinOptions,
   SteppedEffect,
 } from "@pptxdk/core/capabilities/motion";
+export { commentCapability } from "@pptxdk/core/capabilities/comment";
+export type { CommentAuthorProps } from "@pptxdk/core/document";
 export { notesCapability } from "@pptxdk/core/capabilities/notes";
 export type { NotesDeclarationProps } from "@pptxdk/core/document";
 export {

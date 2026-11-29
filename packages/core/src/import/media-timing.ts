@@ -329,9 +329,10 @@ export function readMediaTiming(
         ? Number.NaN
         : Number(rawDuration);
     const rawVolume = mediaNode.getAttribute("vol");
+    // Media nodes with an omitted volume play at half volume in PowerPoint.
     const volume =
       rawVolume === null || rawVolume === ""
-        ? undefined
+        ? 0.5
         : Number(rawVolume) / 100_000;
     const muted = readBool(mediaNode.getAttribute("mute"));
     const showWhenStopped = readBool(mediaNode.getAttribute("showWhenStopped"));
@@ -350,10 +351,7 @@ export function readMediaTiming(
             starts.some((cond) => cond.getAttribute("delay") === "0"))),
       loop: timeNode?.getAttribute("repeatCount") === "indefinite",
       ...(Number.isFinite(duration) && duration >= 0 ? { duration } : {}),
-      ...(volume !== undefined &&
-      Number.isFinite(volume) &&
-      volume >= 0 &&
-      volume <= 1
+      ...(Number.isFinite(volume) && volume >= 0 && volume <= 1
         ? { volume }
         : {}),
       ...(muted === undefined ? {} : { muted }),

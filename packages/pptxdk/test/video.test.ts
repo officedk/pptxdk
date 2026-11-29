@@ -240,3 +240,25 @@ it("reports typed errors for unsupported video data, hosts, motion, and targets"
     typed("missing-capability"),
   );
 });
+
+it("writes the SDK volume explicitly and recovers the native default when omitted", async () => {
+  const { build, importPptx } = await import("@officedk/pptxdk");
+  const { strFromU8, strToU8, unzipSync, zipSync } = await import("fflate");
+  const { pptx } = await build(
+    deck({ width: 640, height: 360 }).append(
+      slide({ id: "page" }).append(
+        video({ src: { externalUrl: "https://example.com/clip.mp4" } }),
+      ),
+    ),
+  );
+  const entries = unzipSync(pptx);
+  const part = "ppt/slides/slide1.xml";
+  const xml = strFromU8(entries[part]!);
+  assert.match(xml, /<p:cMediaNode vol="100000">/u);
+  entries[part] = strToU8(
+    xml.replace('<p:cMediaNode vol="100000">', "<p:cMediaNode>"),
+  );
+  const imported = await importPptx(zipSync(entries));
+  const resolution = await resolve(imported.document);
+  assert.equal(resolution.report.slides[0]?.objects[0]?.video?.volume, 0.5);
+});

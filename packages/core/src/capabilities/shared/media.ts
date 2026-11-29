@@ -260,7 +260,7 @@ export function emitMediaPicture(
   const target = `<p:tgtEl><p:spTgt spid="${context.id}"/></p:tgtEl>`;
   const click = `<p:cond evt="onClick" delay="0">${target}</p:cond>`;
   const condition = '<p:stCondLst><p:cond delay="0"/></p:stCondLst>';
-  const mediaAttributes = `${playback.volume === 1 ? "" : ` vol="${Math.round(playback.volume * 100000)}"`}${playback.muted ? ' mute="1"' : ""}${kind === "audio" ? ` showWhenStopped="${hideDuringShow ? 0 : 1}"` : ""}`;
+  const mediaAttributes = ` vol="${Math.round(playback.volume * 100000)}"${playback.muted ? ' mute="1"' : ""}${kind === "audio" ? ` showWhenStopped="${hideDuringShow ? 0 : 1}"` : ""}`;
   return {
     ...output,
     timing(ids) {

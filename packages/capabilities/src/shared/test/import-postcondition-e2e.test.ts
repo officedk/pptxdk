@@ -201,6 +201,20 @@ function buildCombinedPostconditionDeck(): Uint8Array {
         <p:xfrm><a:off x="2600000" y="3800000"/><a:ext cx="3657600" cy="914400"/></p:xfrm>
         <a:graphic><a:graphicData uri="${DIAGRAM_NS}"><dgm:relIds xmlns:dgm="${DIAGRAM_NS}" xmlns:r="${R_NS}" r:dm="rId4"/></a:graphicData></a:graphic>
       </p:graphicFrame>
+      <p:sp>
+        <p:nvSpPr><p:cNvPr id="9" name="SentinelTitle"/><p:cNvSpPr/><p:nvPr><p:ph type="title" idx="4294967295"/></p:nvPr></p:nvSpPr>
+        <p:spPr/>
+        <p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:t>Title from another layout</a:t></a:r></a:p></p:txBody>
+      </p:sp>
+      <p:sp>
+        <p:nvSpPr><p:cNvPr id="10" name="EmptyOrphan"/><p:cNvSpPr/><p:nvPr><p:ph type="hdr" idx="99"/></p:nvPr></p:nvSpPr>
+        <p:spPr/>
+      </p:sp>
+      <p:sp>
+        <p:nvSpPr><p:cNvPr id="11" name="EmptyOrphanTextBody"/><p:cNvSpPr/><p:nvPr><p:ph type="body" idx="98"/></p:nvPr></p:nvSpPr>
+        <p:spPr/>
+        <p:txBody><a:bodyPr/><a:lstStyle/><a:p/></p:txBody>
+      </p:sp>
     </p:spTree>
   </p:cSld>
   <p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>
@@ -275,8 +289,61 @@ describe("importPptx postcondition L2 end-to-end invariant", () => {
       (c): c is CommonNode => c instanceof CommonNode && c.kind === "slide",
     )!;
     assert.ok(slideNode !== undefined);
+    const sentinel = slideNode.children.find(
+      (c): c is CommonNode =>
+        c instanceof CommonNode && c.props["name"] === "SentinelTitle",
+    );
+    assert.equal(sentinel?.kind, "text");
+    assert.deepEqual(sentinel.children, [
+      { type: "#text", text: "Title from another layout" },
+    ]);
+    assert.equal(sentinel.props["placeholder"], undefined);
+    const sentinelStyle = sentinel.props["style"] as Record<string, unknown>;
+    assert.equal(sentinelStyle["left"], 48);
+    assert.equal(sentinelStyle["height"], 96);
+    assert.equal(sentinelStyle["background"], "#F1F5F9");
+    assert.equal(sentinelStyle["lineHeight"], "115%");
+    assert.equal(sentinelStyle["fontSize"], "24pt");
+    assert.ok(
+      imported.report.diagnostics.some(
+        (d) =>
+          d.code === "compatibility-fallback" &&
+          d.loss.lost === "master-layout-inheritance" &&
+          d.location.xpath?.endsWith("/p:sp[5]"),
+      ),
+    );
+    for (const xpath of ["/p:sp[6]", "/p:sp[7]"]) {
+      assert.ok(
+        imported.report.diagnostics.some(
+          (d) =>
+            d.code === "compatibility-fallback" &&
+            d.loss.lost === "master-layout-inheritance" &&
+            d.selectedFallback === "omitted" &&
+            d.location.xpath?.endsWith(xpath),
+        ),
+      );
+    }
+    assert.equal(
+      slideNode.children.some(
+        (c) =>
+          c instanceof CommonNode && c.props["name"] === "EmptyOrphanTextBody",
+      ),
+      false,
+    );
 
-    // Dual-target codegen + strict single-batch tsc --noEmit verification
+    for (const master of deck.masters) {
+      if (isTheme(master.theme)) {
+        master.theme.set({
+          fonts: {
+            major: jostFont,
+            minor: jostFont,
+            majorEastAsian: jostFont,
+            minorEastAsian: jostFont,
+          },
+        });
+      }
+    }
+
     const vanilla = codegenAll(deck, { target: "vanilla" });
     const react = codegenAll(deck, { target: "react" });
     const batch = await verifyBatchGeneratedSourcesAndRelocatedRebuilds(
@@ -292,23 +359,12 @@ describe("importPptx postcondition L2 end-to-end invariant", () => {
           result: react,
         },
       ],
-      [],
+      ["import-postcondition-e2e"],
+      "roundtrip-imported",
     );
     assert.equal(batch.typecheckedCaseCount, 2);
+    assert.equal(batch.relocatedRebuildCount, 2);
 
-    // Attach required Jost* outline fonts for measurement + resolve -> emit -> validatePptx -> paint
-    for (const master of deck.masters) {
-      if (isTheme(master.theme)) {
-        master.theme.set({
-          fonts: {
-            major: jostFont,
-            minor: jostFont,
-            majorEastAsian: jostFont,
-            minorEastAsian: jostFont,
-          },
-        });
-      }
-    }
     const resolution = resolveAll(deck);
     const emitted = emit(resolution);
     const validation = await validatePptx(emitted.pptx);

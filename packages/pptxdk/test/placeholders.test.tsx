@@ -37,6 +37,7 @@ import {
   deck,
   image,
   paragraph,
+  placeholder,
   row,
   slide,
   slideLayout,
@@ -175,8 +176,7 @@ const contentMatrixLayout = defineSlideLayout({
       },
     },
     genericSlot: {
-      type: "obj",
-      explicitType: false,
+      type: "content",
       idx: 13,
       style: {
         position: "absolute",
@@ -875,7 +875,42 @@ describe("typed text placeholders and style inheritance", () => {
     );
   });
 
-  it("fills pic, tbl, chart, and generic obj placeholders in TSX and vanilla without narrowing obj across slides", async () => {
+  it("rejects nativePlaceholder as an unknown author property on every placeholder-capable object", async () => {
+    const objects = [
+      text("Caption"),
+      image({ src: tinyPng }),
+      table({ columns: [100] }).append(row({}).append(cell("Value"))),
+      chart({ groups: sampleChartGroups }),
+      placeholder(),
+    ];
+    for (const object of objects) {
+      object.set({ nativePlaceholder: { type: "obj", idx: 13 } } as never);
+      await assert.rejects(
+        build(
+          deck({ width: 960, height: 540 }).append(
+            slideMaster({ id: "master" }).append(
+              slideLayout(contentMatrixLayout),
+            ),
+            slide({ id: "page", layout: contentMatrixLayout }).append(object),
+          ),
+        ),
+        (error: unknown) => {
+          assert.ok(error instanceof BuildError);
+          assert.ok(
+            error.diagnostics.some(
+              (entry) =>
+                entry.code === "unknown-prop" &&
+                entry.prop === "nativePlaceholder",
+            ),
+            String(error),
+          );
+          return true;
+        },
+      );
+    }
+  });
+
+  it("fills pic, tbl, chart, and generic content placeholders in TSX and vanilla", async () => {
     const jsxDoc = (
       <Deck width={960} height={540}>
         <SlideMaster id="m-content" name="Content Master" preserve>
@@ -991,7 +1026,7 @@ describe("typed text placeholders and style inheritance", () => {
     assert.deepEqual(validated.errors, []);
     assert.equal(validated.slides.length, 4);
 
-    // Slide 1: pic, tbl, chart, and generic obj filled with Image; pic/obj-img inherit bounds without local <a:xfrm>.
+    // Slide 1 fills the generic content slot with Image and inherits its bounds.
     const s1 = validated.slides[0]!;
     assert.equal(s1.objects.length, 4);
     assert.equal(s1.objects[0]?.kind, "image");
@@ -1022,7 +1057,7 @@ describe("typed text placeholders and style inheritance", () => {
     assert.equal(s1.objects[3]?.placeholder?.idx, 13);
     assert.equal(s1.objects[3]?.hasLocalTransform, false);
 
-    // Slides 2, 3, 4 reuse the exact same obj slot with Table, Chart, and Text.
+    // Slides 2, 3, 4 reuse the same content slot with Table, Chart, and Text.
     assert.equal(validated.slides[1]?.objects[0]?.kind, "table");
     assert.equal(validated.slides[1]?.objects[0]?.placeholder?.idx, 13);
     assert.equal(validated.slides[2]?.objects[0]?.kind, "chart");
@@ -1056,7 +1091,7 @@ describe("typed text placeholders and style inheritance", () => {
     const reimportedGeneric = Object.values(importedPlaceholders).find(
       (spec) => spec.idx === 13,
     );
-    assert.equal(reimportedGeneric?.type, "obj");
+    assert.equal(reimportedGeneric?.type, "content");
 
     const reimportedPicKey = Object.entries(importedPlaceholders).find(
       ([, spec]) => spec.idx === 10,
@@ -1144,6 +1179,99 @@ describe("typed text placeholders and style inheritance", () => {
         err instanceof BuildError &&
         err.diagnostics.some((d) => d.code === "invalid-structure"),
     );
+  });
+
+  it("roundtrips content and obj slots as distinct OOXML placeholder types", async () => {
+    const layout = defineSlideLayout({
+      id: "content-roles",
+      name: "Content Roles",
+      placeholders: {
+        content: { type: "content" },
+        object: { type: "obj", idx: 1 },
+        diagram: { type: "dgm", idx: 2 },
+        media: { type: "media", idx: 3 },
+      },
+    });
+    const checkBlankSlotTypes = () => {
+      void (
+        <Slide
+          id="blank-diagram-and-media"
+          layout={layout}
+          placeholders={{ diagram: placeholder(), media: placeholder() }}
+        />
+      );
+      void (
+        <Slide
+          id="populated-diagram"
+          layout={layout}
+          // @ts-expect-error -- diagram slots only accept unpopulated Placeholder nodes
+          placeholders={{ diagram: <Image src={tinyPng} /> }}
+        />
+      );
+      slide({
+        id: "populated-media",
+        layout,
+        // @ts-expect-error -- media slots only accept unpopulated Placeholder nodes
+        placeholders: { media: text("Unsupported media replacement") },
+      });
+    };
+    void checkBlankSlotTypes;
+
+    const built = await build(
+      deck({ width: 640, height: 360 }).append(
+        slideMaster({
+          id: "content-master",
+          name: "Content Master",
+          placeholders: {
+            body: {
+              type: "body",
+              style: {
+                position: "absolute",
+                left: 48,
+                top: 64,
+                width: 240,
+                height: 120,
+              },
+            },
+          },
+        }).append(slideLayout(layout)),
+        slide({
+          id: "s-content",
+          layout,
+          placeholders: { diagram: placeholder(), media: placeholder() },
+        }).append(
+          placeholder({ placeholder: "content" }),
+          placeholder({ placeholder: "object" }),
+        ),
+      ),
+    );
+    const zip = unzipSync(built.pptx);
+    for (const part of [
+      "ppt/slideLayouts/slideLayout1.xml",
+      "ppt/slides/slide1.xml",
+    ]) {
+      const xml = strFromU8(zip[part]!);
+      assert.match(xml, /<p:ph\/>/u);
+      assert.match(xml, /<p:ph type="obj" idx="1"\/>/u);
+    }
+
+    const imported = importPptx(built.pptx);
+    assert.deepEqual(imported.report.diagnostics, []);
+    assert.ok(imported.document instanceof DeckContainer);
+    const importedLayout = imported.document.masters[0]?.layouts[0];
+    const importedSpecs = importedLayout?.props[
+      "placeholders"
+    ] as PlaceholderMap;
+    assert.deepEqual(
+      Object.values(importedSpecs).map(({ type }) => type),
+      ["content", "obj", "dgm", "media"],
+    );
+    const importedSlide = imported.document.children.find(
+      (child): child is SlideContainer => child instanceof SlideContainer,
+    );
+    for (const key of Object.keys(importedSpecs)) {
+      assert.equal(importedSlide?.placeholder(key)?.kind, "placeholder");
+    }
   });
 
   it("assigns distinct placeholder idx values when multiple layout placeholders omit idx so PowerPoint does not collide at implicit idx=0", async () => {

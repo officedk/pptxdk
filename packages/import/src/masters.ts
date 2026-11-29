@@ -6,7 +6,6 @@ import {
   masterTextStylesSchema,
   placeholderLevelStyleSchema,
   placeholderOrientSchema,
-  placeholderRoleSchema,
   placeholderSizeSchema,
   placeholderStyleSchema,
   schemeColorNameSchema,
@@ -93,6 +92,7 @@ import {
   ooxmlLineSpacingPercentSchema,
   ooxmlLineSpacingPointsSchema,
   ooxmlNonNegativeIntSchema,
+  ooxmlPlaceholderRoleSchema,
   ooxmlParagraphSpacingPointsSchema,
   ooxmlWritableExtentEmuSchema,
   ooxmlWritableInt32CoordEmuSchema,
@@ -712,8 +712,7 @@ function readPlaceholderSpList(
     if (ph === undefined) continue;
 
     const rawType = ph.attr("type");
-    const explicitType = rawType !== undefined;
-    const typeRes = placeholderRoleSchema.safeParse(rawType ?? "obj");
+    const typeRes = ooxmlPlaceholderRoleSchema.safeParse(rawType);
     const phType: ContentPlaceholderRole = typeRes.success
       ? typeRes.data
       : "obj";
@@ -910,7 +909,6 @@ function readPlaceholderSpList(
         : undefined;
     const candidate: LayoutPlaceholderSpec = {
       type: phType,
-      ...(explicitType ? {} : { explicitType: false }),
       ...(idx === undefined ? {} : { idx }),
       ...(sizeParsed.success ? { size: sizeParsed.data } : {}),
       ...(orientParsed.success ? { orient: orientParsed.data } : {}),

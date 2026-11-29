@@ -23,16 +23,16 @@ import { createElement } from "react";
 import { describe, it } from "vitest";
 
 describe("placeholder capability codegen", () => {
-  it("generates vanilla and react source for bound placeholders and omits redundant nativePlaceholder", async () => {
+  it("generates vanilla and react source for unpopulated slots bound by name", async () => {
     const contentLayout = defineSlideLayout({
       id: "content-layout",
       name: "Title and Content",
       type: "obj",
       placeholders: {
         content: {
-          type: "obj",
-          explicitType: false,
+          type: "content",
           idx: 1,
+          hasCustomPrompt: true,
           style: {
             position: "absolute",
             left: 60,
@@ -43,40 +43,16 @@ describe("placeholder capability codegen", () => {
         },
       },
     });
+    const slotProps = {
+      id: "ph-content",
+      name: "Content Placeholder 1",
+      placeholder: "content",
+    };
 
     const vanillaDoc = deck({ width: 960, height: 540 }).append(
       slideMaster({ id: "m1" }).append(slideLayout(contentLayout)),
-      slide({ id: "s1", layout: contentLayout }).append(
-        placeholder({
-          id: "ph-redundant",
-          name: "Content Placeholder 1",
-          placeholder: "content",
-          nativePlaceholder: { type: "obj", explicitType: false, idx: 1 },
-        }),
-        placeholder({
-          id: "ph-custom-prompt",
-          placeholder: "content",
-          nativePlaceholder: {
-            type: "obj",
-            explicitType: false,
-            idx: 1,
-            hasCustomPrompt: true,
-          },
-        }),
-        placeholder({
-          id: "ph-orphan",
-          nativePlaceholder: { type: "obj", idx: 99 },
-          style: {
-            position: "absolute",
-            left: 80,
-            top: 140,
-            width: 240,
-            height: 120,
-          },
-        }),
-      ),
+      slide({ id: "s1", layout: contentLayout }).append(placeholder(slotProps)),
     );
-
     const reactDoc = await expandDocument(
       createElement(
         Deck,
@@ -89,78 +65,30 @@ describe("placeholder capability codegen", () => {
         createElement(
           Slide,
           { id: "s1", layout: contentLayout },
-          createElement(Placeholder, {
-            id: "ph-redundant",
-            name: "Content Placeholder 1",
-            placeholder: "content",
-            nativePlaceholder: { type: "obj", explicitType: false, idx: 1 },
-          }),
-          createElement(Placeholder, {
-            id: "ph-custom-prompt",
-            placeholder: "content",
-            nativePlaceholder: {
-              type: "obj",
-              explicitType: false,
-              idx: 1,
-              hasCustomPrompt: true,
-            },
-          }),
-          createElement(Placeholder, {
-            id: "ph-orphan",
-            nativePlaceholder: { type: "obj", idx: 99 },
-            style: {
-              position: "absolute",
-              left: 80,
-              top: 140,
-              width: 240,
-              height: 120,
-            },
-          }),
+          createElement(Placeholder, slotProps),
         ),
       ),
     );
 
     const generate = createCodegen(documentCapabilities);
-
-    for (const [label, doc] of [
-      ["vanilla-input", vanillaDoc],
-      ["react-input", reactDoc],
-    ] as const) {
-      const vanillaOut = generate(doc, { target: "vanilla" });
-      const vanillaSource = vanillaOut.files[vanillaOut.entry] as string;
+    for (const doc of [vanillaDoc, reactDoc]) {
+      const vanilla = generate(doc, { target: "vanilla" });
+      const react = generate(doc, { target: "react" });
+      const vanillaSource = vanilla.files[vanilla.entry] as string;
+      const reactSource = react.files[react.entry] as string;
       assert.match(
         vanillaSource,
-        /placeholder\(\s*\{\s*id:\s*"ph-redundant",\s*name:\s*"Content Placeholder 1",\s*placeholder:\s*"content",?\s*\},?\s*\)/u,
-        `${label} vanilla redundant nativePlaceholder should be omitted`,
-      );
-      assert.match(
-        vanillaSource,
-        /id:\s*"ph-custom-prompt"[\s\S]*?nativePlaceholder:\s*\{/u,
-        `${label} vanilla differing nativePlaceholder should be preserved`,
-      );
-      assert.match(
-        vanillaSource,
-        /id:\s*"ph-orphan"[\s\S]*?nativePlaceholder:\s*\{\s*type:\s*"obj",\s*idx:\s*99,?\s*\}/u,
-        `${label} vanilla orphan nativePlaceholder should be preserved`,
-      );
-
-      const reactOut = generate(doc, { target: "react" });
-      const reactSource = reactOut.files[reactOut.entry] as string;
-      assert.match(
-        reactSource,
-        /<Placeholder\s+id="ph-redundant"\s+name="Content Placeholder 1"\s+placeholder="content"\s*\/>/u,
-        `${label} react redundant nativePlaceholder should be omitted`,
+        /placeholder\(\s*\{\s*id:\s*"ph-content",\s*name:\s*"Content Placeholder 1",\s*placeholder:\s*"content",?\s*\},?\s*\)/u,
       );
       assert.match(
         reactSource,
-        /id="ph-custom-prompt"[\s\S]*?nativePlaceholder=\{\{/u,
-        `${label} react differing nativePlaceholder should be preserved`,
+        /<Placeholder\s+id="ph-content"\s+name="Content Placeholder 1"\s+placeholder="content"\s*\/>/u,
       );
-      assert.match(
-        reactSource,
-        /id="ph-orphan"[\s\S]*?nativePlaceholder=\{\{\s*type:\s*"obj",\s*idx:\s*99,?\s*\}\}/u,
-        `${label} react orphan nativePlaceholder should be preserved`,
-      );
+      for (const source of [vanillaSource, reactSource]) {
+        assert.match(source, /type:\s*"content"/u);
+        assert.match(source, /hasCustomPrompt:\s*true/u);
+        assert.doesNotMatch(source, /nativePlaceholder/u);
+      }
     }
   });
 

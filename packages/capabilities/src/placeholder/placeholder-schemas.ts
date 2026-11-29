@@ -2,12 +2,10 @@ import {
   authorIdSchema,
   layoutStyleShape,
   linkTargetSchema,
-  nativePlaceholderRefSchema,
   visualStyleShape,
   type AuthorId,
   type LayoutStyle,
   type LinkTarget,
-  type NativePlaceholderRef,
   type VisualStyle,
 } from "@pptxdk/core/capability";
 import { CommonNode } from "@pptxdk/core/document";
@@ -38,7 +36,6 @@ export type PlaceholderDeclarationProps = {
   readonly name?: string | undefined;
   readonly morphKey?: MorphKey | undefined;
   readonly placeholder?: string | undefined;
-  readonly nativePlaceholder?: NativePlaceholderRef | undefined;
   readonly link?: LinkTarget | undefined;
   readonly style?: PlaceholderObjectStyle | undefined;
 };
@@ -48,7 +45,6 @@ const placeholderDeclarationPropsObjectSchema = z.strictObject({
   name: optionalNameSchema.optional(),
   morphKey: morphKeySchema.optional(),
   placeholder: z.string().min(1).optional(),
-  nativePlaceholder: nativePlaceholderRefSchema.optional(),
   link: linkTargetSchema.optional(),
   style: placeholderObjectStyleSchema.optional(),
 });

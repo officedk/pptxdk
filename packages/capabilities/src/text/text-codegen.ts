@@ -6,10 +6,7 @@ import {
   type DeclarationCodegenHandler,
 } from "@pptxdk/codegen";
 import type { DeclarationText } from "@pptxdk/core/build";
-import {
-  nativePlaceholderRefSchema,
-  readInternalDeclarationProps,
-} from "@pptxdk/core/capability";
+import { readInternalDeclarationProps } from "@pptxdk/core/capability";
 import { CommonNode } from "@pptxdk/core/document";
 
 import { serializeImageDescriptorValue } from "../image/image-codegen.ts";
@@ -41,22 +38,6 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
   }
   const proto = Object.getPrototypeOf(value);
   return proto === Object.prototype || proto === null;
-}
-
-function validateRichTextNativePlaceholder(
-  nodeType: string,
-  value: unknown,
-  ctx: CodegenContext,
-): void {
-  const parsed = nativePlaceholderRefSchema.safeParse(value);
-  if (!parsed.success) {
-    ctx.fail(
-      "unexpressible-value",
-      parsed.error.issues[0]?.message ??
-        `${nodeType}.nativePlaceholder cannot be expressed`,
-      "@nativePlaceholder",
-    );
-  }
 }
 
 function serializeRichTextStyleProp(
@@ -161,11 +142,6 @@ export function collectRichTextNodeProps(
         `${node.type} declaration does not support property ${JSON.stringify(key)}`,
         `@${key}`,
       );
-    }
-    if (key === "nativePlaceholder") {
-      validateRichTextNativePlaceholder(node.type, value, ctx);
-      entries.push([key, value]);
-      continue;
     }
     if (key === "style") {
       entries.push([key, serializeRichTextStyleProp(node.type, value, ctx)]);

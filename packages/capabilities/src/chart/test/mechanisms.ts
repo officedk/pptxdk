@@ -401,7 +401,6 @@ const chartHolderLayout = defineSlideLayout({
   placeholders: {
     plot: {
       type: "chart",
-      explicitType: true,
       idx: 12,
       style: {
         position: "absolute" as const,

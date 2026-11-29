@@ -4,7 +4,6 @@ import type {
   HeaderFooter,
   LayoutPlaceholderSpec,
   MasterTextStyles,
-  NativePlaceholderRef,
   PlaceholderLevelStyle,
   PlaceholderListStyles,
 } from "@pptxdk/core";
@@ -14,6 +13,7 @@ import {
   type EmittedSlideLayoutSpec,
   type EmittedSlideMasterSpec,
   type MastersEmitDriver,
+  type NativePlaceholderRef,
   type PptxRelationship,
 } from "@pptxdk/core/capability";
 import {
@@ -533,7 +533,9 @@ function ooxmlAnchor(value: NonNullable<TextStyle["verticalAlign"]>): string {
 
 export function placeholderRefXml(ref: NativePlaceholderRef): string {
   const attrs: string[] = [];
-  if (ref.explicitType !== false) attrs.push(`type="${xmlEscape(ref.type)}"`);
+  if (ref.type !== "content") {
+    attrs.push(`type="${xmlEscape(ref.type)}"`);
+  }
   const size = ref.size;
   if (size !== undefined) attrs.push(`sz="${xmlEscape(size)}"`);
   if (ref.orient !== undefined) attrs.push(`orient="${xmlEscape(ref.orient)}"`);
@@ -811,19 +813,7 @@ function placeholderShapesXml(
     .map(([key, spec], index) => {
       const id = 2 + index;
       const name = xmlEscape(spec.name ?? key);
-      const size = spec.size;
-      const phXml = placeholderRefXml({
-        type: spec.type,
-        ...(spec.explicitType === undefined
-          ? {}
-          : { explicitType: spec.explicitType }),
-        ...(spec.idx === undefined ? {} : { idx: spec.idx }),
-        ...(size === undefined ? {} : { size }),
-        ...(spec.orient === undefined ? {} : { orient: spec.orient }),
-        ...(spec.hasCustomPrompt === undefined
-          ? {}
-          : { hasCustomPrompt: spec.hasCustomPrompt }),
-      });
+      const phXml = placeholderRefXml(spec);
       const resolvedBox = resolvePlaceholderBoxFromLayers([spec]);
       const hasBox =
         typeof resolvedBox.x === "number" &&

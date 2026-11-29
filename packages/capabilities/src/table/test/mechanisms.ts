@@ -412,7 +412,6 @@ const tableHolderLayout = defineSlideLayout({
   placeholders: {
     grid: {
       type: "tbl",
-      explicitType: true,
       idx: 11,
       style: {
         position: "absolute",

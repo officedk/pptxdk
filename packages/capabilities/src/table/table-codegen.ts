@@ -40,24 +40,6 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return proto === Object.prototype || proto === null;
 }
 
-function validateTableNativePlaceholder(
-  node: CommonNode,
-  ctx: CodegenContext,
-): void {
-  const nativePh = readInternalDeclarationProps(node)["nativePlaceholder"];
-  if (
-    isPlainRecord(nativePh) &&
-    Object.hasOwn(nativePh, "sz") &&
-    nativePh["sz"] !== undefined
-  ) {
-    ctx.fail(
-      "unexpressible-value",
-      "Table.nativePlaceholder.sz is no longer supported; use size",
-      "@nativePlaceholder.sz",
-    );
-  }
-}
-
 function validateTableLayerStyle(
   style: unknown,
   layerLabel: "Table" | "Row" | "Cell",
@@ -194,7 +176,6 @@ export const tableCodegen = defineObjectCodegen({
           tableAllowedPropKeys,
           true,
         );
-        validateTableNativePlaceholder(node, ctx);
         validateTableLayerStyle(
           readInternalDeclarationProps(node)["style"],
           "Table",
@@ -217,7 +198,6 @@ export const tableCodegen = defineObjectCodegen({
           tableAllowedPropKeys,
           true,
         );
-        validateTableNativePlaceholder(node, ctx);
         validateTableLayerStyle(
           readInternalDeclarationProps(node)["style"],
           "Table",

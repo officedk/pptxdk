@@ -1,6 +1,5 @@
 import {
   CapabilityError,
-  nativePlaceholderRefSchema,
   parseCapabilityLayoutContract,
   type BoundObjectCapability,
   type BoundObjectNativeCollaboration,
@@ -384,14 +383,10 @@ export function readContentPlaceholderSp(
       requireHeight: true,
     });
     if (resolvedBox === undefined || resolvedBox.height === undefined) {
-      diagnostics.push({
-        code: "unsupported-mechanism",
-        category: "unsupported",
-        disposition: "omitted",
+      emitPlaceholderUnbindDiagnostic({
+        diagnostics,
         location: phLocation,
-        namespaceUri: P_NS,
-        localName: "ph",
-        mechanismHint: "orphan-placeholder-without-box",
+        retainedAs: "omitted",
       });
       return { diagnostics };
     }
@@ -457,8 +452,6 @@ export function readContentPlaceholderSp(
     return { node: freeShape, diagnostics };
   }
 
-  const matchedKey = claim.key!;
-
   let validatedStyle: PlaceholderDeclarationProps["style"] | undefined;
   if (Object.keys(combinedStyle).length > 0) {
     const parsedStyle = placeholderObjectStyleSchema.safeParse(combinedStyle);
@@ -469,8 +462,7 @@ export function readContentPlaceholderSp(
 
   const node = createPlaceholderNode({
     ...(objectName === undefined ? {} : { name: objectName }),
-    placeholder: matchedKey,
-    nativePlaceholder: nativeRef,
+    placeholder: claim.key,
     ...(clickResult?.link === undefined ? {} : { link: clickResult.link }),
     ...(validatedStyle === undefined ? {} : { style: validatedStyle }),
   });
@@ -540,16 +532,10 @@ export const placeholderCapability: ObjectCapabilityModule<
     }
 
     const placeholder = context.placeholder;
-    const rawNative = nativePlaceholderRefSchema.safeParse(
-      input.props["nativePlaceholder"],
-    );
-    const nativeRef =
-      placeholder?.nativeRef ??
-      (rawNative.success ? rawNative.data : undefined);
-    if (nativeRef === undefined) {
+    if (placeholder === undefined) {
       throw new CapabilityError(
         "missing-placeholder-binding",
-        "Content placeholder requires a bound layout placeholder or nativePlaceholder descriptor",
+        "Content placeholder requires a bound layout placeholder",
       );
     }
 
@@ -572,16 +558,14 @@ export const placeholderCapability: ObjectCapabilityModule<
         ? (input.props["style"] as Readonly<Record<string, unknown>>)
         : undefined;
     const inheritedPlaceholderGeometry =
-      placeholder?.layoutPlaceholder?.geometry ??
-      placeholder?.masterPlaceholder?.geometry;
-    const visualStyle =
-      placeholder !== undefined
-        ? resolvePlaceholderVisualStyle(placeholder, rawSlideStyle)
-        : rawSlideStyle !== undefined
-          ? { ...rawSlideStyle }
-          : {};
+      placeholder.layoutPlaceholder?.geometry ??
+      placeholder.masterPlaceholder?.geometry;
+    const visualStyle = resolvePlaceholderVisualStyle(
+      placeholder,
+      rawSlideStyle,
+    );
     resolveVisualModel({
-      theme: placeholder?.masterTheme ?? context.theme,
+      theme: placeholder.masterTheme,
       style: visualStyle,
       box: { x: 0, y: 0, width: 100, height: 100 },
       ...(inheritedPlaceholderGeometry === undefined
@@ -590,14 +574,16 @@ export const placeholderCapability: ObjectCapabilityModule<
       layoutOnlyWhenInvisible: true,
     });
 
-    const placeholderGeometry =
-      placeholder === undefined
-        ? undefined
-        : resolvePlaceholderGeometry(placeholder, input.props);
-    const rawX = placeholderGeometry?.x;
-    const rawY = placeholderGeometry?.y;
-    const rawWidth = placeholderGeometry?.width;
-    const rawHeight = placeholderGeometry?.height;
+    const placeholderGeometry = resolvePlaceholderGeometry(
+      placeholder,
+      input.props,
+    );
+    const {
+      x: rawX,
+      y: rawY,
+      width: rawWidth,
+      height: rawHeight,
+    } = placeholderGeometry;
 
     const native: BoundObjectNativeCollaboration = {
       ...(morphKey === undefined ? {} : { morphKey }),
@@ -631,7 +617,7 @@ export const placeholderCapability: ObjectCapabilityModule<
         const name =
           resolveContext.morphName ??
           requestedName ??
-          placeholder?.layoutPlaceholder?.name ??
+          placeholder.layoutPlaceholder?.name ??
           `Placeholder ${resolveContext.id - 1}`;
         try {
           assertXml10Characters(name);
@@ -641,14 +627,12 @@ export const placeholderCapability: ObjectCapabilityModule<
             "Placeholder.name contains characters not allowed in XML 1.0",
           );
         }
-        const hasBox =
-          placeholder === undefined ||
-          placeholderGeometry?.hasLocalBoxOverride === true;
+        const hasBox = placeholderGeometry.hasLocalBoxOverride;
         if (hasBox) {
           assertVisualBoxExtent(box);
         }
         const visual = resolveVisualModel({
-          theme: placeholder?.masterTheme ?? resolveContext.theme,
+          theme: placeholder.masterTheme,
           style: visualStyle,
           box,
           ...(inheritedPlaceholderGeometry === undefined
@@ -675,7 +659,7 @@ export const placeholderCapability: ObjectCapabilityModule<
         const model: ResolvedPlaceholderModel = {
           box,
           name,
-          nativeRef,
+          nativeRef: placeholder.nativeRef,
           visual,
           spPrFlags,
         };

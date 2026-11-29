@@ -4,7 +4,6 @@ import {
   borderValueSchema,
   layoutStyleShape,
   linkTargetSchema,
-  nativePlaceholderRefSchema,
   textStyleShape,
   validateTextStyle,
   type BackgroundValue,
@@ -12,7 +11,6 @@ import {
   type ColorValue,
   type LayoutStyle,
   type LinkTarget,
-  type NativePlaceholderRef,
   type NonNegativeLayoutSpacing,
   type ResolvedColor,
   type TextStyle,
@@ -257,7 +255,6 @@ export type TableDeclarationProps = MotionProps & {
   readonly id?: string | undefined;
   readonly name?: string | undefined;
   readonly placeholder?: string | undefined;
-  readonly nativePlaceholder?: NativePlaceholderRef | undefined;
   readonly morphKey?: MorphKey | undefined;
   readonly link?: LinkTarget | undefined;
   readonly columns: readonly TableColumn[];
@@ -268,7 +265,6 @@ const tableDeclarationPropsObjectSchema = z.strictObject({
   id: optionalNameSchema.optional(),
   name: optionalNameSchema.optional(),
   placeholder: z.string().optional(),
-  nativePlaceholder: nativePlaceholderRefSchema.optional(),
   morphKey: morphKeySchema.optional(),
   link: linkTargetSchema.optional(),
   columns: z.array(rawTableColumnSchema).nonempty().readonly(),

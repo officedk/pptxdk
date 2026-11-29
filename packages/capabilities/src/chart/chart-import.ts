@@ -3354,14 +3354,13 @@ export function readChartGraphicFrame(
   }
   const nativeRef: NativePlaceholderRef | undefined =
     phResult.kind === "ok" ? phResult.nativeRef : undefined;
-  const chartCompatiblePlaceholderRoles = new Set<string>(["chart", "obj"]);
   const claim =
     nativeRef === undefined
       ? undefined
       : resolvePlaceholderImportClaim({
           context,
           nativeRef,
-          compatibleRoles: chartCompatiblePlaceholderRoles,
+          objectKind: "chart",
         });
   const matchedKey = claim?.bound === true ? claim.key : undefined;
   const unboundPlaceholder = claim !== undefined && !claim.bound;
@@ -3783,9 +3782,6 @@ export function readChartGraphicFrame(
   const props: ChartProps = {
     ...(objectName === undefined ? {} : { name: objectName }),
     ...(matchedKey === undefined ? {} : { placeholder: matchedKey }),
-    ...(matchedKey === undefined || nativeRef === undefined
-      ? {}
-      : { nativePlaceholder: nativeRef }),
     ...(clickResult?.link === undefined ? {} : { link: clickResult.link }),
     ...(axes === undefined ? {} : { axes }),
     groups,

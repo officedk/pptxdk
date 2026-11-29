@@ -30,6 +30,7 @@ import {
   parseMorphKey,
   parseOptionalName,
 } from "../shared/identity.ts";
+import { compatiblePlaceholderRoles } from "../shared/placeholder-roles.ts";
 import {
   hasLocalDeclaration,
   resolvePlaceholderGeometry,
@@ -515,11 +516,6 @@ function imagePlacement(
   return { box, sourceCrop: { l, t, r, b } };
 }
 
-const imageCompatiblePlaceholderRoles = new Set<string>([
-  "pic",
-  "clipArt",
-  "obj",
-]);
 const maximumShapeExtentEmu = 2_147_483_647;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -653,9 +649,8 @@ export const imageCapability: ObjectCapabilityModule<
   ): BoundObjectCapability {
     const placeholder = context.placeholder;
     if (placeholder !== undefined) {
-      const role =
-        placeholder.layoutPlaceholder?.type ?? placeholder.nativeRef.type;
-      if (!imageCompatiblePlaceholderRoles.has(role)) {
+      const role = placeholder.nativeRef.type;
+      if (!compatiblePlaceholderRoles.image.has(role)) {
         throw new CapabilityError(
           "incompatible-placeholder-content",
           `Image cannot be bound to ${role} placeholder`,

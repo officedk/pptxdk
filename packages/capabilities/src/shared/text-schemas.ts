@@ -3,7 +3,6 @@ import {
   authorIdSchema,
   layoutStyleShape,
   linkTargetSchema,
-  nativePlaceholderRefSchema,
   nonNegativeLayoutSpacingSchema,
   textListBulletSchema,
   textListNumberSchema,
@@ -14,7 +13,6 @@ import {
   type AuthorId,
   type LayoutStyle,
   type LinkTarget,
-  type NativePlaceholderRef,
   type NonNegativeLayoutSpacing,
   type TextList,
   type TextStyle,
@@ -227,7 +225,6 @@ export type TextDeclarationProps = MotionProps & {
   readonly id?: AuthorId | undefined;
   readonly name?: string | undefined;
   readonly placeholder?: string | undefined;
-  readonly nativePlaceholder?: NativePlaceholderRef | undefined;
   readonly morphKey?: MorphKey | undefined;
   readonly link?: LinkTarget | undefined;
   readonly style?: TextBoxStyle | undefined;
@@ -237,7 +234,6 @@ const textAuthorPropsObjectSchema = z.strictObject({
   id: authorIdSchema.optional(),
   name: optionalNameSchema.optional(),
   placeholder: z.string().optional(),
-  nativePlaceholder: nativePlaceholderRefSchema.optional(),
   morphKey: morphKeySchema.optional(),
   link: linkTargetSchema.optional(),
   style: rawTextBoxStyleSchema.optional(),

@@ -298,7 +298,6 @@ export type {
   MorphKey,
   MorphScope,
   NativeColorSlot,
-  NativePlaceholderRef,
   ObjectTransform,
   PaddingStyle,
   PlaceholderLevelStyle,

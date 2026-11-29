@@ -93,7 +93,7 @@ describe("Native content placeholders fixtures", () => {
     expect(s4Chart?.placeholder).toEqual({ type: "chart", idx: 10 });
     expect(s4Chart?.hasLocalTransform).toBe(true);
 
-    // Slide 5-7: text placeholders (title, untyped obj, body)
+    // Slide 5-7: text placeholders (title, content, body).
     expect(validation.slides[4]?.objects[0]?.placeholder?.type).toBe("title");
     expect(validation.slides[5]?.objects[0]?.placeholder).toEqual({
       type: "obj",

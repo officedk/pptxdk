@@ -2,7 +2,6 @@ import {
   authorIdSchema,
   layoutStyleShape,
   linkTargetSchema,
-  nativePlaceholderRefSchema,
   resourceSourceSchema,
   visualStyleShape,
   type AuthorId,
@@ -11,7 +10,6 @@ import {
   type BoxShadowValue,
   type LayoutStyle,
   type LinkTarget,
-  type NativePlaceholderRef,
   type ResourceSource,
 } from "@pptxdk/core/capability";
 import {
@@ -165,7 +163,6 @@ export type ImageDeclarationProps = MotionProps & {
   readonly id?: AuthorId | undefined;
   readonly name?: string | undefined;
   readonly placeholder?: string | undefined;
-  readonly nativePlaceholder?: NativePlaceholderRef | undefined;
   readonly morphKey?: MorphKey | undefined;
   readonly link?: LinkTarget | undefined;
   /**
@@ -189,7 +186,6 @@ const imageDeclarationPropsObjectSchema = z.strictObject({
   id: authorIdSchema.optional(),
   name: optionalNameSchema.optional(),
   placeholder: z.string().optional(),
-  nativePlaceholder: nativePlaceholderRefSchema.optional(),
   morphKey: morphKeySchema.optional(),
   link: linkTargetSchema.optional(),
   src: resourceSourceSchema,

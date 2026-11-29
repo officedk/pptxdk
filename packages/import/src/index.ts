@@ -175,6 +175,7 @@ export {
   ooxmlLineWidthEmuSchema,
   ooxmlListLevelSchema,
   ooxmlNonNegativeIntSchema,
+  ooxmlPlaceholderRoleSchema,
   ooxmlParagraphSpacingPointsSchema,
   ooxmlPositiveIntSchema,
   ooxmlPositiveLineWidthEmuSchema,

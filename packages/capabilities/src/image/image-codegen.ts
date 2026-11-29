@@ -8,7 +8,6 @@ import type { DeclarationText } from "@pptxdk/core/build";
 import {
   externalResourceSourceSchema,
   imageBackgroundObjectSchema,
-  nativePlaceholderRefSchema,
   readInternalDeclarationProps,
 } from "@pptxdk/core/capability";
 import { CommonNode } from "@pptxdk/core/document";
@@ -75,21 +74,6 @@ function serializeImageSrcProp(
         ? error.message
         : "Image.src could not be read or decoded",
       "@src",
-    );
-  }
-}
-
-function validateImageNativePlaceholder(
-  value: unknown,
-  ctx: CodegenContext,
-): void {
-  const parsed = nativePlaceholderRefSchema.safeParse(value);
-  if (!parsed.success) {
-    ctx.fail(
-      "unexpressible-value",
-      parsed.error.issues[0]?.message ??
-        "Image.nativePlaceholder cannot be expressed",
-      "@nativePlaceholder",
     );
   }
 }
@@ -236,11 +220,6 @@ function collectImageProps(
     if (key === "src") {
       sawSrc = true;
       entries.push(["src", serializeImageSrcProp(value, ctx)]);
-      continue;
-    }
-    if (key === "nativePlaceholder") {
-      validateImageNativePlaceholder(value, ctx);
-      entries.push([key, value]);
       continue;
     }
     if (key === "geometry") {

@@ -717,7 +717,7 @@ describe("Masters capability acceptance, external fixtures, inheritance & isolat
     );
     assert.ok(layoutSlides[9]?.props["slideNumber"] !== undefined);
 
-    // Slide 7 (Blank with <p:ph type="title" idx="4294967295"/>) falls back to master title placeholder.
+    // Slide 7 materializes the master title box for its cross-layout placeholder.
     const layoutsResolved = resolveDocument(layoutsImported.document);
     assert.equal(
       layoutsResolved.report.slides[6]?.objects[0]?.text,
@@ -735,9 +735,22 @@ describe("Masters capability acceptance, external fixtures, inheritance & isolat
       layoutsValidated.slides[4]?.objects[1]?.hasLocalTransform,
       false,
     );
-    assert.equal(
-      layoutsValidated.slides[6]?.objects[0]?.hasLocalTransform,
-      false,
+    const sentinelTitle = layoutsValidated.slides[6]?.objects[0];
+    assert.equal(sentinelTitle?.placeholder, undefined);
+    assert.deepEqual(sentinelTitle?.boxEmu, {
+      x: 457200,
+      y: 274638,
+      width: 8229600,
+      height: 1143000,
+    });
+    assert.ok(
+      layoutsImported.report.diagnostics.some(
+        (d) =>
+          d.code === "compatibility-fallback" &&
+          d.location.part === "ppt/slides/slide7.xml" &&
+          d.loss.lost === "master-layout-inheritance" &&
+          d.loss.retainedAs === "text",
+      ),
     );
     assert.deepEqual(
       layoutsValidated.slides[9]?.footerPlaceholders?.map((p) => p.kind),

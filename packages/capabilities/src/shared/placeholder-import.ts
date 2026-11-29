@@ -2,7 +2,6 @@ import {
   matchLayoutPlaceholderKey,
   matchMasterPlaceholderSpec,
   nativePlaceholderRefSchema,
-  placeholderRoleSchema,
   resolvePlaceholderBoxFromLayers,
   type Geometry,
   type LayoutPlaceholderSpec,
@@ -13,6 +12,7 @@ import { pxToEmu } from "@pptxdk/emit";
 import {
   ooxmlBoolSchema,
   ooxmlNonNegativeIntSchema,
+  ooxmlPlaceholderRoleSchema,
   P_NS,
   type ImportDiagnostic,
   type ImportLocation,
@@ -20,6 +20,10 @@ import {
   type XmlElementCursor,
 } from "@pptxdk/import";
 
+import {
+  compatiblePlaceholderRoles,
+  type PlaceholderObjectKind,
+} from "./placeholder-roles.ts";
 import {
   resolvePlaceholderVisualStyle,
   type PlaceholderInheritanceLayers,
@@ -143,8 +147,7 @@ export function readNvPrPlaceholder(
     "orient",
     "hasCustomPrompt",
   ]);
-  const explicitType = rawPh["type"] !== undefined;
-  const parsedRole = placeholderRoleSchema.safeParse(rawPh["type"] ?? "obj");
+  const parsedRole = ooxmlPlaceholderRoleSchema.safeParse(rawPh["type"]);
   if (!parsedRole.success) {
     diagnostics.push({
       code: "unsupported-mechanism",
@@ -162,7 +165,6 @@ export function readNvPrPlaceholder(
   const hasPromptParsed = ooxmlBoolSchema.safeParse(rawPh["hasCustomPrompt"]);
   const parsedNativeRef = nativePlaceholderRefSchema.safeParse({
     type: parsedRole.data,
-    explicitType,
     ...(idxParsed.success ? { idx: idxParsed.data } : {}),
     ...(rawPh["sz"] !== undefined ? { size: rawPh["sz"] } : {}),
     ...(rawPh["orient"] !== undefined ? { orient: rawPh["orient"] } : {}),
@@ -188,8 +190,8 @@ export function readNvPrPlaceholder(
 export type PlaceholderClaimResult =
   | {
       readonly bound: true;
-      readonly key?: string;
-      readonly layoutPlaceholder?: LayoutPlaceholderSpec;
+      readonly key: string;
+      readonly layoutPlaceholder: LayoutPlaceholderSpec;
       readonly masterPlaceholder?: MasterPlaceholderSpec;
     }
   | {
@@ -207,15 +209,9 @@ export type PlaceholderClaimResult =
 export function resolvePlaceholderImportClaim(args: {
   readonly context: ShapeTreeImportContext;
   readonly nativeRef: NativePlaceholderRef;
-  readonly compatibleRoles?: ReadonlySet<string>;
-  readonly allowMasterDirectFallback?: boolean;
+  readonly objectKind?: PlaceholderObjectKind;
 }): PlaceholderClaimResult {
-  const {
-    context,
-    nativeRef,
-    compatibleRoles,
-    allowMasterDirectFallback = false,
-  } = args;
+  const { context, nativeRef, objectKind } = args;
   const matchedKey = matchLayoutPlaceholderKey(context.layoutPlaceholders, {
     type: nativeRef.type,
     idx: nativeRef.idx,
@@ -230,7 +226,8 @@ export function resolvePlaceholderImportClaim(args: {
     effectiveRole,
   );
   const roleCompatible =
-    compatibleRoles === undefined || compatibleRoles.has(effectiveRole);
+    objectKind === undefined ||
+    compatiblePlaceholderRoles[objectKind].has(effectiveRole);
   const alreadyClaimed =
     matchedKey !== undefined &&
     context.claimedPlaceholderKeys?.has(matchedKey) === true;
@@ -247,21 +244,6 @@ export function resolvePlaceholderImportClaim(args: {
       key: matchedKey,
       layoutPlaceholder,
       ...(masterPlaceholder === undefined ? {} : { masterPlaceholder }),
-    };
-  }
-
-  // OOXML sentinel idx=4294967295 (0xFFFFFFFF) inherits directly from the master placeholder
-  // via nativePlaceholder when the bound layout does not define a matching slot.
-  if (
-    allowMasterDirectFallback &&
-    matchedKey === undefined &&
-    nativeRef.idx === 4_294_967_295 &&
-    roleCompatible &&
-    masterPlaceholder !== undefined
-  ) {
-    return {
-      bound: true,
-      masterPlaceholder,
     };
   }
 
@@ -417,11 +399,17 @@ export function materializeUnboundVisualStyle(args: {
   return resolved;
 }
 
-/** Records a `compatibility-fallback` diagnostic when an over-rule placeholder unbinds into a free object. */
+/** Reports loss of native inheritance after materializing or omitting a page placeholder. */
 export function emitPlaceholderUnbindDiagnostic(args: {
   readonly diagnostics: ImportDiagnostic[];
   readonly location: ImportLocation;
-  readonly retainedAs: "text" | "shape" | "image" | "table" | "chart";
+  readonly retainedAs:
+    | "text"
+    | "shape"
+    | "image"
+    | "table"
+    | "chart"
+    | "omitted";
 }): void {
   args.diagnostics.push({
     code: "compatibility-fallback",

@@ -82,6 +82,7 @@ import {
   createShapeNode,
   type ShapeDeclarationProps,
 } from "./shape/shape-declaration.ts";
+import type { PlaceholderFillKindForRole } from "./shared/placeholder-roles.ts";
 import type { TypedElement } from "./shared/typed-element.ts";
 import {
   createCellNode,
@@ -181,28 +182,24 @@ export type ImperativeTextPlaceholderValue =
       | SlideNumberNode
     )[];
 
+type ImperativePlaceholderFillByKind = {
+  readonly text: ImperativeTextPlaceholderValue;
+  readonly "slide-number": string | SlideNumberNode | TextNode;
+  readonly image: ImageNode;
+  readonly table: TableNode;
+  readonly chart: ChartNode;
+  readonly placeholder: PlaceholderNode;
+};
+
+type ImperativePlaceholderFillByRole = {
+  readonly [
+    Role in ContentPlaceholderRole
+  ]: ImperativePlaceholderFillByKind[PlaceholderFillKindForRole<Role>];
+};
+
 export type ImperativePlaceholderFillForRole<
   Role extends ContentPlaceholderRole,
-> = Role extends
-  | "title"
-  | "ctrTitle"
-  | "subTitle"
-  | "body"
-  | "dt"
-  | "ftr"
-  | "hdr"
-  ? ImperativeTextPlaceholderValue
-  : Role extends "sldNum"
-    ? string | SlideNumberNode | TextNode
-    : Role extends "pic" | "clipArt"
-      ? ImageNode
-      : Role extends "tbl"
-        ? TableNode
-        : Role extends "chart"
-          ? ChartNode
-          : Role extends "obj"
-            ? ImperativeTextPlaceholderValue | ImageNode | TableNode | ChartNode
-            : never;
+> = ImperativePlaceholderFillByRole[Role];
 
 export type ImperativePlaceholders<P extends PlaceholderMap> = {
   readonly [K in keyof P]?: ImperativePlaceholderFillForRole<P[K]["type"]>;
@@ -233,25 +230,23 @@ export type JsxTextPlaceholderValue =
       | SlideNumberNode
     )[];
 
+type JsxPlaceholderFillByKind = {
+  readonly text: JsxTextPlaceholderValue;
+  readonly "slide-number": string | JsxElementLike | SlideNumberNode | TextNode;
+  readonly image: JsxElementLike | ImageNode;
+  readonly table: JsxElementLike | TableNode;
+  readonly chart: JsxElementLike | ChartNode;
+  readonly placeholder: PlaceholderNode;
+};
+
+type JsxPlaceholderFillByRole = {
+  readonly [
+    Role in ContentPlaceholderRole
+  ]: JsxPlaceholderFillByKind[PlaceholderFillKindForRole<Role>];
+};
+
 export type JsxPlaceholderFillForRole<Role extends ContentPlaceholderRole> =
-  Role extends "title" | "ctrTitle" | "subTitle" | "body" | "dt" | "ftr" | "hdr"
-    ? JsxTextPlaceholderValue
-    : Role extends "sldNum"
-      ? string | JsxElementLike | SlideNumberNode | TextNode
-      : Role extends "pic" | "clipArt"
-        ? JsxElementLike | ImageNode
-        : Role extends "tbl"
-          ? JsxElementLike | TableNode
-          : Role extends "chart"
-            ? JsxElementLike | ChartNode
-            : Role extends "obj"
-              ?
-                  | JsxTextPlaceholderValue
-                  | JsxElementLike
-                  | ImageNode
-                  | TableNode
-                  | ChartNode
-              : never;
+  JsxPlaceholderFillByRole[Role];
 
 export type JsxPlaceholders<P extends PlaceholderMap> = {
   readonly [K in keyof P]?: JsxPlaceholderFillForRole<P[K]["type"]>;

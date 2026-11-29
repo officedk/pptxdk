@@ -2,8 +2,6 @@ import {
   isSlideLayoutDefinition,
   themeInputSchema,
   themeOverrideSchema,
-  type LayoutPlaceholderSpec,
-  type PlaceholderMap,
   type ThemeInput,
 } from "@pptxdk/core";
 import type { DeclarationChild, DeclarationText } from "@pptxdk/core/build";
@@ -415,64 +413,6 @@ function isDefined(value: unknown): boolean {
   return value !== undefined;
 }
 
-const knownNativePlaceholderKeys = new Set([
-  "type",
-  "explicitType",
-  "idx",
-  "size",
-  "orient",
-  "hasCustomPrompt",
-]);
-
-function isNativePlaceholderRedundant(
-  nativeRef: unknown,
-  layoutSpec: LayoutPlaceholderSpec,
-): boolean {
-  if (!isRecord(nativeRef)) return false;
-  for (const key of Object.keys(nativeRef)) {
-    if (nativeRef[key] !== undefined && !knownNativePlaceholderKeys.has(key)) {
-      return false;
-    }
-  }
-  return (
-    nativeRef["type"] === layoutSpec.type &&
-    (nativeRef["explicitType"] !== false) ===
-      (layoutSpec.explicitType !== false) &&
-    nativeRef["idx"] === layoutSpec.idx &&
-    nativeRef["size"] === layoutSpec.size &&
-    nativeRef["orient"] === layoutSpec.orient &&
-    (nativeRef["hasCustomPrompt"] === true) ===
-      (layoutSpec.hasCustomPrompt === true)
-  );
-}
-
-function stripRedundantNativePlaceholder(
-  entries: readonly (readonly [string, unknown])[],
-  layoutPlaceholders: PlaceholderMap | undefined,
-): readonly (readonly [string, unknown])[] {
-  if (layoutPlaceholders === undefined) return entries;
-  let placeholderKey: string | undefined;
-  let nativePlaceholderValue: unknown;
-  for (const [key, value] of entries) {
-    if (key === "placeholder" && typeof value === "string") {
-      placeholderKey = value;
-    } else if (key === "nativePlaceholder" && value !== undefined) {
-      nativePlaceholderValue = value;
-    }
-  }
-  if (placeholderKey === undefined || nativePlaceholderValue === undefined) {
-    return entries;
-  }
-  const layoutSpec = layoutPlaceholders[placeholderKey];
-  if (
-    layoutSpec === undefined ||
-    !isNativePlaceholderRedundant(nativePlaceholderValue, layoutSpec)
-  ) {
-    return entries;
-  }
-  return entries.filter(([key]) => key !== "nativePlaceholder");
-}
-
 /**
  * Creates a synchronous source code generator wired with the provided capability modules.
  */
@@ -581,7 +521,6 @@ export function createCodegen(
 
     let currentScopeAllocator: IdentifierAllocator | undefined;
     let currentMotionScopeVars: Map<string, string> | undefined;
-    let currentSlideLayoutPlaceholders: PlaceholderMap | undefined;
 
     const serializeFont = (
       fontValue: Font,
@@ -772,26 +711,9 @@ export function createCodegen(
           }
           return result;
         },
-        formatProps: (entries) =>
-          formatPropsObject(
-            stripRedundantNativePlaceholder(
-              entries,
-              currentSlideLayoutPlaceholders,
-            ),
-            ctx,
-            getHooks(),
-          ),
+        formatProps: (entries) => formatPropsObject(entries, ctx, getHooks()),
         formatJsxElement: (tag, entries, children = []) =>
-          formatJsxElement(
-            tag,
-            stripRedundantNativePlaceholder(
-              entries,
-              currentSlideLayoutPlaceholders,
-            ),
-            children,
-            ctx,
-            getHooks(),
-          ),
+          formatJsxElement(tag, entries, children, ctx, getHooks()),
         formatVanillaCall: (callee, args, children = []) =>
           formatVanillaCall(callee, args, children),
         fail: (code, message, subPath) => {
@@ -1204,22 +1126,6 @@ export function createCodegen(
       const slideMotionVars = new Map<string, string>();
       currentMotionScopeVars = slideMotionVars;
       currentScopeAllocator = target === "react" ? allocator.fork() : allocator;
-      const rawSlideLayout = slideProps["layout"];
-      const rawSlideLayoutProps =
-        rawSlideLayout instanceof SlideLayoutContainer
-          ? readInternalDeclarationProps(rawSlideLayout)
-          : undefined;
-      currentSlideLayoutPlaceholders = isSlideLayoutDefinition(rawSlideLayout)
-        ? rawSlideLayout.placeholders
-        : rawSlideLayoutProps !== undefined
-          ? ((rawSlideLayoutProps["placeholders"] as
-              | PlaceholderMap
-              | undefined) ??
-            (isSlideLayoutDefinition(rawSlideLayoutProps["layout"])
-              ? rawSlideLayoutProps["layout"].placeholders
-              : undefined))
-          : undefined;
-
       const childExprs: string[] = [];
       try {
         let childIdx = 0;
@@ -1240,7 +1146,6 @@ export function createCodegen(
       } finally {
         currentMotionScopeVars = undefined;
         currentScopeAllocator = undefined;
-        currentSlideLayoutPlaceholders = undefined;
       }
 
       const slideCtx = makeContext(slidePath);

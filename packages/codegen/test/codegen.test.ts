@@ -632,7 +632,7 @@ describe("@pptxdk/codegen core contract", () => {
     assert.match(source, /<Box>\s*\{"Hello"\}\s*\{"World"\}\s*<\/Box>/u);
   });
 
-  it("serializes SlideMaster/SlideLayout placeholders with size and style, Slide background/style, and strips redundant nativePlaceholder by size", () => {
+  it("serializes SlideMaster/SlideLayout placeholders with size and style, Slide background/style", () => {
     const placeholderCap = {
       declaration: "placeholder",
       codegen: defineObjectCodegen({
@@ -725,23 +725,9 @@ describe("@pptxdk/codegen core contract", () => {
       },
     }).append(createSlideLayoutNode(layoutDef));
 
-    const redundantPh = new CommonNode("placeholder", "placeholder", {
-      id: "ph-redundant",
+    const boundPlaceholder = new CommonNode("placeholder", "placeholder", {
+      id: "ph-title",
       placeholder: "title",
-      nativePlaceholder: {
-        type: "title",
-        idx: 0,
-        size: "full",
-      },
-    });
-    const mismatchedPh = new CommonNode("placeholder", "placeholder", {
-      id: "ph-mismatch",
-      placeholder: "title",
-      nativePlaceholder: {
-        type: "title",
-        idx: 0,
-        size: "half",
-      },
     });
 
     const doc = createDeckNode({
@@ -755,7 +741,7 @@ describe("@pptxdk/codegen core contract", () => {
         layout: layoutDef,
         background: "#1E293B",
         style: { border: { color: "#334155", width: 1 } },
-      }).append(redundantPh, mismatchedPh),
+      }).append(boundPlaceholder),
     );
 
     const generate = createCodegen([placeholderCap, slideVisualCap]);
@@ -778,9 +764,6 @@ describe("@pptxdk/codegen core contract", () => {
         /border:\s*\{\s*color:\s*"#CBD5E1",\s*width:\s*1\s*\}/u,
       );
       assert.doesNotMatch(source, /\bsz:/u);
-      // Redundant nativePlaceholder with matching `size: "full"` must be stripped,
-      // while mismatched `size: "half"` must be preserved.
-      assert.equal((source.match(/nativePlaceholder/gu) ?? []).length, 1);
     }
   });
 
@@ -1029,7 +1012,6 @@ describe("@pptxdk/codegen core contract", () => {
         new CommonNode("placeholder", "placeholder", {
           id: "ph1",
           placeholder: "title",
-          nativePlaceholder: { type: "title", idx: 0, size: "full" },
         }),
       ),
     );
@@ -1041,7 +1023,6 @@ describe("@pptxdk/codegen core contract", () => {
       assert.match(source, /name:\s*"Dyn"/u);
       assert.match(source, /"#DDEEFF"/u);
       assert.match(source, /minor:\s*"Georgia"/u);
-      assert.doesNotMatch(source, /nativePlaceholder/u);
     }
 
     const invalidLayoutDef = {

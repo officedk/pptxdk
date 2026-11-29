@@ -44,7 +44,6 @@ import { getMorphKeyLabel, isMorphKey, type MorphKey } from "#/morph.ts";
 import {
   masterTextStyleCategoryForRole,
   matchMasterPlaceholderSpec,
-  nativePlaceholderRefSchema,
   resolvePlaceholderBoxFromLayers,
   type MasterPlaceholderMap,
   type MasterTextStyles,
@@ -2774,10 +2773,7 @@ function collectNestedPlaceholders(
       return;
     }
     const childProps = readInternalDeclarationProps(child);
-    const hasPhProp =
-      childProps["placeholder"] !== undefined ||
-      childProps["nativePlaceholder"] !== undefined;
-    if (hasPhProp) {
+    if (childProps["placeholder"] !== undefined) {
       if (allowDirect) {
         onDirect?.(child, childPath);
       } else {
@@ -2851,52 +2847,29 @@ function buildSlidePlaceholderContexts(args: {
     (child, childPath) => {
       const childProps = readInternalDeclarationProps(child);
       const rawKey = childProps["placeholder"];
-      const rawNativePh = childProps["nativePlaceholder"];
-      let parsedNativePh:
-        | ReturnType<typeof nativePlaceholderRefSchema.parse>
-        | undefined;
-      if (rawNativePh !== undefined) {
-        const parsed = nativePlaceholderRefSchema.safeParse(rawNativePh);
-        if (!parsed.success) {
-          diagnostics.push(
-            zodIssueToBuildDiagnostic(
-              childPath,
-              "invalid-slide-placeholder",
-              "Invalid nativePlaceholder specification",
-              parsed.error.issues[0],
-              "nativePlaceholder",
-            ),
-          );
-          return;
-        }
-        parsedNativePh = parsed.data;
+      if (typeof rawKey !== "string" || rawKey.trim() === "") {
+        diagnostics.push(
+          diagnostic(
+            childPath,
+            "invalid-slide-placeholder",
+            "placeholder key must be a non-empty string",
+          ),
+        );
+        return;
       }
-
-      if (rawKey !== undefined) {
-        if (typeof rawKey !== "string" || rawKey.trim() === "") {
-          diagnostics.push(
-            diagnostic(
-              childPath,
-              "invalid-slide-placeholder",
-              "placeholder key must be a non-empty string",
-            ),
-          );
-          return;
-        }
-        if (seenKeys.has(rawKey)) {
-          diagnostics.push(
-            diagnostic(
-              childPath,
-              "duplicate-slide-placeholder",
-              `Placeholder ${JSON.stringify(rawKey)} can only be bound once per slide`,
-            ),
-          );
-          return;
-        }
-        seenKeys.add(rawKey);
+      if (seenKeys.has(rawKey)) {
+        diagnostics.push(
+          diagnostic(
+            childPath,
+            "duplicate-slide-placeholder",
+            `Placeholder ${JSON.stringify(rawKey)} can only be bound once per slide`,
+          ),
+        );
+        return;
       }
+      seenKeys.add(rawKey);
 
-      if (!hasExplicitLayout && parsedNativePh === undefined) {
+      if (!hasExplicitLayout) {
         diagnostics.push(
           diagnostic(
             childPath,
@@ -2907,11 +2880,8 @@ function buildSlidePlaceholderContexts(args: {
         return;
       }
 
-      const layoutPlaceholder =
-        typeof rawKey === "string"
-          ? layoutSpec?.placeholders?.[rawKey]
-          : undefined;
-      if (layoutPlaceholder === undefined && parsedNativePh === undefined) {
+      const layoutPlaceholder = layoutSpec?.placeholders?.[rawKey];
+      if (layoutPlaceholder === undefined) {
         const layoutLabel = layoutSpec?.id ?? layoutSpec?.name ?? "<unnamed>";
         diagnostics.push(
           diagnostic(
@@ -2934,32 +2904,14 @@ function buildSlidePlaceholderContexts(args: {
         return;
       }
 
-      const nativeRefSize = layoutPlaceholder?.size;
-      const nativeRef =
-        parsedNativePh ??
-        ({
-          type: layoutPlaceholder!.type,
-          ...(layoutPlaceholder!.explicitType === undefined
-            ? {}
-            : { explicitType: layoutPlaceholder!.explicitType }),
-          ...(layoutPlaceholder!.idx === undefined
-            ? {}
-            : { idx: layoutPlaceholder!.idx }),
-          ...(nativeRefSize === undefined ? {} : { size: nativeRefSize }),
-          ...(layoutPlaceholder!.orient === undefined
-            ? {}
-            : { orient: layoutPlaceholder!.orient }),
-          ...(layoutPlaceholder!.hasCustomPrompt === undefined
-            ? {}
-            : { hasCustomPrompt: layoutPlaceholder!.hasCustomPrompt }),
-        } as const);
-      const role = layoutPlaceholder?.type ?? nativeRef.type;
+      const { type, idx, size, orient, hasCustomPrompt } = layoutPlaceholder;
+      const nativeRef = { type, idx, size, orient, hasCustomPrompt };
       const masterPlaceholder = matchMasterPlaceholderSpec(
         masterSpec.placeholders,
-        role,
+        type,
       );
       contexts.set(child, {
-        ...(typeof rawKey === "string" ? { key: rawKey } : {}),
+        key: rawKey,
         nativeRef,
         masterTheme: placeholderTheme ?? masterSpec.themeContext,
         slideDimensions: dimensions,
@@ -2967,7 +2919,7 @@ function buildSlidePlaceholderContexts(args: {
           ? {}
           : { masterTextStyles: masterSpec.textStyles }),
         ...(masterPlaceholder === undefined ? {} : { masterPlaceholder }),
-        ...(layoutPlaceholder === undefined ? {} : { layoutPlaceholder }),
+        layoutPlaceholder,
       });
     },
   );

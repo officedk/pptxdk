@@ -42,6 +42,7 @@ import {
   parseMorphKey,
   parseOptionalName,
 } from "../shared/identity.ts";
+import { compatiblePlaceholderRoles } from "../shared/placeholder-roles.ts";
 import {
   hasLocalDeclaration,
   resolvePlaceholderGeometry,
@@ -147,18 +148,6 @@ type ResolvedTextModel = {
     readonly spPrFlags: PlaceholderSpPrFlags;
   };
 };
-
-const textCompatiblePlaceholderRoles = new Set<string>([
-  "title",
-  "ctrTitle",
-  "subTitle",
-  "body",
-  "dt",
-  "ftr",
-  "hdr",
-  "obj",
-  "sldNum",
-]);
 
 function emitTextModel(
   model: ResolvedTextModel,
@@ -357,9 +346,8 @@ export const textCapability: ObjectCapabilityModule<
     }
     const placeholder = context.placeholder;
     if (placeholder !== undefined) {
-      const role =
-        placeholder.layoutPlaceholder?.type ?? placeholder.nativeRef.type;
-      if (!textCompatiblePlaceholderRoles.has(role)) {
+      const role = placeholder.nativeRef.type;
+      if (!compatiblePlaceholderRoles.text.has(role)) {
         throw new CapabilityError(
           "incompatible-placeholder-content",
           `Text cannot be bound to ${role} placeholder`,

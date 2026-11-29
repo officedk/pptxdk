@@ -489,29 +489,36 @@ function imagePlacement(
     image.width !== undefined &&
     image.height !== undefined
   ) {
-    if (fit === "cover") {
-      const imageRatio = image.width / image.height;
-      const boxRatio = width / height;
-      if (imageRatio > boxRatio) {
-        const excess = (1 - boxRatio / imageRatio) / 2;
-        l = excess;
-        r = excess;
-      } else if (imageRatio < boxRatio) {
-        const excess = (1 - imageRatio / boxRatio) / 2;
-        t = excess;
-        b = excess;
-      }
-    } else if (fit === "contain") {
-      const imageRatio = image.width / image.height;
-      const boxRatio = width / height;
-      if (imageRatio > boxRatio) {
-        const fittedHeight = width / imageRatio;
-        box.y += (height - fittedHeight) / 2;
-        box.height = fittedHeight;
-      } else if (imageRatio < boxRatio) {
-        const fittedWidth = height * imageRatio;
-        box.x += (width - fittedWidth) / 2;
-        box.width = fittedWidth;
+    const imageRatio = image.width / image.height;
+    const boxRatio = width / height;
+    switch (fit) {
+      case "fill":
+        break;
+      case "cover":
+        if (imageRatio > boxRatio) {
+          const excess = (1 - boxRatio / imageRatio) / 2;
+          l = excess;
+          r = excess;
+        } else if (imageRatio < boxRatio) {
+          const excess = (1 - imageRatio / boxRatio) / 2;
+          t = excess;
+          b = excess;
+        }
+        break;
+      case "contain":
+        if (imageRatio > boxRatio) {
+          const fittedHeight = width / imageRatio;
+          box.y += (height - fittedHeight) / 2;
+          box.height = fittedHeight;
+        } else if (imageRatio < boxRatio) {
+          const fittedWidth = height * imageRatio;
+          box.x += (width - fittedWidth) / 2;
+          box.width = fittedWidth;
+        }
+        break;
+      default: {
+        const exhaustive: never = fit;
+        throw new Error(`Unsupported image fit: ${String(exhaustive)}`);
       }
     }
   }

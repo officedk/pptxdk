@@ -1513,6 +1513,18 @@ function resolveAlign(
   return value ?? fallback;
 }
 
+const verticalAlignOffsets = {
+  top: 0,
+  middle: 0.5,
+  bottom: 1,
+} satisfies Readonly<Record<ResolvedVerticalAlign, number>>;
+
+const bodyAnchors = {
+  top: "t",
+  middle: "ctr",
+  bottom: "b",
+} satisfies Readonly<Record<ResolvedVerticalAlign, string>>;
+
 function resolveVerticalAlign(
   value: TextStyle["verticalAlign"] | undefined,
 ): ResolvedVerticalAlign {
@@ -3769,14 +3781,11 @@ export function previewTextBoxOutlines(options: {
     0,
   );
   const freeHeight = box.height - insets.top - insets.bottom - totalHeight;
+  const verticalOffset = verticalAlignOffsets[verticalAlign];
   let top =
     box.y +
     insets.top +
-    (verticalAlign === "middle"
-      ? freeHeight / 2
-      : verticalAlign === "bottom"
-        ? freeHeight
-        : 0);
+    (verticalOffset === 0 ? 0 : freeHeight * verticalOffset);
   const activeNumberSeq = new Map<
     number,
     { readonly startAt: number; current: number }
@@ -4196,7 +4205,7 @@ export function measureTextLayoutFromParagraphs(
 }
 
 function bodyAnchor(verticalAlign: TextStyle["verticalAlign"]): string {
-  return { top: "t", middle: "ctr", bottom: "b" }[verticalAlign ?? "top"];
+  return bodyAnchors[resolveVerticalAlign(verticalAlign)];
 }
 
 export function textInsets(

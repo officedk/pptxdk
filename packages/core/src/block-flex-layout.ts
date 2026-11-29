@@ -27,15 +27,12 @@ import {
   type LayoutSolverNode,
   type LayoutSolverPort,
 } from "#/layout-protocol.ts";
-import type { LayoutLength, LayoutStyle, Rect } from "#/types.ts";
+import { paddingStyleShape } from "#/layout-schemas.ts";
+import type { LayoutLength, LayoutStyle, PaddingStyle, Rect } from "#/types.ts";
 
-export const paddingStyleKeys = [
-  "padding",
-  "paddingTop",
-  "paddingRight",
-  "paddingBottom",
-  "paddingLeft",
-] as const;
+export const paddingStyleKeys = Object.keys(
+  paddingStyleShape,
+) as readonly (keyof PaddingStyle)[];
 
 const f32Buf = new Float32Array(1);
 const u32Buf = new Uint32Array(f32Buf.buffer);
@@ -59,47 +56,6 @@ const blockFlexContainerProperties = [
   "gap",
   "rowGap",
   "columnGap",
-] as const;
-
-export const blockFlexLayoutProperties = [
-  "display",
-  "position",
-  "inset",
-  "left",
-  "top",
-  "right",
-  "bottom",
-  "width",
-  "height",
-  "minWidth",
-  "minHeight",
-  "maxWidth",
-  "maxHeight",
-  "margin",
-  "marginTop",
-  "marginRight",
-  "marginBottom",
-  "marginLeft",
-  "padding",
-  "paddingTop",
-  "paddingRight",
-  "paddingBottom",
-  "paddingLeft",
-  "gap",
-  "rowGap",
-  "columnGap",
-  "flexDirection",
-  "flexWrap",
-  "justifyContent",
-  "alignItems",
-  "alignSelf",
-  "alignContent",
-  "flex",
-  "flexGrow",
-  "flexShrink",
-  "flexBasis",
-  "aspectRatio",
-  "zIndex",
 ] as const;
 
 function fail(
@@ -371,13 +327,48 @@ function yogaAlignContent(
   }
 }
 
+const yogaFlexDirections = {
+  row: FlexDirection.Row,
+  column: FlexDirection.Column,
+  "row-reverse": FlexDirection.RowReverse,
+  "column-reverse": FlexDirection.ColumnReverse,
+} satisfies Readonly<
+  Record<NonNullable<LayoutStyle["flexDirection"]>, FlexDirection>
+>;
+
+const yogaDisplays = {
+  block: Display.Flex,
+  flex: Display.Flex,
+  grid: Display.Flex,
+  none: Display.None,
+} satisfies Readonly<Record<NonNullable<LayoutStyle["display"]>, Display>>;
+
+const yogaPositions = {
+  absolute: PositionType.Absolute,
+  relative: PositionType.Relative,
+  static: PositionType.Static,
+} satisfies Readonly<
+  Record<NonNullable<LayoutStyle["position"]>, PositionType>
+>;
+
+const yogaWraps = {
+  nowrap: Wrap.NoWrap,
+  wrap: Wrap.Wrap,
+} satisfies Readonly<Record<NonNullable<LayoutStyle["flexWrap"]>, Wrap>>;
+
 function rowDirection(style: LayoutStyle): boolean {
-  const direction = style.flexDirection ?? "row";
-  return direction === "row" || direction === "row-reverse";
+  const direction = yogaFlexDirections[style.flexDirection ?? "row"];
+  return (
+    direction === FlexDirection.Row || direction === FlexDirection.RowReverse
+  );
 }
 
 function reverseDirection(style: LayoutStyle): boolean {
-  return (style.flexDirection ?? "row").endsWith("-reverse");
+  const direction = yogaFlexDirections[style.flexDirection ?? "row"];
+  return (
+    direction === FlexDirection.RowReverse ||
+    direction === FlexDirection.ColumnReverse
+  );
 }
 
 function setLength(
@@ -476,15 +467,13 @@ function applyBlockFlexStyle(
   isCustomContainer: boolean,
 ): void {
   const display = style.display ?? "block";
-  yoga.setDisplay(display === "none" ? Display.None : Display.Flex);
-  const positioned =
-    style.position === "absolute" || style.position === "relative" || isRoot;
+  yoga.setDisplay(yogaDisplays[display]);
+  const position = yogaPositions[style.position ?? "static"];
+  const positioned = position !== PositionType.Static || isRoot;
   yoga.setPositionType(
-    style.position === "absolute"
-      ? PositionType.Absolute
-      : positioned
-        ? PositionType.Relative
-        : PositionType.Static,
+    isRoot && position === PositionType.Static
+      ? PositionType.Relative
+      : position,
   );
   if (!positioned && isCustomContainer) {
     // Delegated custom containers place items with local absolute positions.
@@ -501,18 +490,15 @@ function applyBlockFlexStyle(
     setPosition(yoga, edge, value);
   }
   if (style.aspectRatio !== undefined) yoga.setAspectRatio(style.aspectRatio);
-  const flex = style.display === "flex";
+  const flex = display === "flex";
   yoga.setFlexDirection(
     flex
-      ? {
-          row: FlexDirection.Row,
-          column: FlexDirection.Column,
-          "row-reverse": FlexDirection.RowReverse,
-          "column-reverse": FlexDirection.ColumnReverse,
-        }[style.flexDirection ?? "row"]
+      ? yogaFlexDirections[style.flexDirection ?? "row"]
       : FlexDirection.Column,
   );
-  if (flex && style.flexWrap === "wrap") yoga.setFlexWrap(Wrap.Wrap);
+  if (flex && style.flexWrap !== undefined) {
+    yoga.setFlexWrap(yogaWraps[style.flexWrap]);
+  }
   if (flex && style.justifyContent !== undefined) {
     const align = style.justifyContent;
     const isReversed = reverseDirection(style);

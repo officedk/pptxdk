@@ -13,6 +13,8 @@ import type {
 } from "@pptxdk/codegen";
 import { describe, it } from "vitest";
 
+import type { MotionProps } from "../src/motion/motion-schemas.ts";
+
 const packageRoot = fileURLToPath(new URL("../", import.meta.url));
 
 function runIsolatedNode(
@@ -242,47 +244,47 @@ process.stdout.write("ok");
   });
 
   it("mounts non-empty valid codegen contributions on every object and slide capability covering all production declarations, owner slots, and object motion props", () => {
-    const expectedDeclarations: readonly ProductionDeclarationKind[] = [
-      "box",
-      "cell",
-      "chart",
-      "group",
-      "image",
-      "line",
-      "motion-scope",
-      "motion-step",
-      "notes",
-      "paragraph",
-      "placeholder",
-      "row",
-      "shape",
-      "slide-number",
-      "span",
-      "sub",
-      "sup",
-      "table",
-      "text",
-    ];
-    const expectedSlotProps: readonly ProductionSlideSlotProp[] = [
-      "advanceAfter",
-      "background",
-      "dateTime",
-      "footer",
-      "footerPlaceholders",
-      "headerFooter",
-      "motion",
-      "slideNumber",
-      "transition",
-    ];
-    const expectedObjectProps = [
-      "emphasis",
-      "enter",
-      "exit",
-      "motion",
-      "publishEnd",
-      "publishStart",
-      "startAt",
-    ] as const;
+    const expectedDeclarations = {
+      box: true,
+      cell: true,
+      chart: true,
+      group: true,
+      image: true,
+      line: true,
+      "motion-scope": true,
+      "motion-step": true,
+      notes: true,
+      paragraph: true,
+      placeholder: true,
+      row: true,
+      shape: true,
+      "slide-number": true,
+      span: true,
+      sub: true,
+      sup: true,
+      table: true,
+      text: true,
+    } satisfies Readonly<Record<ProductionDeclarationKind, boolean>>;
+    const expectedSlotProps = {
+      advanceAfter: true,
+      background: true,
+      dateTime: true,
+      footer: true,
+      footerPlaceholders: true,
+      headerFooter: true,
+      motion: true,
+      slideNumber: true,
+      transition: true,
+    } satisfies Readonly<Record<ProductionSlideSlotProp, boolean>>;
+    const expectedObjectProps = {
+      emphasis: true,
+      enter: true,
+      exit: true,
+      motion: true,
+      publishEnd: true,
+      publishStart: true,
+      startAt: true,
+    } satisfies Readonly<Record<keyof MotionProps, boolean>>;
 
     const coveredDeclarations = new Set<string>();
     const coveredSlotProps = new Set<string>();
@@ -381,15 +383,15 @@ process.stdout.write("ok");
 
     assert.deepEqual(
       [...coveredDeclarations].toSorted(),
-      [...expectedDeclarations].toSorted(),
+      Object.keys(expectedDeclarations).toSorted(),
     );
     assert.deepEqual(
       [...coveredSlotProps].toSorted(),
-      [...expectedSlotProps].toSorted(),
+      Object.keys(expectedSlotProps).toSorted(),
     );
     assert.deepEqual(
       [...coveredObjectProps].toSorted(),
-      [...expectedObjectProps].toSorted(),
+      Object.keys(expectedObjectProps).toSorted(),
     );
   });
 

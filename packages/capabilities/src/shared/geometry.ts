@@ -771,6 +771,11 @@ export function arePathCommandsBounded(
           isValidPathUnit(cmd.x) &&
           isValidPathUnit(cmd.y)
         );
+      default: {
+        const exhaustive: never = cmd;
+        void exhaustive;
+        return false;
+      }
     }
   });
 }
@@ -811,8 +816,11 @@ function validatePathCommand(command: PathCommand): void {
       return;
     case "Z":
       return;
-    default:
+    default: {
+      const exhaustive: never = command;
+      void exhaustive;
       invalidGeometry("Custom path contains unsupported command");
+    }
   }
 }
 
@@ -1396,6 +1404,10 @@ function evaluatePresetGeometry(
             x: toPageX(cmd.x),
             y: toPageY(cmd.y),
           };
+        default: {
+          const exhaustive: never = cmd;
+          return exhaustive;
+        }
       }
     };
 
@@ -1478,6 +1490,12 @@ function evaluatePresetGeometry(
           curY = subStartY;
           commands.push({ op: "Z" });
           break;
+        }
+        default: {
+          const exhaustive: never = cmd;
+          invalidGeometry(
+            `Preset ${name} contains unsupported path command ${String(exhaustive[0])}`,
+          );
         }
       }
     }

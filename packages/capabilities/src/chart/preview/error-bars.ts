@@ -90,6 +90,12 @@ export function computeErrorBarBounds(
             ? bars.minus[i]!
             : undefined;
         break;
+      default: {
+        const exhaustive: never = bars;
+        throw new Error(
+          `Unsupported chart error bar type: ${String(exhaustive)}`,
+        );
+      }
     }
 
     const hasPlus =

@@ -151,17 +151,24 @@ function gridTracks(
       const lower = minmax[1]!.trim();
       const minValue = lower === "auto" ? 0 : parseGridPixels(lower, path);
       const maximum = parseGridBasicTrack(minmax[2]!.trim(), path);
-      if (maximum.kind === "fr") {
-        return [
-          {
-            ...maximum,
-            min: Math.max(minValue, maximum.min),
-            contentMinimum: lower === "auto",
-          },
-        ];
+      switch (maximum.kind) {
+        case "fr":
+          return [
+            {
+              ...maximum,
+              min: Math.max(minValue, maximum.min),
+              contentMinimum: lower === "auto",
+            },
+          ];
+        case "auto":
+          return [{ kind: "auto", min: minValue }];
+        case "px":
+          return [{ kind: "px", value: Math.max(minValue, maximum.value) }];
+        default: {
+          const exhaustive: never = maximum;
+          return exhaustive;
+        }
       }
-      if (maximum.kind === "auto") return [{ kind: "auto", min: minValue }];
-      return [{ kind: "px", value: Math.max(minValue, maximum.value) }];
     }
     return [parseGridBasicTrack(token, path)];
   };
@@ -332,16 +339,27 @@ function gridPlacement(
   );
 }
 
-function gridAlignment(
-  value:
-    | LayoutStyle["alignItems"]
-    | LayoutStyle["justifyItems"]
-    | LayoutStyle["justifySelf"],
-): "start" | "end" | "center" | "stretch" {
-  if (value === "center") return "center";
-  if (value === "end" || value === "flex-end") return "end";
-  if (value === "stretch") return "stretch";
-  return "start";
+type GridAlignment = NonNullable<
+  | LayoutStyle["alignItems"]
+  | LayoutStyle["justifyItems"]
+  | LayoutStyle["justifySelf"]
+>;
+
+const gridAlignments = {
+  auto: "start",
+  baseline: "start",
+  start: "start",
+  "flex-start": "start",
+  end: "end",
+  "flex-end": "end",
+  center: "center",
+  stretch: "stretch",
+} satisfies Readonly<
+  Record<GridAlignment, "start" | "end" | "center" | "stretch">
+>;
+
+function gridAlignment(value: GridAlignment | undefined) {
+  return gridAlignments[value ?? "start"];
 }
 
 function validateGridContainerStyle(
@@ -718,6 +736,10 @@ function buildGridModel(
       case "start":
       case "flex-start":
         break;
+      default: {
+        const exhaustive: never = alignContent;
+        throw new Error(`Unsupported grid alignContent: ${String(exhaustive)}`);
+      }
     }
   }
   const effectiveRowGap = rowGap + extraRowGap;

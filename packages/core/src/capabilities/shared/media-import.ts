@@ -17,11 +17,18 @@ import { REL_MEDIA } from "#/kernel/pptx-read/namespaces.ts";
 
 import type { ImageDeclarationProps, ImageSource } from "./image-schemas.ts";
 import {
-  isMediaTrimWithinDuration,
   mediaTrimSchema,
   type MediaPlaybackProps,
   type MediaTrim,
 } from "./media-schemas.ts";
+import {
+  importNativeTrimEnd,
+  isMediaTrimWithinDuration,
+  maxMediaStopDelay,
+  mediaStopDelay,
+  parseNativeTrimTime,
+  trimTimeNumber,
+} from "./media-trim.ts";
 import { mediaExtensionUri, type MediaPictureOptions } from "./media.ts";
 import { readPicture } from "./picture-import.ts";
 
@@ -49,24 +56,6 @@ function hasPosterModifications({
         key !== "height",
     )
   );
-}
-
-const trimTimeUnits: Readonly<Record<string, number>> = {
-  h: 3_600_000,
-  min: 60_000,
-  s: 1000,
-  ms: 1,
-  µs: 0.001,
-  ns: 0.000001,
-};
-
-/** Reads the native universal time offset as milliseconds. */
-function parseTrimTime(raw: string | undefined): number | undefined {
-  const match = /^(\d+(?:\.\d+)?)(h|min|s|ms|µs|ns)?$/u.exec(raw?.trim() ?? "");
-  if (match === null) return undefined;
-  const milliseconds =
-    Number(match[1]) * (trimTimeUnits[match[2] ?? "ms"] ?? 1);
-  return Number.isFinite(milliseconds) ? milliseconds : undefined;
 }
 
 /** Reads an embedded or linked media resource and its authorable picture surface. */
@@ -160,8 +149,10 @@ export function readMediaPicture(
   const nativeTrim = nativeMedia?.child(P14_NS, "trim");
   const rawStart = nativeTrim?.attr("st");
   const rawEnd = nativeTrim?.attr("end");
-  const start = parseTrimTime(rawStart);
-  const removed = parseTrimTime(rawEnd);
+  const parsedStart = parseNativeTrimTime(rawStart);
+  const start =
+    parsedStart === undefined ? undefined : trimTimeNumber(parsedStart);
+  const removed = parseNativeTrimTime(rawEnd);
   const selectedTiming =
     identity.objectId === undefined
       ? undefined
@@ -179,14 +170,40 @@ export function readMediaPicture(
   const startTrim = validStart && start !== undefined ? { start } : {};
   let end: MediaTrim["end"];
   if (removed !== undefined) {
-    const absolute = duration === undefined ? undefined : duration - removed;
-    // Keep a positive native tail if subtraction rounds to the full duration.
-    end =
-      absolute === undefined || (removed > 0 && absolute === duration)
-        ? { fromEnd: removed }
-        : absolute;
-  } else if (legacyEndpoint !== undefined && !timing?.loop) {
-    end = (startTrim.start ?? 0) + legacyEndpoint.milliseconds;
+    end = importNativeTrimEnd(
+      removed,
+      duration,
+      validStart ? parsedStart : undefined,
+    );
+  }
+  if (legacyEndpoint !== undefined) {
+    const endpoint = (startTrim.start ?? 0) + legacyEndpoint.milliseconds;
+    if (
+      legacyEndpoint.milliseconds > maxMediaStopDelay ||
+      mediaStopDelay(endpoint, startTrim.start) > maxMediaStopDelay
+    ) {
+      diagnostics.push({
+        code: "invalid-xml-value",
+        category: "corrupt-input",
+        disposition: "recovered",
+        location: { ...location, xpath: legacyEndpoint.xpath },
+        attributeOrElement: "p:cTn/@dur",
+        rawValue: String(legacyEndpoint.milliseconds),
+      });
+    } else if (timing?.loop) {
+      diagnostics.push({
+        code: "compatibility-fallback",
+        category: "unsupported",
+        disposition: "fallback",
+        location: { ...location, xpath: legacyEndpoint.xpath },
+        preferredMechanism:
+          "absolute-media-trim-end-with-unknown-duration-and-loop",
+        selectedFallback: "looping-media-without-trim-end",
+        loss: { lost: "native-mechanism", retainedAs: kind },
+      });
+    } else {
+      end = endpoint;
+    }
   }
 
   const checkedTrim = mediaTrimSchema.safeParse({ ...startTrim, end });
@@ -197,7 +214,7 @@ export function readMediaPicture(
   if (
     !validTrim ||
     !validStart ||
-    (rawEnd !== undefined && removed === undefined)
+    (rawEnd !== undefined && end === undefined)
   ) {
     diagnostics.push({
       code: "invalid-xml-value",
@@ -206,18 +223,6 @@ export function readMediaPicture(
       location: { ...location, xpath: nativeTrim?.xpath ?? cursor.xpath },
       attributeOrElement: "p14:trim",
       rawValue: JSON.stringify({ st: rawStart, end: rawEnd }),
-    });
-  }
-  if (legacyEndpoint !== undefined && timing?.loop) {
-    diagnostics.push({
-      code: "compatibility-fallback",
-      category: "unsupported",
-      disposition: "fallback",
-      location: { ...location, xpath: legacyEndpoint.xpath },
-      preferredMechanism:
-        "absolute-media-trim-end-with-unknown-duration-and-loop",
-      selectedFallback: "looping-media-without-trim-end",
-      loss: { lost: "native-mechanism", retainedAs: kind },
     });
   }
   const trim =

@@ -2,7 +2,8 @@
   "extends": "@pptxdk/tooling-config/react.json",
   "compilerOptions": {
     "types": ["emscripten", "node"],
-    "declarationMap": false
+    "declarationMap": false,
+    "customConditions": ["source", "pptxdk-acceptance"]
   },
   "include": [
     "src/**/*.ts",

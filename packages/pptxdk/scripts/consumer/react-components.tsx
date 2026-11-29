@@ -88,7 +88,7 @@ function createClosedBadge(props: {
 function createCardShell(props: {
   readonly id: string;
   readonly title: string;
-}): VanillaSlotResult<CommonContainer, CommonContainer> {
+}): VanillaSlotResult<CommonContainer> {
   const slot = box({
     id: `${props.id}-slot`,
     style: { display: "flex", flexDirection: "column", gap: 6 },

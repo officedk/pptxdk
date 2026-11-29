@@ -501,7 +501,7 @@ describe("Ticket 02: direct locators, Resolved* geometry, and motionSchedule", (
     });
     assert.equal(rowLocs[0]?.text, "Merged Header\t\tRight");
 
-    const row0Cells = rowLocs[0]!.children();
+    const row0Cells = rowLocs[0].children();
     assert.equal(row0Cells.length, 2);
     assert.equal(row0Cells[0]?.kind, "cell");
     assert.equal(row0Cells[0]?.path, `${anonTableObj.path}/row[0]/cell[0]`);

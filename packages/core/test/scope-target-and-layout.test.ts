@@ -1,19 +1,21 @@
 import assert from "node:assert/strict";
 
-import { BuildError, createResolver } from "@pptxdk/core/build";
+import { describe, it } from "vitest";
+
+import { createResolver } from "#/document/stages.ts";
+import { BuildError } from "#/kernel/build.ts";
 import {
   CapabilityError,
   parseCapabilityLayoutContract,
   type ObjectCapabilityModule,
   type ScopeTargetObject,
-} from "@pptxdk/core/capability";
+} from "#/kernel/capability.ts";
 import {
   CommonContainer,
   CommonNode,
   createDeckNode,
   createSlideNode,
-} from "@pptxdk/core/document";
-import { describe, it } from "vitest";
+} from "#/kernel/document.ts";
 
 const boxOnlyModule: ObjectCapabilityModule = {
   declaration: "test-box",

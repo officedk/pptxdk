@@ -88,11 +88,7 @@
     "zod": "catalog:"
   },
   "devDependencies": {
-    "@pptxdk/capabilities": "workspace:*",
-    "@pptxdk/codegen": "workspace:*",
     "@pptxdk/core": "workspace:*",
-    "@pptxdk/emit": "workspace:*",
-    "@pptxdk/import": "workspace:*",
     "@pptxdk/preview": "workspace:*",
     "@pptxdk/react": "workspace:*",
     "@pptxdk/tooling-config": "workspace:*",

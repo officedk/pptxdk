@@ -1,11 +1,7 @@
-import { documentCapabilities } from "@pptxdk/capabilities/all";
-import {
-  createResolver,
-  type Resolution,
-  type ResolutionReport,
-} from "@pptxdk/core/build";
-import type { PreviewTransform } from "@pptxdk/core/capability";
-import type { CommonNode } from "@pptxdk/core/document";
+import { resolve as resolveDocument } from "@pptxdk/core";
+import { type Resolution, type ResolutionReport } from "@pptxdk/core/kernel";
+import type { PreviewTransform } from "@pptxdk/core/kernel";
+import type { CommonNode } from "@pptxdk/core/kernel";
 import {
   PreviewPageRangeError,
   paint,
@@ -26,8 +22,6 @@ import {
 import type { ReactNode } from "react";
 
 import { resolveDocumentInput } from "./compose.ts";
-
-const resolveDocument = createResolver(documentCapabilities);
 
 /**
  * Default static preview for both plain editable documents and JSX elements.

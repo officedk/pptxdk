@@ -50,6 +50,19 @@
       ],
       "outputs": [],
       "tags": ["quality:light"]
+    },
+    "test:acceptance": {
+      "dependsOn": ["@officedk/pptxdk#build"],
+      "inputs": [
+        "src/**",
+        "test/**",
+        "package.json",
+        "vitest.config.ts",
+        "tsconfig.node.json"
+      ],
+      "outputs": [],
+      "tags": ["quality:heavy"],
+      "cache": false
     }
   }
 }

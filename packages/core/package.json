@@ -16,6 +16,11 @@
       "source": "./src/*.ts",
       "types": "./dist/*.d.ts",
       "default": "./dist/*.js"
+    },
+    "#chart/*.ts": {
+      "source": "./src/capabilities/chart/*.ts",
+      "types": "./dist/capabilities/chart/*.d.ts",
+      "default": "./dist/capabilities/chart/*.js"
     }
   },
   "exports": {
@@ -24,61 +29,62 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
-    "./build": {
-      "source": "./src/build.ts",
-      "types": "./dist/build.d.ts",
-      "default": "./dist/build.js"
-    },
-    "./capability": {
-      "source": "./src/capability.ts",
-      "types": "./dist/capability.d.ts",
-      "default": "./dist/capability.js"
+    "./kernel": {
+      "source": "./src/kernel/index.ts",
+      "types": "./dist/kernel/index.d.ts",
+      "default": "./dist/kernel/index.js"
     },
     "./document": {
-      "source": "./src/document.ts",
-      "types": "./dist/document.d.ts",
-      "default": "./dist/document.js"
+      "source": "./src/document/document.ts",
+      "types": "./dist/document/document.d.ts",
+      "default": "./dist/document/document.js"
     },
-    "./host": {
-      "source": "./src/host.ts",
-      "types": "./dist/host.d.ts",
-      "default": "./dist/host.js"
+    "./stages": {
+      "source": "./src/document/stages.ts",
+      "types": "./dist/document/stages.d.ts",
+      "default": "./dist/document/stages.js"
     },
-    "./query": {
-      "source": "./src/query.ts",
-      "types": "./dist/query.d.ts",
-      "default": "./dist/query.js"
+    "./capabilities/*": {
+      "source": "./src/capabilities/*/entry.ts",
+      "types": "./dist/capabilities/*/entry.d.ts",
+      "default": "./dist/capabilities/*/entry.js"
     },
-    "./resolution": {
-      "source": "./src/resolution.ts",
-      "types": "./dist/resolution.d.ts",
-      "default": "./dist/resolution.js"
-    },
-    "./theme": {
-      "source": "./src/theme.ts",
-      "types": "./dist/theme.d.ts",
-      "default": "./dist/theme.js"
+    "./test/acceptance": {
+      "pptxdk-acceptance": "./test/support.ts"
     }
   },
   "scripts": {
     "format:check": "oxfmt --list-different .",
     "format:write": "oxfmt --write .",
-    "lint": "oxlint --quiet --format=unix --ignore-pattern node_modules .",
+    "lint": "oxlint --quiet --format=unix --no-error-on-unmatched-pattern *.config.ts test",
     "lint:fix": "oxlint --format=unix . --fix",
     "typecheck": "tsc -p tsconfig.node.json --noEmit --pretty false",
     "build": "rm -rf dist && tsc -p tsconfig.build.json --pretty false",
-    "test": "vitest run"
+    "test": "NODE_OPTIONS=--conditions=source vitest run",
+    "test:acceptance": "NODE_OPTIONS='--conditions=source --conditions=pptxdk-acceptance' pnpm --filter @officedk/pptxdk exec vitest run --configLoader native --config vitest.core-acceptance.config.ts"
   },
   "dependencies": {
+    "@xmldom/xmldom": "catalog:",
+    "fflate": "catalog:",
+    "fontkit": "catalog:",
+    "harfbuzzjs": "catalog:",
+    "linebreak": "catalog:",
     "yoga-layout": "catalog:",
     "zod": "catalog:"
   },
   "devDependencies": {
     "@pptxdk/tooling-config": "workspace:*",
+    "@pptxdk/validation": "workspace:*",
+    "@types/fontkit": "catalog:",
     "@types/node": "catalog:",
+    "@types/pngjs": "catalog:",
+    "@types/react": "catalog:",
+    "jpeg-js": "catalog:",
     "oxfmt": "catalog:",
     "oxlint": "catalog:",
     "oxlint-tsgolint": "catalog:",
+    "pngjs": "catalog:",
+    "react": "catalog:",
     "typescript-7": "catalog:",
     "vite": "catalog:",
     "vitest": "catalog:"

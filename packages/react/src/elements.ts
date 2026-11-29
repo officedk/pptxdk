@@ -1,10 +1,14 @@
 import type {
   DeckProps as CoreDeckProps,
-  SectionProps as CoreSectionProps,
+  InferPlaceholderMap,
+  PlaceholderMap,
+  SlideLayoutBinding,
   SlideLayoutProps as CoreSlideLayoutProps,
+  SlideLayoutSource,
   SlideMasterProps as CoreSlideMasterProps,
-  SlideProps as CoreSlideProps,
-} from "@pptxdk/core";
+  SlidePropsBase,
+} from "@pptxdk/core/document";
+import type { SectionProps as CoreSectionProps } from "@pptxdk/core/kernel";
 import {
   CommonNode,
   RichTextContainer,
@@ -13,8 +17,8 @@ import {
   createSlideLayoutNode,
   createSlideMasterNode,
   createSlideNode,
-} from "@pptxdk/core/document";
-import { hostNodeCreator, type DocumentNodeCreator } from "@pptxdk/core/host";
+} from "@pptxdk/core/kernel";
+import { hostNodeCreator, type DocumentNodeCreator } from "@pptxdk/core/kernel";
 import {
   cloneElement,
   createElement,
@@ -22,6 +26,7 @@ import {
   type ReactNode,
 } from "react";
 
+import type { JsxPlaceholders } from "#/author/placeholder-fills.ts";
 import { Mount, createPlaceholderMount } from "#/mount.ts";
 
 export type ElementProps = {
@@ -31,11 +36,16 @@ export type ElementProps = {
 /** Props for the root `<Deck>` component; canvas `width` and `height` are in CSS pixels (`1280 × 720` default). */
 export type DeckProps = CoreDeckProps & ElementProps;
 export type SlideMasterProps = CoreSlideMasterProps & ElementProps;
-export type SlideLayoutProps = CoreSlideLayoutProps & ElementProps;
-export type SlideProps = CoreSlideProps &
-  ElementProps & {
-    readonly placeholders?: Readonly<Record<string, unknown>> | undefined;
-  };
+export type SlideLayoutProps<P extends PlaceholderMap = PlaceholderMap> =
+  CoreSlideLayoutProps<P> & ElementProps;
+export type SlideProps<
+  L extends SlideLayoutSource | undefined = SlideLayoutSource | undefined,
+> = SlidePropsBase &
+  ElementProps &
+  SlideLayoutBinding<
+    L,
+    JsxPlaceholders<InferPlaceholderMap<Exclude<L, undefined>>>
+  >;
 /** Props for `<Section>`, grouping contiguous child `<Slide>` elements into a native `p14:sectionLst` section. */
 export type SectionProps = CoreSectionProps & ElementProps;
 
@@ -147,7 +157,9 @@ export const SlideLayout = hostElement<SlideLayoutProps>(
   createSlideLayoutNode,
 );
 
-export function Slide(props: SlideProps): ReactNode {
+export function Slide<
+  const L extends SlideLayoutSource | undefined = undefined,
+>(props: SlideProps<L>): ReactNode {
   const { placeholders, children, ...rest } = props;
   if (placeholders === undefined) {
     return createElement(

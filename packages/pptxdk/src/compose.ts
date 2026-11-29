@@ -1,15 +1,13 @@
 import {
   BuildError,
-  createResolver,
   toBuildDiagnostic,
   type BuildOptions,
   type BuildResult,
-  type CapabilityModule,
   type Resolution,
   type ResolveOptions,
-} from "@pptxdk/core/build";
-import { CommonNode } from "@pptxdk/core/document";
-import { emit, emittedBuildQuery, validateOptions } from "@pptxdk/emit";
+} from "@pptxdk/core/kernel";
+import { CommonNode } from "@pptxdk/core/kernel";
+import { emit, emittedBuildQuery, validateOptions } from "@pptxdk/core/stages";
 import type { ReactNode } from "react";
 
 function isJsxLikeInput(value: unknown): boolean {
@@ -79,9 +77,12 @@ export function emitBuildResult(
  * Composes synchronous `resolve` and async-compatible `build` (supporting both JSX and CommonNode)
  * over one capability module set for entrypoints that assemble capabilities directly.
  */
-export function createStagePipeline(modules: readonly CapabilityModule[]) {
-  const resolveDeclaration = createResolver(modules);
-
+export function createStagePipeline(
+  resolveDeclaration: (
+    document: CommonNode,
+    options?: ResolveOptions,
+  ) => Resolution,
+) {
   function resolve(
     document: CommonNode,
     options: ResolveOptions = {},

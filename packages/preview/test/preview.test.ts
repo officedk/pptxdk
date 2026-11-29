@@ -1,17 +1,17 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 
-import { createResolver } from "@pptxdk/core/build";
+import { createResolver } from "@pptxdk/core/kernel";
 import {
   layoutStyleKeys,
   parseCapabilityLayoutContract,
   type ObjectCapabilityModule,
-} from "@pptxdk/core/capability";
+} from "@pptxdk/core/kernel";
 import {
   CommonNode,
   createDeckNode,
   createSlideNode,
-} from "@pptxdk/core/document";
+} from "@pptxdk/core/kernel";
 import {
   PreviewPageRangeError,
   paint,

@@ -29,7 +29,7 @@ import {
   Table,
   Text,
 } from "@officedk/pptxdk/react";
-import { CommonContainer, CommonNode } from "@pptxdk/core/document";
+import { CommonContainer, CommonNode } from "@pptxdk/core/kernel";
 import { validatePptx } from "@pptxdk/validation";
 import { strFromU8, unzipSync } from "fflate";
 import { PNG } from "pngjs";

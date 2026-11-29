@@ -24,7 +24,7 @@ import {
   span,
   text,
 } from "@officedk/pptxdk/vanilla";
-import { CommonNode } from "@pptxdk/core/document";
+import { CommonNode } from "@pptxdk/core/kernel";
 import { createElement } from "react";
 import { describe, it } from "vitest";
 

@@ -1,4 +1,4 @@
-import { bytesSha256, type PaintRasterResource } from "@pptxdk/core/capability";
+import { bytesSha256, type PaintRasterResource } from "@pptxdk/core/kernel";
 
 const EPSILON = 1e-6;
 const SAFE_OFFSCREEN_PAD = 512;

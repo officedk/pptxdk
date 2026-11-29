@@ -5,7 +5,7 @@ import {
   isImmutableBytes,
   markImmutableBytes,
   type PaintRasterResource,
-} from "@pptxdk/core/capability";
+} from "@pptxdk/core/kernel";
 
 import { decodeGifFirstFrame } from "#/gif-decoder.ts";
 

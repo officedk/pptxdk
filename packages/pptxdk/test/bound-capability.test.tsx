@@ -38,12 +38,12 @@ import {
   type CapabilityInput,
   type CapabilityParseContext,
   type LinkTarget,
-} from "@pptxdk/core";
+} from "@pptxdk/core/kernel";
 import {
   createResolver,
   type BuildOptions,
   type CapabilityModule,
-} from "@pptxdk/core/build";
+} from "@pptxdk/core/kernel";
 import {
   CapabilityError,
   isMorphKey,
@@ -60,10 +60,15 @@ import {
   type SlideCapabilityModule,
   type SlideEmitContext,
   type SlideResolveContext,
-} from "@pptxdk/core/capability";
-import { createDeckNode, createSlideNode } from "@pptxdk/core/document";
-import { hostNodeCreator } from "@pptxdk/core/host";
-import { emit, emittedBuildQuery, pxToEmu, xmlEscape } from "@pptxdk/emit";
+} from "@pptxdk/core/kernel";
+import { createDeckNode, createSlideNode } from "@pptxdk/core/kernel";
+import { hostNodeCreator } from "@pptxdk/core/kernel";
+import {
+  emit,
+  emittedBuildQuery,
+  pxToEmu,
+  xmlEscape,
+} from "@pptxdk/core/stages";
 import { paint } from "@pptxdk/preview";
 import { Deck, expandDocument, Slide } from "@pptxdk/react";
 import { validatePptx } from "@pptxdk/validation";
@@ -1323,10 +1328,10 @@ describe("bound object capability contract", () => {
 
   it("collects annotations from transparent bound containers and binds motionCapability onto BoundSlideCapabilityModule", async () => {
     const observedMarkers: unknown[] = [];
-    const customTimingSlide: import("@pptxdk/core").BoundSlideCapabilityModule =
+    const customTimingSlide: import("@pptxdk/core/kernel").BoundSlideCapabilityModule =
       {
         declaration: "custom-timing",
-        slideProp: "customTiming",
+        containerSlots: { slide: ["customTiming"] },
         slot: "timing",
         always: true,
         bindSlide() {
@@ -2074,7 +2079,7 @@ describe("bound object capability contract", () => {
 
     const newSlideMetaModule: SlideCapabilityModule = {
       declaration: "new-slide-meta",
-      slideProp: "slideMeta",
+      containerSlots: { slide: ["slideMeta"] },
       slot: "transition",
       bindSlide(input) {
         const enabled = input.props["slideMeta"] === true;
@@ -2359,7 +2364,7 @@ describe("bound object capability contract", () => {
     // New-contract background SlideCapabilityModule: paints when paint() is present and reports unsupported when omitted.
     const newBgSupported: SlideCapabilityModule = {
       declaration: "new-bg",
-      slideProp: "newBg",
+      containerSlots: { slide: ["newBg"] },
       slot: "background",
       bindSlide(input) {
         const color =
@@ -2381,7 +2386,7 @@ describe("bound object capability contract", () => {
     };
     const newBgUnsupported: SlideCapabilityModule = {
       declaration: "new-bg-nopaint",
-      slideProp: "newBgNoPaint",
+      containerSlots: { slide: ["newBgNoPaint"] },
       slot: "background",
       bindSlide() {
         return {

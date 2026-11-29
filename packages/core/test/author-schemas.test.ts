@@ -1,5 +1,13 @@
 import assert from "node:assert/strict";
 
+import { describe, it } from "vitest";
+
+import {
+  layoutStyleKeys,
+  parseCapabilityLayoutContract,
+  parseLinkTarget,
+  readAuthorId,
+} from "#/kernel/capability.ts";
 import {
   BuildError,
   CapabilityError,
@@ -20,14 +28,7 @@ import {
   type NonNegativeLayoutSpacing,
   type PaddingStyle,
   type PlaceholderSize,
-} from "@pptxdk/core";
-import {
-  layoutStyleKeys,
-  parseCapabilityLayoutContract,
-  parseLinkTarget,
-  readAuthorId,
-} from "@pptxdk/core/capability";
-import { describe, it } from "vitest";
+} from "#/kernel/index.ts";
 
 describe("Slice 1: core author primitives & layout schemas", () => {
   it("validates AuthorId via authorIdSchema and readAuthorId with localized BuildError", () => {

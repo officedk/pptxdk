@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { build } from "@officedk/pptxdk";
+import { officialCapabilityNames } from "@officedk/pptxdk/build";
 import { Deck, Slide, Text } from "@officedk/pptxdk/react";
 import { createElement } from "react";
 import { describe, it } from "vitest";
@@ -25,6 +26,27 @@ function runIsolated(conditions: readonly string[], script: string): string {
 }
 
 describe("@officedk/pptxdk centralized on-demand module isolation", () => {
+  for (const capability of officialCapabilityNames) {
+    it(`loads only ${capability} through the source and dist build entrypoints`, () => {
+      for (const conditions of [["--conditions=source"], []] as const) {
+        const child = spawnSync(
+          process.execPath,
+          [
+            ...conditions,
+            "scripts/consumer/capability-isolation.ts",
+            capability,
+          ],
+          {
+            cwd: packageRoot,
+            encoding: "utf8",
+            env: { ...process.env, NODE_OPTIONS: "" },
+          },
+        );
+        assert.equal(child.status, 0, child.stderr || child.stdout);
+      }
+    });
+  }
+
   it("runs vanilla build, resolve, emit, importPptx, codegen, and @pptxdk/core without loading React, preview, resvg, image decoders, validation, or cli-contract across source and dist", () => {
     const script = `
 import assert from "node:assert/strict";
@@ -38,7 +60,6 @@ registerHooks({
       specifier.startsWith("react/") ||
       specifier === "@pptxdk/react" ||
       specifier.startsWith("@pptxdk/react/") ||
-      specifier === "@pptxdk/capabilities" ||
       specifier.includes("@pptxdk/preview") ||
       specifier.includes("@resvg/resvg-js") ||
       specifier.includes("pngjs") ||
@@ -65,14 +86,7 @@ const root = await import("@officedk/pptxdk");
 const vanilla = await import("@officedk/pptxdk/vanilla");
 const buildEntry = await import("@officedk/pptxdk/build");
 await import("@officedk/pptxdk/node");
-const coreHost = await import("@pptxdk/core/host");
-await import("@pptxdk/core");
-await import("@pptxdk/core/build");
-await import("@pptxdk/core/capability");
-await import("@pptxdk/core/document");
-await import("@pptxdk/core/query");
-await import("@pptxdk/core/resolution");
-await import("@pptxdk/core/theme");
+const coreHost = await import("@pptxdk/core/kernel");
 
 for (const key of [
   "hostNodeCreator",
@@ -243,9 +257,9 @@ assert.ok(result.pages[0]?.png && result.pages[0].png.byteLength > 0);
 assert.deepEqual(rasterDecoders, new Set(["pngjs", "jpeg-js"]));
 
 const { paint } = await import("@pptxdk/preview");
-const { createResolver } = await import("@pptxdk/core/build");
-const { createDeckNode, createSlideNode } = await import("@pptxdk/core/document");
-const { shapeCapability, createShapeNode } = await import("@pptxdk/capabilities/shape");
+const { createResolver } = await import("@pptxdk/core/kernel");
+const { createDeckNode, createSlideNode } = await import("@pptxdk/core/kernel");
+const { shapeCapability, createShapeNode } = await import("@pptxdk/core/capabilities/shape");
 const d = createDeckNode({ width: 320, height: 180 });
 const s = createSlideNode({ id: "s1" });
 s.append(createShapeNode({ id: "box", style: { position: "absolute", left: 10, top: 10, width: 40, height: 40, background: "#2563EB" } }));
@@ -288,7 +302,7 @@ registerHooks({
     if (
       specifier.includes("@pptxdk/validation") ||
       specifier === "vitest" ||
-      specifier.includes("/capabilities/test/")
+      specifier.includes("/core/test/")
     ) {
       throw new Error("Production preview loaded test/validation dependency: " + specifier);
     }
@@ -361,12 +375,12 @@ registerHooks({
   resolve(specifier, context, nextResolve) {
     const resolved = nextResolve(specifier, context);
     if (
-      resolved.url.endsWith("/capabilities/src/text/text.ts") ||
-      resolved.url.endsWith("/capabilities/dist/text/text.js") ||
-      resolved.url.endsWith("/capabilities/src/chart/chart.ts") ||
-      resolved.url.endsWith("/capabilities/dist/chart/chart.js") ||
-      resolved.url.endsWith("/capabilities/src/table/table.ts") ||
-      resolved.url.endsWith("/capabilities/dist/table/table.js")
+      resolved.url.endsWith("/core/src/capabilities/text/text.ts") ||
+      resolved.url.endsWith("/core/dist/capabilities/text/text.js") ||
+      resolved.url.endsWith("/core/src/capabilities/chart/chart.ts") ||
+      resolved.url.endsWith("/core/dist/capabilities/chart/chart.js") ||
+      resolved.url.endsWith("/core/src/capabilities/table/table.ts") ||
+      resolved.url.endsWith("/core/dist/capabilities/table/table.js")
     ) {
       throw new Error("unselected capability implementation loaded: " + resolved.url);
     }
@@ -428,12 +442,12 @@ registerHooks({
   resolve(specifier, context, nextResolve) {
     const resolved = nextResolve(specifier, context);
     if (
-      resolved.url.endsWith("/capabilities/src/text/text.ts") ||
-      resolved.url.endsWith("/capabilities/dist/text/text.js") ||
-      resolved.url.endsWith("/capabilities/src/chart/chart.ts") ||
-      resolved.url.endsWith("/capabilities/dist/chart/chart.js") ||
-      resolved.url.endsWith("/capabilities/src/table/table.ts") ||
-      resolved.url.endsWith("/capabilities/dist/table/table.js")
+      resolved.url.endsWith("/core/src/capabilities/text/text.ts") ||
+      resolved.url.endsWith("/core/dist/capabilities/text/text.js") ||
+      resolved.url.endsWith("/core/src/capabilities/chart/chart.ts") ||
+      resolved.url.endsWith("/core/dist/capabilities/chart/chart.js") ||
+      resolved.url.endsWith("/core/src/capabilities/table/table.ts") ||
+      resolved.url.endsWith("/core/dist/capabilities/table/table.js")
     ) {
       throw new Error("unselected capability implementation loaded: " + resolved.url);
     }
@@ -492,11 +506,11 @@ registerHooks({
   resolve(specifier, context, nextResolve) {
     const resolved = nextResolve(specifier, context);
     if (
-      specifier === "@pptxdk/capabilities/all" ||
-      resolved.url.endsWith("/capabilities/src/all.ts") ||
-      resolved.url.endsWith("/capabilities/dist/all.js") ||
-      resolved.url.endsWith("/capabilities/src/chart/chart.ts") ||
-      resolved.url.endsWith("/capabilities/dist/chart/chart.js") ||
+      specifier === "@pptxdk/core" ||
+      resolved.url.endsWith("/core/src/document/all.ts") ||
+      resolved.url.endsWith("/core/dist/document/all.js") ||
+      resolved.url.endsWith("/core/src/capabilities/chart/chart.ts") ||
+      resolved.url.endsWith("/core/dist/capabilities/chart/chart.js") ||
       specifier === "react" ||
       specifier === "@pptxdk/react" ||
       specifier.includes("@pptxdk/preview") ||
@@ -529,18 +543,16 @@ import { registerHooks } from "node:module";
 registerHooks({
   resolve(specifier, context, nextResolve) {
     if (
-      specifier === "@pptxdk/capabilities/text" ||
-      specifier === "./text.ts" ||
-      specifier === "./text.js" ||
-      specifier.endsWith("/capabilities/src/text/text.ts") ||
-      specifier.endsWith("/capabilities/dist/text/text.js")
+      specifier === "@pptxdk/core/capabilities/text" ||
+      specifier.endsWith("/core/src/capabilities/text/text.ts") ||
+      specifier.endsWith("/core/dist/capabilities/text/text.js")
     ) {
       throw new Error("Loaded forbidden text capability module: " + specifier);
     }
     const resolved = nextResolve(specifier, context);
     if (
-      resolved.url.endsWith("/capabilities/src/text/text.ts") ||
-      resolved.url.endsWith("/capabilities/dist/text/text.js")
+      resolved.url.endsWith("/core/src/capabilities/text/text.ts") ||
+      resolved.url.endsWith("/core/dist/capabilities/text/text.js")
     ) {
       throw new Error("Loaded forbidden text capability module: " + resolved.url);
     }
@@ -548,12 +560,12 @@ registerHooks({
   },
 });
 
-const { createResolver } = await import("@pptxdk/core/build");
-const { createDeckNode, createSlideNode } = await import("@pptxdk/core/document");
-const { tableCapability, createTableNode, createRowNode, createCellNode } = await import("@pptxdk/capabilities/table");
-const { chartCapability, createChartNode } = await import("@pptxdk/capabilities/chart");
-const { font } = await import("@pptxdk/capabilities/font");
-const { emit } = await import("@pptxdk/emit");
+const { createResolver } = await import("@pptxdk/core/kernel");
+const { createDeckNode, createSlideNode } = await import("@pptxdk/core/kernel");
+const { tableCapability, createTableNode, createRowNode, createCellNode } = await import("@pptxdk/core/capabilities/table");
+const { chartCapability, createChartNode } = await import("@pptxdk/core/capabilities/chart");
+const { font } = await import("@pptxdk/core/document");
+const { emit } = await import("@pptxdk/core/stages");
 const { paint } = await import("@pptxdk/preview");
 
 const jost = font("Jost*", [{ weight: 400, data: new Uint8Array(readFileSync(${JSON.stringify(jostReadPath)})) }]);

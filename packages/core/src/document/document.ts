@@ -1,0 +1,954 @@
+import { z } from "zod";
+
+import {
+  createBoxNode,
+  type BoxDeclarationProps,
+} from "#/capabilities/box/box-declaration.ts";
+import {
+  createChartNode,
+  type ChartNode,
+  type ChartProps,
+} from "#/capabilities/chart/chart-declaration.ts";
+import {
+  createGroupNode,
+  type GroupDeclarationProps,
+} from "#/capabilities/group/group-declaration.ts";
+import {
+  createImageNode,
+  type ImageDeclarationProps,
+} from "#/capabilities/image/image-declaration.ts";
+import {
+  createLineNode,
+  type LineAdjust,
+  type LineDeclarationProps,
+  type LineEndpoint,
+  type LineLayoutStyle,
+  type LinePort,
+  type LineRouting,
+  type LineStroke,
+  type LineStrokeValue,
+  type LineStyle,
+  type LineVisualStyle,
+} from "#/capabilities/line/line-declaration.ts";
+import {
+  createNotesNode,
+  type NotesDeclarationProps,
+} from "#/capabilities/notes/notes-declaration.ts";
+import {
+  createPlaceholderNode,
+  type PlaceholderDeclarationProps,
+  type PlaceholderNode,
+} from "#/capabilities/placeholder/placeholder-schemas.ts";
+import { font, fromFontCollection } from "#/capabilities/shared/font/font.ts";
+import {
+  createMotionScopeNode,
+  createMotionStepIdentity,
+  createMotionStepNode,
+  type MotionScopeAuthorProps,
+  type MotionScopeHandle,
+  type MotionStepAuthorProps,
+  type OwnerMotion,
+} from "#/capabilities/shared/motion-api.ts";
+import { ownerMotionSchema } from "#/capabilities/shared/motion-schemas.ts";
+import type { PlaceholderFillKindForRole } from "#/capabilities/shared/placeholder-roles.ts";
+import {
+  createShapeNode,
+  type ShapeDeclarationProps,
+} from "#/capabilities/shared/shape-declaration.ts";
+import {
+  createParagraphNode,
+  createSlideNumberNode,
+  createSpanNode,
+  createSubNode,
+  createSupNode,
+  createTextNode,
+  type ParagraphDeclarationProps,
+  type SlideNumberDeclarationProps,
+  type SpanDeclarationProps,
+  type SubDeclarationProps,
+  type SupDeclarationProps,
+  type TextDeclarationProps,
+} from "#/capabilities/shared/text-declaration.ts";
+import {
+  createCellNode,
+  createRowNode,
+  createTableNode,
+  type CellDeclarationProps,
+  type CellNode,
+  type RowDeclarationProps,
+  type RowNode,
+  type TableDeclarationProps,
+  type TableNode,
+} from "#/capabilities/table/table-declaration.ts";
+import {
+  advanceAfterSchema,
+  transitionSchema,
+  transitions,
+  type FlipTransition,
+  type MorphTransition,
+  type StandardTransition,
+  type StripsDirection,
+  type Transition,
+  type TransitionDirection,
+  type TransitionDuration,
+  type TransitionSpeed,
+} from "#/capabilities/transition/transition-api.ts";
+import {
+  slideBackgroundSchema,
+  slideCorePropsObjectSchema,
+  slideFooterValueSchema,
+  slideNumberValueSchema,
+  slideStyleSchema,
+  type SlideBackground,
+  type SlideCoreDataProps,
+  type SlideFooterValue,
+  type SlideNumberValue,
+  type SlideStyle,
+} from "#/kernel/author-schemas.ts";
+import type { LinkTarget, TextStyle } from "#/kernel/capability.ts";
+import {
+  CommonContainer,
+  CommonNode,
+  DeckContainer,
+  RichTextContainer,
+  SlideContainer,
+  SlideLayoutContainer,
+  SlideMasterContainer,
+  createDeckNode,
+  createSectionNode,
+  createSlideLayoutNode,
+  createSlideMasterNode,
+  createSlideNode,
+  type DeckProps,
+  type RichTextItem,
+  type SectionProps,
+} from "#/kernel/document.ts";
+import {
+  type ContentPlaceholderRole,
+  type EmptyPlaceholderMap,
+  type PlaceholderMap,
+  type SlideLayoutType,
+} from "#/kernel/index.ts";
+import {
+  defineSlideLayoutDefinition,
+  footerPlaceholdersSchema,
+  headerFooterSchema,
+  slideLayoutCoreDataPropsObjectSchema,
+  slideMasterCoreDataPropsObjectSchema,
+  type FooterPlaceholders,
+  type HeaderFooter,
+  type SlideLayoutCoreDataProps,
+  type SlideLayoutDefinition as CoreLayoutDefinition,
+  type SlideMasterCoreDataProps,
+  type SlideMasterCoreProps,
+} from "#/kernel/masters.ts";
+
+/**
+ * External addresses such as link URLs are stored as address values at authoring time. Content
+ * referenced by an address (including resource paths accepted by a capability) is read during each
+ * formal build; creating an authoring node does not snapshot external file content.
+ *
+ * Image byte sources are isolated when accepted by `image()` or `set()`, so later changes to the
+ * caller's buffer do not alter the document. Path and URL sources keep their address value instead
+ * and are loaded again by every formal build.
+ */
+
+export type { DeckProps, SlideStyle };
+export { slideStyleSchema };
+
+type AnimatedContainerProps = {
+  readonly background?: SlideBackground | undefined;
+  readonly style?: SlideStyle | undefined;
+  readonly transition?: Transition | undefined;
+  readonly advanceAfter?: number | undefined;
+};
+
+type MasterLayoutCapabilityProps = AnimatedContainerProps & {
+  readonly headerFooter?: HeaderFooter | undefined;
+  readonly footerPlaceholders?: FooterPlaceholders | undefined;
+  readonly motion?: OwnerMotion | undefined;
+};
+
+const animatedContainerShape = {
+  background: slideBackgroundSchema.optional(),
+  style: slideStyleSchema.optional(),
+  transition: transitionSchema.optional(),
+  advanceAfter: advanceAfterSchema.optional(),
+};
+
+const masterLayoutCapabilityShape = {
+  ...animatedContainerShape,
+  headerFooter: headerFooterSchema.optional(),
+  footerPlaceholders: footerPlaceholdersSchema.optional(),
+  motion: ownerMotionSchema.optional(),
+};
+
+export type SlideMasterDataProps = SlideMasterCoreDataProps &
+  MasterLayoutCapabilityProps;
+export type SlideMasterProps = SlideMasterCoreProps &
+  MasterLayoutCapabilityProps;
+
+export type SlideLayoutDataProps<
+  P extends PlaceholderMap = EmptyPlaceholderMap,
+> = SlideLayoutCoreDataProps<P> & MasterLayoutCapabilityProps;
+
+export type SlideLayoutDefinition<P extends PlaceholderMap = PlaceholderMap> =
+  CoreLayoutDefinition<P, SlideLayoutDataProps<P>>;
+
+export type SlideLayoutProps<P extends PlaceholderMap = PlaceholderMap> =
+  SlideLayoutDataProps<P> & {
+    readonly layout?: SlideLayoutDefinition<P> | undefined;
+  };
+
+export type SlideLayoutSource<P extends PlaceholderMap = PlaceholderMap> =
+  | SlideLayoutDefinition<P>
+  | SlideLayoutContainer<P>;
+
+export const slideMasterDataPropsSchema: z.ZodType<SlideMasterDataProps> =
+  slideMasterCoreDataPropsObjectSchema
+    .extend(masterLayoutCapabilityShape)
+    .readonly();
+
+export const slideLayoutDataPropsSchema: z.ZodType<
+  SlideLayoutDataProps<PlaceholderMap>
+> = slideLayoutCoreDataPropsObjectSchema
+  .extend(masterLayoutCapabilityShape)
+  .readonly();
+
+/** Defines a reusable native layout with a typed placeholder map. */
+export function defineSlideLayout<
+  const P extends PlaceholderMap = EmptyPlaceholderMap,
+>(spec: SlideLayoutDataProps<P>): SlideLayoutDefinition<P> {
+  return defineSlideLayoutDefinition<P, SlideLayoutDataProps<P>>(
+    spec,
+    slideLayoutDataPropsSchema,
+  );
+}
+
+export type DeckAuthorProps = DeckProps;
+export type SlideMasterAuthorProps = SlideMasterProps;
+export type SlideLayoutAuthorProps<P extends PlaceholderMap = PlaceholderMap> =
+  SlideLayoutProps<P>;
+export type SlideLayoutAuthorDataProps<
+  P extends PlaceholderMap = EmptyPlaceholderMap,
+> = SlideLayoutDataProps<P>;
+
+export type InferPlaceholderMap<L> =
+  L extends SlideLayoutSource<infer P> ? P : EmptyPlaceholderMap;
+
+export type ImperativeTextPlaceholderValue =
+  | string
+  | TextNode
+  | ParagraphNode
+  | SpanNode
+  | SupNode
+  | SubNode
+  | SlideNumberNode
+  | readonly (
+      | string
+      | ParagraphNode
+      | SpanNode
+      | SupNode
+      | SubNode
+      | SlideNumberNode
+    )[];
+
+type ImperativePlaceholderFillByKind = {
+  readonly text: ImperativeTextPlaceholderValue;
+  readonly "slide-number": string | SlideNumberNode | TextNode;
+  readonly image: ImageNode;
+  readonly table: TableNode;
+  readonly chart: ChartNode;
+  readonly placeholder: PlaceholderNode;
+};
+
+type ImperativePlaceholderFillByRole = {
+  readonly [
+    Role in ContentPlaceholderRole
+  ]: ImperativePlaceholderFillByKind[PlaceholderFillKindForRole<Role>];
+};
+
+export type ImperativePlaceholderFillForRole<
+  Role extends ContentPlaceholderRole,
+> = ImperativePlaceholderFillByRole[Role];
+
+export type ImperativePlaceholders<P extends PlaceholderMap> = {
+  readonly [K in keyof P]?: ImperativePlaceholderFillForRole<P[K]["type"]>;
+};
+
+export type SlidePropsBase = SlideCoreDataProps &
+  AnimatedContainerProps & {
+    readonly motion?: OwnerMotion | undefined;
+    readonly dateTime?: SlideFooterValue | undefined;
+    readonly footer?: SlideFooterValue | undefined;
+    readonly slideNumber?: SlideNumberValue | undefined;
+  };
+
+export type SlideLayoutBinding<L, Placeholders> = [L] extends [undefined]
+  ? { readonly layout?: undefined; readonly placeholders?: never }
+  :
+      | {
+          readonly layout: Exclude<L, undefined>;
+          readonly placeholders?: Placeholders;
+        }
+      | (undefined extends L
+          ? { readonly layout?: undefined; readonly placeholders?: never }
+          : never);
+
+export type SlideProps<
+  L extends SlideLayoutSource | undefined = SlideLayoutSource | undefined,
+> = SlidePropsBase &
+  SlideLayoutBinding<
+    L,
+    ImperativePlaceholders<InferPlaceholderMap<Exclude<L, undefined>>>
+  >;
+
+export type SlideAuthorProps<L extends SlideLayoutSource = SlideLayoutSource> =
+  SlidePropsBase & {
+    readonly layout?: L | undefined;
+    readonly placeholders?:
+      | ImperativePlaceholders<InferPlaceholderMap<L>>
+      | undefined;
+  };
+
+export const slidePropsSchema: z.ZodType<SlideAuthorProps> =
+  slideCorePropsObjectSchema
+    .extend({
+      ...animatedContainerShape,
+      motion: ownerMotionSchema.optional(),
+      dateTime: slideFooterValueSchema.optional(),
+      footer: slideFooterValueSchema.optional(),
+      slideNumber: slideNumberValueSchema.optional(),
+      placeholders: z
+        .custom<ImperativePlaceholders<PlaceholderMap>>(
+          (value) =>
+            typeof value === "object" &&
+            value !== null &&
+            !Array.isArray(value),
+        )
+        .optional(),
+    })
+    .readonly();
+
+export type SectionAuthorProps = SectionProps;
+
+export type BoxAuthorProps = BoxDeclarationProps;
+export type ImageAuthorProps = ImageDeclarationProps;
+export type LineAuthorProps = LineDeclarationProps;
+export type GroupAuthorProps = GroupDeclarationProps;
+export type ShapeAuthorProps = ShapeDeclarationProps;
+export type TextAuthorProps = TextDeclarationProps;
+export type ParagraphAuthorProps = ParagraphDeclarationProps;
+export type SpanAuthorProps = SpanDeclarationProps;
+export type SupAuthorProps = SupDeclarationProps;
+export type SubAuthorProps = SubDeclarationProps;
+export type SlideNumberAuthorProps = SlideNumberDeclarationProps;
+export type ChartAuthorProps = ChartProps;
+export type TableAuthorProps = TableDeclarationProps;
+export type RowAuthorProps = RowDeclarationProps;
+export type CellAuthorProps = CellDeclarationProps;
+export type NotesAuthorProps = NotesDeclarationProps;
+export type PlaceholderAuthorProps = PlaceholderDeclarationProps;
+
+export type DeckNode = DeckContainer<DeckProps, SlideMasterNode>;
+export type SlideMasterNode = SlideMasterContainer<
+  SlideMasterProps,
+  SlideLayoutNode
+>;
+export type SlideLayoutNode<P extends PlaceholderMap = PlaceholderMap> =
+  SlideLayoutContainer<P, SlideLayoutProps<P>>;
+export type SlideNode = SlideContainer<SlideAuthorProps, SlideStyle>;
+export type SectionNode = CommonContainer<"section", SectionAuthorProps>;
+export type BoxNode = CommonContainer<
+  "box",
+  BoxAuthorProps,
+  NonNullable<BoxDeclarationProps["style"]>
+>;
+export type ShapeNode = RichTextContainer<
+  "shape",
+  ShapeDeclarationProps,
+  NonNullable<ShapeDeclarationProps["style"]>
+>;
+export type TextNode = RichTextContainer<
+  "text",
+  TextAuthorProps,
+  NonNullable<TextDeclarationProps["style"]>
+>;
+export type NotesNode = RichTextContainer<"notes", NotesAuthorProps, TextStyle>;
+export type ImageNode = CommonNode<
+  "image",
+  ImageDeclarationProps,
+  NonNullable<ImageDeclarationProps["style"]>
+>;
+export type LineNode = CommonNode<
+  "line",
+  LineDeclarationProps,
+  NonNullable<LineDeclarationProps["style"]>
+>;
+export type GroupNode = CommonContainer<
+  "group",
+  GroupDeclarationProps,
+  NonNullable<GroupDeclarationProps["style"]>
+>;
+export type ParagraphNode = RichTextContainer<
+  "paragraph",
+  ParagraphAuthorProps,
+  NonNullable<ParagraphDeclarationProps["style"]>
+>;
+export type SpanNode = RichTextContainer<
+  "span",
+  SpanAuthorProps,
+  NonNullable<SpanDeclarationProps["style"]>
+>;
+export type SupNode = RichTextContainer<
+  "sup",
+  SupAuthorProps,
+  NonNullable<SupDeclarationProps["style"]>
+>;
+export type SubNode = RichTextContainer<
+  "sub",
+  SubAuthorProps,
+  NonNullable<SubDeclarationProps["style"]>
+>;
+export type SlideNumberNode = CommonNode<
+  "slide-number",
+  SlideNumberAuthorProps,
+  NonNullable<SlideNumberDeclarationProps["style"]>
+>;
+export type MotionScopeNode = CommonContainer<
+  "motion-scope",
+  MotionScopeAuthorProps
+>;
+export type MotionStepNode = CommonContainer<
+  "motion-step",
+  MotionStepAuthorProps
+>;
+export type { CellNode, ChartNode, RowNode, TableNode };
+export type { PlaceholderNode };
+
+export type TextContent = RichTextItem | readonly RichTextItem[];
+export type ParagraphContent = RichTextItem | readonly RichTextItem[];
+export type SpanContent = RichTextItem | readonly RichTextItem[];
+
+function isPropsRecord(value: unknown): value is Record<string, unknown> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return false;
+  }
+  if (value instanceof CommonNode) return false;
+
+  // Factory props are structural records even when a caller uses a class to organize them.
+  // Built-in opaque values keep their own tag and remain in the rich-text content position.
+  return Object.prototype.toString.call(value) === "[object Object]";
+}
+
+function splitContent<Props extends object>(
+  args: readonly (TextContent | Props | undefined)[],
+): {
+  readonly content: readonly RichTextItem[];
+  readonly props: Props | undefined;
+} {
+  const last = args.at(-1);
+  const hasProps = isPropsRecord(last);
+  const values = hasProps ? args.slice(0, -1) : args;
+  const content = values.flatMap((value) =>
+    value === undefined
+      ? []
+      : Array.isArray(value)
+        ? value
+        : [value as RichTextItem],
+  );
+  return {
+    content,
+    props: hasProps ? last : undefined,
+  };
+}
+
+export function deck(props: DeckAuthorProps = {}): DeckNode {
+  return createDeckNode<DeckProps, SlideMasterNode>(props);
+}
+
+/** Creates an editable native SlideMaster container owning SlideLayouts. */
+export function slideMaster(
+  props: SlideMasterAuthorProps = {},
+): SlideMasterNode {
+  return createSlideMasterNode<SlideMasterProps, SlideLayoutNode>(props);
+}
+
+/** Creates an editable native SlideLayout node from inline props or a `defineSlideLayout` spec. */
+export function slideLayout<
+  const P extends PlaceholderMap = EmptyPlaceholderMap,
+>(
+  propsOrDefinition:
+    | SlideLayoutAuthorDataProps<P>
+    | SlideLayoutDefinition<P> = {},
+): SlideLayoutNode<P> {
+  return createSlideLayoutNode<P, SlideLayoutProps<P>>(propsOrDefinition);
+}
+
+export type ImperativeSlideProps<
+  L extends SlideLayoutSource | undefined = SlideLayoutSource | undefined,
+> = SlideProps<L>;
+
+export function slide<
+  const L extends SlideLayoutSource | undefined = undefined,
+>(props: ImperativeSlideProps<L>): SlideNode {
+  const { placeholders, ...rest } = props as SlideAuthorProps & {
+    readonly placeholders?: Readonly<Record<string, unknown>>;
+  };
+  const entries =
+    placeholders === undefined
+      ? []
+      : Object.entries(placeholders).filter(([, value]) => value !== undefined);
+  const keepEmptyPlaceholders =
+    placeholders !== undefined &&
+    props.layout === undefined &&
+    entries.length === 0;
+  const node = createSlideNode<SlideAuthorProps, SlideStyle>(
+    keepEmptyPlaceholders ? { ...rest, placeholders } : rest,
+  );
+  for (const [key, value] of entries) {
+    if (typeof value === "string" || Array.isArray(value)) {
+      node.append(text(value as TextContent, { placeholder: key }));
+    } else if (value instanceof CommonNode) {
+      if (
+        value.type === "paragraph" ||
+        value.type === "span" ||
+        value.type === "sup" ||
+        value.type === "sub" ||
+        value.type === "slide-number"
+      ) {
+        node.append(text(value, { placeholder: key }));
+      } else {
+        value.set({ placeholder: key });
+        node.append(value);
+      }
+    }
+  }
+  return node;
+}
+
+export function section(props: SectionAuthorProps): SectionNode {
+  return createSectionNode(props);
+}
+
+export function box(props: BoxAuthorProps = {}): BoxNode {
+  return createBoxNode(props);
+}
+
+/** Creates a native shape whose geometry, visuals, and rich text remain editable after attachment. */
+export function shape(props?: ShapeAuthorProps): ShapeNode;
+export function shape(
+  content?: TextContent,
+  props?: ShapeAuthorProps,
+): ShapeNode;
+export function shape(...content: readonly TextContent[]): ShapeNode;
+export function shape(
+  ...args: [...(readonly TextContent[]), ShapeAuthorProps]
+): ShapeNode;
+export function shape(
+  ...args: readonly (TextContent | ShapeAuthorProps | undefined)[]
+): ShapeNode {
+  const { content, props } = splitContent<ShapeAuthorProps>(args);
+  const node = createShapeNode(props ?? {});
+  node.content(...content);
+  return node;
+}
+
+/** Creates an unpopulated native content placeholder bound to a layout placeholder slot. */
+export function placeholder(
+  props: PlaceholderAuthorProps = {},
+): PlaceholderNode {
+  return createPlaceholderNode(props);
+}
+
+/** Creates a native image whose source bytes, crop, fit, and visuals remain editable after attachment. */
+export function image(props: ImageAuthorProps): ImageNode {
+  return createImageNode(props);
+}
+
+/** Creates a 1D line or connector (`<p:cxnSp>`) with box-layout or anchored `from`/`to` positioning. */
+export function line(props: LineAuthorProps = {}): LineNode {
+  return createLineNode(props);
+}
+
+/** Creates a native group preserving member identity and layout children. */
+export function group(props: GroupAuthorProps = {}): GroupNode {
+  return createGroupNode(props);
+}
+
+/** Creates a native table whose rows and cells remain editable after attachment. */
+export function table(props: TableAuthorProps): TableNode {
+  return createTableNode(props);
+}
+
+/** Creates a native table row; attach it to a table and add cells through its content operations. */
+export function row(props: RowAuthorProps = {}): RowNode {
+  return createRowNode(props);
+}
+
+/** Creates a rich-text table cell whose horizontal and vertical spans remain editable. */
+export function cell(content?: TextContent, props?: CellAuthorProps): CellNode;
+export function cell(...content: readonly TextContent[]): CellNode;
+export function cell(
+  ...args: readonly (TextContent | CellAuthorProps | undefined)[]
+): CellNode {
+  const { content, props } = splitContent<CellAuthorProps>(args);
+  const node = createCellNode(props ?? {});
+  node.content(...content);
+  return node;
+}
+
+/** Creates a native chart whose data, options, and styles remain editable after attachment. */
+export function chart(props: ChartAuthorProps): ChartNode {
+  return createChartNode(props);
+}
+
+/** Creates a text box whose original reference remains editable after attachment. */
+export function text(content?: TextContent, props?: TextAuthorProps): TextNode;
+export function text(...content: readonly TextContent[]): TextNode;
+export function text(
+  ...args: readonly (TextContent | TextAuthorProps | undefined)[]
+): TextNode {
+  const { content, props } = splitContent(args);
+  const node = createTextNode(props ?? {});
+  node.content(...content);
+  return node;
+}
+
+/**
+ * Creates a page-affiliated notes container. The node is attached to a Slide; rich-text content
+ * remains editable through the returned reference after attachment.
+ */
+export function notes(
+  content?: TextContent,
+  props?: NotesAuthorProps,
+): NotesNode;
+export function notes(...content: readonly TextContent[]): NotesNode;
+export function notes(
+  ...args: readonly (TextContent | NotesAuthorProps | undefined)[]
+): NotesNode {
+  const { content, props } = splitContent<NotesAuthorProps>(args);
+  const node = createNotesNode(props ?? {});
+  node.content(...content);
+  return node;
+}
+
+export function paragraph(
+  content?: ParagraphContent,
+  props?: ParagraphAuthorProps,
+): ParagraphNode;
+export function paragraph(
+  ...content: readonly ParagraphContent[]
+): ParagraphNode;
+export function paragraph(
+  ...args: readonly (ParagraphContent | ParagraphAuthorProps | undefined)[]
+): ParagraphNode {
+  const { content, props } = splitContent(args);
+  const node = createParagraphNode(props ?? {});
+  node.content(...content);
+  return node;
+}
+
+export function span(content?: SpanContent, props?: SpanAuthorProps): SpanNode;
+export function span(...content: readonly SpanContent[]): SpanNode;
+export function span(
+  ...args: readonly (SpanContent | SpanAuthorProps | undefined)[]
+): SpanNode {
+  const { content, props } = splitContent(args);
+  const node = createSpanNode(props ?? {});
+  node.content(...content);
+  return node;
+}
+
+/** Creates an inline superscript run (`baseline="30000"`). */
+export function sup(content?: SpanContent, props?: SupAuthorProps): SupNode;
+export function sup(...content: readonly SpanContent[]): SupNode;
+export function sup(
+  ...args: readonly (SpanContent | SupAuthorProps | undefined)[]
+): SupNode {
+  const { content, props } = splitContent(args);
+  const node = createSupNode(props ?? {});
+  node.content(...content);
+  return node;
+}
+
+/** Creates an inline subscript run (`baseline="-25000"`). */
+export function sub(content?: SpanContent, props?: SubAuthorProps): SubNode;
+export function sub(...content: readonly SpanContent[]): SubNode;
+export function sub(
+  ...args: readonly (SpanContent | SubAuthorProps | undefined)[]
+): SubNode {
+  const { content, props } = splitContent(args);
+  const node = createSubNode(props ?? {});
+  node.content(...content);
+  return node;
+}
+
+/** Emits the native slide number field, resolved by the presentation application. */
+export function slideNumber(
+  props: SlideNumberAuthorProps = {},
+): SlideNumberNode {
+  return createSlideNumberNode(props);
+}
+
+/** Creates an orchestration scope whose parent chain and click step are derived by each build. */
+export function motionScope(
+  scope: MotionScopeHandle,
+  props: Omit<MotionScopeAuthorProps, "scope"> = {},
+): MotionScopeNode {
+  return createMotionScopeNode({ ...props, scope });
+}
+
+/** Creates a click-step container; omitted n gives this Step its own independent trigger. */
+export function step(props: MotionStepAuthorProps = {}): MotionStepNode {
+  return createMotionStepNode({
+    ...props,
+    stepIdentity: createMotionStepIdentity(),
+  });
+}
+
+export {
+  createMotionScopeHandle,
+  after,
+  appear,
+  breathe,
+  collapse,
+  disappear,
+  fade,
+  fadeOut,
+  fillColor,
+  floatDown,
+  floatOut,
+  floatUp,
+  fly,
+  flyOut,
+  onStep,
+  repeat,
+  spin,
+  spinIn,
+  spinOut,
+  stretch,
+  wipe,
+  wipeOut,
+  zoom,
+  zoomOut,
+} from "#/capabilities/shared/motion-api.ts";
+export { motionSchedule } from "#/capabilities/motion/motion-query.ts";
+export { blockArc, path, preset } from "#/capabilities/shared/geometry.ts";
+export {
+  linearGradient,
+  radialGradient,
+} from "#/capabilities/shared/visual.ts";
+export { font, fromFontCollection, transitions };
+export type {
+  ContentPlaceholderRole,
+  EmptyPlaceholderMap,
+  PlaceholderMap,
+  SlideLayoutType,
+};
+export type {
+  BreatheEffect,
+  BreatheOptions,
+  Easing,
+  Effect,
+  EffectOptions,
+  EffectPreset,
+  EmphasisEffect,
+  EmphasisEffectDeclaration,
+  EntranceEffect,
+  EntranceEffectDeclaration,
+  EntrancePreset,
+  ExitEffect,
+  ExitEffectDeclaration,
+  ExitPreset,
+  FillColorOptions,
+  InstantEffectOptions,
+  MotionCompletionState,
+  MotionDirection,
+  MotionGranularity,
+  MotionMoment,
+  MotionMomentOffset,
+  MotionNativeProjection,
+  MotionProps,
+  MotionScopeAuthorProps,
+  MotionScopeHandle,
+  MotionScopeMode,
+  MotionStartDependency,
+  MotionStepAuthorProps,
+  MotionTargetRange,
+  MotionTiming,
+  OwnerMotion,
+  OwnerMotionEffect,
+  OwnerMotionStep,
+  OwnerMotionTarget,
+  RepeatCount,
+  RepeatedEffect,
+  ResolvedMotionEffect,
+  ResolvedMotionScope,
+  ResolvedMotionStep,
+  SpinOptions,
+  SteppedEffect,
+} from "#/capabilities/shared/motion-api.ts";
+export type {
+  EffectInstance,
+  MotionCue,
+  MotionCueRef,
+  MotionDecision,
+  MotionDependency,
+  MotionDifference,
+  MotionEffectRef,
+  MotionIntervalRef,
+  MotionMembership,
+  MotionMomentRef,
+  MotionSchedule,
+  MotionScopeQueryMember,
+  MotionScopeRef,
+  MotionScopeSchedule,
+  MotionStepQuery,
+  MotionStepRef,
+  MotionTime,
+  ResolvedMotionMoment,
+} from "#/capabilities/motion/motion-query.ts";
+export type {
+  CustomGeometry,
+  Geometry,
+  GeometryPath,
+  PathCommand,
+  PathOptions,
+  PresetGeometry,
+  PresetGeometryName,
+} from "#/capabilities/shared/geometry.ts";
+export type { ArrowType } from "#/capabilities/shared/visual.ts";
+export type {
+  LineAdjust,
+  LineEndpoint,
+  LineLayoutStyle,
+  LinePort,
+  LineRouting,
+  LineStroke,
+  LineStrokeValue,
+  LineStyle,
+  LineVisualStyle,
+};
+export type {
+  ImageSource,
+  ImageVisualStyle,
+} from "#/capabilities/image/image-declaration.ts";
+export type {
+  ParagraphStyle,
+  RunTextStyle,
+  TextAlignment,
+  TextList,
+  TextStyle,
+} from "#/capabilities/shared/text-service.ts";
+export type { ShapeTextStyle } from "#/capabilities/shared/text-declaration.ts";
+export type { MorphProps } from "#/capabilities/shared/morph-api.ts";
+export type {
+  FlipTransition,
+  LinkTarget,
+  MorphTransition,
+  StandardTransition,
+  StripsDirection,
+  Transition,
+  TransitionDirection,
+  TransitionDuration,
+  TransitionSpeed,
+};
+export type { NotesDeclarationProps } from "#/capabilities/notes/notes-declaration.ts";
+
+export type {
+  ChartAxis,
+  ChartAxisCrossing,
+  ChartAxisPosition,
+  ChartAxisReferences,
+  ChartCategoryAxis,
+  ChartCategoryAxisReferences,
+  ChartDataLabelOverride,
+  ChartCustomErrorBars,
+  ChartDataLabels,
+  ChartDisplayBlanksAs,
+  ChartErrorBarInclude,
+  ChartErrorBars,
+  ChartErrorBarValues,
+  ChartGroup,
+  ChartGroupData,
+  ChartKind,
+  ChartLine,
+  ChartLineDash,
+  ChartMarker,
+  ChartMarkerSymbol,
+  ChartPoint,
+  ChartProps,
+  ChartSeries,
+  ChartSeriesDataLabelOverride,
+  ChartTickLabelPosition,
+  ChartTickMark,
+  ChartTitle,
+  ChartTrendline,
+  ChartTrendlineType,
+  ChartValueAxis,
+  ChartXYAxisReferences,
+  ColumnOrBarChartGroup,
+  DoughnutChartGroup,
+  IndependentCategoryData,
+  IndependentCategorySeries,
+  LineOrAreaChartGroup,
+  PieChartGroup,
+  ScatterChartGroup,
+  ScatterChartPoint,
+  ScatterChartSeries,
+  ScatterData,
+  ScatterDataLabelOverride,
+  ScatterDataLabels,
+  ScatterErrorBars,
+  ScatterLine,
+  SharedCategoryData,
+} from "#/capabilities/chart/chart-declaration.ts";
+export type {
+  TableCellStyle,
+  TableColumn,
+  TableRowStyle,
+  TableSpacing,
+  TableStyle,
+  TableTextStyle,
+  TableVerticalAlign,
+} from "#/capabilities/table/table-declaration.ts";
+
+export {
+  createBoxNode,
+  createCellNode,
+  createChartNode,
+  createGroupNode,
+  createImageNode,
+  createLineNode,
+  createMotionScopeNode,
+  createMotionStepIdentity,
+  createMotionStepNode,
+  createNotesNode,
+  createParagraphNode,
+  createPlaceholderNode,
+  createRowNode,
+  createShapeNode,
+  createSlideNumberNode,
+  createSpanNode,
+  createSubNode,
+  createSupNode,
+  createTableNode,
+  createTextNode,
+  type BoxDeclarationProps,
+  type CellDeclarationProps,
+  type GroupDeclarationProps,
+  type ImageDeclarationProps,
+  type LineDeclarationProps,
+  type ParagraphDeclarationProps,
+  type PlaceholderDeclarationProps,
+  type RowDeclarationProps,
+  type ShapeDeclarationProps,
+  type SlideNumberDeclarationProps,
+  type SpanDeclarationProps,
+  type SubDeclarationProps,
+  type SupDeclarationProps,
+  type TableDeclarationProps,
+  type TextDeclarationProps,
+};
+export type { PlaceholderFillKindForRole };

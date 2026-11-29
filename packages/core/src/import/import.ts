@@ -9,6 +9,7 @@ import {
   readShapeTreeItems,
   importMastersAndLayouts,
 } from "#/import/masters.ts";
+import { readMediaTiming } from "#/import/media-timing.ts";
 import { inspectNotesAndHandoutMasters } from "#/import/notes-masters.ts";
 import type {
   MasterPlaceholderMap,
@@ -519,13 +520,19 @@ function readSlidePart(
     });
   }
 
-  for (const slideHandler of handlers.slide) {
-    if (
-      slideHandler.matches !== undefined &&
-      !slideHandler.matches(slideCursor)
-    ) {
-      continue;
-    }
+  const slideImportHandlers = handlers.slide.filter(
+    (handler) => handler.matches === undefined || handler.matches(slideCursor),
+  );
+  const mediaTiming = readMediaTiming(
+    slideCursor,
+    slideIndex,
+    diagnostics,
+    slideImportHandlers.some(
+      (handler) =>
+        handler.slot === "timing" && handler.readsGraphicMotion === true,
+    ),
+  );
+  for (const slideHandler of slideImportHandlers) {
     const outcome = slideHandler.read({
       slideCursor,
       slideNode,
@@ -534,6 +541,9 @@ function readSlidePart(
       package: pkg,
       objectBySpid,
       omittedSpids,
+      mediaTiming: mediaTiming.bySpid,
+      mediaSpids: mediaTiming.mediaSpids,
+      mediaTimingBranches: mediaTiming.rootBranches,
     });
     if (outcome.diagnostics !== undefined) {
       diagnostics.push(...outcome.diagnostics);

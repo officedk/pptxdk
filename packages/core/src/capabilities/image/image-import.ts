@@ -69,6 +69,7 @@ import {
   type ShapeTreeImportOutcome,
   type XmlElementCursor,
 } from "#/kernel/pptx-read/index.ts";
+import { mediaPictureKind } from "#/kernel/pptx-read/media.ts";
 
 import {
   createImageNode,
@@ -1145,7 +1146,9 @@ export const imageImportHandler: ShapeTreeImportHandler = {
   target: "shape-tree",
   localName: "pic",
   groupMember: true,
-  matches: (cursor) => !isPlaceholderPicElement(cursor),
+  matches: (cursor) =>
+    mediaPictureKind(cursor.element) === undefined &&
+    !isPlaceholderPicElement(cursor),
   read: readImagePic,
 };
 
@@ -1153,6 +1156,8 @@ export const picturePlaceholderImportHandler: ShapeTreeImportHandler = {
   target: "shape-tree",
   localName: "pic",
   groupMember: true,
-  matches: isPlaceholderPicElement,
+  matches: (cursor) =>
+    mediaPictureKind(cursor.element) === undefined &&
+    isPlaceholderPicElement(cursor),
   read: readImagePic,
 };

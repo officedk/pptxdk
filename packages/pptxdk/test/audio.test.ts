@@ -43,6 +43,12 @@ it("omits hidden audio from the static preview and preserves visible external po
     poster: { externalUrl: "https://example.com/hidden.png" },
     style: { position: "absolute", left: 125, top: 65 },
   });
+  const hiddenClick = audio({
+    id: "hidden-click",
+    src,
+    hideDuringShow: true,
+    style: { position: "absolute", left: 185, top: 65 },
+  });
   const visible = () =>
     audio({
       id: "visible",
@@ -52,7 +58,7 @@ it("omits hidden audio from the static preview and preserves visible external po
       poster: { externalUrl: "https://example.com/visible.png" },
     });
   const withHidden = await preview(
-    deck().append(slide({ id: "page" }).append(visible(), hidden)),
+    deck().append(slide({ id: "page" }).append(visible(), hidden, hiddenClick)),
   );
   const visibleOnly = await preview(
     deck().append(slide({ id: "page" }).append(visible())),

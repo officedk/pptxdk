@@ -1,4 +1,4 @@
-import { CapabilityError } from "@pptxdk/core/capability";
+import { CapabilityError } from "@pptxdk/core/kernel";
 
 export type DecodedRgbaImage = {
   readonly width: number;

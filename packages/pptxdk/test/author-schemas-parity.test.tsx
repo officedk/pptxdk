@@ -56,11 +56,9 @@ import {
   span,
   text,
 } from "@officedk/pptxdk/vanilla";
-import * as coreMain from "@pptxdk/core";
-import * as coreCapability from "@pptxdk/core/capability";
 import * as coreDocument from "@pptxdk/core/document";
-import * as coreTheme from "@pptxdk/core/theme";
-import * as importMain from "@pptxdk/import";
+import * as coreKernel from "@pptxdk/core/kernel";
+import * as importMain from "@pptxdk/core/stages";
 import { validatePptx } from "@pptxdk/validation";
 import type { ReactNode } from "react";
 import { describe, it } from "vitest";
@@ -84,88 +82,46 @@ function ScopedMotion({
 }
 
 describe("core author Zod schemas & dual-entry parity", () => {
-  it("exposes Zod schemas across @pptxdk/core public subpaths (., ./capability, ./document, ./theme)", () => {
-    for (const key of [
-      "backgroundValueSchema",
-      "borderValueSchema",
-      "placeholderSizeSchema",
-      "buildDiagnosticSchema",
-      "previewErrorSchema",
-      "previewPlaceholderSchema",
-    ] as const) {
-      assert.ok(key in coreMain, `@pptxdk/core must export ${key}`);
-      assert.ok(
-        key in coreCapability,
-        `@pptxdk/core/capability must export ${key}`,
-      );
-      assert.ok(key in pptxdkMain, `@officedk/pptxdk must export ${key}`);
-    }
-    assert.ok(
-      "placeholderSizeSchema" in coreDocument,
-      "@pptxdk/core/document must export placeholderSizeSchema",
-    );
-    for (const key of [
-      "buildDiagnosticSchema",
-      "previewErrorSchema",
-      "previewPlaceholderSchema",
-    ] as const) {
-      assert.ok(
-        key in pptxdkBuild,
-        `@officedk/pptxdk/build must export ${key}`,
-      );
-    }
-    assert.ok(
-      "codegenDiagnosticSchema" in pptxdkMain,
-      "@officedk/pptxdk must export codegenDiagnosticSchema",
-    );
-
+  it("exposes framework-independent and complete author schemas through the core and SDK entrypoints", () => {
     for (const key of [
       "authorIdSchema",
+      "backgroundValueSchema",
+      "borderValueSchema",
+      "buildDiagnosticSchema",
       "deckPropsSchema",
-      "slidePropsSchema",
-      "sectionPropsSchema",
       "layoutLengthSchema",
       "layoutSpacingSchema",
       "layoutStyleSchema",
-      "paddingStyleSchema",
-      "textStyleSchema",
-      "themeInputSchema",
-      "themeSchema",
       "linkTargetSchema",
-    ] as const) {
-      assert.ok(key in coreMain, `@pptxdk/core must export ${key}`);
-      assert.ok(
-        key in coreCapability,
-        `@pptxdk/core/capability must export ${key}`,
-      );
-      assert.ok(
-        key in coreDocument,
-        `@pptxdk/core/document must export ${key}`,
-      );
-    }
-    assert.ok(
-      "themeOverrideSchema" in coreMain,
-      "@pptxdk/core must export themeOverrideSchema",
-    );
-    assert.ok(
-      "themeOverrideSchema" in coreCapability,
-      "@pptxdk/core/capability must export themeOverrideSchema",
-    );
-    assert.ok(
-      "themeOverrideSchema" in pptxdkMain,
-      "@officedk/pptxdk must export themeOverrideSchema",
-    );
-    for (const key of [
+      "paddingStyleSchema",
+      "placeholderSizeSchema",
+      "previewErrorSchema",
+      "previewPlaceholderSchema",
+      "sectionPropsSchema",
       "textStyleSchema",
       "themeInputSchema",
       "themeOverrideSchema",
       "themeSchema",
-      "colorValueSchema",
-      "fontSchema",
     ] as const) {
-      assert.ok(key in coreTheme, `@pptxdk/core/theme must export ${key}`);
+      assert.ok(key in coreKernel, `The kernel must export ${key}`);
+      assert.ok(key in pptxdkMain, `The SDK must export ${key}`);
     }
-
+    for (const key of [
+      "slidePropsSchema",
+      "slideMasterDataPropsSchema",
+      "slideLayoutDataPropsSchema",
+    ] as const) {
+      assert.ok(key in coreDocument, `The document entry must export ${key}`);
+      assert.ok(key in pptxdkMain, `The SDK must export ${key}`);
+    }
+    for (const key of [
+      "buildDiagnosticSchema",
+      "previewErrorSchema",
+      "previewPlaceholderSchema",
+    ] as const) {
+      assert.ok(key in pptxdkBuild, `The build entry must export ${key}`);
+    }
+    assert.ok("codegenDiagnosticSchema" in pptxdkMain);
     for (const key of [
       "importLocationSchema",
       "editabilityLossSchema",
@@ -176,7 +132,7 @@ describe("core author Zod schemas & dual-entry parity", () => {
       "importOptionsSchema",
       "ImportError",
     ] as const) {
-      assert.ok(key in importMain, `@pptxdk/import must export ${key}`);
+      assert.ok(key in importMain, `The import stage must export ${key}`);
       assert.ok(key in pptxdkMain, `@officedk/pptxdk must export ${key}`);
       assert.ok(
         key in pptxdkBuild,

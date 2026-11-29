@@ -5,18 +5,18 @@ import {
   type Resolution,
   type ResolutionReport,
   type SlideLocator,
-} from "@pptxdk/core/build";
+} from "@pptxdk/core/kernel";
 import type {
   PaintContext,
   PreviewTransform,
   Rect,
   ResolvedLayout,
   ResolvedObject,
-} from "@pptxdk/core/capability";
+} from "@pptxdk/core/kernel";
 import {
   getInternalResolution,
   type ResolvedObjectLayer,
-} from "@pptxdk/core/resolution";
+} from "@pptxdk/core/kernel";
 import type { Resvg as ResvgClass } from "@resvg/resvg-js";
 
 import {

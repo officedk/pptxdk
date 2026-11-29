@@ -8,9 +8,9 @@ import {
   buildOptionsShape,
   resolveOptionsShape,
   toBuildDiagnostic,
-} from "@pptxdk/core/build";
-import { CommonNode } from "@pptxdk/core/document";
-import { validateOptions } from "@pptxdk/emit";
+} from "@pptxdk/core/kernel";
+import { CommonNode } from "@pptxdk/core/kernel";
+import { validateOptions } from "@pptxdk/core/stages";
 import { transformSync, type Loader } from "esbuild";
 import type { ComponentType, ReactNode } from "react";
 import { z } from "zod";

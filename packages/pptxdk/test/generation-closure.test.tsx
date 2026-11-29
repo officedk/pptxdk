@@ -46,7 +46,7 @@ import {
   table,
   text,
 } from "@officedk/pptxdk/vanilla";
-import { shapeCapability } from "@pptxdk/capabilities/shape";
+import { shapeCapability } from "@pptxdk/core/capabilities/shape";
 import { validatePptx } from "@pptxdk/validation";
 import { strFromU8, unzipSync } from "fflate";
 import { describe, it } from "vitest";

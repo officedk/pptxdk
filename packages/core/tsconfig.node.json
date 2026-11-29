@@ -1,8 +1,16 @@
 {
-  "extends": "@pptxdk/tooling-config/node.json",
+  "extends": "@pptxdk/tooling-config/react.json",
   "compilerOptions": {
     "types": ["node"],
-    "declarationMap": false
+    "declarationMap": false,
+    "customConditions": ["source", "pptxdk-acceptance"]
   },
-  "include": ["src/**/*.ts", "test/**/*.ts", "*.config.ts", "template/**/*.ts"]
+  "include": [
+    "src/**/*.ts",
+    "test/**/*.ts",
+    "*.config.ts",
+    "template/**/*.ts",
+    "src/**/*.tsx",
+    "test/**/*.tsx"
+  ]
 }

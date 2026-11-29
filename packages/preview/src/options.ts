@@ -4,7 +4,7 @@ import {
   previewPlaceholderSchema,
   type PreviewError,
   type PreviewPlaceholder,
-} from "@pptxdk/core/build";
+} from "@pptxdk/core/kernel";
 import { z } from "zod";
 
 export { PreviewPageRangeError, previewErrorSchema, previewPlaceholderSchema };

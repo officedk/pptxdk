@@ -25,7 +25,7 @@ import {
   Table,
   Text,
 } from "@officedk/pptxdk/react";
-import { BuildError } from "@pptxdk/core";
+import { BuildError } from "@pptxdk/core/kernel";
 import { validatePptx } from "@pptxdk/validation";
 import { strFromU8, unzipSync, zipSync } from "fflate";
 import { createElement } from "react";

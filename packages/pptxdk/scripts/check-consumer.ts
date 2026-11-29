@@ -221,6 +221,9 @@ try {
     assert.match(combinedDts, pattern, `Missing ${label} in packed .d.ts`);
   }
   run(process.execPath, ["verify.ts"]);
+  for (const capability of ["group", "footer-placeholder"]) {
+    run(process.execPath, ["capability-isolation.ts", capability]);
+  }
   const cli = join(consumer, "node_modules", ".bin", "pptxdk");
   for (const [target, entry] of [
     ["vanilla", "deck.ts"],

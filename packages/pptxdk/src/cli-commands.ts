@@ -55,7 +55,7 @@ import {
   PreviewPageRangeError,
   previewPageNumberSchema,
 } from "@officedk/pptxdk/preview";
-import { previewErrorOptionSchemas } from "@pptxdk/core/build";
+import { previewErrorOptionSchemas } from "@pptxdk/core/kernel";
 import { strToU8, zipSync } from "fflate";
 import { z } from "zod";
 

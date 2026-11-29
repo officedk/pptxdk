@@ -44,7 +44,7 @@ import {
   span as vanillaSpan,
   text as vanillaText,
 } from "@officedk/pptxdk/vanilla";
-import type { BoundObjectCapabilityModule } from "@pptxdk/core";
+import type { BoundObjectCapabilityModule } from "@pptxdk/core/kernel";
 import { validatePptx } from "@pptxdk/validation";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import * as fontkit from "fontkit";

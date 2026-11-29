@@ -2,9 +2,9 @@ import {
   BuildError,
   toBuildDiagnostic,
   type BuildDiagnostic,
-} from "@pptxdk/core";
-import { CommonContainer, CommonNode } from "@pptxdk/core/document";
-import type { HostTextNode } from "@pptxdk/core/host";
+} from "@pptxdk/core/kernel";
+import { CommonContainer, CommonNode } from "@pptxdk/core/kernel";
+import type { HostTextNode } from "@pptxdk/core/kernel";
 import { createContext, type ReactNode } from "react";
 import Reconciler from "react-reconciler";
 import {

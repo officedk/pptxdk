@@ -1204,8 +1204,8 @@ describe("typed text placeholders and style inheritance", () => {
         <Slide
           id="populated-diagram"
           layout={layout}
-          // @ts-expect-error -- diagram slots only accept unpopulated Placeholder nodes
-          placeholders={{ diagram: <Image src={tinyPng} /> }}
+          // @ts-expect-error -- the branded Image result cannot fill a diagram slot
+          placeholders={{ diagram: Image({ src: tinyPng }) }}
         />
       );
       slide({
@@ -1216,6 +1216,26 @@ describe("typed text placeholders and style inheritance", () => {
       });
     };
     void checkBlankSlotTypes;
+
+    await assert.rejects(
+      build(
+        <Deck>
+          <SlideMaster>
+            <SlideLayout layout={layout} />
+          </SlideMaster>
+          <Slide
+            id="invalid-diagram"
+            layout={layout}
+            placeholders={{ diagram: <Image src={tinyPng} /> }}
+          />
+        </Deck>,
+      ),
+      (error) =>
+        error instanceof BuildError &&
+        error.diagnostics.some((item) =>
+          item.message.includes("Image cannot be bound to dgm placeholder"),
+        ),
+    );
 
     const built = await build(
       deck({ width: 640, height: 360 }).append(

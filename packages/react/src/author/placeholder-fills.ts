@@ -1,0 +1,78 @@
+import type {
+  ChartNode,
+  ContentPlaceholderRole,
+  ImageNode,
+  ParagraphNode,
+  PlaceholderFillKindForRole,
+  PlaceholderMap,
+  PlaceholderNode,
+  SlideNumberNode,
+  SpanNode,
+  SubNode,
+  SupNode,
+  TableNode,
+  TextNode,
+} from "@pptxdk/core/document";
+
+import type { TypedElement, UnbrandedElement } from "./typed-element.ts";
+
+export type JsxTextPlaceholderValue =
+  | string
+  | UnbrandedElement
+  | TypedElement<"text">
+  | TypedElement<"paragraph">
+  | TypedElement<"span">
+  | TypedElement<"sup">
+  | TypedElement<"sub">
+  | TypedElement<"slide-number">
+  | TextNode
+  | ParagraphNode
+  | SpanNode
+  | SupNode
+  | SubNode
+  | SlideNumberNode
+  | readonly (
+      | string
+      | UnbrandedElement
+      | TypedElement<"paragraph">
+      | TypedElement<"span">
+      | TypedElement<"sup">
+      | TypedElement<"sub">
+      | TypedElement<"slide-number">
+      | ParagraphNode
+      | SpanNode
+      | SupNode
+      | SubNode
+      | SlideNumberNode
+    )[];
+
+type JsxPlaceholderFillByKind = {
+  readonly text: JsxTextPlaceholderValue;
+  readonly "slide-number":
+    | string
+    | UnbrandedElement
+    | TypedElement<"slide-number">
+    | TypedElement<"text">
+    | SlideNumberNode
+    | TextNode;
+  readonly image: UnbrandedElement | TypedElement<"image"> | ImageNode;
+  readonly table: UnbrandedElement | TypedElement<"table"> | TableNode;
+  readonly chart: UnbrandedElement | TypedElement<"chart"> | ChartNode;
+  readonly placeholder:
+    | UnbrandedElement
+    | TypedElement<"placeholder">
+    | PlaceholderNode;
+};
+
+type JsxPlaceholderFillByRole = {
+  readonly [
+    Role in ContentPlaceholderRole
+  ]: JsxPlaceholderFillByKind[PlaceholderFillKindForRole<Role>];
+};
+
+export type JsxPlaceholderFillForRole<Role extends ContentPlaceholderRole> =
+  JsxPlaceholderFillByRole[Role];
+
+export type JsxPlaceholders<P extends PlaceholderMap> = {
+  readonly [K in keyof P]?: JsxPlaceholderFillForRole<P[K]["type"]>;
+};

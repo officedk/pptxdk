@@ -1,5 +1,5 @@
-import { BuildError, toBuildDiagnostic } from "@pptxdk/core";
-import { CommonContainer, CommonNode } from "@pptxdk/core/document";
+import { BuildError, toBuildDiagnostic } from "@pptxdk/core/kernel";
+import { CommonContainer, CommonNode } from "@pptxdk/core/kernel";
 import {
   hostNodeCreator,
   HostTextNode,
@@ -9,7 +9,7 @@ import {
   setDeclarationText,
   type DeclarationChild,
   type DocumentNodeCreator,
-} from "@pptxdk/core/host";
+} from "@pptxdk/core/kernel";
 
 import { hostMountMarker, hostMountPlaceholder } from "#/mount.ts";
 

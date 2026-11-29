@@ -45,7 +45,7 @@ import {
   slide,
   text,
 } from "@officedk/pptxdk/vanilla";
-import { shapeCapability } from "@pptxdk/capabilities/shape";
+import { shapeCapability } from "@pptxdk/core/capabilities/shape";
 import { validatePptx } from "@pptxdk/validation";
 import { createElement } from "react";
 import { describe, it } from "vitest";
@@ -461,7 +461,7 @@ describe("Seam 1 & Seam 3: public resolve / emit / paint & createResolver", () =
 
     const customNoPaintBackground: CapabilityModule = {
       declaration: "custom-opaque-bg",
-      slideProp: "background",
+      containerSlots: { slide: ["background"] },
       slot: "background",
       bindSlide() {
         return {

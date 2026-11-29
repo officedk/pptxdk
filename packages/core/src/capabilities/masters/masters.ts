@@ -1,0 +1,476 @@
+import { mastersSlots } from "#/capabilities/shared/container-slots.ts";
+import { hasLocalDeclaration } from "#/capabilities/shared/style-inheritance.ts";
+import {
+  emitPlaceholderVisualSpPr,
+  readSpPrAppearance,
+  resolveVisualModel,
+  type PlaceholderSpPrFlags,
+  type ResolvedVisualModel,
+} from "#/capabilities/shared/visual.ts";
+import {
+  defaultColorMap,
+  defaultTheme,
+  resolvePlaceholderBoxFromLayers,
+  visualStyleShape,
+  type BoundSlideCapability,
+  type ColorMap,
+  type ColorMapOverride,
+  type LayoutPlaceholderSpec,
+  type PaintOutput,
+  type PlaceholderMap,
+  type SealedCanvasMechanism,
+  type SlideCapabilityModule,
+  type Theme,
+  type ThemeContext,
+  type ThemeOverride,
+} from "#/kernel/capability.ts";
+import {
+  defineCanvasMechanism,
+  readPlaceholderSpPrVisuals,
+  type PlaceholderVisualReader,
+} from "#/kernel/pptx-read/index.ts";
+import {
+  colorMapAttributesXml,
+  colorMapOverrideXml,
+  layoutXml,
+  masterXml,
+  themeOverrideXml,
+  themeXml,
+  type EmittedSlideLayoutSpec,
+  type EmittedSlideMasterSpec,
+  type MastersEmitDriver,
+} from "#/kernel/pptx-write/xml.ts";
+
+import { mastersCodegen } from "./masters-codegen.ts";
+
+const supportedPlaceholderVisualStyleKeys = new Set(
+  Object.keys(visualStyleShape),
+);
+
+type ResolvedPlaceholderVisualEntry = {
+  readonly key: string;
+  readonly visual: ResolvedVisualModel;
+  readonly flags: PlaceholderSpPrFlags;
+};
+
+const readMasterPlaceholderVisuals: PlaceholderVisualReader = (args) =>
+  readPlaceholderSpPrVisuals(args, {
+    readAppearance: (spPr, pkg, fallbackUnits, location, diagnostics) =>
+      readSpPrAppearance(spPr, pkg, fallbackUnits, location, diagnostics, {
+        preservePlaceholderClears: true,
+      }),
+    allowedStyleKeys: supportedPlaceholderVisualStyleKeys,
+  });
+
+function resolvePlaceholderVisualEntries(
+  placeholders: PlaceholderMap | undefined,
+  theme: ThemeContext,
+  dimensions: { readonly width: number; readonly height: number },
+): readonly ResolvedPlaceholderVisualEntry[] {
+  if (placeholders === undefined) return [];
+  const entries: ResolvedPlaceholderVisualEntry[] = [];
+  for (const [key, spec] of Object.entries(placeholders)) {
+    const resolvedBox = resolvePlaceholderBoxFromLayers([spec], dimensions);
+    const hasBox =
+      typeof resolvedBox.x === "number" &&
+      typeof resolvedBox.y === "number" &&
+      typeof resolvedBox.width === "number" &&
+      typeof resolvedBox.height === "number";
+    const styleRecord = spec.style as
+      | Readonly<Record<string, unknown>>
+      | undefined;
+    const hasRotate = hasLocalDeclaration(styleRecord, "rotate");
+    const hasFlipH = hasLocalDeclaration(styleRecord, "flipH");
+    const hasFlipV = hasLocalDeclaration(styleRecord, "flipV");
+    const hasGeometryOrRadius =
+      spec.geometry !== undefined ||
+      hasLocalDeclaration(styleRecord, "borderRadius");
+    const hasFill = hasLocalDeclaration(styleRecord, "background");
+    const hasBorder = hasLocalDeclaration(styleRecord, "border");
+    const hasEffects =
+      hasLocalDeclaration(styleRecord, "boxShadow") ||
+      hasLocalDeclaration(styleRecord, "softEdge");
+
+    if (
+      !hasBox &&
+      !hasRotate &&
+      !hasFlipH &&
+      !hasFlipV &&
+      !hasGeometryOrRadius &&
+      !hasFill &&
+      !hasBorder &&
+      !hasEffects
+    ) {
+      continue;
+    }
+
+    const box = hasBox
+      ? {
+          x: resolvedBox.x,
+          y: resolvedBox.y,
+          width: resolvedBox.width,
+          height: resolvedBox.height,
+        }
+      : { x: 0, y: 0, width: 100, height: 100 };
+    const visual = resolveVisualModel({
+      theme,
+      style: styleRecord ?? {},
+      box,
+      ...(spec.geometry === undefined ? {} : { geometry: spec.geometry }),
+      layoutOnlyWhenInvisible: !hasBox,
+    });
+    entries.push({
+      key,
+      visual,
+      flags: {
+        hasBox,
+        hasRotate,
+        hasFlipH,
+        hasFlipV,
+        hasGeometryOrRadius,
+        hasFill,
+        hasBorder,
+        hasEffects,
+        includeDefaultRectWhenHasBox: true,
+      },
+    });
+  }
+  return entries;
+}
+
+function paintThemeCanvasBackdrop(themeContext: ThemeContext): PaintOutput {
+  const bg = themeContext.resolveColor("bg1");
+  if (
+    bg.hex.toUpperCase() === "FFFFFF" &&
+    (bg.alpha === undefined || bg.alpha === 1)
+  ) {
+    return { svg: '<rect width="100%" height="100%" fill="white"/>' };
+  }
+  const opacityAttr =
+    bg.alpha === undefined || bg.alpha === 1
+      ? ""
+      : ` fill-opacity="${bg.alpha}"`;
+  return {
+    svg: `<rect width="100%" height="100%" fill="#${bg.hex}"${opacityAttr}/>`,
+  };
+}
+
+function paintSharedCanvasFragments(fragments: readonly string[]): PaintOutput {
+  return { svg: fragments.join("") };
+}
+
+type SlideMasterEmitContext = {
+  readonly spec: EmittedSlideMasterSpec;
+  readonly layoutIds: readonly {
+    readonly id: number;
+    readonly rId: string;
+  }[];
+  readonly themeContext: ThemeContext;
+  readonly colorMapXml: string;
+};
+
+/** Native canvas mechanism for `<p:sldMaster>` ownership, `preserve`, and master-layout relationships. */
+export const slideMasterMechanism = defineCanvasMechanism<
+  "slide-master",
+  void,
+  SlideMasterEmitContext,
+  { readonly xml: string },
+  readonly string[]
+>({
+  key: "slide-master",
+  role: "canvas",
+  emit: (_model, context) => ({
+    xml: masterXml(
+      context.spec,
+      context.layoutIds,
+      context.themeContext,
+      context.colorMapXml,
+    ),
+  }),
+  paint: (_model, fragments) => paintSharedCanvasFragments(fragments),
+  import: {
+    target: "deck",
+    stage: "pre-slides",
+    read: (context) =>
+      context.readMasters?.(readMasterPlaceholderVisuals) ?? {},
+  },
+});
+
+type SlideLayoutEmitContext = {
+  readonly spec: EmittedSlideLayoutSpec;
+  readonly themeContext: ThemeContext;
+  readonly colorMapOvrXml: string;
+};
+
+/** Native canvas mechanism for `<p:sldLayout>` ownership, `type`, `preserve`, and idle layout retention. */
+export const slideLayoutMechanism = defineCanvasMechanism<
+  "slide-layout",
+  void,
+  SlideLayoutEmitContext,
+  { readonly xml: string },
+  readonly string[]
+>({
+  key: "slide-layout",
+  role: "canvas",
+  emit: (_model, context) => ({
+    xml: layoutXml(context.spec, context.themeContext, context.colorMapOvrXml),
+  }),
+  paint: (_model, fragments) => paintSharedCanvasFragments(fragments),
+  import: {
+    target: "deck",
+    stage: "pre-slides",
+    read: (context) =>
+      context.readMasters?.(readMasterPlaceholderVisuals) ?? {},
+  },
+});
+
+function serializeColorMapModel(model: {
+  readonly colorMap?: ColorMap;
+  readonly colorMapOverride?: ColorMapOverride;
+}): string {
+  if (model.colorMap !== undefined) {
+    return `<p:clrMap ${colorMapAttributesXml(model.colorMap)}/>`;
+  }
+  return colorMapOverrideXml(model.colorMapOverride);
+}
+
+type NativeThemeMechanismModel = {
+  readonly theme: Theme;
+};
+
+/** Native canvas mechanism for `<a:theme>` (`clrScheme`, `fontScheme`, `fmtScheme`) part identity and mutation. */
+export const nativeThemeMechanism = defineCanvasMechanism<
+  "native-theme",
+  NativeThemeMechanismModel,
+  void,
+  { readonly xml: string },
+  ThemeContext
+>({
+  key: "native-theme",
+  role: "canvas",
+  emit: (model) => ({ xml: themeXml(model.theme) }),
+  paint: (_model, themeContext) => paintThemeCanvasBackdrop(themeContext),
+  import: {
+    target: "deck",
+    stage: "pre-slides",
+    read: (context) =>
+      context.readMasters?.(readMasterPlaceholderVisuals) ?? {},
+  },
+});
+
+type ColorMapMechanismModel = {
+  readonly colorMap?: ColorMap;
+  readonly colorMapOverride?: ColorMapOverride;
+};
+
+/** Native canvas mechanism for master `<p:clrMap>` and layout/slide `<p:clrMapOvr>` color-slot mapping. */
+export const colorMapMechanism = defineCanvasMechanism<
+  "color-map",
+  ColorMapMechanismModel,
+  void,
+  { readonly xml: string },
+  ThemeContext
+>({
+  key: "color-map",
+  role: "canvas",
+  emit: (model) => ({
+    xml: serializeColorMapModel(model),
+  }),
+  paint: (_model, themeContext) => paintThemeCanvasBackdrop(themeContext),
+  import: {
+    target: "deck",
+    stage: "pre-slides",
+    read: (context) =>
+      context.readMasters?.(readMasterPlaceholderVisuals) ?? {},
+  },
+});
+
+type ThemeOverrideMechanismModel = {
+  readonly override: ThemeOverride;
+  readonly baseTheme?: Theme;
+};
+
+/** Native canvas mechanism for `<a:themeOverride>` layout and slide palette/font/format overrides. */
+export const themeOverrideMechanism = defineCanvasMechanism<
+  "theme-override",
+  ThemeOverrideMechanismModel,
+  void,
+  { readonly xml: string },
+  ThemeContext
+>({
+  key: "theme-override",
+  role: "canvas",
+  emit: (model) => ({
+    xml: themeOverrideXml(model.override, model.baseTheme ?? defaultTheme),
+  }),
+  paint: (_model, themeContext) => paintThemeCanvasBackdrop(themeContext),
+  import: {
+    target: "deck",
+    stage: "pre-slides",
+    read: (context) =>
+      context.readMasters?.(readMasterPlaceholderVisuals) ?? {},
+  },
+});
+
+type MasterSharedCanvasMechanismModel = {
+  readonly fragments: readonly string[];
+};
+
+/** Native canvas mechanism for non-placeholder shared canvas objects (`sp`/`pic`/`grpSp`) on SlideMaster and SlideLayout. */
+export const masterSharedCanvasMechanism = defineCanvasMechanism<
+  "master-shared-canvas",
+  MasterSharedCanvasMechanismModel,
+  void,
+  { readonly xml: string },
+  void
+>({
+  key: "master-shared-canvas",
+  role: "canvas",
+  emit: (model) => ({
+    xml: model.fragments.join(""),
+  }),
+  paint: (model) => paintSharedCanvasFragments(model.fragments),
+  import: {
+    target: "deck",
+    stage: "pre-slides",
+    read: (context) =>
+      context.readMasters?.(readMasterPlaceholderVisuals) ?? {},
+  },
+});
+
+const mastersEmitDriver: MastersEmitDriver = {
+  emitMaster(spec, layoutIds, themeContext) {
+    const colorMapXml = colorMapMechanism.emit({
+      colorMap: spec.colorMap ?? defaultColorMap,
+    }).xml;
+    return slideMasterMechanism.emit(undefined, {
+      spec,
+      layoutIds,
+      themeContext,
+      colorMapXml,
+    }).xml;
+  },
+  emitLayout(spec, themeContext) {
+    const colorMapOvrXml = colorMapMechanism.emit(
+      spec.colorMapOverride === undefined
+        ? {}
+        : { colorMapOverride: spec.colorMapOverride },
+    ).xml;
+    return slideLayoutMechanism.emit(undefined, {
+      spec,
+      themeContext,
+      colorMapOvrXml,
+    }).xml;
+  },
+  emitTheme(theme) {
+    return nativeThemeMechanism.emit({ theme }).xml;
+  },
+  emitColorMap(model) {
+    return colorMapMechanism.emit(model).xml;
+  },
+  emitThemeOverride(override, baseTheme) {
+    return themeOverrideMechanism.emit({
+      override,
+      ...(baseTheme === undefined ? {} : { baseTheme }),
+    }).xml;
+  },
+  emitSharedCanvas(fragments) {
+    return masterSharedCanvasMechanism.emit({ fragments }).xml;
+  },
+};
+
+/** Capability declaration wiring native slide master, layout, theme, color-map, theme-override, and shared-canvas mechanisms into builds. */
+export const mastersCapability: SlideCapabilityModule<
+  BoundSlideCapability,
+  readonly [
+    SealedCanvasMechanism<"slide-master">,
+    SealedCanvasMechanism<"slide-layout">,
+    SealedCanvasMechanism<"native-theme">,
+    SealedCanvasMechanism<"color-map">,
+    SealedCanvasMechanism<"theme-override">,
+    SealedCanvasMechanism<"master-shared-canvas">,
+  ]
+> = {
+  declaration: "slide-masters",
+  containerSlots: mastersSlots,
+  slot: "background",
+  codegen: mastersCodegen,
+  always: false,
+  mechanisms: [
+    slideMasterMechanism,
+    slideLayoutMechanism,
+    nativeThemeMechanism,
+    colorMapMechanism,
+    themeOverrideMechanism,
+    masterSharedCanvasMechanism,
+  ] as const,
+  mastersCanvas: {
+    paintBackdrop(input) {
+      if (input.themeOverride !== undefined) {
+        return themeOverrideMechanism.paint(
+          { override: input.themeOverride },
+          input.theme,
+        );
+      }
+      if (
+        input.colorMapOverride !== undefined ||
+        input.hasCustomColorMap === true
+      ) {
+        return colorMapMechanism.paint(
+          input.colorMapOverride === undefined
+            ? {}
+            : { colorMapOverride: input.colorMapOverride },
+          input.theme,
+        );
+      }
+      return nativeThemeMechanism.paint(
+        { theme: input.theme.theme },
+        input.theme,
+      );
+    },
+    paintMasterLayers(fragments) {
+      return slideMasterMechanism.paint(undefined, fragments);
+    },
+    paintLayoutLayers(fragments) {
+      return slideLayoutMechanism.paint(undefined, fragments);
+    },
+    paintSharedObject(svg) {
+      return masterSharedCanvasMechanism.paint({ fragments: [svg] });
+    },
+  },
+  mastersEmitDriver,
+  bindSlide(input, context) {
+    const placeholders = input.props["placeholders"] as
+      | Readonly<Record<string, LayoutPlaceholderSpec>>
+      | undefined;
+    const entries = resolvePlaceholderVisualEntries(
+      placeholders,
+      context.theme,
+      context.dimensions,
+    );
+    return {
+      resolveSlide() {
+        return {
+          extensions: [],
+          emit(emitContext) {
+            if (entries.length === 0) {
+              return { xml: "" };
+            }
+            const placeholderSpPrByKey: Record<string, string> = {};
+            for (const entry of entries) {
+              placeholderSpPrByKey[entry.key] = emitPlaceholderVisualSpPr(
+                entry.visual,
+                entry.flags,
+                (resource) => emitContext.registerResource(resource),
+              );
+            }
+            return {
+              xml: "",
+              placeholderSpPrByKey,
+            };
+          },
+        };
+      },
+    };
+  },
+};

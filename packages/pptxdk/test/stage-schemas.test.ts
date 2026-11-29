@@ -61,12 +61,12 @@ import {
   resolveOptionsSchema as coreResolveOptionsSchema,
   targetNameSchema as coreTargetNameSchema,
   targetSchema as coreTargetSchema,
-} from "@pptxdk/core";
+} from "@pptxdk/core/kernel";
 import {
   buildOptionsSchema as buildEntryBuildOptionsSchema,
   resolveOptionsSchema as buildEntryResolveOptionsSchema,
-} from "@pptxdk/core/build";
-import { validateOptions } from "@pptxdk/emit";
+} from "@pptxdk/core/kernel";
+import { validateOptions } from "@pptxdk/core/stages";
 import {
   paintOptionsSchema as pkgPaintOptionsSchema,
   previewErrorSchema as pkgPreviewErrorSchema,

@@ -1100,7 +1100,7 @@ describe("typed stage errors & schemas — BuildDiagnostic discriminated union",
         deck({ width: 320, height: 180 }).append(
           slideMaster({ id: "m1" }).append(slideLayout(titleLayout)),
           slide({ id: "s1", layout: titleLayout }).append(
-            placeholder({ placeholder: "missingSlot" as never }),
+            placeholder({ placeholder: "missingSlot" }),
           ),
         ),
       ),

@@ -39,7 +39,7 @@ import {
   slideMaster,
   text,
 } from "@officedk/pptxdk/vanilla";
-import { createPlaceholderNode } from "@pptxdk/capabilities/placeholder";
+import { createPlaceholderNode } from "@pptxdk/core/capabilities/placeholder";
 import { validatePptx } from "@pptxdk/validation";
 import { PNG } from "pngjs";
 import { describe, it } from "vitest";

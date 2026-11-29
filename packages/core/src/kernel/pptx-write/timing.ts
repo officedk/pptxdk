@@ -1,9 +1,14 @@
 export type TimingIds = {
   take(): number;
+  /** Allocated only when a contributor needs to reference the main sequence. */
+  readonly mainSequenceId: number;
 };
 
 export type TimingBranches = {
-  readonly rootChildren: readonly string[];
+  readonly rootChildren?: readonly string[];
+  readonly mainSequenceSteps?: readonly string[];
+  /** Standalone effects to run at slide entry, before the first user click. */
+  readonly startupEffects?: readonly string[];
   readonly buildList?: readonly string[];
 };
 
@@ -12,7 +17,11 @@ export type TimingContribution = (ids: TimingIds) => TimingBranches;
 
 export function createTimingIds(): TimingIds {
   let next = 1;
+  let mainSequenceId: number | undefined;
   return {
+    get mainSequenceId() {
+      return (mainSequenceId ??= next++);
+    },
     take() {
       return next++;
     },
@@ -28,15 +37,34 @@ export function writeTiming(
   const rootId = ids.take();
   const children: string[] = [];
   const builds: string[] = [];
+  const steps: string[] = [];
+  const startupEffects: string[] = [];
   contributions.forEach((contribute, index) => {
     try {
       const branches = contribute(ids);
-      children.push(...branches.rootChildren);
+      children.push(...(branches.rootChildren ?? []));
+      steps.push(...(branches.mainSequenceSteps ?? []));
+      startupEffects.push(...(branches.startupEffects ?? []));
       builds.push(...(branches.buildList ?? []));
     } catch (error) {
       onError(index, error);
     }
   });
+  if (steps.length > 0 || startupEffects.length > 0) {
+    const sequenceId = ids.mainSequenceId;
+    if (startupEffects.length > 0) {
+      // A main-sequence onBegin trigger starts media in both PowerPoint and WPS.
+      const entryId = ids.take();
+      const parallelId = ids.take();
+      steps.unshift(
+        `<p:par><p:cTn id="${entryId}" fill="hold"><p:stCondLst><p:cond delay="indefinite"/><p:cond evt="onBegin" delay="0"><p:tn val="${sequenceId}"/></p:cond></p:stCondLst><p:childTnLst><p:par><p:cTn id="${parallelId}" fill="hold"><p:stCondLst><p:cond delay="0"/></p:stCondLst><p:childTnLst>${startupEffects.join("")}</p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par>`,
+      );
+    }
+    const slideTarget = "<p:tgtEl><p:sldTgt></p:sldTgt></p:tgtEl>";
+    children.unshift(
+      `<p:seq concurrent="1" nextAc="seek"><p:cTn id="${sequenceId}" dur="indefinite" nodeType="mainSeq"><p:childTnLst>${steps.join("")}</p:childTnLst></p:cTn><p:prevCondLst><p:cond evt="onPrev" delay="0">${slideTarget}</p:cond></p:prevCondLst><p:nextCondLst><p:cond evt="onNext" delay="0">${slideTarget}</p:cond></p:nextCondLst></p:seq>`,
+    );
+  }
   if (children.length === 0) return "";
   const buildList =
     builds.length === 0 ? "" : `<p:bldLst>${builds.join("")}</p:bldLst>`;

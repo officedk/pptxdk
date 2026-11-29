@@ -1147,7 +1147,9 @@ export function readSlideMotionImport(
     return timingId;
   };
 
-  const stepPars = mainSeqChildren.children(P_NS, "par");
+  const stepPars = mainSeqChildren
+    .children(P_NS, "par")
+    .filter((child) => !context.mediaTimingBranches?.has(child.element));
   for (let stepIndex = 0; stepIndex < stepPars.length; stepIndex += 1) {
     const stepPar = stepPars[stepIndex]!;
     const stepCTn = stepPar.child(P_NS, "cTn");

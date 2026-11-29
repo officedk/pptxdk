@@ -304,6 +304,7 @@ export type {
   ResolvedFooter,
   ResolvedFooterSlot,
   ResolvedImage,
+  ResolvedVideo,
   ResolvedLayout,
   ResolvedMaster,
   ResolvedObject,
@@ -567,8 +568,15 @@ export type {
 
 export { isSlideLayoutDefinition } from "@pptxdk/core/document";
 
+export {
+  videoCapability,
+  type VideoSource,
+  type MediaPlaybackProps,
+  type MediaTrim,
+} from "@pptxdk/core/capabilities/video";
+
+export type { DateTimeFormat } from "@pptxdk/core/document";
 export type {
-  DateTimeFormat,
   PrintDateTimeValue,
   PrintHeaderFooter,
 } from "@pptxdk/core/document";

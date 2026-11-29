@@ -450,6 +450,8 @@ export function emitPlaceholderUnbindDiagnostic(args: {
     | "text"
     | "shape"
     | "image"
+    | "video"
+    | "audio"
     | "table"
     | "chart"
     | "omitted";

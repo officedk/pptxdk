@@ -385,8 +385,15 @@ export type {
 
 export { isSlideLayoutDefinition } from "@pptxdk/core/document";
 
+export {
+  video,
+  type VideoDeclarationProps,
+  type VideoNode,
+  type VideoSource,
+} from "@pptxdk/core/document";
+
+export type { DateTimeFormat } from "@pptxdk/core/document";
 export type {
-  DateTimeFormat,
   PrintDateTimeValue,
   PrintHeaderFooter,
 } from "@pptxdk/core/document";

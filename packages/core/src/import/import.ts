@@ -486,6 +486,18 @@ function readSlidePart(
 
   const spTree = cSld.child(P_NS, "spTree");
   const claimedPlaceholderKeys = new Set<string>();
+  const slideImportHandlers = handlers.slide.filter(
+    (handler) => handler.matches === undefined || handler.matches(slideCursor),
+  );
+  const mediaTiming = readMediaTiming(
+    slideCursor,
+    slideIndex,
+    diagnostics,
+    slideImportHandlers.some(
+      (handler) =>
+        handler.slot === "timing" && handler.readsGraphicMotion === true,
+    ),
+  );
   if (spTree !== undefined) {
     readShapeTreeItems({
       spTree,
@@ -511,6 +523,7 @@ function readSlidePart(
       },
       diagnostics,
       containerNode: slideNode,
+      mediaTiming: mediaTiming.bySpid,
       slideDimensions,
       claimedPlaceholderKeys,
       ...(layoutPlaceholders === undefined ? {} : { layoutPlaceholders }),
@@ -520,18 +533,6 @@ function readSlidePart(
     });
   }
 
-  const slideImportHandlers = handlers.slide.filter(
-    (handler) => handler.matches === undefined || handler.matches(slideCursor),
-  );
-  const mediaTiming = readMediaTiming(
-    slideCursor,
-    slideIndex,
-    diagnostics,
-    slideImportHandlers.some(
-      (handler) =>
-        handler.slot === "timing" && handler.readsGraphicMotion === true,
-    ),
-  );
   for (const slideHandler of slideImportHandlers) {
     const outcome = slideHandler.read({
       slideCursor,

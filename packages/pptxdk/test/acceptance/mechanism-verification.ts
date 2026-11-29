@@ -34,6 +34,7 @@ import { slideBackgroundMechanismVerifications } from "./capabilities/slide-back
 import { tableMechanismVerifications } from "./capabilities/table/test/mechanisms.ts";
 import { textMechanismVerifications } from "./capabilities/text/test/mechanisms.ts";
 import { transitionMechanismVerifications } from "./capabilities/transition/test/mechanisms.ts";
+import { videoMechanismVerifications } from "./capabilities/video/test/mechanisms.ts";
 import {
   verifyBatchGeneratedSourcesAndRelocatedRebuilds,
   type BatchCodegenCase,
@@ -83,6 +84,7 @@ export const productionMechanismVerifications: ExhaustiveMechanismVerificationMa
     ...groupMechanismVerifications,
     ...textMechanismVerifications,
     ...imageMechanismVerifications,
+    ...videoMechanismVerifications,
     ...lineMechanismVerifications,
     ...tableMechanismVerifications,
     ...chartMechanismVerifications,
@@ -205,6 +207,7 @@ const vanillaCalleeByKind: Readonly<Record<string, RegExp>> = {
   sup: /\bsup\(/gu,
   table: /\btable\(/gu,
   text: /\btext\(/gu,
+  video: /\bvideo\(/gu,
 };
 
 const reactTagByKind: Readonly<Record<string, RegExp>> = {
@@ -228,6 +231,7 @@ const reactTagByKind: Readonly<Record<string, RegExp>> = {
   sup: /<Sup[\s>]/gu,
   table: /<Table[\s>]/gu,
   text: /<Text[\s>]/gu,
+  video: /<Video[\s/>]/gu,
 };
 
 function assertGeneratedSourceNonEmptyAndComplete(
@@ -419,6 +423,8 @@ export async function runProductionMechanismVerifications(
     [
       "mechanism-text-box-roundtrip",
       "mechanism-image-roundtrip",
+      "mechanism-video-roundtrip",
+      "mechanism-video-placeholder-roundtrip",
       "mechanism-embedded-font-roundtrip",
       "mechanism-text-field-datetime-roundtrip",
       "mechanism-print-header-footer",

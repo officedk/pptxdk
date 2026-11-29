@@ -3,6 +3,7 @@ import type {
   DateTimeNode,
   ContentPlaceholderRole,
   ImageNode,
+  VideoNode,
   ParagraphNode,
   PlaceholderFillKindForRole,
   PlaceholderMap,
@@ -60,6 +61,7 @@ type JsxPlaceholderFillByKind = {
     | TypedElement<"text">
     | SlideNumberNode
     | TextNode;
+  readonly video: UnbrandedElement | TypedElement<"video"> | VideoNode;
   readonly image: UnbrandedElement | TypedElement<"image"> | ImageNode;
   readonly table: UnbrandedElement | TypedElement<"table"> | TableNode;
   readonly chart: UnbrandedElement | TypedElement<"chart"> | ChartNode;

@@ -143,7 +143,7 @@ describe("Shared slide timing", () => {
           error instanceof BuildError &&
           error.diagnostics.some(
             (entry) =>
-              entry.code === "invalid-prop" &&
+              entry.code === "invalid-structure" &&
               entry.message.includes("cannot participate in graphic animation"),
           ),
       );

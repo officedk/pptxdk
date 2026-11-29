@@ -8225,7 +8225,7 @@ function readObjects(
     if (object !== undefined) {
       const link = readObjectLink(
         child as XmlElement,
-        object.id,
+        object,
         part,
         documents,
         relationships,
@@ -8254,7 +8254,7 @@ function readObjects(
 
 function readObjectLink(
   object: XmlElement,
-  objectId: number,
+  fileObject: FileObject,
   part: string,
   documents: Documents,
   relationships: Map<string, Map<string, XmlElement>>,
@@ -8264,7 +8264,7 @@ function readObjectLink(
     object,
     presentationNamespace,
     "cNvPr",
-  ).find((candidate) => integerAttribute(candidate, "id") === objectId);
+  ).find((candidate) => integerAttribute(candidate, "id") === fileObject.id);
   const click =
     nonVisual === undefined
       ? undefined
@@ -8273,6 +8273,13 @@ function readObjectLink(
   const relationshipId =
     click.getAttributeNS(relationshipNamespace, "id") ?? "";
   const action = attribute(click, "action");
+  if (
+    action === "ppaction://media" &&
+    relationshipId === "" &&
+    (fileObject.kind === "video" || fileObject.kind === "audio")
+  ) {
+    return undefined;
+  }
   if (!click.hasAttributeNS(relationshipNamespace, "id")) {
     issue(
       errors,

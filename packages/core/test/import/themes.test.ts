@@ -4,7 +4,9 @@ import { readFileSync } from "node:fs";
 import { strToU8, zipSync } from "fflate";
 import { describe, it } from "vitest";
 
+import { createResolver } from "#/document/stages.ts";
 import {
+  createImporter,
   A_NS,
   OPC_REL_NS,
   P_NS,
@@ -25,18 +27,17 @@ import {
   type ThemeOverride,
 } from "#/kernel/index.ts";
 
-import { createResolver } from "../sync-stages.ts";
-import { createImporter } from "../sync-stages.ts";
 import { testMastersCap } from "./test-masters-cap.ts";
 
 describe("Native themes, color maps, and theme overrides import", () => {
-  it("imports themes.pptx with 7 distinct Theme instances, sysClr values, inverted clrMap, and overrideClrMapping", () => {
+  it("imports themes.pptx with 7 distinct Theme instances, sysClr values, inverted clrMap, and overrideClrMapping", async () => {
     const bytes = new Uint8Array(
       readFileSync(new URL("./fixtures/themes.pptx", import.meta.url)),
     );
     const importer = createImporter([testMastersCap]);
-    const result = importer(bytes);
+    const pendingImport = importer(bytes);
     bytes.fill(0);
+    const result = await pendingImport;
 
     assert.ok(result.document instanceof DeckContainer);
     assert.equal(result.report.slideCount, 10);
@@ -133,7 +134,7 @@ describe("Native themes, color maps, and theme overrides import", () => {
     );
   });
 
-  it("deduplicates shared theme OPC parts to the exact same Theme instance and reads themeOverride parts", () => {
+  it("deduplicates shared theme OPC parts to the exact same Theme instance and reads themeOverride parts", async () => {
     const pptx = zipSync({
       "_rels/.rels": strToU8(
         `<Relationships xmlns="${OPC_REL_NS}"><Relationship Id="rId1" Type="${REL_OFFICE_DOCUMENT}" Target="ppt/presentation.xml"/></Relationships>`,
@@ -183,7 +184,7 @@ describe("Native themes, color maps, and theme overrides import", () => {
     });
 
     const importer = createImporter([testMastersCap]);
-    const result = importer(pptx);
+    const result = await importer(pptx);
     assert.deepEqual(result.report.diagnostics, []);
     assert.ok(result.document instanceof DeckContainer);
     const [m1, m2] = result.document.masters;
@@ -213,7 +214,7 @@ describe("Native themes, color maps, and theme overrides import", () => {
     );
   });
 
-  it("omits reserved font placeholders in theme1.xml and themeOverride1.xml with structured diagnostics so resolve succeeds", () => {
+  it("omits reserved font placeholders in theme1.xml and themeOverride1.xml with structured diagnostics so resolve succeeds", async () => {
     const pptx = zipSync({
       "_rels/.rels": strToU8(
         `<Relationships xmlns="${OPC_REL_NS}"><Relationship Id="rId1" Type="${REL_OFFICE_DOCUMENT}" Target="ppt/presentation.xml"/></Relationships>`,
@@ -254,7 +255,7 @@ describe("Native themes, color maps, and theme overrides import", () => {
     });
 
     const importer = createImporter([testMastersCap]);
-    const result = importer(pptx);
+    const result = await importer(pptx);
     assert.ok(result.document instanceof DeckContainer);
     const theme = result.document.masters[0]?.theme as Theme;
     assert.equal(theme.fonts.major, "Aptos Display");
@@ -302,11 +303,11 @@ describe("Native themes, color maps, and theme overrides import", () => {
     );
 
     const resolveImported = createResolver([testMastersCap]);
-    const resolved = resolveImported(result.document);
+    const resolved = await resolveImported(result.document);
     assert.equal(resolved.slides.length, 1);
   });
 
-  it("imports independent majorEastAsian/minorEastAsian while omitting redundant EA slots when ea matches latin", () => {
+  it("imports independent majorEastAsian/minorEastAsian while omitting redundant EA slots when ea matches latin", async () => {
     const pptx = zipSync({
       "_rels/.rels": strToU8(
         `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="${OPC_REL_NS}"><Relationship Id="rId1" Type="${REL_OFFICE_DOCUMENT}" Target="ppt/presentation.xml"/></Relationships>`,
@@ -344,7 +345,7 @@ describe("Native themes, color maps, and theme overrides import", () => {
     });
 
     const importer = createImporter([testMastersCap]);
-    const result = importer(pptx);
+    const result = await importer(pptx);
     assert.ok(result.document instanceof DeckContainer);
     const theme = result.document.masters[0]?.theme as Theme;
     assert.equal(theme.fonts.major, "Aptos Display");
@@ -368,7 +369,7 @@ describe("Native themes, color maps, and theme overrides import", () => {
     );
   });
 
-  it("pads <a:fmtScheme> fillStyleLst, lnStyleLst, effectStyleLst, and bgFillStyleLst to at least 3 entries after filtering unsupported fills", () => {
+  it("pads <a:fmtScheme> fillStyleLst, lnStyleLst, effectStyleLst, and bgFillStyleLst to at least 3 entries after filtering unsupported fills", async () => {
     const pptx = zipSync({
       "_rels/.rels": strToU8(
         `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="${OPC_REL_NS}"><Relationship Id="rId1" Type="${REL_OFFICE_DOCUMENT}" Target="ppt/presentation.xml"/></Relationships>`,
@@ -403,7 +404,7 @@ describe("Native themes, color maps, and theme overrides import", () => {
     });
 
     const importer = createImporter([testMastersCap]);
-    const result = importer(pptx);
+    const result = await importer(pptx);
     assert.ok(result.document instanceof DeckContainer);
     const theme = result.document.masters[0]?.theme as Theme;
     assert.ok((theme.formatScheme?.fillStyles?.length ?? 0) >= 3);

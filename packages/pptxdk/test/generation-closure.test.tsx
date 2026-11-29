@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 
 import {
+  emit,
   after,
   build,
   createMotionScopeHandle,
@@ -8,6 +9,7 @@ import {
   motionSchedule,
   transitions,
 } from "@officedk/pptxdk";
+import { createResolver } from "@officedk/pptxdk/build";
 import {
   Box,
   Cell,
@@ -48,9 +50,6 @@ import { shapeCapability } from "@pptxdk/core/capabilities/shape";
 import { validatePptx } from "@pptxdk/validation";
 import { strFromU8, unzipSync } from "fflate";
 import { describe, it } from "vitest";
-
-import { emit } from "./sync-stages.ts";
-import { createResolver } from "./sync-stages.ts";
 
 const png = new Uint8Array(
   Buffer.from(
@@ -574,9 +573,9 @@ describe("generation closure", () => {
   it("reports the same capability boundary when either entry is trimmed", async () => {
     const resolveShapeOnly = createResolver([shapeCapability]);
     const plainFailure = await Promise.resolve()
-      .then(() =>
+      .then(async () =>
         emit(
-          resolveShapeOnly(
+          await resolveShapeOnly(
             deck({ width: 240, height: 160 }).append(
               slide({ id: "trimmed" }).append(
                 text("not registered", {
@@ -616,7 +615,7 @@ describe("generation closure", () => {
         </Slide>
       </Deck>,
     )
-      .then((expanded) => emit(resolveShapeOnly(expanded)))
+      .then(async (expanded) => emit(await resolveShapeOnly(expanded)))
       .then(
         () => undefined,
         (error: unknown) => error,

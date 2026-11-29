@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 
 import {
+  importPptx,
   CommonContainer,
   build,
   createMorphScope,
@@ -29,8 +30,6 @@ import { validatePptx } from "@pptxdk/validation";
 import { strFromU8, unzipSync, zipSync } from "fflate";
 import { createElement } from "react";
 import { describe, it } from "vitest";
-
-import { importPptx } from "./sync-stages.ts";
 
 const pixelPng = new Uint8Array([
   0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49,
@@ -603,7 +602,7 @@ describe("slide navigation", () => {
     assert.match(slide1XmlBefore, /<p:cSld name="Section">/u);
     assert.match(slide2XmlBefore, /<p:cSld name="Section">/u);
 
-    const imported = importPptx(zipSync(files));
+    const imported = await importPptx(zipSync(files));
     assert.deepEqual(imported.report.diagnostics, []);
 
     const slides = imported.document.children.filter(
@@ -660,7 +659,7 @@ describe("slide navigation", () => {
     assert.equal(validation.slides[0]?.name, "Section");
     assert.equal(validation.slides[1]?.name, "Section");
 
-    const imported = importPptx(built.pptx);
+    const imported = await importPptx(built.pptx);
     assert.deepEqual(imported.report.diagnostics, []);
     const importedSections = imported.document.children.filter(
       (child): child is CommonContainer =>

@@ -152,6 +152,60 @@ process.stdout.write("ok");
     }
   }, 45_000);
 
+  it("lazily awaits the shared HarfBuzz WASM initialization and cancels only the requesting emit", () => {
+    const script = `
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { emit, font, resolve } from "@officedk/pptxdk";
+import { deck, slide, text } from "@officedk/pptxdk/vanilla";
+
+const started = Promise.withResolvers();
+const ready = Promise.withResolvers();
+const instantiate = WebAssembly.instantiate;
+let initializations = 0;
+WebAssembly.instantiate = async (...args) => {
+  initializations += 1;
+  started.resolve();
+  await ready.promise;
+  return instantiate(...args);
+};
+
+const bytes = await readFile(new URL("./test/assets/fonts/Jost-400-Book.ttf", import.meta.url));
+const typeface = font("Jost*", [{ weight: 400, data: bytes }]);
+const resolution = await resolve(deck({ width: 320, height: 180 }).append(slide({ id: "s1" }).append(
+  text("Async subset", {
+    style: { position: "absolute", left: 0, top: 0, width: 240, height: 40, fontFamily: typeface, fontSize: 18 },
+  }),
+)));
+await emit(resolution, { embedFonts: "full" });
+assert.equal(initializations, 0);
+
+const controller = new AbortController();
+const reason = new Error("cancelled while the subsetter initializes");
+const cancelled = emit(resolution, { embedFonts: "subset", signal: controller.signal });
+const rejected = assert.rejects(cancelled, (error) => error === reason);
+const continuing = emit(resolution, { embedFonts: "subset" });
+await Promise.race([
+  started.promise,
+  continuing.then(() => assert.fail("Subset emit finished without asynchronous WASM initialization")),
+]);
+try {
+  controller.abort(reason);
+  await rejected;
+} finally {
+  ready.resolve();
+}
+const result = await continuing;
+assert.ok(result.pptx.byteLength > 0);
+assert.equal(initializations, 1);
+process.stdout.write("ok");
+`;
+
+    for (const conditions of [["--conditions=source"], []] as const) {
+      assert.equal(runIsolated(conditions, script), "ok");
+    }
+  }, 45_000);
+
   it("defers React loading until JSX build and never loads preview, rasterizer, decoders, or validation during JSX build across source and dist", () => {
     const script = `
 import assert from "node:assert/strict";

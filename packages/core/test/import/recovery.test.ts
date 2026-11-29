@@ -5,6 +5,7 @@ import { strToU8, zipSync } from "fflate";
 import { describe, it } from "vitest";
 
 import {
+  createImporter,
   A_NS,
   DIAGRAM_NS,
   MC_NS,
@@ -24,12 +25,10 @@ import {
   readOoxmlRunAttrStyles,
   resolveExternalRelationshipTarget,
   resolveInternalRelationshipTarget,
+  defineCanvasMechanism,
 } from "#/import/index.ts";
-import { defineCanvasMechanism } from "#/import/index.ts";
 import type { ObjectCapabilityModule } from "#/kernel/capability.ts";
 import { CommonNode } from "#/kernel/document.ts";
-
-import { createImporter } from "../sync-stages.ts";
 
 function buildTestPptx(
   entries: Record<string, string | Uint8Array>,
@@ -69,13 +68,14 @@ function baseDeckEntries(
 }
 
 describe("Import recovery, resources, and mc:AlternateContent", () => {
-  it("omits the bare SmartArt diagram in SmartArt.pptx with structured unsupported-mechanism and cascaded diagram dependencies while preserving the slide", () => {
+  it("omits the bare SmartArt diagram in SmartArt.pptx with structured unsupported-mechanism and cascaded diagram dependencies while preserving the slide", async () => {
     const smartArtBytes = new Uint8Array(
       readFileSync(new URL("./fixtures/SmartArt.pptx", import.meta.url)),
     );
     const importer = createImporter([]);
-    const result = importer(smartArtBytes);
+    const pendingImport = importer(smartArtBytes);
     smartArtBytes.fill(0);
+    const result = await pendingImport;
 
     assert.equal(result.report.slideCount, 1);
     const slides = result.document.children.filter(
@@ -110,7 +110,7 @@ describe("Import recovery, resources, and mc:AlternateContent", () => {
     );
   });
 
-  it("selects mc:Fallback when mc:Choice Requires an unsupported namespace and records compatibility-fallback", () => {
+  it("selects mc:Fallback when mc:Choice Requires an unsupported namespace and records compatibility-fallback", async () => {
     const fallbackBoxMechanism = defineCanvasMechanism({
       key: "test-fallback-sp",
       role: "canvas",
@@ -178,7 +178,7 @@ describe("Import recovery, resources, and mc:AlternateContent", () => {
     );
 
     const importer = createImporter([cap]);
-    const result = importer(pptx);
+    const result = await importer(pptx);
     const slideNode = result.document.children[0]!;
     assert.ok(slideNode instanceof CommonNode);
     assert.equal(slideNode.children.length, 1);

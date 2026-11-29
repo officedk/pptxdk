@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 
 import { describe, it } from "vitest";
 
+import { createResolver } from "#/document/stages.ts";
 import { BuildError } from "#/kernel/build.ts";
 import {
   CapabilityError,
@@ -15,8 +16,6 @@ import {
   createDeckNode,
   createSlideNode,
 } from "#/kernel/document.ts";
-
-import { createResolver } from "./sync-stages.ts";
 
 const boxOnlyModule: ObjectCapabilityModule = {
   declaration: "test-box",
@@ -257,7 +256,7 @@ const resolveTest = createResolver([
 ]);
 
 describe("Core scope target lookup and excludedFromLayout contract", () => {
-  it("excludes endpoint-mode nodes from flex layout while resolving both backward and forward targets", () => {
+  it("excludes endpoint-mode nodes from flex layout while resolving both backward and forward targets", async () => {
     const doc = createDeckNode({ width: 960, height: 540 }).append(
       createSlideNode({ id: "s1" }).append(
         new CommonContainer("test-box", "test-box", {
@@ -287,7 +286,7 @@ describe("Core scope target lookup and excludedFromLayout contract", () => {
       ),
     );
 
-    const resolution = resolveTest(doc);
+    const resolution = await resolveTest(doc);
     const s1 = resolution.slide("s1");
     assert.deepEqual(s1.get("a").box, { x: 0, y: 0, width: 80, height: 40 });
     // Without excludedFromLayout, b.x would be 80 + 20 + 0 + 20 = 120. With excludedFromLayout, b.x is 100!
@@ -304,7 +303,7 @@ describe("Core scope target lookup and excludedFromLayout contract", () => {
     );
   });
 
-  it("resolves targets across anonymous containers and inside groups, while rejecting hidden, non-native, and cross-scope targets", () => {
+  it("resolves targets across anonymous containers and inside groups, while rejecting hidden, non-native, and cross-scope targets", async () => {
     const validGroupDoc = createDeckNode({ width: 960, height: 540 }).append(
       createSlideNode({ id: "s1" }).append(
         new CommonContainer("test-box", "test-box", {
@@ -365,7 +364,7 @@ describe("Core scope target lookup and excludedFromLayout contract", () => {
         ),
       ),
     );
-    const res = resolveTest(validGroupDoc);
+    const res = await resolveTest(validGroupDoc);
     assert.deepEqual(res.slide("s1").get("c-anon").box, {
       x: 60,
       y: 25,
@@ -379,17 +378,16 @@ describe("Core scope target lookup and excludedFromLayout contract", () => {
       height: 0,
     });
 
-    const assertBrokenReference = (fn: () => unknown): void => {
-      assert.throws(
+    const assertBrokenReference = (fn: () => Promise<unknown>) =>
+      assert.rejects(
         fn,
         (error) =>
           error instanceof BuildError &&
           error.diagnostics.some((entry) => entry.code === "broken-reference"),
       );
-    };
 
     // Hidden target -> broken-reference
-    assertBrokenReference(() =>
+    await assertBrokenReference(() =>
       resolveTest(
         createDeckNode({ width: 960, height: 540 }).append(
           createSlideNode({ id: "s1" }).append(
@@ -417,7 +415,7 @@ describe("Core scope target lookup and excludedFromLayout contract", () => {
     );
 
     // Pure logical Box (emitsObject: false) -> broken-reference
-    assertBrokenReference(() =>
+    await assertBrokenReference(() =>
       resolveTest(
         createDeckNode({ width: 960, height: 540 }).append(
           createSlideNode({ id: "s1" }).append(
@@ -445,7 +443,7 @@ describe("Core scope target lookup and excludedFromLayout contract", () => {
     );
 
     // Cross-scope target inside named Box -> broken-reference
-    assertBrokenReference(() =>
+    await assertBrokenReference(() =>
       resolveTest(
         createDeckNode({ width: 960, height: 540 }).append(
           createSlideNode({ id: "s1" }).append(
@@ -648,7 +646,7 @@ function measuredLeaf(
 }
 
 function gridRowHeights(
-  resolution: ReturnType<typeof resolveGridTest>,
+  resolution: Awaited<ReturnType<typeof resolveGridTest>>,
   slideId: string,
   authorId: string,
 ): readonly number[] | undefined {
@@ -660,8 +658,8 @@ function gridRowHeights(
 }
 
 describe("Core Grid definite-height auto row stretch and alignContent", () => {
-  it("accepts alignContent on display: grid while rejecting it on block containers and leaf nodes", () => {
-    const valid = resolveGridTest(
+  it("accepts alignContent on display: grid while rejecting it on block containers and leaf nodes", async () => {
+    const valid = await resolveGridTest(
       createDeckNode({ width: 400, height: 300 }).append(
         createSlideNode({ id: "s1" }).append(
           gridBox(
@@ -681,8 +679,8 @@ describe("Core Grid definite-height auto row stretch and alignContent", () => {
     );
     assert.ok(valid.slide("s1").get("g").get("item").box !== undefined);
 
-    assert.throws(
-      () =>
+    await assert.rejects(
+      async () =>
         resolveGridTest(
           createDeckNode({ width: 400, height: 300 }).append(
             createSlideNode({ id: "s1" }).append(
@@ -703,8 +701,8 @@ describe("Core Grid definite-height auto row stretch and alignContent", () => {
         ),
     );
 
-    assert.throws(
-      () =>
+    await assert.rejects(
+      async () =>
         resolveGridTest(
           createDeckNode({ width: 400, height: 300 }).append(
             createSlideNode({ id: "s1" }).append(
@@ -724,8 +722,8 @@ describe("Core Grid definite-height auto row stretch and alignContent", () => {
     );
   });
 
-  it("stretches auto rows in definite-height grid containers (explicit height, flex: 1, cross-stretch, absolute inset, percent) when no fr row exists", () => {
-    const res = resolveGridTest(
+  it("stretches auto rows in definite-height grid containers (explicit height, flex: 1, cross-stretch, absolute inset, percent) when no fr row exists", async () => {
+    const res = await resolveGridTest(
       createDeckNode({ width: 900, height: 600 }).append(
         createSlideNode({
           id: "definite-sources",
@@ -872,8 +870,8 @@ describe("Core Grid definite-height auto row stretch and alignContent", () => {
     assert.equal(s2.get("percent-grid").get("pct-item").box?.height, 280);
   });
 
-  it("preserves auto+1fr tracks, content-sized grids (even with padding), nested start-aligned grids, and overflowing rows", () => {
-    const res = resolveGridTest(
+  it("preserves auto+1fr tracks, content-sized grids (even with padding), nested start-aligned grids, and overflowing rows", async () => {
+    const res = await resolveGridTest(
       createDeckNode({ width: 600, height: 800 }).append(
         createSlideNode({
           id: "boundaries",
@@ -1001,7 +999,7 @@ describe("Core Grid definite-height auto row stretch and alignContent", () => {
     );
   });
 
-  it("positions and distributes grid rows for all alignContent values in definite-height containers", () => {
+  it("positions and distributes grid rows for all alignContent values in definite-height containers", async () => {
     const alignments = [
       "stretch",
       "start",
@@ -1106,7 +1104,7 @@ describe("Core Grid definite-height auto row stretch and alignContent", () => {
       ),
     );
 
-    const res = resolveGridTest(deckNode);
+    const res = await resolveGridTest(deckNode);
     const rowYs = (alignContent: string) => {
       const g = res.slide(`slide-${alignContent}`).get("grid");
       return [g.get("r1").box?.y, g.get("r2").box?.y];
@@ -1147,8 +1145,8 @@ describe("Core Grid definite-height auto row stretch and alignContent", () => {
     assert.equal(rootGrid.get("root-right").box?.height, 260);
   });
 
-  it("cross-axis stretches flex-participating Grid containers next to taller Grid siblings without collapsing or overriding explicit-height row Flex", () => {
-    const res = resolveGridTest(
+  it("cross-axis stretches flex-participating Grid containers next to taller Grid siblings without collapsing or overriding explicit-height row Flex", async () => {
+    const res = await resolveGridTest(
       createDeckNode({ width: 700, height: 800 }).append(
         createSlideNode({
           id: "flex-grid-stretch",
@@ -1228,8 +1226,8 @@ describe("Core Grid definite-height auto row stretch and alignContent", () => {
     assert.equal(row4.get("explicit-parent-grid").box?.height, 40);
   });
 
-  it("propagates recursive definite height across column-flex, opposite-inset absolute, nested row-flex, and percent-inside-auto-absolute parents", () => {
-    const res = resolveGridTest(
+  it("propagates recursive definite height across column-flex, opposite-inset absolute, nested row-flex, and percent-inside-auto-absolute parents", async () => {
+    const res = await resolveGridTest(
       createDeckNode({ width: 700, height: 200 }).append(
         createSlideNode({
           id: "recursive-definite-height",

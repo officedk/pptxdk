@@ -15,6 +15,8 @@ import {
   slide,
   span,
 } from "#/document/document.ts";
+import { createResolver } from "#/document/stages.ts";
+import { emit } from "#/emit/index.ts";
 import type { LinearGradient } from "#/kernel/index.ts";
 import { BuildError, createMorphScope } from "#/kernel/index.ts";
 
@@ -22,8 +24,6 @@ import { Group as ReactGroup } from "./adapters.ts";
 import { Image as ReactImage } from "./adapters.ts";
 import { Shape as ReactShape } from "./adapters.ts";
 import { Deck, Slide } from "./adapters.ts";
-import { createResolver } from "./sync-stages.ts";
-import { emit } from "./sync-stages.ts";
 import { build, build as buildReact } from "./test-helpers.ts";
 
 function slideXml(result: { readonly pptx: Uint8Array }, index = 1): string {
@@ -342,7 +342,7 @@ describe("native content in the common document", () => {
     );
 
     await assert.rejects(
-      async () => emit(createResolver([])(document)),
+      async () => emit(await createResolver([])(document)),
       (error: unknown) => {
         assert.ok(error instanceof BuildError);
         assert.ok(

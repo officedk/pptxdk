@@ -12,12 +12,15 @@ import {
   transitions,
 } from "@officedk/pptxdk";
 import {
+  createImporter,
+  emit,
   BuildError,
   build as buildTrimmed,
   officialCapabilityNames,
   resolve as resolveTrimmed,
   selectCapabilities,
 } from "@officedk/pptxdk/build";
+import { paint } from "@officedk/pptxdk/preview";
 import {
   Deck,
   P,
@@ -40,9 +43,6 @@ import { createPlaceholderNode } from "@pptxdk/core/capabilities/placeholder";
 import { validatePptx } from "@pptxdk/validation";
 import { PNG } from "pngjs";
 import { describe, it } from "vitest";
-
-import { createImporter, emit } from "./sync-stages.ts";
-import { paint } from "./sync-stages.ts";
 
 const jostBook = new Uint8Array(
   readFileSync(new URL("./assets/fonts/Jost-400-Book.ttf", import.meta.url)),
@@ -155,8 +155,8 @@ describe("@officedk/pptxdk/build capability selection", () => {
     const resolution = await resolveTrimmed(sharedDoc, {
       capabilities: ["shape", "transition"],
     });
-    const emitted = emit(resolution);
-    const painted = paint(resolution);
+    const emitted = await emit(resolution);
+    const painted = await paint(resolution);
 
     const validated = await validatePptx(emitted.pptx);
     assert.deepEqual(validated.errors, []);
@@ -311,7 +311,7 @@ describe("@officedk/pptxdk/build capability selection", () => {
 
     const fullModules = await selectCapabilities(officialCapabilityNames);
     const importer = createImporter(fullModules);
-    const imported = importer(trimmed.pptx);
+    const imported = await importer(trimmed.pptx);
     assert.deepEqual(imported.report.diagnostics, []);
     assert.equal(
       imported.document.children.some(
@@ -432,7 +432,7 @@ describe("@officedk/pptxdk/build capability selection", () => {
       { capabilities: ["masters"] },
     );
 
-    const painted = paint(resolution);
+    const painted = await paint(resolution);
     assert.equal(painted.pages.length, 1);
     assert.deepEqual(painted.pages[0]?.errors, []);
     assert.deepEqual(painted.pages[0]?.placeholders, []);
@@ -497,7 +497,7 @@ describe("@officedk/pptxdk/build capability selection", () => {
       { capabilities: ["masters"] },
     );
 
-    const painted = paint(resolution);
+    const painted = await paint(resolution);
     assert.equal(painted.pages.length, 3);
     const expected = [
       { hex: "#EFF6FF", rgb: [0xef, 0xf6, 0xff] },

@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 
 import * as pptxdkMain from "@officedk/pptxdk";
 import {
+  resolve,
   BuildError,
   authorIdSchema,
   backgroundValueSchema,
@@ -61,8 +62,6 @@ import * as importMain from "@pptxdk/core/stages";
 import { validatePptx } from "@pptxdk/validation";
 import type { ReactNode } from "react";
 import { describe, it } from "vitest";
-
-import { resolve } from "./sync-stages.ts";
 
 const jostBookBytes = new Uint8Array(
   readFileSync(new URL("./assets/fonts/Jost-400-Book.ttf", import.meta.url)),
@@ -570,14 +569,14 @@ describe("core author Zod schemas & dual-entry parity", () => {
 
       let jsxError: unknown;
       try {
-        resolve(jsxDoc);
+        await resolve(jsxDoc);
       } catch (error) {
         jsxError = error;
       }
 
       let vanillaError: unknown;
       try {
-        resolve(vanillaDoc);
+        await resolve(vanillaDoc);
       } catch (error) {
         vanillaError = error;
       }

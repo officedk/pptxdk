@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 
 import {
+  resolve,
   build,
   BuildError,
   CommonContainer,
@@ -37,8 +38,6 @@ import {
   useState,
 } from "react";
 import { describe, it } from "vitest";
-
-import { resolve } from "./sync-stages.ts";
 
 describe("public React Mount adoption", () => {
   it("adopts single node, node array, and empty values without adding wrapper nodes", async () => {
@@ -666,7 +665,7 @@ describe("public React Mount adoption", () => {
 
     const built = await build(doc);
     assert.deepEqual((await validatePptx(built.pptx)).errors, []);
-    const resolved = resolve(doc);
+    const resolved = await resolve(doc);
     const objs = resolved.slides[0]?.objects ?? [];
     const narrowABox = objs.find((o) => o.authorId === "narrow-a")?.box;
     const narrowBBox = objs.find((o) => o.authorId === "narrow-b")?.box;
@@ -839,7 +838,7 @@ describe("public React fromVanilla bridge", () => {
 
     const built = await build(doc);
     assert.deepEqual((await validatePptx(built.pptx)).errors, []);
-    const resolved = resolve(doc);
+    const resolved = await resolve(doc);
     const objs = resolved.slides[0]?.objects ?? [];
     assert.equal(objs.find((o) => o.authorId === "tile-n1")?.box?.width, 110);
     assert.equal(objs.find((o) => o.authorId === "tile-w1")?.box?.width, 240);

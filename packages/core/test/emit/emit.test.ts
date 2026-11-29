@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 
 import { describe, it } from "vitest";
 
+import { createResolver } from "#/document/stages.ts";
 import {
+  emit,
   assertXml10Characters,
   emittedBuildQuery,
   layoutXml,
@@ -25,9 +27,6 @@ import {
 } from "#/kernel/document.ts";
 import { BuildError, defineTheme, isTheme } from "#/kernel/index.ts";
 import { createThemeContext } from "#/kernel/theme.ts";
-
-import { createResolver } from "../sync-stages.ts";
-import { emit } from "../sync-stages.ts";
 
 describe("Emit pure unit contract", () => {
   it("converts pixels to EMUs, escapes XML 1.0 strings, and formats color and document XML", () => {
@@ -86,13 +85,13 @@ describe("Emit pure unit contract", () => {
     }
   });
 
-  it("emits a valid PPTX ZIP archive for a resolved deck and rejects aborted or forbidden-extension builds", () => {
+  it("emits a valid PPTX ZIP archive for a resolved deck and rejects aborted or forbidden-extension builds", async () => {
     const resolve = createResolver([]);
     const doc = createDeckNode({ width: 960, height: 540 }).append(
       createSlideNode({ id: "intro" }),
     );
-    const resolution = resolve(doc);
-    const emitted = emit(resolution);
+    const resolution = await resolve(doc);
+    const emitted = await emit(resolution);
 
     assert.ok(emitted.pptx instanceof Uint8Array);
     assert.ok(emitted.pptx.byteLength > 0);
@@ -111,8 +110,8 @@ describe("Emit pure unit contract", () => {
     const controller = new AbortController();
     const reason = new Error("aborted emit");
     controller.abort(reason);
-    assert.throws(
-      () => emit(resolution, { signal: controller.signal }),
+    await assert.rejects(
+      async () => emit(resolution, { signal: controller.signal }),
       (error: unknown) => error === reason,
     );
 
@@ -134,9 +133,9 @@ describe("Emit pure unit contract", () => {
     const sectioned = createDeckNode({ width: 960, height: 540 }).append(
       createSectionNode({ name: "Sec" }).append(createSlideNode({ id: "s1" })),
     );
-    const sectionedResolution = resolveWithSections(sectioned);
-    assert.throws(
-      () => emit(sectionedResolution, { target: targets.baselineOnly }),
+    const sectionedResolution = await resolveWithSections(sectioned);
+    await assert.rejects(
+      async () => emit(sectionedResolution, { target: targets.baselineOnly }),
       (error: unknown) =>
         error instanceof BuildError &&
         error.diagnostics[0]?.code === "target-violation",

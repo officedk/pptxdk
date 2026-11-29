@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import {
+  importPptx,
   BuildError,
   build,
   codegen,
@@ -55,8 +56,6 @@ import {
 import { validatePptx } from "@pptxdk/validation";
 import { strFromU8, unzipSync } from "fflate";
 import { afterAll, describe, it } from "vitest";
-
-import { importPptx } from "./sync-stages.ts";
 
 const jostBookBytes = new Uint8Array(
   readFileSync(new URL("./assets/fonts/Jost-400-Book.ttf", import.meta.url)),
@@ -1042,7 +1041,7 @@ describe("Ticket 04: orthogonal visual and content props", () => {
         "Empty-string Shape retains run properties on <a:endParaRPr>",
       );
 
-      const imported = importPptx(built.pptx);
+      const imported = await importPptx(built.pptx);
       assert.equal(
         imported.report.diagnostics.some((d) => d.code === "unconsumed-xml"),
         false,
@@ -1189,7 +1188,7 @@ describe("Ticket 04: orthogonal visual and content props", () => {
       assert.match(slide1Xml, /<p:animRot from="2700000" to="13500000">/u);
       assert.match(slide1Xml, /<p:animRot from="0" to="10800000">/u);
 
-      const imported = importPptx(built.pptx);
+      const imported = await importPptx(built.pptx);
       assert.equal(
         imported.report.diagnostics.some((d) => d.code === "unconsumed-xml"),
         false,

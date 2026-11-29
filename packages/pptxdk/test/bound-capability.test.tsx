@@ -28,6 +28,7 @@ import {
   span as impSpan,
 } from "@officedk/pptxdk/vanilla";
 import {
+  createResolver,
   BuildError,
   CommonContainer,
   CommonNode,
@@ -38,9 +39,8 @@ import {
   type CapabilityInput,
   type CapabilityParseContext,
   type LinkTarget,
-} from "@pptxdk/core/kernel";
-import { type BuildOptions, type CapabilityModule } from "@pptxdk/core/kernel";
-import {
+  type BuildOptions,
+  type CapabilityModule,
   CapabilityError,
   isMorphKey,
   layoutStyleKeys,
@@ -56,18 +56,22 @@ import {
   type SlideCapabilityModule,
   type SlideEmitContext,
   type SlideResolveContext,
+  createDeckNode,
+  createSlideNode,
+  hostNodeCreator,
 } from "@pptxdk/core/kernel";
-import { createDeckNode, createSlideNode } from "@pptxdk/core/kernel";
-import { hostNodeCreator } from "@pptxdk/core/kernel";
-import { emittedBuildQuery, pxToEmu, xmlEscape } from "@pptxdk/core/stages";
-import { createKernelResolver as createResolver } from "@pptxdk/core/test/sync-stages";
+import {
+  emit,
+  emittedBuildQuery,
+  pxToEmu,
+  xmlEscape,
+} from "@pptxdk/core/stages";
+import { paint } from "@pptxdk/preview";
 import { Deck, expandDocument, Slide } from "@pptxdk/react";
 import { validatePptx } from "@pptxdk/validation";
 import { strFromU8, unzipSync } from "fflate";
 import { createElement, type ReactNode } from "react";
 import { describe, it } from "vitest";
-
-import { emit, paint } from "./sync-stages.ts";
 
 function resolveOptionsFrom(options?: BuildOptions) {
   return options?.signal === undefined ? {} : { signal: options.signal };
@@ -76,14 +80,14 @@ function resolveOptionsFrom(options?: BuildOptions) {
 function runJsxModules(modules: readonly CapabilityModule[]) {
   const resolveWith = createResolver(modules);
   return async (element: ReactNode, options?: BuildOptions) => {
-    const resolution = resolveWith(
+    const resolution = await resolveWith(
       await expandDocument(
         element,
         options?.signal === undefined ? {} : { signal: options.signal },
       ),
       resolveOptionsFrom(options),
     );
-    const emitted = emit(resolution, options);
+    const emitted = await emit(resolution, options);
     const query = emittedBuildQuery(emitted.report, resolution);
     return {
       ...emitted,
@@ -96,8 +100,8 @@ function runJsxModules(modules: readonly CapabilityModule[]) {
 function runDocModules(modules: readonly CapabilityModule[]) {
   const resolveWith = createResolver(modules);
   return async (document: CommonNode, options?: BuildOptions) => {
-    const resolution = resolveWith(document, resolveOptionsFrom(options));
-    const emitted = emit(resolution, options);
+    const resolution = await resolveWith(document, resolveOptionsFrom(options));
+    const emitted = await emit(resolution, options);
     const query = emittedBuildQuery(emitted.report, resolution);
     return {
       ...emitted,
@@ -2251,7 +2255,7 @@ describe("bound object capability contract", () => {
     deckNode.append(slide1, slide2);
 
     const resolve = createResolver(modules);
-    const resolution = resolve({ children: [deckNode] });
+    const resolution = await resolve({ children: [deckNode] });
 
     assert.equal(Object.isFrozen(resolution), true);
     assert.deepEqual(Object.keys(resolution), ["report", "slides", "slide"]);
@@ -2284,7 +2288,7 @@ describe("bound object capability contract", () => {
     );
 
     // Paint BEFORE emit: must succeed without emit having run.
-    const painted = paint(resolution);
+    const painted = await paint(resolution);
     assert.equal(emitCalls, 0);
     assert.equal(paintCalls, 3);
     assert.equal(painted.pages.length, 2);
@@ -2299,8 +2303,8 @@ describe("bound object capability contract", () => {
     assert.equal(painted.pages[1]?.nodes.length, 1);
 
     // Emit twice on the same Resolution: idempotent, no rId/field-id/resource conflicts.
-    const emitted1 = emit(resolution);
-    const emitted2 = emit(resolution);
+    const emitted1 = await emit(resolution);
+    const emitted2 = await emit(resolution);
     assert.deepEqual((await validatePptx(emitted1.pptx)).errors, []);
     assert.deepEqual((await validatePptx(emitted2.pptx)).errors, []);
     assert.equal(emitted1.report.slides.length, 2);
@@ -2322,10 +2326,10 @@ describe("bound object capability contract", () => {
     );
 
     // Target check happens in emit, while resolve + paint still succeed for baselineOnly.
-    const baselineResolution = resolve({ children: [deckNode] });
-    assert.equal(paint(baselineResolution).pages.length, 2);
-    assert.throws(
-      () => emit(baselineResolution, { target: targets.baselineOnly }),
+    const baselineResolution = await resolve({ children: [deckNode] });
+    assert.equal((await paint(baselineResolution)).pages.length, 2);
+    await assert.rejects(
+      async () => emit(baselineResolution, { target: targets.baselineOnly }),
       (error: unknown) => {
         assert(error instanceof BuildError);
         assert.ok(error.diagnostics.some((d) => d.code === "target-violation"));
@@ -2340,8 +2344,8 @@ describe("bound object capability contract", () => {
       new CommonNode("no-paint-tile", "no-paint-tile", { id: "np1" }),
     );
     noPaintDeck.append(noPaintSlide);
-    const noPaintResolution = resolve({ children: [noPaintDeck] });
-    const noPaintPainted = paint(noPaintResolution);
+    const noPaintResolution = await resolve({ children: [noPaintDeck] });
+    const noPaintPainted = await paint(noPaintResolution);
     assert.equal(noPaintPainted.pages[0]?.svg, undefined);
     assert.equal(noPaintPainted.pages[0]?.png, undefined);
     assert.ok(
@@ -2351,7 +2355,7 @@ describe("bound object capability contract", () => {
           d.message.includes("Preview does not support no-paint-tile"),
       ),
     );
-    const noPaintEmitted = emit(noPaintResolution);
+    const noPaintEmitted = await emit(noPaintResolution);
     assert.deepEqual((await validatePptx(noPaintEmitted.pptx)).errors, []);
 
     // New-contract background SlideCapabilityModule: paints when paint() is present and reports unsupported when omitted.
@@ -2396,8 +2400,8 @@ describe("bound object capability contract", () => {
     bgOkDeck.append(
       createSlideNode({ id: "bg-ok", newBg: "#123456" } as never),
     );
-    const bgOkPainted = paint(
-      createResolver([newBgSupported])({ children: [bgOkDeck] }),
+    const bgOkPainted = await paint(
+      await createResolver([newBgSupported])({ children: [bgOkDeck] }),
     );
     assert.match(bgOkPainted.pages[0]?.svg ?? "", /#123456/u);
     assert.ok(bgOkPainted.pages[0]?.png !== undefined);
@@ -2406,8 +2410,8 @@ describe("bound object capability contract", () => {
     bgBadDeck.append(
       createSlideNode({ id: "bg-bad", newBgNoPaint: true } as never),
     );
-    const bgBadPainted = paint(
-      createResolver([newBgUnsupported])({ children: [bgBadDeck] }),
+    const bgBadPainted = await paint(
+      await createResolver([newBgUnsupported])({ children: [bgBadDeck] }),
     );
     assert.equal(bgBadPainted.pages[0]?.svg, undefined);
     assert.equal(bgBadPainted.pages[0]?.png, undefined);
@@ -2467,8 +2471,8 @@ describe("bound object capability contract", () => {
         "deck/slide[bad-group-name]/group[g1]",
       ],
     ] as const) {
-      assert.throws(
-        () => resolve({ children: [badDoc] }),
+      await assert.rejects(
+        async () => resolve({ children: [badDoc] }),
         (error: unknown) => {
           assert(error instanceof BuildError);
           assert.equal(error.diagnostics[0]?.code, "invalid-prop");
@@ -2516,8 +2520,8 @@ describe("bound object capability contract", () => {
         ),
       ),
     );
-    assert.throws(
-      () => resolveWithWrapper({ children: [unlaidOutBoxDoc] }),
+    await assert.rejects(
+      async () => resolveWithWrapper({ children: [unlaidOutBoxDoc] }),
       (error: unknown) => {
         assert(error instanceof BuildError);
         assert.equal(error.diagnostics[0]?.code, "invalid-structure");
@@ -2530,8 +2534,8 @@ describe("bound object capability contract", () => {
     );
 
     // 2. Empty Group fails in resolve().
-    assert.throws(
-      () =>
+    await assert.rejects(
+      async () =>
         resolve({
           children: [
             impDeck({ width: 320, height: 180 }).append(
@@ -2597,8 +2601,8 @@ describe("bound object capability contract", () => {
         ),
       ),
     );
-    const resolution = resolveWithImage({ children: [doc] });
-    const painted = paint(resolution);
+    const resolution = await resolveWithImage({ children: [doc] });
+    const painted = await paint(resolution);
     const page = painted.pages[0]!;
     assert.equal(page.png, undefined);
     assert.ok(
@@ -2668,8 +2672,8 @@ describe("bound object capability contract", () => {
         }),
       ),
     );
-    const textResolution = resolveWithImage({ children: [textShapeDoc] });
-    const textPainted = paint(textResolution);
+    const textResolution = await resolveWithImage({ children: [textShapeDoc] });
+    const textPainted = await paint(textResolution);
     assert.equal(textPainted.pages[0]?.png, undefined);
     assert.ok(
       textPainted.pages[0]?.errors.some(
@@ -2679,7 +2683,7 @@ describe("bound object capability contract", () => {
           d.path.includes("image[corrupt-blocker]"),
       ),
     );
-    const textEmitted = emit(textResolution, { embedFonts: "subset" });
+    const textEmitted = await emit(textResolution, { embedFonts: "subset" });
     assert.deepEqual((await validatePptx(textEmitted.pptx)).errors, []);
     const files = unzipSync(textEmitted.pptx);
     const slideXml = strFromU8(files["ppt/slides/slide1.xml"]!);
@@ -2739,7 +2743,7 @@ describe("bound object capability contract", () => {
     );
     deckNode.append(slide1, slide2);
 
-    const resolution = resolveImages({ children: [deckNode] });
+    const resolution = await resolveImages({ children: [deckNode] });
 
     // Placement (contain of 1x1 into 120x60 -> 60x60 centered at x=50) happens in resolve;
     // resource registration does NOT happen during resolve.
@@ -2748,7 +2752,7 @@ describe("bound object capability contract", () => {
     assert.equal(heroObs.resources, undefined);
 
     // Paint succeeds directly from Resolution before emit() runs, and computes bounds from transform.
-    const painted = paint(resolution);
+    const painted = await paint(resolution);
     assert.equal(painted.pages.length, 2);
     assert.deepEqual(painted.pages[0]?.errors, []);
     assert.ok(painted.pages[0]?.png !== undefined);
@@ -2761,8 +2765,8 @@ describe("bound object capability contract", () => {
     assert.ok(paintedHero.bounds.height > 60);
 
     // Emit registers media resources and produces valid PPTX; repeat emit is idempotent.
-    const emitted1 = emit(resolution);
-    const emitted2 = emit(resolution);
+    const emitted1 = await emit(resolution);
+    const emitted2 = await emit(resolution);
     const val1 = await validatePptx(emitted1.pptx);
     assert.deepEqual(val1.errors, []);
     assert.deepEqual((await validatePptx(emitted2.pptx)).errors, []);
@@ -2780,8 +2784,8 @@ describe("bound object capability contract", () => {
       const badSlide = createSlideNode({ id: "bad-xml" });
       badSlide.append(impImage({ id: "bad-img", ...badProps }));
       badDeck.append(badSlide);
-      assert.throws(
-        () => resolveImages({ children: [badDeck] }),
+      await assert.rejects(
+        async () => resolveImages({ children: [badDeck] }),
         (error: unknown) =>
           error instanceof BuildError &&
           error.diagnostics.some((d) => d.code === "invalid-prop"),

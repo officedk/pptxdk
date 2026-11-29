@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 import {
+  emit,
+  resolve as resolveDocument,
   build,
   build as buildDocument,
   BuildError,
@@ -13,6 +15,7 @@ import {
   RichTextContainer,
   wipe,
 } from "@officedk/pptxdk";
+import { paint } from "@officedk/pptxdk/preview";
 import {
   Box,
   Cell,
@@ -64,9 +67,6 @@ import {
   type ReactNode,
 } from "react";
 import { describe, it } from "vitest";
-
-import { emit, resolve as resolveDocument } from "./sync-stages.ts";
-import { paint } from "./sync-stages.ts";
 
 function reactDeck(children: ReactNode) {
   return createElement(
@@ -746,8 +746,8 @@ describe("public React handoff", () => {
         }),
       ),
     );
-    assert.throws(
-      () => resolveDocument(badDoc),
+    await assert.rejects(
+      async () => resolveDocument(badDoc),
       (error: unknown) =>
         error instanceof BuildError &&
         error.diagnostics[0]?.path === "deck/slide[diag]/shape[invalid-shape]",
@@ -1095,8 +1095,8 @@ describe("public React handoff", () => {
       <MultiSlideDeck direct={true} />,
     );
 
-    const directResolution = resolveDocument(directDocument);
-    const editedResolution = resolveDocument(editedDocument);
+    const directResolution = await resolveDocument(directDocument);
+    const editedResolution = await resolveDocument(editedDocument);
     assert.deepEqual(editedResolution.report, directResolution.report);
     assert.deepEqual(
       directResolution.slides.map(({ id }) => id),
@@ -1123,12 +1123,12 @@ describe("public React handoff", () => {
       }
     }
 
-    const directEmitted = emit(directResolution, { embedFonts: "full" });
-    const editedEmitted = emit(editedResolution, { embedFonts: "full" });
+    const directEmitted = await emit(directResolution, { embedFonts: "full" });
+    const editedEmitted = await emit(editedResolution, { embedFonts: "full" });
     assert.deepEqual(editedEmitted.report, directEmitted.report);
 
-    const directPreview = paint(directResolution);
-    const editedPreview = paint(editedResolution);
+    const directPreview = await paint(directResolution);
+    const editedPreview = await paint(editedResolution);
     assert.equal(directPreview.pages.length, 3);
     assert.equal(editedPreview.pages.length, 3);
     for (let i = 0; i < 3; i += 1) {

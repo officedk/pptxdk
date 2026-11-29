@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 import {
+  emit,
+  resolve,
   BuildError,
   CommonNode,
   PreviewPageRangeError as RootPreviewPageRangeError,
@@ -17,16 +19,17 @@ import {
   type PreviewPageResult,
   type PreviewResult,
 } from "@officedk/pptxdk";
-import { resolve as resolvePublic } from "@officedk/pptxdk";
-import { type CapabilityModule } from "@officedk/pptxdk/build";
-import { PreviewPageRangeError, preview } from "@officedk/pptxdk/preview";
 import {
-  Deck,
-  Shape,
-  Slide,
-  Text,
-  expandDocument,
-} from "@officedk/pptxdk/react";
+  createResolver,
+  emit as emitFromBuild,
+  type CapabilityModule,
+} from "@officedk/pptxdk/build";
+import {
+  paint,
+  PreviewPageRangeError,
+  preview,
+} from "@officedk/pptxdk/preview";
+import { Deck, Shape, Slide, Text } from "@officedk/pptxdk/react";
 import {
   box,
   chart,
@@ -40,10 +43,6 @@ import { shapeCapability } from "@pptxdk/core/capabilities/shape";
 import { validatePptx } from "@pptxdk/validation";
 import { createElement } from "react";
 import { describe, it } from "vitest";
-
-import { emit, resolve } from "./sync-stages.ts";
-import { createResolver, emit as emitFromBuild } from "./sync-stages.ts";
-import { paint } from "./sync-stages.ts";
 
 const jostBookBytes = new Uint8Array(
   readFileSync(new URL("./assets/fonts/Jost-400-Book.ttf", import.meta.url)),
@@ -72,7 +71,7 @@ function withFontFsType(bytes: Uint8Array, fsType: number): Uint8Array {
 }
 
 describe("Seam 1 & Seam 3: public resolve / emit / paint & createResolver", () => {
-  it("isolates Resolution from subsequent editable document edits across emit and paint", async () => {
+  it("captures the editable document before the resolve Promise settles and uses that snapshot across emit and paint", async () => {
     const label = text("Before edit", {
       id: "headline",
       style: {
@@ -100,21 +99,22 @@ describe("Seam 1 & Seam 3: public resolve / emit / paint & createResolver", () =
       slide({ id: "s1", background: "#F8FAFC" }).append(label, card),
     );
 
-    const firstResolution = resolve(doc);
+    const pendingResolution = resolve(doc);
+    label.content("After edit");
+    card.style({ background: "#DC2626" });
+    doc.append(slide({ id: "s2" }));
+
+    assert(pendingResolution instanceof Promise);
+    const firstResolution = await pendingResolution;
     assert.equal(
       firstResolution.slide("s1").get("headline").text,
       "Before edit",
     );
 
-    // Mutate the editable document after resolve().
-    label.content("After edit");
-    card.style({ background: "#DC2626" });
-    doc.append(slide({ id: "s2" }));
-
-    const firstEmit = emit(firstResolution);
+    const firstEmit = await emit(firstResolution);
     assert.deepEqual(Object.keys(firstEmit).toSorted(), ["pptx", "report"]);
     assert.equal("query" in firstEmit, false);
-    const firstPaint = paint(firstResolution);
+    const firstPaint = await paint(firstResolution);
     const firstFile = await validatePptx(firstEmit.pptx);
     assert.deepEqual(firstFile.errors, []);
     assert.equal(firstFile.slides.length, 1);
@@ -124,9 +124,9 @@ describe("Seam 1 & Seam 3: public resolve / emit / paint & createResolver", () =
     assert.equal(firstPaint.pages[0]?.svg?.includes('fill="#DC2626"'), false);
 
     // Re-resolving reflects the updated document.
-    const secondResolution = resolve(doc);
-    const secondEmit = emit(secondResolution);
-    const secondPaint = paint(secondResolution);
+    const secondResolution = await resolve(doc);
+    const secondEmit = await emit(secondResolution);
+    const secondPaint = await paint(secondResolution);
     const secondFile = await validatePptx(secondEmit.pptx);
     assert.deepEqual(secondFile.errors, []);
     assert.equal(secondFile.slides.length, 2);
@@ -165,17 +165,17 @@ describe("Seam 1 & Seam 3: public resolve / emit / paint & createResolver", () =
       ),
     );
 
-    const resolution = resolve(doc);
-    assert.equal(paint(resolution).pages.length, 2);
-    assert.equal(paint(resolution, { pages: [] }).pages.length, 0);
+    const resolution = await resolve(doc);
+    assert.equal((await paint(resolution)).pages.length, 2);
+    assert.equal((await paint(resolution, { pages: [] })).pages.length, 0);
     assert.deepEqual(
-      paint(resolution, { pages: [2] }).pages.map((page) => page.id),
+      (await paint(resolution, { pages: [2] })).pages.map((page) => page.id),
       ["p2"],
     );
 
     for (const invalidPage of [0, -1, 1.5, 3]) {
-      assert.throws(
-        () => paint(resolution, { pages: [invalidPage] }),
+      await assert.rejects(
+        async () => paint(resolution, { pages: [invalidPage] }),
         RangeError,
       );
       await assert.rejects(
@@ -199,7 +199,7 @@ describe("Seam 1 & Seam 3: public resolve / emit / paint & createResolver", () =
     );
 
     // Emit still writes the full deck regardless of paint page selection.
-    const emitted = emit(resolution);
+    const emitted = await emit(resolution);
     const file = await validatePptx(emitted.pptx);
     assert.equal(file.slides.length, 2);
   });
@@ -268,13 +268,12 @@ describe("Seam 1 & Seam 3: public resolve / emit / paint & createResolver", () =
       ),
     );
 
-    const expanded = await expandDocument(jsxTree);
-    const jsxResolution = resolve(expanded);
-    const docResolution = resolve(imperativeDoc);
+    const jsxResolution = await resolve(jsxTree);
+    const docResolution = await resolve(imperativeDoc);
 
     assert.deepEqual(jsxResolution.report, docResolution.report);
-    const jsxPaint = paint(jsxResolution);
-    const docPaint = paint(docResolution);
+    const jsxPaint = await paint(jsxResolution);
+    const docPaint = await paint(docResolution);
     assert.equal(jsxPaint.pages[0]?.svg, docPaint.pages[0]?.svg);
     assert.deepEqual(jsxPaint.pages[0]?.png, docPaint.pages[0]?.png);
   });
@@ -383,7 +382,7 @@ describe("Seam 1 & Seam 3: public resolve / emit / paint & createResolver", () =
       { width: 320, height: 180 },
       createElement(Slide, { id: "s1" }),
     );
-    const pending = resolvePublic(jsxElement);
+    const pending = resolve(jsxElement);
     assert(pending instanceof Promise);
     assert.equal((await pending).report.slides[0]?.id, "s1");
   });
@@ -447,8 +446,8 @@ describe("Seam 1 & Seam 3: public resolve / emit / paint & createResolver", () =
     ]);
 
     // Invalid root CommonNode throws BuildError ("invalid-structure").
-    assert.throws(
-      () => resolveCustom(slide({ id: "not-a-deck" })),
+    await assert.rejects(
+      async () => resolveCustom(slide({ id: "not-a-deck" })),
       (error: unknown) => {
         assert(error instanceof BuildError);
         assert.equal(error.diagnostics[0]?.code, "invalid-structure");
@@ -475,13 +474,13 @@ describe("Seam 1 & Seam 3: public resolve / emit / paint & createResolver", () =
       ),
     );
 
-    const resolution = resolveCustom(doc);
-    const emitted = emitFromBuild(resolution);
+    const resolution = await resolveCustom(doc);
+    const emitted = await emitFromBuild(resolution);
     const file = await validatePptx(emitted.pptx);
     assert.deepEqual(file.errors, []);
     assert.equal(file.slides.length, 2);
 
-    const painted = paint(resolution);
+    const painted = await paint(resolution);
     assert.equal(painted.pages[0]?.svg, undefined);
     assert.equal(painted.pages[0]?.png, undefined);
     assert.deepEqual(
@@ -538,14 +537,14 @@ describe("Seam 1 & Seam 3: public resolve / emit / paint & createResolver", () =
     );
 
     // Runtime callers passing target to resolve() must fail immediately with unknown-prop.
-    assert.throws(
-      () => resolve(doc, { target: targets.baselineOnly } as never),
+    await assert.rejects(
+      async () => resolve(doc, { target: targets.baselineOnly } as never),
       (error: unknown) =>
         error instanceof BuildError &&
         error.diagnostics[0]?.code === "unknown-prop",
     );
 
-    const resolution = resolve(doc);
+    const resolution = await resolve(doc);
     assert.equal(resolution.report.evidence, "generation");
     assert.equal(resolution.report.title, "Multi-target Deck");
     assert.deepEqual(resolution.report.extensions, ["p14"]);
@@ -563,8 +562,8 @@ describe("Seam 1 & Seam 3: public resolve / emit / paint & createResolver", () =
         unexpected: true,
       },
     ]) {
-      assert.throws(
-        () => emit(resolution, { target: invalidTarget as never }),
+      await assert.rejects(
+        async () => emit(resolution, { target: invalidTarget as never }),
         BuildError,
       );
     }
@@ -574,8 +573,8 @@ describe("Seam 1 & Seam 3: public resolve / emit / paint & createResolver", () =
       format: formatBaseline,
       extensions: ["p14"] as const,
     };
-    const firstEmit = emit(resolution, { target: p14OnlyTarget });
-    const secondEmit = emit(resolution, {
+    const firstEmit = await emit(resolution, { target: p14OnlyTarget });
+    const secondEmit = await emit(resolution, {
       target: targets.transitional,
     });
 
@@ -648,14 +647,14 @@ describe("Seam 1 & Seam 3: public resolve / emit / paint & createResolver", () =
       ),
     );
 
-    const resolution = resolve(doc);
+    const resolution = await resolve(doc);
     assert.deepEqual(
       new Set(resolution.report.extensions),
       new Set(["p14", "p159"]),
     );
     assert.equal("target" in resolution.report, false);
 
-    const painted = paint(resolution);
+    const painted = await paint(resolution);
     assert.equal(painted.pages.length, 2);
     for (const page of painted.pages) {
       assert.deepEqual(page.errors, []);
@@ -677,14 +676,14 @@ describe("Seam 1 & Seam 3: public resolve / emit / paint & createResolver", () =
       assert.ok(page.png instanceof Uint8Array && page.png.byteLength > 0);
     }
 
-    assert.throws(
-      () => emit(resolution, { target: targets.baselineOnly }),
+    await assert.rejects(
+      async () => emit(resolution, { target: targets.baselineOnly }),
       (error: unknown) =>
         error instanceof BuildError &&
         error.diagnostics.some((diag) => diag.code === "target-violation"),
     );
 
-    const emitted = emit(resolution, { target: targets.transitional });
+    const emitted = await emit(resolution, { target: targets.transitional });
     const file = await validatePptx(emitted.pptx, {
       allowedExtensions: ["p14", "p159"],
     });
@@ -716,16 +715,16 @@ describe("Seam 1 & Seam 3: public resolve / emit / paint & createResolver", () =
         }),
       ),
     );
-    const c15Resolution = resolve(c15Doc);
+    const c15Resolution = await resolve(c15Doc);
     assert.deepEqual(c15Resolution.report.extensions, ["c15"]);
-    assert.throws(
-      () => emit(c15Resolution, { target: targets.baselineOnly }),
+    await assert.rejects(
+      async () => emit(c15Resolution, { target: targets.baselineOnly }),
       (error: unknown) =>
         error instanceof BuildError &&
         error.diagnostics.some((diag) => diag.code === "target-violation"),
     );
-    assert.throws(
-      () =>
+    await assert.rejects(
+      async () =>
         emit(c15Resolution, {
           target: {
             name: "no-c15",
@@ -737,7 +736,7 @@ describe("Seam 1 & Seam 3: public resolve / emit / paint & createResolver", () =
         error instanceof BuildError &&
         error.diagnostics.some((diag) => diag.code === "target-violation"),
     );
-    const c15Emitted = emit(c15Resolution, {
+    const c15Emitted = await emit(c15Resolution, {
       target: targets.transitional,
     });
     const c15File = await validatePptx(c15Emitted.pptx, {
@@ -746,7 +745,7 @@ describe("Seam 1 & Seam 3: public resolve / emit / paint & createResolver", () =
     assert.deepEqual(c15File.errors, []);
   });
 
-  it("rejects invalid documents directly during resolve without waiting for emit", () => {
+  it("rejects invalid documents directly during resolve without waiting for emit", async () => {
     // 1. Declaration parse error
     const invalidParseDoc = deck({ width: 320, height: 180 }).append(
       slide({
@@ -754,8 +753,8 @@ describe("Seam 1 & Seam 3: public resolve / emit / paint & createResolver", () =
         transition: transitions.fade({ duration: -1 }),
       }),
     );
-    assert.throws(
-      () => resolve(invalidParseDoc),
+    await assert.rejects(
+      async () => resolve(invalidParseDoc),
       (error: unknown) =>
         error instanceof BuildError &&
         error.diagnostics[0]?.code === "invalid-prop",
@@ -786,8 +785,8 @@ describe("Seam 1 & Seam 3: public resolve / emit / paint & createResolver", () =
         }),
       ),
     );
-    assert.throws(
-      () => resolve(duplicateIdDoc),
+    await assert.rejects(
+      async () => resolve(duplicateIdDoc),
       (error: unknown) =>
         error instanceof BuildError &&
         error.diagnostics[0]?.code === "duplicate-id",
@@ -834,8 +833,8 @@ describe("Seam 1 & Seam 3: public resolve / emit / paint & createResolver", () =
         }),
       ),
     );
-    assert.throws(
-      () => resolve(morphMismatchDoc),
+    await assert.rejects(
+      async () => resolve(morphMismatchDoc),
       (error: unknown) =>
         error instanceof BuildError &&
         error.diagnostics[0]?.code === "invalid-continuity",
@@ -858,8 +857,8 @@ describe("Seam 1 & Seam 3: public resolve / emit / paint & createResolver", () =
         }),
       ),
     );
-    assert.throws(
-      () => resolve(invalidLayoutDoc),
+    await assert.rejects(
+      async () => resolve(invalidLayoutDoc),
       (error: unknown) =>
         error instanceof BuildError &&
         error.diagnostics[0]?.code === "invalid-style",
@@ -890,8 +889,8 @@ describe("Seam 1 & Seam 3: public resolve / emit / paint & createResolver", () =
 
     // Passing embedFonts to resolve() must fail immediately with unknown-prop.
     for (const mode of ["full", "subset"] as const) {
-      assert.throws(
-        () => resolve(restrictedDoc, { embedFonts: mode } as never),
+      await assert.rejects(
+        async () => resolve(restrictedDoc, { embedFonts: mode } as never),
         (error: unknown) =>
           error instanceof BuildError &&
           error.diagnostics[0]?.code === "unknown-prop",
@@ -899,8 +898,8 @@ describe("Seam 1 & Seam 3: public resolve / emit / paint & createResolver", () =
     }
 
     // Resolve, paint, preview, and unembedded emit all succeed.
-    const resolution = resolve(restrictedDoc);
-    const painted = paint(resolution);
+    const resolution = await resolve(restrictedDoc);
+    const painted = await paint(resolution);
     assert.equal(painted.pages.length, 1);
     assert.deepEqual(painted.pages[0]?.errors, []);
     assert.deepEqual(painted.pages[0]?.placeholders, []);
@@ -919,14 +918,14 @@ describe("Seam 1 & Seam 3: public resolve / emit / paint & createResolver", () =
         previewed.pages[0].png.byteLength > 0,
     );
 
-    const unembedded = emit(resolution);
+    const unembedded = await emit(resolution);
     const unembeddedValidation = await validatePptx(unembedded.pptx);
     assert.deepEqual(unembeddedValidation.errors, []);
 
     // Requesting full or subset font embedding at emit() throws BuildError.
     for (const mode of ["full", "subset"] as const) {
-      assert.throws(
-        () => emit(resolution, { embedFonts: mode }),
+      await assert.rejects(
+        async () => emit(resolution, { embedFonts: mode }),
         (error: unknown) => {
           if (!(error instanceof BuildError)) return false;
           const diag = error.diagnostics[0];
@@ -958,13 +957,13 @@ describe("Seam 1 & Seam 3: public resolve / emit / paint & createResolver", () =
         }),
       ),
     );
-    const noSubsetResolution = resolve(noSubsetDoc);
-    const fullEmitted = emit(noSubsetResolution, {
+    const noSubsetResolution = await resolve(noSubsetDoc);
+    const fullEmitted = await emit(noSubsetResolution, {
       embedFonts: "full",
     });
     assert.deepEqual((await validatePptx(fullEmitted.pptx)).errors, []);
-    assert.throws(
-      () => emit(noSubsetResolution, { embedFonts: "subset" }),
+    await assert.rejects(
+      async () => emit(noSubsetResolution, { embedFonts: "subset" }),
       (error: unknown) => {
         if (!(error instanceof BuildError)) return false;
         const diag = error.diagnostics[0];

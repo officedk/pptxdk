@@ -1,7 +1,15 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-import { BuildError, build, defineSlideLayout, font } from "@officedk/pptxdk";
+import {
+  emit,
+  importPptx,
+  resolve,
+  BuildError,
+  build,
+  defineSlideLayout,
+  font,
+} from "@officedk/pptxdk";
 import { preview } from "@officedk/pptxdk/preview";
 import {
   Box,
@@ -45,8 +53,6 @@ import { validatePptx } from "@pptxdk/validation";
 import { strFromU8, unzipSync } from "fflate";
 import { Suspense, type ReactNode, use, useEffect, useState } from "react";
 import { describe, it } from "vitest";
-
-import { emit, importPptx, resolve } from "./sync-stages.ts";
 
 const jostBytes = new Uint8Array(
   readFileSync(new URL("./assets/fonts/Jost-400-Book.ttf", import.meta.url)),
@@ -577,7 +583,7 @@ describe("typed text placeholders and style inheritance", () => {
     assert.match(slide2Xml, /val="CC0000"/u);
 
     // Import and mutate layout placeholder 32pt -> 36pt without touching slides.
-    const imported = importPptx(built.pptx);
+    const imported = await importPptx(built.pptx);
     assert.deepEqual(imported.report.diagnostics, []);
     assert.ok(imported.document instanceof DeckContainer);
     const importedMaster = imported.document.masters[0]!;
@@ -601,7 +607,7 @@ describe("typed text placeholders and style inheritance", () => {
       },
     });
 
-    const mutatedEmit = emit(resolve(imported.document));
+    const mutatedEmit = await emit(await resolve(imported.document));
     const mutatedZip = unzipSync(mutatedEmit.pptx);
     const mutatedSlide1 = strFromU8(mutatedZip["ppt/slides/slide1.xml"]!);
     const mutatedSlide2 = strFromU8(mutatedZip["ppt/slides/slide2.xml"]!);
@@ -638,7 +644,7 @@ describe("typed text placeholders and style inheritance", () => {
     s2Title.style({ fontSize: undefined });
     s1Title.style({ width: 560 });
 
-    const clearedEmit = emit(resolve(imported.document));
+    const clearedEmit = await emit(await resolve(imported.document));
     const clearedZip = unzipSync(clearedEmit.pptx);
     const clearedSlide1 = strFromU8(clearedZip["ppt/slides/slide1.xml"]!);
     const clearedSlide2 = strFromU8(clearedZip["ppt/slides/slide2.xml"]!);
@@ -1075,7 +1081,7 @@ describe("typed text placeholders and style inheritance", () => {
     );
 
     // Import and reuse the same imported layout's genericSlot across object types.
-    const reimported = importPptx(vanillaBuilt.pptx);
+    const reimported = await importPptx(vanillaBuilt.pptx);
     assert.deepEqual(reimported.report.diagnostics, []);
     assert.ok(reimported.document instanceof DeckContainer);
     const importedLayout = reimported.document.masters[0]!.layouts[0]!;
@@ -1100,7 +1106,7 @@ describe("typed text placeholders and style inheritance", () => {
     importedS1
       .placeholder(reimportedPicKey)
       ?.style({ position: "absolute", left: 55 });
-    const overriddenEmit = emit(resolve(reimported.document));
+    const overriddenEmit = await emit(await resolve(reimported.document));
     const overriddenValidated = await validatePptx(overriddenEmit.pptx);
     assert.deepEqual(overriddenValidated.errors, []);
     assert.equal(
@@ -1269,7 +1275,7 @@ describe("typed text placeholders and style inheritance", () => {
       assert.match(xml, /<p:ph type="obj" idx="1"\/>/u);
     }
 
-    const imported = importPptx(built.pptx);
+    const imported = await importPptx(built.pptx);
     assert.deepEqual(imported.report.diagnostics, []);
     assert.ok(imported.document instanceof DeckContainer);
     const importedLayout = imported.document.masters[0]?.layouts[0];
@@ -1352,7 +1358,7 @@ describe("typed text placeholders and style inheritance", () => {
     assert.match(slideXml, /<p:ph type="title"\/>/u);
     assert.match(slideXml, /<p:ph type="body" idx="1"\/>/u);
 
-    const imported = importPptx(built.pptx);
+    const imported = await importPptx(built.pptx);
     assert.deepEqual(imported.report.diagnostics, []);
     const importedSlides = imported.document.children.filter(
       (child): child is SlideContainer =>
@@ -1499,7 +1505,7 @@ describe("typed text placeholders and style inheritance", () => {
     assert.match(painted.pages[0]?.svg ?? "", /#DC2626/u);
 
     // Roundtrip import preserves idle layout placeholder visuals + image fill and keeps slide1 <p:spPr/> differential.
-    const imported = importPptx(built.pptx);
+    const imported = await importPptx(built.pptx);
     assert.deepEqual(imported.report.diagnostics, []);
     assert.ok(imported.document instanceof DeckContainer);
     const importedIdlePhs = imported.document.masters[0]!.layouts[0]!.props[
@@ -1593,7 +1599,7 @@ describe("typed text placeholders and style inheritance", () => {
     assert.doesNotMatch(slide1Xml, /rot=/u);
     assert.doesNotMatch(slide1Xml, /flipH=/u);
 
-    const imported = importPptx(built.pptx);
+    const imported = await importPptx(built.pptx);
     assert.deepEqual(imported.report.diagnostics, []);
     assert.ok(imported.document instanceof DeckContainer);
     const importedLayout = imported.document.masters[0]!.layouts[0]!;
@@ -1683,7 +1689,7 @@ describe("typed text placeholders and style inheritance", () => {
     assert.doesNotMatch(slide1Xml, /<p:spPr>[\s\S]*?<a:xfrm/u);
     assert.match(slide1Xml, /<a:prstGeom prst="roundRect">/u);
 
-    const imported = importPptx(built.pptx);
+    const imported = await importPptx(built.pptx);
     assert.deepEqual(imported.report.diagnostics, []);
     assert.ok(imported.document instanceof DeckContainer);
     const importedSlide = imported.document.children.find(

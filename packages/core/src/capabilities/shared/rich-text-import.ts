@@ -30,6 +30,8 @@ import {
   ooxmlWritableExtentEmuSchema,
   readOoxmlBoxInsets,
   readOoxmlRunAttrStyles,
+  readGradientFill,
+  readTextStroke,
   readRunFontSlots,
   XML_NS,
   emuToPx,
@@ -214,6 +216,11 @@ function readRunProperties(
     color = readColorElement(solidFill, part, slideIndex, diagnostics);
   }
 
+  const location = { part, slideIndex };
+  const gradient = rPrCursor.child(A_NS, "gradFill");
+  if (gradient !== undefined)
+    color = readGradientFill(gradient, location, diagnostics);
+  const textStroke = readTextStroke(rPrCursor, location, diagnostics);
   const textShadow = readOuterShadow(
     rPrCursor,
     part,
@@ -248,6 +255,7 @@ function readRunProperties(
         ? {}
         : { textDecoration: attrStyles.textDecoration }),
       ...(textShadow === undefined ? {} : { textShadow }),
+      ...(textStroke === undefined ? {} : { textStroke }),
       ...(attrStyles.lang === undefined ? {} : { lang: attrStyles.lang }),
       ...(attrStyles.baselineShift === undefined
         ? {}

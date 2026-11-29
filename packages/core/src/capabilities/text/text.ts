@@ -114,6 +114,7 @@ export type {
   TextAlignment,
   TextList,
   TextStyle,
+  TextFillValue,
 } from "#/capabilities/shared/text-service.ts";
 
 function record(value: unknown): value is Record<string, unknown> {

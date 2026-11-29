@@ -84,6 +84,7 @@ export type RunTextStyle = Pick<
   | "textTransform"
   | "textDecoration"
   | "textShadow"
+  | "textStroke"
   | "lang"
 > & {
   /** Non-zero baseline offset percentage (e.g. `"30%"` for superscript, `"-25%"` for subscript). */
@@ -101,6 +102,7 @@ const runStyleObjectSchema = z.strictObject({
   textTransform: textStyleShape.textTransform,
   textDecoration: textStyleShape.textDecoration,
   textShadow: textStyleShape.textShadow,
+  textStroke: textStyleShape.textStroke,
   lang: textStyleShape.lang,
   baselineShift: baselineShiftSchema.optional(),
 });

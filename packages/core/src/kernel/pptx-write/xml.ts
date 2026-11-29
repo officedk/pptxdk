@@ -16,6 +16,9 @@ import { shapeTreeXml } from "#/kernel/pptx-write/shape-tree.ts";
 import {
   defaultColorMap,
   isFont,
+  isTextGradient,
+  type BorderValue,
+  type TextFillValue,
   nativeColorSlots,
   schemeColorSlots,
   type ColorMap,
@@ -420,6 +423,47 @@ export function placeholderRefXml(ref: NativePlaceholderRef): string {
   return `<p:ph${attrs.length === 0 ? "" : ` ${attrs.join(" ")}`}/>`;
 }
 
+/** Writes the text fill choice for DrawingML character properties. */
+export function textFillXml(
+  theme: ThemeContext,
+  value: TextFillValue | ResolvedColor,
+): string {
+  if (!isTextGradient(value)) {
+    const color =
+      typeof value === "object" && "hex" in value
+        ? value
+        : theme.resolveColor(value);
+    return `<a:solidFill>${resolvedColorXml(color)}</a:solidFill>`;
+  }
+  const stops = value.stops
+    .map(
+      (stop) =>
+        `<a:gs pos="${Math.round(stop.position * 100000)}">${resolvedColorXml(theme.resolveColor(stop.color))}</a:gs>`,
+    )
+    .join("");
+  const geometry =
+    value.type === "linear-gradient"
+      ? `<a:lin ang="${positiveFixedAngleUnits(value.angle - 90)}" scaled="0"/>`
+      : '<a:path path="circle"><a:fillToRect l="50000" t="50000" r="50000" b="50000"/></a:path>';
+  return `<a:gradFill rotWithShape="1"><a:gsLst>${stops}</a:gsLst>${geometry}</a:gradFill>`;
+}
+
+/** Explicit no-fill lines clear an inherited glyph outline. */
+export function textStrokeXml(
+  theme: ThemeContext,
+  value: BorderValue | undefined,
+): string {
+  if (value === undefined) return "";
+  if (value === "none" || value.width === 0) return "<a:ln><a:noFill/></a:ln>";
+  const dash =
+    value.style === "dashed"
+      ? "dash"
+      : value.style === "dotted"
+        ? "sysDot"
+        : undefined;
+  return `<a:ln w="${pxToEmu(value.width ?? 1)}"><a:solidFill>${resolvedColorXml(theme.resolveColor(value.color))}</a:solidFill>${dash === undefined ? "" : `<a:prstDash val="${dash}"/>`}</a:ln>`;
+}
+
 function levelDefRPrXml(
   style: PlaceholderLevelStyle,
   themeContext: ThemeContext,
@@ -446,11 +490,9 @@ function levelDefRPrXml(
     attrs.push(`spc="${Math.round(style.letterSpacing * 75)}"`);
   }
 
-  let fillXml = "";
-  if (style.color !== undefined) {
-    const resolved = themeContext.resolveColor(style.color);
-    fillXml = `<a:solidFill>${resolvedColorXml(resolved)}</a:solidFill>`;
-  }
+  const fillXml =
+    style.color === undefined ? "" : textFillXml(themeContext, style.color);
+  const strokeXml = textStrokeXml(themeContext, style.textStroke);
   let effectXml = "";
   if (style.textShadow === "none") {
     effectXml = "<a:effectLst/>";
@@ -529,7 +571,7 @@ function levelDefRPrXml(
   )
     return "";
   const attrText = attrs.length === 0 ? "" : ` ${attrs.join(" ")}`;
-  const inner = `${fillXml}${effectXml}${fontXml}`;
+  const inner = `${strokeXml}${fillXml}${effectXml}${fontXml}`;
   return inner === ""
     ? `<a:defRPr${attrText}/>`
     : `<a:defRPr${attrText}>${inner}</a:defRPr>`;
@@ -620,6 +662,7 @@ function styleAsLevel1(
     "textTransform",
     "textDecoration",
     "textShadow",
+    "textStroke",
     "lang",
     "lineHeight",
     "align",

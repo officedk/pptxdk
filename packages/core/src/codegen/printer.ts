@@ -1,5 +1,9 @@
 import { isCodegenExpr, type CodegenContext } from "#/kernel/codegen.ts";
-import { isSchemeColorName } from "#/kernel/index.ts";
+import {
+  isSchemeColorName,
+  linearGradientSchema,
+  radialGradientSchema,
+} from "#/kernel/index.ts";
 
 const identifierKeyPattern = /^[A-Za-z_$][A-Za-z0-9_$]*$/u;
 const multilineThreshold = 72;
@@ -64,6 +68,38 @@ function tryFormatThemeShade(
     }
   }
   return undefined;
+}
+
+function tryFormatGradient(
+  record: Record<string, unknown>,
+  ctx: CodegenContext,
+): string | undefined {
+  switch (record["type"]) {
+    case "linear-gradient": {
+      const parsed = linearGradientSchema.safeParse(record);
+      if (!parsed.success) return undefined;
+      const { angle, stops } = parsed.data;
+      const args = [
+        formatNumberLiteral(angle),
+        ...stops.map((stop, index) =>
+          ctx.emitValueExpr(stop, `@stops[${index}]`),
+        ),
+      ];
+      return `${ctx.useImport("linearGradient")}(${args.join(", ")})`;
+    }
+    case "radial-gradient": {
+      const parsed = radialGradientSchema.safeParse(record);
+      if (!parsed.success) return undefined;
+      return ctx.formatVanillaCall(
+        ctx.useImport("radialGradient"),
+        parsed.data.stops.map((stop, index) =>
+          ctx.emitValueExpr(stop, `@stops[${index}]`),
+        ),
+      );
+    }
+    default:
+      return undefined;
+  }
 }
 
 export type ValueHooks = {
@@ -143,6 +179,9 @@ export function formatTsValue(
       propPath,
     );
   }
+
+  const gradientExpr = tryFormatGradient(value, ctx);
+  if (gradientExpr !== undefined) return gradientExpr;
 
   const shadeExpr = tryFormatThemeShade(value, ctx);
   if (shadeExpr !== undefined) {

@@ -16,6 +16,7 @@ import {
   bcp47LangSchema,
   schemeColorNameSchema,
   type ColorValue,
+  type TextFillValue,
   type HexColor,
   type NativePlaceholderRef,
   type SchemeColorName,
@@ -33,6 +34,8 @@ import {
   ooxmlWritableExtentEmuSchema,
   P_NS,
   readRunFontSlots,
+  readGradientFill,
+  readTextStroke,
   REL_CHART,
   R_NS,
   XmlElementCursor,
@@ -525,8 +528,15 @@ function readChartRunProperties(rPrCursor: XmlElementCursor): ChartTextStyle {
       : undefined;
 
   const solidFill = rPrCursor.child(A_NS, "solidFill");
+  const gradient = rPrCursor.child(A_NS, "gradFill");
+  const location = { part: rPrCursor.part };
   const color =
-    solidFill === undefined ? undefined : readSolidFillColor(solidFill);
+    gradient === undefined
+      ? solidFill === undefined
+        ? undefined
+        : readSolidFillColor(solidFill)
+      : readGradientFill(gradient, location, []);
+  const textStroke = readTextStroke(rPrCursor, location, []);
   if (solidFill !== undefined) consumeSubtree(solidFill);
   const textShadow = readChartOuterShadow(rPrCursor);
 
@@ -544,6 +554,7 @@ function readChartRunProperties(rPrCursor: XmlElementCursor): ChartTextStyle {
     ...(textTransform === undefined ? {} : { textTransform }),
     ...(textDecoration === undefined ? {} : { textDecoration }),
     ...(textShadow === undefined ? {} : { textShadow }),
+    ...(textStroke === undefined ? {} : { textStroke }),
     ...(lang === undefined ? {} : { lang }),
   };
 }
@@ -1131,7 +1142,7 @@ type ImportedDataLabelsResult = {
   readonly dataLabels?: false | ChartDataLabelSettings;
   readonly dataLabelsStyle?: ChartTextStyle;
   readonly pointLabels: ReadonlyMap<number, false | ChartDataLabelSettings>;
-  readonly pointLabelColors: ReadonlyMap<number, ColorValue>;
+  readonly pointLabelColors: ReadonlyMap<number, TextFillValue>;
   readonly showDataLabelsRange?: boolean;
 };
 
@@ -1308,6 +1319,46 @@ function readDataLabelSettingsBody(
   };
 }
 
+function dataLabelTextEffects(
+  style: ChartTextStyle | undefined,
+): Pick<ChartTextStyle, "color" | "textStroke"> | undefined {
+  const color = style?.color;
+  const textStroke = style?.textStroke;
+  if (color === undefined && textStroke === undefined) return undefined;
+  return {
+    ...(color === undefined ? {} : { color }),
+    ...(textStroke === undefined ? {} : { textStroke }),
+  };
+}
+
+function withSeriesDataLabelTextEffects(
+  settings: false | ChartDataLabelSettings | undefined,
+  style: ChartTextStyle | undefined,
+): false | ChartDataLabelSettings | undefined {
+  const effects = dataLabelTextEffects(style);
+  if (settings === false || effects === undefined) return settings;
+  return { ...settings, style: effects };
+}
+
+/** Legacy label styles shared by every series can be represented at group level. */
+function commonSeriesDataLabelsStyle(
+  series: readonly { readonly dataLabelsStyle?: ChartTextStyle }[],
+): ChartTextStyle | undefined {
+  const first = series.find(
+    (item) => item.dataLabelsStyle !== undefined,
+  )?.dataLabelsStyle;
+  if (first === undefined) return undefined;
+  const effects = dataLabelTextEffects(first);
+  if (
+    series.every((item) =>
+      stableJsonEqual(dataLabelTextEffects(item.dataLabelsStyle), effects),
+    )
+  )
+    return first;
+  const { color: _color, textStroke: _textStroke, ...otherStyles } = first;
+  return Object.keys(otherStyles).length === 0 ? undefined : otherStyles;
+}
+
 function readDataLabelsElement(
   dLblsCursor: XmlElementCursor,
   kind: ChartKind,
@@ -1315,7 +1366,11 @@ function readDataLabelsElement(
   inheritedChartStyle: ChartTextStyle | undefined,
 ): ImportedDataLabelsResult {
   const pointLabels = new Map<number, false | ChartDataLabelSettings>();
-  const pointRawColors = new Map<number, ColorValue>();
+  const pointRawColors = new Map<number, TextFillValue>();
+  const pointRawStrokes = new Map<
+    number,
+    NonNullable<ChartTextStyle["textStroke"]>
+  >();
   for (const dLbl of dLblsCursor.children(C_NS, "dLbl")) {
     const idx = readIntVal(dLbl.child(C_NS, "idx"));
     const del = readBoolVal(dLbl.child(C_NS, "delete"));
@@ -1331,6 +1386,9 @@ function readDataLabelsElement(
         pointLabels.set(idx, settings);
         if (rawStyle?.color !== undefined) {
           pointRawColors.set(idx, rawStyle.color);
+        }
+        if (rawStyle?.textStroke !== undefined) {
+          pointRawStrokes.set(idx, rawStyle.textStroke);
         }
       }
     }
@@ -1357,10 +1415,20 @@ function readDataLabelsElement(
   // Resolve point labelColor relative to the series/group label color (or chart color).
   const inheritedLabelColor =
     rawStyle?.color ?? inheritedChartStyle?.color ?? "dk1";
-  const pointLabelColors = new Map<number, ColorValue>();
+  const pointLabelColors = new Map<number, TextFillValue>();
   for (const [idx, color] of pointRawColors.entries()) {
     if (!stableJsonEqual(color, inheritedLabelColor)) {
       pointLabelColors.set(idx, color);
+    }
+  }
+
+  const inheritedStroke =
+    rawStyle?.textStroke ?? inheritedChartStyle?.textStroke;
+  for (const [idx, textStroke] of pointRawStrokes) {
+    if (stableJsonEqual(textStroke, inheritedStroke)) continue;
+    const point = pointLabels.get(idx);
+    if (point !== undefined && point !== false) {
+      pointLabels.set(idx, { ...point, style: { textStroke } });
     }
   }
 
@@ -1875,6 +1943,10 @@ function readCategorySeries(
     }
   }
 
+  const seriesDataLabels = withSeriesDataLabelTextEffects(
+    dLblsResult?.dataLabels,
+    dLblsResult?.dataLabelsStyle,
+  );
   return {
     order,
     name: name.trim() === "" ? `Series ${fallbackIndex + 1}` : name,
@@ -1888,9 +1960,7 @@ function readCategorySeries(
     ...(explosion === undefined ? {} : { explosion }),
     ...(marker === undefined ? {} : { marker }),
     ...(smooth === undefined ? {} : { smooth }),
-    ...(dLblsResult?.dataLabels === undefined
-      ? {}
-      : { dataLabels: dLblsResult.dataLabels }),
+    ...(seriesDataLabels === undefined ? {} : { dataLabels: seriesDataLabels }),
     ...(dLblsResult?.dataLabelsStyle === undefined
       ? {}
       : { dataLabelsStyle: dLblsResult.dataLabelsStyle }),
@@ -2046,6 +2116,10 @@ function readScatterSeries(
     }
   }
 
+  const seriesDataLabels = withSeriesDataLabelTextEffects(
+    dLblsResult?.dataLabels,
+    dLblsResult?.dataLabelsStyle,
+  );
   return {
     order,
     ...(dLblsResult?.dataLabelsStyle === undefined
@@ -2057,11 +2131,9 @@ function readScatterSeries(
       y,
       ...(spStyle.color === undefined ? {} : { color: spStyle.color }),
       ...(spStyle.line === undefined ? {} : { line: spStyle.line }),
-      ...(dLblsResult?.dataLabels === undefined
+      ...(seriesDataLabels === undefined
         ? {}
-        : {
-            dataLabels: dLblsResult.dataLabels as false | ScatterDataLabels,
-          }),
+        : { dataLabels: seriesDataLabels as false | ScatterDataLabels }),
       ...(marker === undefined ? {} : { marker }),
       ...(Object.keys(normalizedPoints).length === 0
         ? {}
@@ -2335,17 +2407,6 @@ function readChartGroupElement(
       markers = true;
     }
 
-    const rawEntries = groupCursor
-      .children(C_NS, "ser")
-      .map((ser, idx) =>
-        readScatterSeries(ser, line, markers, idx, inheritedChartStyle),
-      )
-      .toSorted((a, b) => a.order - b.order);
-    const rawSeries = rawEntries.map((entry) => entry.series);
-    const seriesDataLabelsStyle = rawEntries.find(
-      (entry) => entry.dataLabelsStyle !== undefined,
-    )?.dataLabelsStyle;
-
     const dLblsCursor = groupCursor.child(C_NS, "dLbls");
     const groupLabelsResult =
       dLblsCursor === undefined
@@ -2356,7 +2417,22 @@ function readChartGroupElement(
             true,
             inheritedChartStyle,
           );
-    const groupLabels = groupLabelsResult?.dataLabels;
+    const groupLabels = withLiftedDataLabelsStyle(
+      groupLabelsResult?.dataLabels,
+      groupLabelsResult?.dataLabelsStyle,
+    );
+    const seriesBaseStyle = groupLabels
+      ? { ...inheritedChartStyle, ...groupLabels.style }
+      : inheritedChartStyle;
+
+    const rawEntries = groupCursor
+      .children(C_NS, "ser")
+      .map((ser, idx) =>
+        readScatterSeries(ser, line, markers, idx, seriesBaseStyle),
+      )
+      .toSorted((a, b) => a.order - b.order);
+    const rawSeries = rawEntries.map((entry) => entry.series);
+    const seriesDataLabelsStyle = commonSeriesDataLabelsStyle(rawEntries);
 
     const axisIds = groupCursor
       .children(C_NS, "axId")
@@ -2413,22 +2489,26 @@ function readChartGroupElement(
     }
   }
 
-  const rawSeries = groupCursor
-    .children(C_NS, "ser")
-    .map((ser, idx) =>
-      readCategorySeries(ser, kind, idx, stacking, inheritedChartStyle),
-    )
-    .toSorted((a, b) => a.order - b.order);
-  const seriesDataLabelsStyle = rawSeries.find(
-    (entry) => entry.dataLabelsStyle !== undefined,
-  )?.dataLabelsStyle;
-
   const dLblsCursor = groupCursor.child(C_NS, "dLbls");
   const groupLabelsResult =
     dLblsCursor === undefined
       ? undefined
       : readDataLabelsElement(dLblsCursor, kind, true, inheritedChartStyle);
-  const groupLabels = groupLabelsResult?.dataLabels;
+  const groupLabels = withLiftedDataLabelsStyle(
+    groupLabelsResult?.dataLabels,
+    groupLabelsResult?.dataLabelsStyle,
+  );
+  const seriesBaseStyle = groupLabels
+    ? { ...inheritedChartStyle, ...groupLabels.style }
+    : inheritedChartStyle;
+
+  const rawSeries = groupCursor
+    .children(C_NS, "ser")
+    .map((ser, idx) =>
+      readCategorySeries(ser, kind, idx, stacking, seriesBaseStyle),
+    )
+    .toSorted((a, b) => a.order - b.order);
+  const seriesDataLabelsStyle = commonSeriesDataLabelsStyle(rawSeries);
 
   let gapWidth: number | undefined;
   let overlap: number | undefined;
@@ -2569,8 +2649,8 @@ function withLiftedDataLabelsStyle(
   groupLabels: false | ChartDataLabelSettings | undefined,
   seriesStyle: ChartTextStyle | undefined,
 ): false | ChartDataLabelSettings | undefined {
-  if (seriesStyle === undefined) return groupLabels;
-  if (groupLabels === false || groupLabels === undefined) {
+  if (seriesStyle === undefined || groupLabels === false) return groupLabels;
+  if (groupLabels === undefined) {
     return { style: seriesStyle };
   }
   return groupLabels.style === undefined
@@ -3515,6 +3595,7 @@ export function readChartGraphicFrame(
   if (pivotFmts !== undefined) consumeSubtree(pivotFmts);
 
   let legend: ChartProps["legend"];
+  let legendStyle: ChartProps["legendStyle"];
   const legendEl = chartEl.child(C_NS, "legend");
   if (legendEl !== undefined) {
     const posVal = legendEl.child(C_NS, "legendPos")?.attrsObject(["val"])[
@@ -3531,7 +3612,10 @@ export function readChartGraphicFrame(
     }
     const legendTxPr = legendEl.child(C_NS, "txPr");
     if (legendTxPr !== undefined) {
-      readChartTextProperties(legendTxPr);
+      legendStyle = diffChartTextStyle(
+        readChartTextProperties(legendTxPr),
+        rawChartStyle,
+      );
     }
     for (const legendEntry of legendEl.children(C_NS, "legendEntry")) {
       legendEntry.child(C_NS, "idx")?.attr("val");
@@ -3755,6 +3839,7 @@ export function readChartGraphicFrame(
     },
     ...(displayBlanksAs === undefined ? {} : { displayBlanksAs }),
     ...(legend === undefined ? {} : { legend }),
+    ...(legendStyle === undefined ? {} : { legendStyle }),
     ...(plotArea === undefined ? {} : { plotArea }),
   };
 

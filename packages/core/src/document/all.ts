@@ -14,6 +14,7 @@ import { slideBackgroundCapability } from "#/capabilities/slide-background/slide
 import { tableCapability } from "#/capabilities/table/table.ts";
 import { textCapability } from "#/capabilities/text/text.ts";
 import { transitionCapability } from "#/capabilities/transition/transition.ts";
+import { videoCapability } from "#/capabilities/video/entry.ts";
 import type { CapabilityModule } from "#/kernel/capability.ts";
 
 const baselineCapabilities = [
@@ -33,6 +34,7 @@ const baselineCapabilities = [
   tableCapability,
   textCapability,
   transitionCapability,
+  videoCapability,
 ] as const satisfies readonly CapabilityModule[];
 
 /** Baseline capabilities enabled by the public document build; factories never register capabilities. */
@@ -53,4 +55,5 @@ export const documentCapabilities: readonly [
   typeof tableCapability,
   typeof textCapability,
   typeof transitionCapability,
+  typeof videoCapability,
 ] = Object.freeze(baselineCapabilities);

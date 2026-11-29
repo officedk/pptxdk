@@ -311,6 +311,7 @@ export type ProductionDeclarationKind =
   | "comment"
   | "notes"
   | "image"
+  | "video"
   | "line"
   | "shape"
   | "box"

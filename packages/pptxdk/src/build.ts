@@ -88,7 +88,8 @@ export type OfficialCapabilityName =
   | "slide-background"
   | "table"
   | "text"
-  | "transition";
+  | "transition"
+  | "video";
 
 const rawOfficialCapabilityNameSchema = z.enum(officialCapabilityNames);
 export const officialCapabilityNameSchema: z.ZodType<OfficialCapabilityName> =
@@ -141,6 +142,8 @@ const capabilityLoaders: Readonly<
     (await import("@pptxdk/core/capabilities/table")).tableCapability,
   text: async () =>
     (await import("@pptxdk/core/capabilities/text")).textCapability,
+  video: async () =>
+    (await import("@pptxdk/core/capabilities/video")).videoCapability,
   transition: async () =>
     (await import("@pptxdk/core/capabilities/transition")).transitionCapability,
 };
@@ -432,6 +435,7 @@ export type {
   ResolvedFooter,
   ResolvedFooterSlot,
   ResolvedImage,
+  ResolvedVideo,
   ResolvedLayout,
   ResolvedMaster,
   ResolvedObject,

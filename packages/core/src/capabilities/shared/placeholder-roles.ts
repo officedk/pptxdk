@@ -3,13 +3,18 @@ import {
   type ContentPlaceholderRole,
 } from "#/kernel/index.ts";
 
-export type PlaceholderObjectKind = "text" | "image" | "table" | "chart";
+export type PlaceholderObjectKind =
+  | "text"
+  | "image"
+  | "video"
+  | "table"
+  | "chart";
 type PlaceholderFillKind =
   | PlaceholderObjectKind
   | "slide-number"
   | "placeholder";
 
-const genericContent = ["text", "image", "table", "chart"] as const;
+const genericContent = ["text", "image", "video", "table", "chart"] as const;
 
 const placeholderFillsByRole = {
   title: ["text"],
@@ -27,7 +32,7 @@ const placeholderFillsByRole = {
   content: genericContent,
   obj: genericContent,
   dgm: ["placeholder"],
-  media: ["placeholder"],
+  media: ["placeholder", "video"],
 } as const satisfies Readonly<
   Record<ContentPlaceholderRole, readonly PlaceholderFillKind[]>
 >;
@@ -56,6 +61,7 @@ export const compatiblePlaceholderRoles: Readonly<
 > = {
   text: rolesForObject("text"),
   image: rolesForObject("image"),
+  video: rolesForObject("video"),
   table: rolesForObject("table"),
   chart: rolesForObject("chart"),
 };

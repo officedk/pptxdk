@@ -1,8 +1,10 @@
 import { z } from "zod";
 
+import type { MediaTrim } from "#/kernel/types.ts";
+
 const trimTimeSchema = z.number().finite().nonnegative();
 
-export const mediaTrimSchema = z
+export const mediaTrimSchema: z.ZodType<MediaTrim> = z
   .strictObject({
     start: trimTimeSchema.optional(),
     end: trimTimeSchema.optional(),
@@ -23,11 +25,17 @@ export const mediaPlaybackPropsShape = {
   trim: mediaTrimSchema.optional(),
 };
 
-export const mediaPlaybackPropsSchema = z.strictObject(mediaPlaybackPropsShape);
+/** Standalone playback controls for an audio or video object. */
+export type MediaPlaybackProps = {
+  readonly autoPlay?: boolean | undefined;
+  readonly loop?: boolean | undefined;
+  readonly muted?: boolean | undefined;
+  /** Volume from 0 to 1, defaulting to 0 when muted and otherwise 1. */
+  readonly volume?: number | undefined;
+  readonly trim?: MediaTrim | undefined;
+};
 
-export type MediaTrim = Readonly<z.infer<typeof mediaTrimSchema>>;
-export type MediaPlaybackProps = Readonly<
-  Omit<z.infer<typeof mediaPlaybackPropsSchema>, "trim"> & {
-    readonly trim?: MediaTrim | undefined;
-  }
->;
+export const mediaPlaybackPropsSchema: z.ZodType<MediaPlaybackProps> =
+  z.strictObject(mediaPlaybackPropsShape);
+
+export type { MediaTrim };

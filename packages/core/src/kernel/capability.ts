@@ -347,6 +347,7 @@ export type {
   ResolvedFooter,
   ResolvedFooterSlot,
   ResolvedImage,
+  ResolvedVideo,
   ResolvedLayout,
   ResolvedLink,
   ResolvedMaster,

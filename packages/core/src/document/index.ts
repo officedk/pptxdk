@@ -20,3 +20,5 @@ export { slideBackgroundCapability } from "#/capabilities/slide-background/entry
 export { tableCapability } from "#/capabilities/table/entry.ts";
 export { textCapability } from "#/capabilities/text/entry.ts";
 export { transitionCapability } from "#/capabilities/transition/entry.ts";
+
+export { videoCapability } from "#/capabilities/video/entry.ts";

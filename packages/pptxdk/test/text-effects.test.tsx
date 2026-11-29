@@ -10,7 +10,7 @@ import {
   radialGradient,
 } from "@officedk/pptxdk";
 import { createCodegen, selectCapabilities } from "@officedk/pptxdk/build";
-import { Deck, P, Slide, Span, Text } from "@officedk/pptxdk/react";
+import { Chart, Deck, P, Slide, Span, Text } from "@officedk/pptxdk/react";
 import { deck, slide, text } from "@officedk/pptxdk/vanilla";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { expect, it } from "vitest";
@@ -220,4 +220,84 @@ it("isolates an unsupported imported text fill while preserving adjacent gradien
   expect(xml.match(/<a:ln w="28575">/gu)).toHaveLength(2);
   expect(xml.match(/<a:gradFill[ >]/gu)).toHaveLength(1);
   expect(xml).toContain('<a:path path="circle">');
+});
+
+it("round-trips color and stroke overrides on independent chart series and point labels", async () => {
+  const result = await build(
+    <Deck>
+      <Slide id="chart-effects">
+        <Chart
+          style={{
+            width: 450,
+            height: 300,
+            color: "#202020",
+            textStroke: { color: "#444444", width: 1 },
+          }}
+          groups={[
+            {
+              kind: "column",
+              data: { kind: "shared-categories", categories: ["A", "B"] },
+              dataLabels: { value: true, style: { color: linear } },
+              series: [
+                {
+                  name: "First",
+                  values: [2, 4],
+                  dataLabels: {
+                    style: {
+                      color: radial,
+                      textStroke: {
+                        color: "#946A00",
+                        width: 3,
+                        style: "dotted",
+                      },
+                    },
+                  },
+                  points: {
+                    0: {
+                      dataLabels: {
+                        style: { color: linear, textStroke: "none" },
+                      },
+                    },
+                  },
+                },
+                {
+                  name: "Second",
+                  values: [4, 2],
+                  dataLabels: {
+                    style: {
+                      textStroke: {
+                        color: "#004F84",
+                        width: 4,
+                        style: "dashed",
+                      },
+                    },
+                  },
+                },
+              ],
+            },
+          ]}
+        />
+      </Slide>
+    </Deck>,
+  );
+  const imported = await importPptx(result.pptx);
+  expect(imported.report.diagnostics).toEqual([]);
+  const rebuilt = await build(imported.document);
+  for (const pptx of [result.pptx, rebuilt.pptx]) {
+    const xml = strFromU8(unzipSync(pptx)["ppt/charts/chart1.xml"]!);
+    const series = [...xml.matchAll(/<c:ser>(.*?)<\/c:ser>/gu)].map(
+      (match) => match[1]!,
+    );
+    expect(series).toHaveLength(2);
+    const point = /<c:dLbl>(.*?)<\/c:dLbl>/u.exec(series[0]!)?.[1];
+    expect(point).toMatch(
+      /<a:defRPr[^>]*><a:ln><a:noFill\/><\/a:ln><a:gradFill.*?<a:lin/u,
+    );
+    expect(series[0]).toMatch(
+      /<a:defRPr[^>]*><a:ln w="28575">.*?val="sysDot".*?<\/a:ln><a:gradFill.*?<a:path path="circle"/u,
+    );
+    expect(series[1]).toMatch(
+      /<a:defRPr[^>]*><a:ln w="38100">.*?val="dash".*?<\/a:ln><a:gradFill.*?<a:lin/u,
+    );
+  }
 });

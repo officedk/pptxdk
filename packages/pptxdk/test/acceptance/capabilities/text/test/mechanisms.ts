@@ -167,7 +167,25 @@ const chartEffects = {
       kind: "column",
       axes: { category: "x", value: "y" },
       data: { kind: "shared-categories", categories: ["One", "Two"] },
-      series: [{ name: "Values", values: [2, 3] }],
+      series: [
+        {
+          name: "Values",
+          values: [2, 3],
+          points: {
+            0: { dataLabels: { style: { color: linear, textStroke: "none" } } },
+          },
+        },
+        {
+          name: "Other",
+          values: [1, 2],
+          dataLabels: {
+            style: {
+              color: linear,
+              textStroke: { color: "#304268", width: 1.5, style: "dashed" },
+            },
+          },
+        },
+      ],
       dataLabels: {
         value: true,
         style: {
@@ -791,6 +809,14 @@ export const textMechanismVerifications = {
       assert.match(
         chartXml,
         /<c:dLbls>.*?<a:defRPr[^>]*><a:ln w="9525">.*?<a:prstDash val="sysDot"\/>.*?<\/a:ln><a:gradFill/u,
+      );
+      assert.match(
+        chartXml,
+        /<c:dLbl>.*?<a:defRPr[^>]*><a:ln><a:noFill\/><\/a:ln><a:gradFill.*?<a:lin/u,
+      );
+      assert.match(
+        chartXml,
+        /<c:dLbls>.*?<a:defRPr[^>]*><a:ln w="14288">.*?<a:prstDash val="dash"\/>.*?<\/a:ln><a:gradFill.*?<a:lin/u,
       );
     },
     assertPaint({ initial, roundtrip }) {

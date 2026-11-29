@@ -420,6 +420,12 @@ export type ChartDataLabels<
   readonly position?: Position | undefined;
 };
 
+type DataLabelTextEffects = Pick<ChartTextStyle, "color" | "textStroke">;
+
+const dataLabelTextEffectsSchema = rawChartTextStyleObjectSchema
+  .pick({ color: true, textStroke: true })
+  .readonly();
+
 export type ChartDataLabelOverride = {
   readonly value?: boolean | undefined;
   readonly percent?: boolean | undefined;
@@ -427,6 +433,7 @@ export type ChartDataLabelOverride = {
   readonly seriesName?: boolean | undefined;
   readonly separator?: string | undefined;
   readonly numberFormat?: string | undefined;
+  readonly style?: DataLabelTextEffects | undefined;
   readonly position?: ChartDataLabelPosition | undefined;
 };
 const rawChartDataLabelOverrideSchema = chartDataLabelsObjectSchema
@@ -435,6 +442,7 @@ const rawChartDataLabelOverrideSchema = chartDataLabelsObjectSchema
     leaderLines: true,
     xValue: true,
   })
+  .extend({ style: dataLabelTextEffectsSchema.optional() })
   .readonly();
 export const chartDataLabelOverrideSchema: z.ZodType<ChartDataLabelOverride> =
   rawChartDataLabelOverrideSchema satisfies z.ZodType<
@@ -454,6 +462,7 @@ export type ChartSeriesDataLabelOverride = {
   readonly separator?: string | undefined;
   readonly numberFormat?: string | undefined;
   readonly leaderLines?: boolean | ChartLine | undefined;
+  readonly style?: DataLabelTextEffects | undefined;
   readonly position?: ChartDataLabelPosition | undefined;
 };
 const rawChartSeriesDataLabelOverrideSchema = chartDataLabelsObjectSchema
@@ -461,6 +470,7 @@ const rawChartSeriesDataLabelOverrideSchema = chartDataLabelsObjectSchema
     style: true,
     xValue: true,
   })
+  .extend({ style: dataLabelTextEffectsSchema.optional() })
   .readonly();
 export const chartSeriesDataLabelOverrideSchema: z.ZodType<ChartSeriesDataLabelOverride> =
   rawChartSeriesDataLabelOverrideSchema satisfies z.ZodType<
@@ -534,6 +544,7 @@ export type ScatterDataLabelOverride = {
   readonly xValue?: boolean | undefined;
   readonly separator?: string | undefined;
   readonly numberFormat?: string | undefined;
+  readonly style?: DataLabelTextEffects | undefined;
   readonly position?:
     | "left"
     | "right"
@@ -549,6 +560,7 @@ const rawScatterDataLabelOverrideSchema = scatterDataLabelsObjectSchema
     category: true,
     leaderLines: true,
   })
+  .extend({ style: dataLabelTextEffectsSchema.optional() })
   .readonly();
 export const scatterDataLabelOverrideSchema: z.ZodType<ScatterDataLabelOverride> =
   rawScatterDataLabelOverrideSchema satisfies z.ZodType<
@@ -583,6 +595,7 @@ export type ChartPoint = {
   readonly color?: ColorValue | undefined;
   readonly line?: ChartLine | undefined;
   readonly explosion?: number | undefined;
+  /** Point label fill. Takes precedence over the point label style color. */
   readonly labelColor?: TextFillValue | undefined;
   readonly marker?: boolean | ChartMarker | undefined;
   readonly dataLabels?: false | ChartDataLabelOverride | undefined;
@@ -601,6 +614,7 @@ export type ScatterChartPoint = {
   readonly color?: ColorValue | undefined;
   readonly line?: ChartLine | undefined;
   readonly marker?: boolean | ChartMarker | undefined;
+  /** Point label fill. Takes precedence over the point label style color. */
   readonly labelColor?: TextFillValue | undefined;
   readonly dataLabels?: false | ScatterDataLabelOverride | undefined;
 };
@@ -1539,18 +1553,9 @@ function validateDataLabelSettingsForKind(
   stacking: "stacked" | "percent" | undefined,
   ctx: z.RefinementCtx,
   path: readonly (string | number)[],
-  allowStyle: boolean,
   allowLeaderLines: boolean,
 ): void {
   if (labels === undefined || labels === false) return;
-  if (!allowStyle && labels.style !== undefined) {
-    addChartIssue(
-      ctx,
-      "unknown-parameter",
-      "dataLabels contains unimplemented parameter style",
-      [...path, "style"],
-    );
-  }
   if (!allowLeaderLines && labels.leaderLines !== undefined) {
     addChartIssue(
       ctx,
@@ -1810,7 +1815,6 @@ function validateCategoryGroupSeries(
     ctx,
     ["dataLabels"],
     true,
-    true,
   );
   if (kind === "pie" && series.length !== 1) {
     addChartIssue(
@@ -1888,7 +1892,6 @@ function validateCategoryGroupSeries(
       stacking,
       ctx,
       [...seriesPath, "dataLabels"],
-      false,
       true,
     );
     validatePointIndexKeys(
@@ -1955,7 +1958,6 @@ function validateCategoryGroupSeries(
           stacking,
           ctx,
           [...seriesPath, "points", rawIndex, "dataLabels"],
-          false,
           false,
         );
       }
@@ -2242,7 +2244,6 @@ const rawScatterChartGroupSchema = z
       undefined,
       ctx,
       ["dataLabels"],
-      true,
       false,
     );
     for (const [seriesIndex, item] of group.series.entries()) {
@@ -2278,7 +2279,6 @@ const rawScatterChartGroupSchema = z
         ctx,
         [...seriesPath, "dataLabels"],
         false,
-        false,
       );
       validatePointIndexKeys(
         item.points,
@@ -2307,7 +2307,6 @@ const rawScatterChartGroupSchema = z
             undefined,
             ctx,
             [...seriesPath, "points", rawIndex, "dataLabels"],
-            false,
             false,
           );
         }
@@ -2474,6 +2473,7 @@ export type ChartProps = MotionProps & {
   readonly title?: ChartTitle | undefined;
   readonly displayBlanksAs?: ChartDisplayBlanksAs | undefined;
   readonly legend?: ChartLegend | undefined;
+  /** Text style overrides for the visible legend. */
   readonly legendStyle?: ChartTextStyle | undefined;
   /**
    * Explicit plot-area rectangle `{ left, top, width, height }` in pixels (`px`) relative to the

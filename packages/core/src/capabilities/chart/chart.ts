@@ -1923,6 +1923,7 @@ function chartResourceClaims(
     axisTitles?: Map<string, string>;
     axisStyles?: Map<string, string>;
     groupDataLabels?: Map<number, string>;
+    seriesDataLabels?: Map<number, string>;
     pointLabels?: Map<string, string>;
   } = { chart: chart.xml };
   if (parsed.legendStyle !== undefined) {
@@ -2005,38 +2006,67 @@ function chartResourceClaims(
       missingGlyphErrors.push(...output.missingGlyphErrors);
     }
   }
+  const writeLabelStyle = (
+    style: TextStyle,
+    texts: readonly string[],
+    path: string,
+  ): string => {
+    const output = writeChartTextProperties(
+      mergeTextStyle(chartStyle, style),
+      texts,
+      path,
+      theme,
+    );
+    resourceClaims.push(...output.resourceClaims);
+    fontUses.push(...output.fontUses.map((use) => ({ ...use, path })));
+    fontUsages.push(...output.fontUsages);
+    missingGlyphErrors.push(...output.missingGlyphErrors);
+    return output.xml;
+  };
   for (const [groupIndex, group] of parsed.groups.entries()) {
     const groupLabels = group.dataLabels;
-    if (
-      groupLabels !== undefined &&
-      groupLabels !== false &&
-      groupLabels.style !== undefined
-    ) {
-      const output = writeChartTextProperties(
-        mergeTextStyle(chartStyle, groupLabels.style),
-        groupDataLabelTexts(group),
-        `Chart.groups[${groupIndex}].dataLabels.style`,
-        theme,
-      );
+    if (groupLabels && groupLabels.style !== undefined) {
       textStyles.groupDataLabels ??= new Map();
-      textStyles.groupDataLabels.set(groupIndex, output.xml);
-      resourceClaims.push(...output.resourceClaims);
-      fontUses.push(
-        ...output.fontUses.map((use) => ({
-          ...use,
-          path: `Chart.groups[${groupIndex}].dataLabels.style`,
-        })),
+      textStyles.groupDataLabels.set(
+        groupIndex,
+        writeLabelStyle(
+          groupLabels.style,
+          groupDataLabelTexts(group),
+          `Chart.groups[${groupIndex}].dataLabels.style`,
+        ),
       );
-      fontUsages.push(...output.fontUsages);
-      missingGlyphErrors.push(...output.missingGlyphErrors);
     }
-    const groupLabelStyle =
-      groupLabels !== undefined && groupLabels !== false
-        ? groupLabels.style
-        : undefined;
     for (const series of group.series) {
+      const localSeriesLabels = series.dataLabels;
+      const seriesLabels = effectiveSeriesLabels(group, series);
+      if (
+        localSeriesLabels &&
+        localSeriesLabels.style !== undefined &&
+        seriesLabels
+      ) {
+        const pointCount =
+          group.kind === "scatter"
+            ? (series as ParsedScatterSeries).x.length
+            : (series as ParsedChartSeries).values.length;
+        const texts = Array.from({ length: pointCount }, (_, index) =>
+          pointDataLabelTexts(group, series, seriesLabels, index),
+        ).flat();
+        textStyles.seriesDataLabels ??= new Map();
+        textStyles.seriesDataLabels.set(
+          series.seriesIndex,
+          writeLabelStyle(
+            seriesLabels.style ?? {},
+            texts,
+            `Chart.groups[${groupIndex}].series[${series.groupSeriesIndex}].dataLabels.style`,
+          ),
+        );
+      }
       for (const [pointIndex, point] of Object.entries(series.points ?? {})) {
-        if (point.labelColor === undefined) continue;
+        if (
+          point.labelColor === undefined &&
+          (!point.dataLabels || point.dataLabels.style === undefined)
+        )
+          continue;
         const index = Number(pointIndex);
         const pointLabels = effectivePointLabels(group, series, index);
         if (pointLabels === undefined || pointLabels === false) continue;
@@ -2047,29 +2077,20 @@ function chartResourceClaims(
           index,
         );
         if (pointText.length === 0) continue;
-        const output = writeChartTextProperties(
-          mergeTextStyle(chartStyle, {
-            ...groupLabelStyle,
-            color: point.labelColor,
-          }),
-          pointText,
-          "Chart.dataLabels.point.style",
-          theme,
-        );
         textStyles.pointLabels ??= new Map();
         textStyles.pointLabels.set(
           `${series.seriesIndex}:${pointIndex}`,
-          output.xml,
+          writeLabelStyle(
+            {
+              ...pointLabels.style,
+              ...(point.labelColor === undefined
+                ? {}
+                : { color: point.labelColor }),
+            },
+            pointText,
+            "Chart.dataLabels.point.style",
+          ),
         );
-        resourceClaims.push(...output.resourceClaims);
-        fontUses.push(
-          ...output.fontUses.map((use) => ({
-            ...use,
-            path: "Chart.dataLabels.point.style",
-          })),
-        );
-        fontUsages.push(...output.fontUsages);
-        missingGlyphErrors.push(...output.missingGlyphErrors);
       }
     }
   }

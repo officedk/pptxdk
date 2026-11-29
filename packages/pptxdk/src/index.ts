@@ -576,3 +576,7 @@ export {
 } from "@pptxdk/core/capabilities/video";
 
 export type { DateTimeFormat } from "@pptxdk/core/document";
+export type {
+  PrintDateTimeValue,
+  PrintHeaderFooter,
+} from "@pptxdk/core/document";

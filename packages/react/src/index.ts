@@ -208,3 +208,7 @@ export type { JsxPlaceholders } from "#/author/placeholder-fills.ts";
 export { Video, type VideoProps } from "#/author/video-elements.ts";
 
 export type { DateTimeFormat } from "@pptxdk/core/document";
+export type {
+  PrintDateTimeValue,
+  PrintHeaderFooter,
+} from "@pptxdk/core/document";

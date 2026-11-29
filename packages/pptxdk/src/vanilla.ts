@@ -393,3 +393,7 @@ export {
 } from "@pptxdk/core/document";
 
 export type { DateTimeFormat } from "@pptxdk/core/document";
+export type {
+  PrintDateTimeValue,
+  PrintHeaderFooter,
+} from "@pptxdk/core/document";

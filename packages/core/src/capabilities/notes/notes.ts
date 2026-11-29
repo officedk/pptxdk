@@ -1,4 +1,14 @@
 import {
+  hiddenPrintHeaderFooter,
+  notesMasterRelationshipType,
+  notesSlideContentType,
+  notesSlidePathTemplate,
+  notesSlideRelationshipType,
+  notesSlideXml,
+  registerPrintMaster,
+  slideRelationshipType,
+} from "#/capabilities/shared/print-xml.ts";
+import {
   emitTextBody,
   parseTextContent,
   resolveTextBody,
@@ -19,11 +29,7 @@ import {
   type ThemeContext,
 } from "#/kernel/capability.ts";
 import { defineShowMechanism } from "#/kernel/pptx-read/index.ts";
-import {
-  sectionListXml,
-  themeXml,
-  xmlEscape,
-} from "#/kernel/pptx-write/xml.ts";
+import { sectionListXml } from "#/kernel/pptx-write/xml.ts";
 
 import { notesCodegen } from "./notes-codegen.ts";
 import {
@@ -31,20 +37,6 @@ import {
   speakerNotesImportHandler,
 } from "./notes-import.ts";
 import { notesDeclarationPropsSchema } from "./notes-schemas.ts";
-import {
-  notesMasterContentType,
-  notesMasterPathTemplate,
-  notesMasterRelationshipType,
-  notesMasterXml,
-  notesSlideContentType,
-  notesSlidePathTemplate,
-  notesSlideRelationshipType,
-  notesSlideXml,
-  slideRelationshipType,
-  themeContentType,
-  themePathTemplate,
-  themeRelationshipType,
-} from "./notes-xml.ts";
 
 export {
   notesDeclarationPropsSchema,
@@ -127,36 +119,14 @@ function emitSpeakerNotes(
     createFieldId: emitContext.createTextFieldId,
     ...(embedFonts === undefined ? {} : { embedFonts }),
   });
-  // The notes master needs its own theme part: PowerPoint rejects a notes master that
-  // shares the slide master's theme. Register the theme first so the notes master
-  // relationship can resolve to this distinct OPC part, then serialize the same author
-  // theme values into it.
-  emitContext.registerSharedPart("notes-theme", {
-    part: {
-      pathTemplate: themePathTemplate,
-      contentType: themeContentType,
-    },
-    content: () => themeXml(emitContext.theme.theme),
-  });
-  emitContext.registerSharedPart("notes-master", {
-    part: {
-      pathTemplate: notesMasterPathTemplate,
-      contentType: notesMasterContentType,
-    },
-    presentationRelationshipType: notesMasterRelationshipType,
-    relationships: [
-      {
-        relationshipType: themeRelationshipType,
-        target: { kind: "part", key: "notes-theme" },
-      },
-    ],
-    presentationElement: {
-      position: "before-slides",
-      content: (relationshipId) =>
-        `<p:notesMasterIdLst><p:notesMasterId r:id="${xmlEscape(relationshipId)}"/></p:notesMasterIdLst>`,
-    },
-    content: () => notesMasterXml(),
-  });
+  const master = registerPrintMaster(
+    emitContext,
+    emitContext.theme.theme,
+    "notes",
+    hiddenPrintHeaderFooter,
+    "",
+  );
+  const corners = master.renderSlideFragment?.(emitContext) ?? "";
   emitContext.registerPackagePart({
     part: {
       pathTemplate: notesSlidePathTemplate,
@@ -173,7 +143,7 @@ function emitSpeakerNotes(
         target: { kind: "part", key: "notes-master" },
       },
     ],
-    content: () => notesSlideXml(body.xml),
+    content: () => notesSlideXml(body.xml, corners),
   });
   return {
     xml: "",

@@ -44,6 +44,7 @@ const footer = ["footerPlaceholders"] as const;
 export const footerSlots = {
   declaration: "footer-placeholder",
   containerSlots: {
+    deck: ["notesHeaderFooter", "handoutHeaderFooter"],
     master: footer,
     layout: footer,
     slide: ["footer", "dateTime", "slideNumber"],

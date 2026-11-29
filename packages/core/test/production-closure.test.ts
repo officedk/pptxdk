@@ -248,7 +248,7 @@ process.stdout.write("ok");
         ? K
         : never;
     const expectedContainerSlots = {
-      deck: {},
+      deck: { notesHeaderFooter: true, handoutHeaderFooter: true },
       master: {
         advanceAfter: true,
         background: true,

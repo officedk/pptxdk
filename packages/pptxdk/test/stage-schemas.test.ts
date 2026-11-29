@@ -22,9 +22,11 @@ import {
 } from "@officedk/pptxdk";
 import {
   build as buildTrimmed,
+  createImporter,
   officialCapabilityNameSchema,
   officialCapabilityNames,
   resolve as resolveTrimmed,
+  selectCapabilities,
   trimmedBuildOptionsSchema,
   trimmedResolveOptionsSchema,
 } from "@officedk/pptxdk/build";
@@ -571,4 +573,45 @@ describe("@officedk/pptxdk/build and @officedk/pptxdk/node schemas", () => {
       RangeError,
     );
   });
+});
+
+it("selects print header and footer independently of the notes capability", async () => {
+  const document = deck({
+    notesHeaderFooter: { header: "Presenter copy" },
+    handoutHeaderFooter: { header: "Attendee copy" },
+  }).append(slide({ id: "page" }));
+  await assert.rejects(
+    () => buildTrimmed(document, { capabilities: ["notes"] }),
+    (error: unknown) =>
+      error instanceof BuildError &&
+      error.diagnostics[0]?.code === "missing-capability",
+  );
+  const emitted = await buildTrimmed(document, {
+    capabilities: ["footer-placeholder"],
+  });
+  const onlyPrint = createImporter(
+    await selectCapabilities(["footer-placeholder"]),
+  );
+  const result = await onlyPrint(emitted.pptx);
+  assert.deepEqual(
+    structuredClone(result.document.props["notesHeaderFooter"]),
+    { header: "Presenter copy" },
+  );
+  assert.deepEqual(
+    structuredClone(result.document.props["handoutHeaderFooter"]),
+    { header: "Attendee copy" },
+  );
+
+  const onlyNotes = createImporter(await selectCapabilities(["notes"]));
+  const trimmed = await onlyNotes(emitted.pptx);
+  assert.equal(trimmed.document.props["notesHeaderFooter"], undefined);
+  assert.equal(trimmed.document.props["handoutHeaderFooter"], undefined);
+  assert.equal(
+    trimmed.report.diagnostics.filter(
+      (item) =>
+        item.code === "unsupported-mechanism" &&
+        item.mechanismHint === "print-header-footer",
+    ).length,
+    2,
+  );
 });

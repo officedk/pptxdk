@@ -40,6 +40,7 @@ import type {
   SlideCapabilitySlot,
   SlideEmitContext,
   SlideEmitOutput,
+  DeckCapabilityBinding,
   SlidePaintContext,
   SlidePaintOutput,
 } from "#/kernel/types.ts";
@@ -170,6 +171,7 @@ export type InternalResolution = {
   readonly mastersCanvas?: NonNullable<SlideCapabilityModule["mastersCanvas"]>;
   readonly mastersEmitDriver?: MastersEmitDriver;
   readonly sections: readonly ResolvedSectionRecord[];
+  readonly deckEmitters?: readonly DeckCapabilityBinding[];
   readonly sectionsEmitter?: {
     readonly extensions: readonly Extension[];
     emit(): SlideEmitOutput;

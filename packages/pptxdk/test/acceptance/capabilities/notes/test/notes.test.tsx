@@ -96,7 +96,7 @@ describe("rich-text speaker notes", () => {
     );
     assert.notEqual(notesRead.themePart, "ppt/theme/theme1.xml");
     assert.match(notesRead.themePart ?? "", /^ppt\/theme\/theme\d+\.xml$/u);
-    assert.deepEqual(notesRead.placeholder, { type: "body", index: 1 });
+    assert.deepEqual(notesRead.placeholder, { type: "body", index: 3 });
     assert.equal(notesRead.text.paragraphs[0]?.runs[0]?.fontSizePt, 12);
     assert.equal(notesRead.text.paragraphs[0]?.lineSpacingPoints, undefined);
     assert.equal(notesRead.text.paragraphs[1]?.runs[0]?.bold, true);

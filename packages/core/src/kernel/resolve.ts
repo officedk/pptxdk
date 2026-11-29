@@ -109,6 +109,7 @@ import type {
   CapabilityModule,
   CapabilityResourceClaim,
   CapabilitySubPart,
+  DeckCapabilityBinding,
   Extension,
   FontUsage,
   LayoutChildReference,
@@ -3804,6 +3805,23 @@ function* resolveDocument(
       diagnostic("deck", error.code, error.message, error.details),
     ]);
   }
+  const deckEmitters: DeckCapabilityBinding[] = [];
+  for (const module of new Set(modules.containerSlots.owners.deck.values())) {
+    const slots = (module.containerSlots?.deck ?? []).filter(
+      (slot) => readContainerSlot(deckProps, slot) !== undefined,
+    );
+    if (slots.length === 0 || module.bindDeck === undefined) continue;
+    try {
+      const props = Object.fromEntries(
+        slots.map((slot) => [slot, readContainerSlot(deckProps, slot)]),
+      );
+      deckEmitters.push(module.bindDeck(props, { theme, options }));
+    } catch (error) {
+      if (!(error instanceof CapabilityError)) throw error;
+      throw new BuildError([capabilityErrorToDiagnostic(error, "deck")]);
+    }
+  }
+
   const parsed = resolveSlides(container, modules, theme.theme);
   const { masters: parsedMasters, layoutIdByKey, slides, sections } = parsed;
 
@@ -4471,6 +4489,7 @@ function* resolveDocument(
       : { mastersEmitDriver: mastersModule.mastersEmitDriver }),
     sections,
     ...(boundSections === undefined ? {} : { sectionsEmitter: boundSections }),
+    ...(deckEmitters.length === 0 ? {} : { deckEmitters }),
     slides: resolvedSlides.map(({ internal: slideInternal }) => slideInternal),
     resourceClaims: document.resourceClaims,
   };

@@ -369,4 +369,8 @@ export type { SlideLayoutDefinition } from "@pptxdk/core/document";
 
 export { isSlideLayoutDefinition } from "@pptxdk/core/document";
 
-export type { DateTimeFormat } from "@pptxdk/core/document";
+export type {
+  DateTimeFormat,
+  PrintDateTimeValue,
+  PrintHeaderFooter,
+} from "@pptxdk/core/document";

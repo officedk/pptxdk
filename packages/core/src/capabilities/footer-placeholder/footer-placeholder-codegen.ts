@@ -9,9 +9,25 @@ import {
   serializeValidatedValue,
 } from "#/kernel/codegen.ts";
 
+import { printHeaderFooterSchema } from "./print-header-footer.ts";
+
 /** Source codegen contribution for `footerPlaceholders` and slide `footer` / `dateTime` / `slideNumber`. */
 export const footerPlaceholderCodegen = defineSlideCodegen({
   slideProps: {
+    notesHeaderFooter: (value, ctx) =>
+      serializeValidatedValue(
+        "notesHeaderFooter",
+        (candidate) => printHeaderFooterSchema.safeParse(candidate),
+        value,
+        ctx,
+      ),
+    handoutHeaderFooter: (value, ctx) =>
+      serializeValidatedValue(
+        "handoutHeaderFooter",
+        (candidate) => printHeaderFooterSchema.safeParse(candidate),
+        value,
+        ctx,
+      ),
     footerPlaceholders: (value, ctx) =>
       serializeValidatedValue(
         "footerPlaceholders",

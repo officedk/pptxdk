@@ -374,6 +374,8 @@ export type {
   SlideMasterInheritanceContext,
   SlideCapabilitySlot,
   SlideEmitContext,
+  DeckEmitContext,
+  DeckCapabilityBinding,
   SlideEmitOutput,
   SlideLayoutCoreProps,
   SlideLocator,

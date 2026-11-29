@@ -569,9 +569,18 @@ export type CapabilitySharedPackagePart = {
   readonly presentationRelationshipType?: string;
   readonly relationships?: readonly CapabilityPartRelationship[];
   readonly presentationElement?: {
-    readonly position: "before-slides" | "after-notes-size";
+    readonly position:
+      | "before-slides"
+      | "after-notes-master"
+      | "after-notes-size";
     readonly content: (relationshipId: string) => string;
   };
+  /** Optional markup for dependent slide parts referencing this shared part. */
+  readonly renderSlideFragment?:
+    | ((
+        context: Pick<SlideEmitContext, "slideNumber" | "createTextFieldId">,
+      ) => string)
+    | undefined;
   readonly content: (relationshipIds: readonly string[]) => string | Uint8Array;
 };
 
@@ -1018,8 +1027,19 @@ export type SlideEmitContext = {
   readonly registerSharedPart: (
     key: string,
     part: CapabilitySharedPackagePart,
-  ) => { readonly path: string; readonly relationshipId?: string };
+  ) => {
+    readonly path: string;
+    readonly relationshipId?: string;
+    readonly renderSlideFragment?: CapabilitySharedPackagePart["renderSlideFragment"];
+  };
 };
+
+export type DeckEmitContext = Pick<
+  SlideEmitContext,
+  "createTextFieldId" | "registerSharedPart"
+>;
+
+export type DeckCapabilityBinding = (context: DeckEmitContext) => void;
 
 export type SlideEmitOutput = {
   readonly xml: string;
@@ -1154,6 +1174,11 @@ export type SlideCapabilityModule<
     paintSharedObject(svg: string): PaintOutput;
   };
   readonly mastersEmitDriver?: MastersEmitDriver;
+  /** Binds owned Deck properties before the per-slide emitters run. */
+  bindDeck?(
+    props: Readonly<Record<string, unknown>>,
+    context: { readonly theme: ThemeContext; readonly options: ResolveOptions },
+  ): DeckCapabilityBinding;
   bindSections?(
     sections: readonly {
       readonly name: string;

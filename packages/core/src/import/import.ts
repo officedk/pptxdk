@@ -791,11 +791,24 @@ async function importPackage(
     pending.apply(targetSlideId);
   }
 
-  inspectNotesAndHandoutMasters(presCursor, pkg, relById, diagnostics);
+  let printMastersInspected = false;
 
   for (const deckHandler of postSlideDeckHandlers) {
     const outcome = deckHandler.read({
       presentationCursor: presCursor,
+      readPrintMasters(reader) {
+        if (printMastersInspected) return {};
+        printMastersInspected = true;
+        const printDiagnostics: ImportDiagnostic[] = [];
+        inspectNotesAndHandoutMasters(
+          presCursor,
+          pkg,
+          relById,
+          printDiagnostics,
+          reader,
+        );
+        return { diagnostics: printDiagnostics };
+      },
       deckNode,
       package: pkg,
       relById,
@@ -813,6 +826,9 @@ async function importPackage(
     }
   }
 
+  if (!printMastersInspected) {
+    inspectNotesAndHandoutMasters(presCursor, pkg, relById, diagnostics);
+  }
   appendUnconsumedDiagnostics(presCursor, undefined, diagnostics);
 
   const report: ImportReport = Object.freeze({

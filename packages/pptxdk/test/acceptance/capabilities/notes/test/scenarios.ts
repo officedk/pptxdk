@@ -267,7 +267,7 @@ export const notesPositiveScenario: CapabilityScenario = {
       /^ppt\/theme\/theme\d+\.xml$/u,
       author,
     );
-    assert.deepEqual(fileNotes.placeholder, { type: "body", index: 1 }, author);
+    assert.deepEqual(fileNotes.placeholder, { type: "body", index: 3 }, author);
     assert.equal(fileNotes.text.paragraphs[0]?.runs[0]?.fontSizePt, 12, author);
     assert.equal(fileNotes.text.paragraphs[1]?.runs[0]?.bold, true, author);
     assert.equal(

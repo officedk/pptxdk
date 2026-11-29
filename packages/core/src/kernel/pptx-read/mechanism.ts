@@ -159,11 +159,19 @@ export type PlaceholderVisualReader = (args: {
   readonly diagnostics: ImportDiagnostic[];
 }) => ImportedPlaceholderSpPr;
 
+/** Delegates the four native print slots after the package scanner separates unsupported decoration. */
+export type PrintMasterReader = (input: {
+  readonly kind: "notesMaster" | "handoutMaster";
+  readonly headerFooter: XmlElementCursor | undefined;
+  readonly placeholders: ReadonlyMap<string, XmlElementCursor>;
+}) => void;
+
 export type DeckImportContext = {
   readonly presentationCursor: XmlElementCursor;
   readonly readMasters?: (
     visualReader: PlaceholderVisualReader,
   ) => DeckImportOutcome;
+  readonly readPrintMasters?: (reader: PrintMasterReader) => DeckImportOutcome;
   readonly deckNode: DeckContainer;
   readonly package: PptxPackage;
   readonly relById?: ReadonlyMap<string, ParsedRelationshipEntry>;

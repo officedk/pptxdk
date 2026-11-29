@@ -23,6 +23,7 @@ import { imageMechanismVerifications } from "./capabilities/image/test/mechanism
 import { lineMechanismVerifications } from "./capabilities/line/test/mechanisms.ts";
 import { footerPlaceholderMechanismVerifications } from "./capabilities/masters/test/footer-mechanisms.ts";
 import { masterOwnershipVerifications } from "./capabilities/masters/test/master-layout-mechanisms.ts";
+import { printHeaderFooterMechanismVerifications } from "./capabilities/masters/test/print-footer-mechanism.ts";
 import { masterSharedCanvasMechanismVerifications } from "./capabilities/masters/test/shared-canvas-mechanisms.ts";
 import { themeMechanismVerifications } from "./capabilities/masters/test/theme-mechanisms.ts";
 import { motionMechanismVerifications } from "./capabilities/motion/test/mechanisms.ts";
@@ -89,6 +90,7 @@ export const productionMechanismVerifications: ExhaustiveMechanismVerificationMa
     ...themeMechanismVerifications,
     ...masterSharedCanvasMechanismVerifications,
     ...footerPlaceholderMechanismVerifications,
+    ...printHeaderFooterMechanismVerifications,
     ...slideBackgroundMechanismVerifications,
     ...placeholderMechanismVerifications,
     ...notesMechanismVerifications,
@@ -419,6 +421,7 @@ export async function runProductionMechanismVerifications(
       "mechanism-image-roundtrip",
       "mechanism-embedded-font-roundtrip",
       "mechanism-text-field-datetime-roundtrip",
+      "mechanism-print-header-footer",
       "mechanism-master-layout-ownership",
       "mechanism-motion-roundtrip",
       "mechanism-chart-combo-roundtrip",

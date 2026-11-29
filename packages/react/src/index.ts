@@ -205,4 +205,8 @@ export {
 export type { TypedElement } from "#/author/typed-element.ts";
 export type { JsxPlaceholders } from "#/author/placeholder-fills.ts";
 
-export type { DateTimeFormat } from "@pptxdk/core/document";
+export type {
+  DateTimeFormat,
+  PrintDateTimeValue,
+  PrintHeaderFooter,
+} from "@pptxdk/core/document";

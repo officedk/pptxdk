@@ -16,7 +16,6 @@ export {
   isNativeColorSlot,
   isSchemeColorName,
   isSchemeColorSlot,
-  isSlideLayoutDefinition,
   isTheme,
   isThemeFontSlot,
   lighter,
@@ -377,3 +376,5 @@ export type {
   SlideMasterProps,
   SlideProps,
 } from "@pptxdk/core/document";
+
+export { isSlideLayoutDefinition } from "@pptxdk/core/document";

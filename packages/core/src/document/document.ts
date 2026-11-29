@@ -133,6 +133,7 @@ import {
   defineSlideLayoutDefinition,
   footerPlaceholdersSchema,
   headerFooterSchema,
+  isSlideLayoutDefinition as isCoreSlideLayoutDefinition,
   slideLayoutCoreDataPropsObjectSchema,
   slideMasterCoreDataPropsObjectSchema,
   type FooterPlaceholders,
@@ -194,6 +195,13 @@ export type SlideLayoutDataProps<
 
 export type SlideLayoutDefinition<P extends PlaceholderMap = PlaceholderMap> =
   CoreLayoutDefinition<P, SlideLayoutDataProps<P>>;
+
+/** Recognizes a reusable layout while preserving the complete author property type. */
+export function isSlideLayoutDefinition(
+  value: unknown,
+): value is SlideLayoutDefinition {
+  return isCoreSlideLayoutDefinition(value);
+}
 
 export type SlideLayoutProps<P extends PlaceholderMap = PlaceholderMap> =
   SlideLayoutDataProps<P> & {

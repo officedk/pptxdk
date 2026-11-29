@@ -170,7 +170,6 @@ export {
   isNativeColorSlot,
   isSchemeColorName,
   isSchemeColorSlot,
-  isSlideLayoutDefinition,
   isTheme,
   isThemeFontSlot,
   layoutLengthSchema,
@@ -559,3 +558,5 @@ export type {
   TransitionDuration,
   TransitionSpeed,
 } from "@pptxdk/core/capabilities/transition";
+
+export { isSlideLayoutDefinition } from "@pptxdk/core/document";

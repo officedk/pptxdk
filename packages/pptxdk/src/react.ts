@@ -83,7 +83,6 @@ export {
   isNativeColorSlot,
   isSchemeColorName,
   isSchemeColorSlot,
-  isSlideLayoutDefinition,
   isTheme,
   isThemeFontSlot,
   lighter,
@@ -159,7 +158,6 @@ export type {
   Shadow,
   SlideBackground,
   SlideFooterValue,
-  SlideLayoutDefinition,
   SlideLayoutType,
   SlideLocator,
   SlideNumberValue,
@@ -361,3 +359,7 @@ export type {
 } from "@pptxdk/core/document";
 
 export type { JsxPlaceholders, TypedElement } from "@pptxdk/react";
+
+export type { SlideLayoutDefinition } from "@pptxdk/core/document";
+
+export { isSlideLayoutDefinition } from "@pptxdk/core/document";

@@ -260,7 +260,8 @@ export function readMediaTiming(
     mainTimeNode !== undefined &&
     mainSequenceId
   ) {
-    const steps = pChildren(pChildren(mainTimeNode, "childTnLst")[0], "par");
+    const stepList = pChildren(mainTimeNode, "childTnLst")[0];
+    const steps = pChildren(stepList, "par");
     const mediaEntryGroups = new Set<XmlElement>();
     for (const wrapper of steps) {
       const step = pChildren(wrapper, "cTn")[0];
@@ -275,20 +276,35 @@ export function readMediaTiming(
         automaticTargets.add(spid);
       }
     }
-    if (mediaEntryGroups.size > 0) {
+    // This empty sequence lets PowerPoint dispatch media clicks without adding a motion step.
+    const emptyMediaSequence =
+      !hasGraphicTimingReader &&
+      clickTargets.size > 0 &&
+      Array.from(mainTimeNode.childNodes).every(
+        (node) => node.nodeType !== 1,
+      ) &&
+      Array.from(mainSeqElement.childNodes).every(
+        (node) =>
+          node.nodeType !== 1 ||
+          node === mainTimeNode ||
+          (node.namespaceURI === P_NS &&
+            (node.localName === "prevCondLst" ||
+              node.localName === "nextCondLst")),
+      );
+    if (mediaEntryGroups.size > 0 || emptyMediaSequence) {
       const [sequence] = rootChildren.matchingChildren(
         (node) => node === mainSeqElement,
       );
       const mainNode = sequence?.child(P_NS, "cTn");
-      const stepList = mainNode?.child(P_NS, "childTnLst");
-      for (const entry of stepList?.matchingChildren((node) =>
+      const stepListCursor = mainNode?.child(P_NS, "childTnLst");
+      for (const entry of stepListCursor?.matchingChildren((node) =>
         mediaEntryGroups.has(node),
       ) ?? []) {
         rootBranches.add(entry.element);
         entry.suppressUnconsumed();
       }
       consumedMainSequence =
-        Array.from(stepList?.element.childNodes ?? []).filter(
+        Array.from(stepList?.childNodes ?? []).filter(
           (node) => node.nodeType === 1,
         ).length === mediaEntryGroups.size;
       if (consumedMainSequence && sequence !== undefined) {

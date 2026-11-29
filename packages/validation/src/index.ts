@@ -9827,7 +9827,6 @@ function readSlideAnimations(
   }
   if (sequenceChildren === undefined) {
     if (
-      mainSequence === undefined &&
       nativeMediaNodes.length > 0 &&
       [...effectTimeIds].every((id) => {
         const target = effectTargets.get(id);

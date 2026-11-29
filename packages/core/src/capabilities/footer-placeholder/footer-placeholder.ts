@@ -55,9 +55,11 @@ import {
   ooxmlBoolSchema,
   ooxmlNonNegativeIntSchema,
   P_NS,
+  readGradientFill,
   readOoxmlBoxInsets,
   readOoxmlRunAttrStyles,
   readRunFontSlots,
+  readTextStroke,
   XML_NS,
   defineCanvasMechanism,
   emuToPx,
@@ -764,10 +766,14 @@ function readFooterRunStyle(
     diagnoseUnsupportedEnums: false,
   });
   const solidFill = rPrCursor.child(A_NS, "solidFill");
+  const gradient = rPrCursor.child(A_NS, "gradFill");
   const color =
-    solidFill === undefined
-      ? undefined
-      : readFooterXmlColor(solidFill, location, diagnostics);
+    gradient !== undefined
+      ? readGradientFill(gradient, location, diagnostics)
+      : solidFill === undefined
+        ? undefined
+        : readFooterXmlColor(solidFill, location, diagnostics);
+  const textStroke = readTextStroke(rPrCursor, location, diagnostics);
   const { fontFamily, eastAsianFontFamily } = readRunFontSlots(rPrCursor);
   return {
     ...(attrStyles.fontSize === undefined
@@ -784,6 +790,7 @@ function readFooterRunStyle(
       ? {}
       : { letterSpacing: attrStyles.letterSpacing }),
     ...(color === undefined ? {} : { color }),
+    ...(textStroke === undefined ? {} : { textStroke }),
     ...(fontFamily === undefined ? {} : { fontFamily }),
     ...(eastAsianFontFamily === undefined ? {} : { eastAsianFontFamily }),
   };

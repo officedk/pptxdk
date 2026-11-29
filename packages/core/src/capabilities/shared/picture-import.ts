@@ -737,10 +737,27 @@ export function readPicture(
     ) {
       hlinkClick.consumeAttr("id", R_NS);
     } else if (hlinkClick !== undefined) {
-      clickResult = readClickLink(hlinkClick, context, {
+      const link = readClickLink(hlinkClick, context, {
         ...(objectId === undefined ? {} : { objectId }),
         ...(objectName === undefined ? {} : { objectName }),
       });
+      if (
+        options.objectKind !== "image" &&
+        link.clickLocation !== undefined &&
+        (link.link !== undefined || link.deferredSlideLink !== undefined)
+      ) {
+        diagnostics.push(...link.diagnostics, {
+          code: "unsupported-mechanism",
+          category: "unsupported",
+          disposition: "omitted",
+          location: link.clickLocation,
+          namespaceUri: A_NS,
+          localName: "hlinkClick",
+          mechanismHint: "hyperlink-on-media",
+        });
+      } else {
+        clickResult = link;
+      }
     }
     cNvPr.ignoreEmptyChild(A_NS, "extLst");
   }

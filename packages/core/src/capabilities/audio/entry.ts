@@ -4,6 +4,7 @@ import {
   type ImportedMediaPicture,
 } from "#/capabilities/shared/media-import.ts";
 import { validateMediaPlacement } from "#/capabilities/shared/media-placement.ts";
+import { supportsMediaProperty } from "#/capabilities/shared/media-schemas.ts";
 import {
   bindMediaPicture,
   emitMediaPicture,
@@ -18,8 +19,11 @@ import {
   type ObjectCapabilityModule,
   type SealedCanvasMechanism,
 } from "#/kernel/capability.ts";
-import { defineCanvasMechanism } from "#/kernel/pptx-read/index.ts";
-import { mediaPictureKind } from "#/kernel/pptx-read/media.ts";
+import {
+  defineCanvasMechanism,
+  type ImportDiagnostic,
+  type ImportLocation,
+} from "#/kernel/pptx-read/index.ts";
 import type { ResolvedAudio } from "#/kernel/types.ts";
 
 import { createAudioNode } from "./audio-declaration.ts";
@@ -37,18 +41,39 @@ const mediaOptions = {
   detectMedia: detectAudio,
 } as const;
 
-function importAudioNode({
-  crop: _crop,
-  geometry: _geometry,
-  placeholder: _placeholder,
-  style,
-  ...props
-}: ImportedMediaPicture) {
+function importAudioNode(
+  {
+    crop,
+    geometry,
+    placeholder: _placeholder,
+    style,
+    ...props
+  }: ImportedMediaPicture,
+  location: ImportLocation,
+  diagnostics: ImportDiagnostic[],
+) {
+  const entries = Object.entries(style ?? {});
   const layout = Object.fromEntries(
-    Object.entries(style ?? {}).filter(([key]) =>
-      Object.hasOwn(layoutStyleShape, key),
-    ),
+    entries.filter(([key]) => Object.hasOwn(layoutStyleShape, key)),
   );
+  const omittedMechanisms = [
+    ...(crop === undefined ? [] : ["audio-poster-crop"]),
+    ...(geometry === undefined ? [] : ["audio-poster-geometry"]),
+    ...(entries.some(([key]) => !Object.hasOwn(layoutStyleShape, key))
+      ? ["audio-poster-style"]
+      : []),
+  ];
+  for (const preferredMechanism of omittedMechanisms) {
+    diagnostics.push({
+      code: "compatibility-fallback",
+      category: "unsupported",
+      disposition: "fallback",
+      location,
+      preferredMechanism,
+      selectedFallback: "audio",
+      loss: { lost: "native-mechanism", retainedAs: "audio" },
+    });
+  }
   return createAudioNode({
     ...props,
     ...(Object.keys(layout).length === 0
@@ -69,7 +94,8 @@ const audioMechanism = defineCanvasMechanism({
   import: {
     target: "shape-tree",
     localName: "pic",
-    matches: (cursor) => mediaPictureKind(cursor.element) === "audio",
+    importsMorphName: supportsMediaProperty("audio", "morphKey"),
+    matches: (_cursor, mediaKind) => mediaKind === "audio",
     read: (context) =>
       readMediaPicture(context, {
         ...mediaOptions,

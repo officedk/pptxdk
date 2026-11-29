@@ -9,6 +9,7 @@ import {
 } from "#/kernel/codegen.ts";
 import type { CommonNode } from "#/kernel/document.ts";
 import { markImmutableBytes } from "#/kernel/font-seal.ts";
+import type { MediaKind } from "#/kernel/pptx-read/media.ts";
 import { finishResolveWork } from "#/kernel/resolve-work.ts";
 
 import {
@@ -16,7 +17,6 @@ import {
   serializeImageStyleProp,
 } from "./image-codegen.ts";
 import { readMediaSource, type DetectMedia } from "./media-source.ts";
-import type { MediaKind } from "./media.ts";
 
 export function defineMediaCodegen(kind: MediaKind, detectMedia: DetectMedia) {
   function collectProps(

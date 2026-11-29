@@ -23,7 +23,10 @@ import type {
   ImportDiagnostic,
   ImportLocation,
 } from "#/kernel/pptx-read/diagnostics.ts";
-import type { ImportedMediaTiming } from "#/kernel/pptx-read/media.ts";
+import type {
+  ImportedMediaTiming,
+  MediaKind,
+} from "#/kernel/pptx-read/media.ts";
 import type {
   ParsedRelationshipEntry,
   PptxPackage,
@@ -104,7 +107,9 @@ export type ShapeTreeImportHandler = {
     | "cxnSp"
   )[];
   /** Refines matching when multiple mechanisms share an element localName (such as `p:sp`). */
-  matches?(cursor: XmlElementCursor): boolean;
+  matches?(cursor: XmlElementCursor, mediaKind?: MediaKind | "media"): boolean;
+  /** False when a native Morph name prefix is imported as literal text. Defaults to true. */
+  readonly importsMorphName?: boolean;
   /** Opts into native group dispatch, optionally replacing the top-level match predicate. */
   readonly groupMember?: true | ((cursor: XmlElementCursor) => boolean);
   read(context: ShapeTreeImportContext): ShapeTreeImportOutcome;

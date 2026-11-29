@@ -5,6 +5,7 @@ import {
 } from "#/kernel/pptx-read/media.ts";
 import { P_NS } from "#/kernel/pptx-read/namespaces.ts";
 import { peekShapeTreeObjectIdentity } from "#/kernel/pptx-read/resources.ts";
+import { ooxmlNonNegativeIntSchema } from "#/kernel/pptx-read/xml-fragments.ts";
 import type { XmlElementCursor } from "#/kernel/pptx-read/xml-reader.ts";
 
 type XmlElement = XmlElementCursor["element"];
@@ -95,14 +96,15 @@ function readStartupCommands(
       (node) =>
         graphicBehaviors.has(node.localName ?? "") ||
         (node.localName === "cond" &&
-          (node.getAttribute("evt") ||
-            Number(node.getAttribute("delay")) !== 0 ||
-            pChildren(node, "tn").length > 0)),
+          (node.getAttribute("evt") || pChildren(node, "tn").length > 0)),
     )
   )
     return undefined;
 
   const startup = new Map<XmlElement, number>();
+  const playTargets = new Set<number>();
+  const stopTargets = new Set<number>();
+  const stopConditions = new Set<XmlElement>();
   for (const effect of effects) {
     const [command, ...more] = pChildren(
       pChildren(effect, "childTnLst")[0],
@@ -113,20 +115,44 @@ function readStartupCommands(
       effect.getAttribute("presetClass") !== "mediacall" ||
       command === undefined ||
       more.length > 0 ||
-      command.getAttribute("type") !== "call" ||
-      !/^(?:play|playFrom\(0(?:\.0+)?\))$/u.test(
-        command.getAttribute("cmd") ?? "",
-      )
+      command.getAttribute("type") !== "call"
     )
       return undefined;
 
     const [spid, ...others] = targetIds(command);
     if (spid === undefined || others.length > 0 || !mediaSpids.has(spid))
       return undefined;
+    const call = command.getAttribute("cmd") ?? "";
+    if (/^(?:play|playFrom\(0(?:\.0+)?\))$/u.test(call)) {
+      playTargets.add(spid);
+    } else if (call === "stop" && effect.getAttribute("presetID") === "3") {
+      const [condition, ...others] = pChildren(
+        pChildren(effect, "stCondLst")[0],
+        "cond",
+      );
+      if (
+        condition === undefined ||
+        others.length > 0 ||
+        !(Number(condition.getAttribute("delay")) > 0) ||
+        condition.firstChild !== null
+      )
+        return undefined;
+      stopTargets.add(spid);
+      stopConditions.add(condition);
+    } else {
+      return undefined;
+    }
     startup.set(command, spid);
   }
   return startup.size ===
-    nodes.filter((node) => node.localName === "cmd").length
+    nodes.filter((node) => node.localName === "cmd").length &&
+    [...stopTargets].every((spid) => playTargets.has(spid)) &&
+    nodes.every(
+      (node) =>
+        node.localName !== "cond" ||
+        stopConditions.has(node) ||
+        Number(node.getAttribute("delay")) === 0,
+    )
     ? startup
     : undefined;
 }
@@ -346,10 +372,30 @@ export function readMediaTiming(
         : Number(rawDuration);
     const rawVolume = mediaNode.getAttribute("vol");
     // Media nodes with an omitted volume play at half volume in PowerPoint.
-    const volume =
-      rawVolume === null || rawVolume === ""
-        ? 0.5
-        : Number(rawVolume) / 100_000;
+    let volume = 0.5;
+    if (rawVolume !== null) {
+      const integer = rawVolume
+        .replace(/^[ \t\r\n]+|[ \t\r\n]+$/gu, "")
+        .replace(/^\+(?=\d)/u, "");
+      const parsed = ooxmlNonNegativeIntSchema.safeParse(integer);
+      if (parsed.success && parsed.data <= 100_000) {
+        volume = parsed.data / 100_000;
+      } else {
+        diagnostics.push({
+          code: "invalid-xml-value",
+          category: "corrupt-input",
+          disposition: "recovered",
+          location: {
+            part: slide.part,
+            slideIndex,
+            ...mediaPictures.get(spid),
+            xpath: `${timing.descendantXpath(mediaNode)}/@vol`,
+          },
+          attributeOrElement: "p:cMediaNode/@vol",
+          rawValue: rawVolume,
+        });
+      }
+    }
     const muted = readBool(mediaNode.getAttribute("mute"));
     const rawShowWhenStopped = mediaNode.getAttribute("showWhenStopped");
     // CT_TLCommonMediaNodeData defaults to showing the native media icon.
@@ -372,9 +418,7 @@ export function readMediaTiming(
             starts.some((cond) => cond.getAttribute("delay") === "0"))),
       loop: timeNode?.getAttribute("repeatCount") === "indefinite",
       ...(Number.isFinite(duration) && duration >= 0 ? { duration } : {}),
-      ...(Number.isFinite(volume) && volume >= 0 && volume <= 1
-        ? { volume }
-        : {}),
+      volume,
       ...(muted === undefined ? {} : { muted }),
       ...(showWhenStopped === undefined ? {} : { showWhenStopped }),
     });

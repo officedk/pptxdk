@@ -8,6 +8,7 @@ import {
   preview,
   resolve,
   defineSlideLayout,
+  linearGradient,
 } from "@officedk/pptxdk";
 import {
   build as buildTrimmed,
@@ -299,4 +300,221 @@ it("uses one UTC reference for native shape, cell, and speaker notes fields", as
     assert.match(slideXml, /type="datetime11"[^]*?<a:t>17:45:10<\/a:t>/u);
     assert.match(notesXml, /type="datetime13"[^]*?<a:t>5:45:10 PM<\/a:t>/u);
   }
+});
+
+it("roundtrips a dynamic footer date with gradient fill and text stroke", async () => {
+  const document = deck().append(
+    slide({
+      id: "date",
+      dateTime: {
+        format: "datetime11",
+        style: {
+          color: linearGradient(90, "#FF0000", "#0000FF"),
+          textStroke: { color: "#008000", width: 2 },
+        },
+      },
+    }),
+  );
+  const options = { referenceDate: new Date("2026-10-22T17:45:10Z") };
+  const initial = await build(document, options);
+  const imported = await importPptx(initial.pptx);
+  assert.deepEqual(imported.report.diagnostics, []);
+  const roundtrip = await build(imported.document, options);
+  for (const result of [initial, roundtrip]) {
+    const xml = strFromU8(unzipSync(result.pptx)["ppt/slides/slide1.xml"]!);
+    const field = /<a:fld [^>]*type="datetime11"[^>]*>(.*?)<\/a:fld>/u.exec(
+      xml,
+    )?.[1];
+    assert.ok(field);
+    assert.match(field, /<a:ln w="19050">.*val="008000".*<\/a:ln>/u);
+    assert.match(
+      field,
+      /<a:gradFill.*val="FF0000".*val="0000FF".*<\/a:gradFill>/u,
+    );
+    assert.match(field, /<a:t>17:45:10<\/a:t>/u);
+  }
+});
+
+it("keeps a master date placeholder rebuildable when the footer capability is trimmed", async () => {
+  const { createImporter, selectCapabilities } =
+    await import("@officedk/pptxdk/build");
+  const layout = defineSlideLayout({ id: "date-layout", name: "Date layout" });
+  const { pptx } = await build(
+    deck().append(
+      slideMaster({
+        id: "master",
+        name: "Imported master",
+        footerPlaceholders: {
+          dateTime: { format: "datetime11", visible: true },
+        },
+      }).append(slideLayout(layout)),
+      slide({ id: "date", layout }),
+    ),
+  );
+  const capabilities = ["masters", "text"] as const;
+  const importer = createImporter(await selectCapabilities(capabilities));
+  const imported = await importer(pptx);
+  assert.ok(
+    imported.report.diagnostics.some(
+      (issue) =>
+        issue.code === "unsupported-mechanism" &&
+        issue.mechanismHint === "text-field:datetime11" &&
+        issue.location.part.startsWith("ppt/slideMasters/") &&
+        issue.location.xpath?.endsWith("/a:fld"),
+    ),
+  );
+  await buildTrimmed(imported.document, { capabilities });
+});
+
+it.each(["paragraph", "list level"])(
+  "retains %s default gradient fill and stroke in text, shapes, cells, and notes",
+  async (source) => {
+    const style = {
+      color: linearGradient(90, "#FF0000", "#0000FF"),
+      textStroke: { color: "#008000" as const, width: 2 },
+    };
+    const fontFamily = font("Jost*", [
+      {
+        weight: 400,
+        data: readFileSync(
+          new URL("./assets/fonts/Jost-400-Book.ttf", import.meta.url),
+        ),
+      },
+    ]);
+    const initial = await build(
+      deck().append(
+        slide({ id: "date" }).append(
+          text("Body", {
+            style: { ...style, width: 180, height: 35, fontFamily },
+          }),
+          shape("Shape", {
+            style: { ...style, width: 180, height: 35, fontFamily },
+          }),
+          table({ columns: [180], style: { fontFamily } }).append(
+            row({ style: { height: 35 } }).append(cell("Cell", { style })),
+          ),
+          notes("Notes", { style: { ...style, fontFamily } }),
+        ),
+      ),
+    );
+    const packageEntries = unzipSync(initial.pptx);
+    const expected = new Map([
+      ["ppt/slides/slide1.xml", 3],
+      ["ppt/notesSlides/notesSlide1.xml", 1],
+    ]);
+    for (const [part, count] of expected) {
+      const xml = strFromU8(packageEntries[part]!);
+      let moved = 0;
+      packageEntries[part] = strToU8(
+        xml.replaceAll(
+          /(<a:lstStyle\/>)(.*?)((?:<a:p>).*?<\/a:p>)/gu,
+          (
+            body: string,
+            listStyle: string,
+            between: string,
+            paragraph: string,
+          ) => {
+            const run = /<a:rPr([^>]*)>([^]*?<a:gradFill[^]*?)<\/a:rPr>/u.exec(
+              paragraph,
+            );
+            if (run === null) return body;
+            moved += 1;
+            const def = `<a:defRPr${run[1]}>${run[2]}</a:defRPr>`;
+            const withoutRunProps = paragraph.replace(run[0], "");
+            if (source === "list level") {
+              const gradient = /<a:gradFill.*?<\/a:gradFill>/u.exec(
+                run[2]!,
+              )?.[0];
+              const stroke = /<a:ln.*?<\/a:ln>/u.exec(run[2]!)?.[0];
+              assert.ok(gradient && stroke);
+              const selectedLevel = `<a:lvl2pPr><a:defRPr>${stroke}${gradient}</a:defRPr></a:lvl2pPr>`;
+              const levels = `<a:lstStyle><a:lvl1pPr><a:defRPr><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill></a:defRPr></a:lvl1pPr>${selectedLevel}</a:lstStyle>`;
+              const withLevel = withoutRunProps.includes("<a:pPr")
+                ? withoutRunProps.replace("<a:pPr", '<a:pPr lvl="1"')
+                : withoutRunProps.replace("<a:p>", '<a:p><a:pPr lvl="1"/>');
+              return levels + between + withLevel;
+            }
+            const prefix = listStyle + between;
+            if (/<\/a:pPr>/u.test(withoutRunProps)) {
+              return (
+                prefix + withoutRunProps.replace("</a:pPr>", def + "</a:pPr>")
+              );
+            }
+            if (/<a:pPr[^>]*\/>/u.test(withoutRunProps)) {
+              return (
+                prefix +
+                withoutRunProps.replace(
+                  /<a:pPr([^>]*)\/>/u,
+                  `<a:pPr$1>${def}</a:pPr>`,
+                )
+              );
+            }
+            return (
+              prefix +
+              withoutRunProps.replace("<a:p>", `<a:p><a:pPr>${def}</a:pPr>`)
+            );
+          },
+        ),
+      );
+      assert.equal(moved, count);
+    }
+    const imported = await importPptx(zipSync(packageEntries));
+    assert.deepEqual(imported.report.diagnostics, []);
+    const rebuilt = unzipSync((await build(imported.document)).pptx);
+    for (const [part, count] of expected) {
+      const xml = strFromU8(rebuilt[part]!);
+      assert.equal([...xml.matchAll(/<a:gradFill\b/gu)].length, count);
+      assert.equal(
+        [...xml.matchAll(/<a:ln w="19050">.*?val="008000".*?<\/a:ln>/gu)]
+          .length,
+        count,
+      );
+    }
+  },
+);
+
+it("keeps a local solid fill and stroke reset over a placeholder's inherited effects", async () => {
+  const layout = defineSlideLayout({
+    id: "effects-layout",
+    name: "Effects layout",
+    placeholders: {
+      body: {
+        type: "body",
+        idx: 1,
+        style: {
+          position: "absolute",
+          left: 35,
+          top: 40,
+          width: 250,
+          height: 45,
+          color: linearGradient(90, "#FF0000", "#0000FF"),
+          textStroke: { color: "#008000", width: 2 },
+        },
+      },
+    },
+  });
+  const { pptx } = await build(
+    deck().append(
+      slideMaster({ id: "master", name: "Master" }).append(slideLayout(layout)),
+      slide({
+        id: "text",
+        layout,
+        placeholders: { body: text("Local override") },
+      }),
+    ),
+  );
+  const entries = unzipSync(pptx);
+  const part = "ppt/slides/slide1.xml";
+  const xml = strFromU8(entries[part]!);
+  const local =
+    '<a:pPr><a:defRPr><a:ln><a:noFill/></a:ln><a:solidFill><a:srgbClr val="ABCDEF"/></a:solidFill></a:defRPr></a:pPr>';
+  entries[part] = strToU8(xml.replace("<a:p><a:r>", `<a:p>${local}<a:r>`));
+  const imported = await importPptx(zipSync(entries));
+  assert.deepEqual(imported.report.diagnostics, []);
+  const rebuilt = strFromU8(
+    unzipSync((await build(imported.document)).pptx)[part]!,
+  );
+  assert.match(rebuilt, /<a:srgbClr val="ABCDEF"\/>/u);
+  assert.match(rebuilt, /<a:ln><a:noFill\/><\/a:ln>/u);
+  assert.doesNotMatch(rebuilt, /<a:gradFill\b/u);
 });

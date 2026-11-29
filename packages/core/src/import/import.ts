@@ -105,6 +105,8 @@ const slideShowAttrSchema = z.object({
 
 type RegisteredImportHandlers = {
   readonly shapeTree: readonly ShapeTreeImportHandler[];
+  readonly readsFooterPlaceholders: boolean;
+  readonly literalMorphNames: ReadonlySet<string>;
   readonly slide: readonly SlideImportHandler[];
   readonly deck: readonly DeckImportHandler[];
 };
@@ -134,6 +136,8 @@ function collectHandlers(
   const shapeTree: ShapeTreeImportHandler[] = [];
   const slide: SlideImportHandler[] = [];
   const deck: DeckImportHandler[] = [];
+  let readsFooterPlaceholders = false;
+  const literalMorphNames = new Set<string>();
   for (const mod of capabilities) {
     if (!("mechanisms" in mod) || mod.mechanisms === undefined) continue;
     for (const mechanism of mod.mechanisms) {
@@ -142,6 +146,9 @@ function collectHandlers(
       switch (handler.target) {
         case "shape-tree":
           shapeTree.push(handler);
+          readsFooterPlaceholders ||= mechanism.key === "footer-placeholder";
+          if (handler.importsMorphName === false)
+            literalMorphNames.add(mod.declaration);
           break;
         case "slide":
           slide.push(handler);
@@ -161,7 +168,7 @@ function collectHandlers(
       }
     }
   }
-  return { shapeTree, slide, deck };
+  return { shapeTree, slide, deck, readsFooterPlaceholders, literalMorphNames };
 }
 
 function consumePresentationHeaderBoilerplate(
@@ -510,15 +517,17 @@ function readSlidePart(
       registerImportedObject,
       omittedSpids,
       appendNode: (node) => {
-        applyNativeMorphToken(
-          node,
-          slidePartPath,
-          slideIndex,
-          morphScope,
-          morphHandleByToken,
-          usedSlideMorphTokens,
-          diagnostics,
-        );
+        if (!handlers.literalMorphNames.has(node.type)) {
+          applyNativeMorphToken(
+            node,
+            slidePartPath,
+            slideIndex,
+            morphScope,
+            morphHandleByToken,
+            usedSlideMorphTokens,
+            diagnostics,
+          );
+        }
         slideNode.append(node);
       },
       diagnostics,
@@ -641,6 +650,7 @@ async function importPackage(
             registerDeferredSlideLink,
             clrMapByLayoutPartPath,
             visualReader,
+            handlers.readsFooterPlaceholders,
           );
           for (const [partPath, layout] of layouts) {
             layoutNodeByPartPath.set(partPath, layout);

@@ -34,16 +34,19 @@ import {
   ooxmlWritableExtentEmuSchema,
   readOoxmlBoxInsets,
   readOoxmlRunAttrStyles,
+  readDrawingColor,
   readGradientFill,
   readTextStroke,
   readRunFontSlots,
   XML_NS,
   emuToPx,
   type ImportDiagnostic,
+  type ImportLocation,
   type TextInlineImportContext,
   type TextInlineImportHandler,
   type XmlElementCursor,
 } from "#/kernel/pptx-read/index.ts";
+import { isTextGradient } from "#/kernel/theme.ts";
 
 import {
   createParagraphNode,
@@ -194,6 +197,60 @@ export function readColorElement(
 }
 
 export type ParsedRunStyle = NonNullable<SpanDeclarationProps["style"]>;
+
+type TextEffects = Pick<ParsedRunStyle, "color" | "textStroke">;
+
+/** Reads the DrawingML body list defaults overlaid with each level's fill and stroke. */
+export function readListTextEffects(
+  body: XmlElementCursor,
+  location: ImportLocation,
+  diagnostics: ImportDiagnostic[],
+): readonly TextEffects[] | undefined {
+  if (body.ignoreEmptyChild(A_NS, "lstStyle")) return undefined;
+  const list = body.child(A_NS, "lstStyle");
+  if (list === undefined) return undefined;
+  const readEffects = (name: string): TextEffects => {
+    const properties = list.child(A_NS, name)?.child(A_NS, "defRPr");
+    if (properties === undefined) return {};
+    const fill = properties.child(A_NS, "gradFill");
+    const solid =
+      fill === undefined ? properties.child(A_NS, "solidFill") : undefined;
+    const color =
+      fill !== undefined
+        ? readGradientFill(fill, location, diagnostics)
+        : solid === undefined
+          ? undefined
+          : readDrawingColor(solid, location, diagnostics);
+    const textStroke = readTextStroke(properties, location, diagnostics);
+    return {
+      ...(color === undefined ? {} : { color }),
+      ...(textStroke === undefined ? {} : { textStroke }),
+    };
+  };
+  const defaults = readEffects("defPPr");
+  return Array.from({ length: 9 }, (_, level) => ({
+    ...defaults,
+    ...readEffects(`lvl${level + 1}pPr`),
+  }));
+}
+
+/** Folds inherited text effects into paragraph style while leaving each run's override intact. */
+export function resolveParagraphTextEffects(
+  inherited: TextEffects | undefined,
+  local: TextEffects | undefined,
+  runs: readonly { readonly style: TextEffects }[],
+): TextEffects {
+  const color = local?.color ?? inherited?.color;
+  const textStroke = local?.textStroke ?? inherited?.textStroke;
+  return {
+    // Office writes a default solid fill even for empty paragraphs and fully styled runs.
+    ...(color !== undefined &&
+    (isTextGradient(color) || runs.some((run) => run.style.color === undefined))
+      ? { color }
+      : {}),
+    ...(textStroke === undefined ? {} : { textStroke }),
+  };
+}
 
 function readRunProperties(
   rPrCursor: XmlElementCursor,
@@ -380,6 +437,7 @@ function readParagraph(
   part: string,
   slideIndex: number,
   diagnostics: ImportDiagnostic[],
+  listTextEffects: readonly TextEffects[] | undefined,
   allowShadowNone = false,
 ): ImportedParagraph {
   const pPr = pCursor.child(A_NS, "pPr");
@@ -391,6 +449,7 @@ function readParagraph(
   let lnSpcNode: XmlElementCursor | undefined;
   let spcAftNode: XmlElementCursor | undefined;
   let defParaSizePt: number | undefined;
+  let defaultRunStyle: TextEffects | undefined;
 
   if (pPr !== undefined) {
     const rawPPr = pPr.attrsObject([
@@ -550,6 +609,7 @@ function readParagraph(
         allowShadowNone,
       );
       defParaSizePt = parsedDef.sizePt;
+      defaultRunStyle = parsedDef.style;
     }
   }
 
@@ -753,6 +813,11 @@ function readParagraph(
   }
 
   const style: ParagraphStyle = {
+    ...resolveParagraphTextEffects(
+      listTextEffects?.[lvl ?? 0],
+      defaultRunStyle,
+      runs,
+    ),
     ...(align === undefined ? {} : { align }),
     ...(lineHeight === undefined ? {} : { lineHeight }),
     ...(spacingAfter === undefined ? {} : { spacingAfter }),
@@ -845,7 +910,11 @@ export function readRichTextBody(
     normAutofit?.attrsObject(["fontScale", "lnSpcReduction"]);
   }
 
-  txBody.ignoreEmptyChild(A_NS, "lstStyle");
+  const listTextEffects = readListTextEffects(
+    txBody,
+    { part, slideIndex },
+    diagnostics,
+  );
 
   const importedParagraphs = txBody
     .children(A_NS, "p")
@@ -855,6 +924,7 @@ export function readRichTextBody(
         part,
         slideIndex,
         diagnostics,
+        listTextEffects,
         options?.allowShadowNone === true,
       ),
     );

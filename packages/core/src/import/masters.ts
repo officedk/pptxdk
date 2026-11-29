@@ -65,7 +65,11 @@ import type {
   ShapeTreeImportHandler,
   SlideImportHandler,
 } from "#/kernel/pptx-read/mechanism.ts";
-import { mediaPictureKind } from "#/kernel/pptx-read/media.ts";
+import {
+  inferModernMediaKind,
+  mediaPictureKind,
+  type MediaKind,
+} from "#/kernel/pptx-read/media.ts";
 import {
   A_NS,
   P_NS,
@@ -706,6 +710,7 @@ function readPlaceholderSpList(
   spTree: XmlElementCursor | undefined,
   clrMap: Readonly<Record<string, NativeColorSlot>>,
   isMaster: boolean,
+  readsFooterPlaceholders: boolean,
   pkg: PptxPackage,
   partPath: string,
   diagnostics: ImportDiagnostic[],
@@ -878,6 +883,7 @@ function readPlaceholderSpList(
           const fieldType = fld.attr("type");
           const format = dateTimeFormatSchema.safeParse(fieldType);
           const isDateField =
+            readsFooterPlaceholders &&
             phType === "dt" &&
             format.success &&
             dateTimeFormat === undefined &&
@@ -1112,6 +1118,7 @@ function matchShapeTreeHandler(
   cursor: XmlElementCursor,
   handlers: readonly ShapeTreeImportHandler[],
   groupMember = false,
+  mediaKind?: MediaKind | "media",
 ): ShapeTreeImportHandler | undefined {
   return handlers.find(
     (handler) =>
@@ -1123,7 +1130,7 @@ function matchShapeTreeHandler(
         ) === true) &&
       (groupMember && typeof handler.groupMember === "function"
         ? handler.groupMember(cursor)
-        : handler.matches === undefined || handler.matches(cursor)),
+        : handler.matches === undefined || handler.matches(cursor, mediaKind)),
   );
 }
 
@@ -1153,11 +1160,23 @@ function readSingleShapeTreeItem(
   mediaTiming?: ShapeTreeImportContext["mediaTiming"],
 ): CommonNode | undefined {
   const identity = peekShapeTreeObjectIdentity(itemCursor.element);
-  const mediaKind = mediaPictureKind(itemCursor.element);
+  const markerKind = mediaPictureKind(itemCursor.element);
+  const mediaKind =
+    markerKind === "media"
+      ? (inferModernMediaKind(
+          itemCursor.element,
+          pkg,
+          partPath,
+          relIndex.byId,
+          identity.objectId === undefined
+            ? undefined
+            : mediaTiming?.get(identity.objectId)?.kind,
+        ) ?? markerKind)
+      : markerKind;
   const match =
     mediaKind !== undefined && slideIndex === undefined
       ? undefined
-      : matchShapeTreeHandler(itemCursor, shapeTreeHandlers);
+      : matchShapeTreeHandler(itemCursor, shapeTreeHandlers, false, mediaKind);
   if (match === undefined) {
     if (omittedSpids !== undefined && identity.objectId !== undefined) {
       omittedSpids.set(identity.objectId, {
@@ -1467,6 +1486,7 @@ function readSlideLayoutPart(
   layoutOrder: number,
   usedLayoutIds: Set<string>,
   masterClrMap: Readonly<Record<string, NativeColorSlot>>,
+  readsFooterPlaceholders: boolean,
   masterLevelSlideHandlers: readonly SlideImportHandler[],
   shapeTreeHandlers: readonly ShapeTreeImportHandler[],
   registerDeferredSlideLink: (link: DeferredSlideLink) => void,
@@ -1587,6 +1607,7 @@ function readSlideLayoutPart(
       spTree,
       masterClrMap,
       false,
+      readsFooterPlaceholders,
       pkg,
       layoutPartPath,
       diagnostics,
@@ -1758,6 +1779,7 @@ function readSlideMasterPart(
     string,
     Readonly<Record<string, NativeColorSlot>>
   >,
+  readsFooterPlaceholders: boolean,
   masterLevelSlideHandlers: readonly SlideImportHandler[],
   shapeTreeHandlers: readonly ShapeTreeImportHandler[],
   registerDeferredSlideLink: (link: DeferredSlideLink) => void,
@@ -1855,6 +1877,7 @@ function readSlideMasterPart(
       spTree,
       masterClrMap,
       true,
+      readsFooterPlaceholders,
       pkg,
       masterPartPath,
       diagnostics,
@@ -2044,6 +2067,7 @@ function readSlideMasterPart(
         index + 1,
         usedLayoutIds,
         masterClrMap,
+        readsFooterPlaceholders,
         masterLevelSlideHandlers,
         shapeTreeHandlers,
         registerDeferredSlideLink,
@@ -2081,6 +2105,7 @@ export function importMastersAndLayouts(
     Readonly<Record<string, NativeColorSlot>>
   > = new Map(),
   readPlaceholderVisuals?: PlaceholderVisualReader,
+  readsFooterPlaceholders = false,
 ): ReadonlyMap<string, SlideLayoutContainer> {
   const masterLevelSlideHandlers = slideHandlers.filter(
     (handler) =>
@@ -2150,6 +2175,7 @@ export function importMastersAndLayouts(
       themesByPartPath,
       layoutNodeByPartPath,
       clrMapByLayoutPartPath,
+      readsFooterPlaceholders,
       masterLevelSlideHandlers,
       shapeTreeHandlers,
       registerDeferredSlideLink,

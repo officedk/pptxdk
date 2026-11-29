@@ -1,6 +1,7 @@
 import { defineMediaCodegen } from "#/capabilities/shared/media-codegen.ts";
 import { readMediaPicture } from "#/capabilities/shared/media-import.ts";
 import { validateMediaPlacement } from "#/capabilities/shared/media-placement.ts";
+import { supportsMediaProperty } from "#/capabilities/shared/media-schemas.ts";
 import {
   bindMediaPicture,
   emitMediaPicture,
@@ -18,7 +19,6 @@ import {
   defineCanvasMechanism,
   type ShapeTreeImportHandler,
 } from "#/kernel/pptx-read/index.ts";
-import { mediaPictureKind } from "#/kernel/pptx-read/media.ts";
 
 import { createVideoNode } from "./video-declaration.ts";
 import { defaultVideoPoster, detectVideo } from "./video-source.ts";
@@ -39,9 +39,9 @@ function videoImportHandler(placeholder: boolean): ShapeTreeImportHandler {
   return {
     target: "shape-tree",
     localName: "pic",
-    matches: (cursor) =>
-      mediaPictureKind(cursor.element) === "video" &&
-      isPlaceholderPicElement(cursor) === placeholder,
+    importsMorphName: supportsMediaProperty("video", "morphKey"),
+    matches: (cursor, mediaKind) =>
+      mediaKind === "video" && isPlaceholderPicElement(cursor) === placeholder,
     read: (context) =>
       readMediaPicture(context, {
         ...mediaOptions,

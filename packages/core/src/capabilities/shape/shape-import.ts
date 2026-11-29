@@ -12,6 +12,10 @@ import {
 import { isLineNormalizedSpElement } from "#/capabilities/shared/line-match.ts";
 import { isPlaceholderSpElement } from "#/capabilities/shared/placeholder-import.ts";
 import {
+  readListTextEffects,
+  resolveParagraphTextEffects,
+} from "#/capabilities/shared/rich-text-import.ts";
+import {
   createShapeNode,
   type ShapeDeclarationProps,
 } from "#/capabilities/shared/shape-declaration.ts";
@@ -294,6 +298,7 @@ function readShapeParagraph(
   pCursor: XmlElementCursor,
   location: ImportLocation,
   diagnostics: ImportDiagnostic[],
+  listTextEffects: ReturnType<typeof readListTextEffects>,
 ): ImportedShapeParagraph {
   let align: TextAlignment | undefined;
   let lineHeight: ParagraphStyle["lineHeight"] | undefined;
@@ -527,6 +532,7 @@ function readShapeParagraph(
   }
 
   const pStyle: ParagraphStyle = {
+    ...resolveParagraphTextEffects(listTextEffects?.[level], defRunStyle, runs),
     ...(align === undefined ? {} : { align }),
     ...(lineHeight === undefined ? {} : { lineHeight }),
     ...(spacingAfter === undefined ? {} : { spacingAfter }),
@@ -609,11 +615,17 @@ function readShapeTxBody(
     bodyPr.ignoreEmptyChild(A_NS, "spAutoFit");
   }
 
-  txBodyCursor.ignoreEmptyChild(A_NS, "lstStyle");
+  const listTextEffects = readListTextEffects(
+    txBodyCursor,
+    location,
+    diagnostics,
+  );
 
   const paragraphs = txBodyCursor
     .children(A_NS, "p")
-    .map((pCursor) => readShapeParagraph(pCursor, location, diagnostics));
+    .map((pCursor) =>
+      readShapeParagraph(pCursor, location, diagnostics, listTextEffects),
+    );
 
   return {
     ...(paddingTop === undefined ? {} : { paddingTop }),

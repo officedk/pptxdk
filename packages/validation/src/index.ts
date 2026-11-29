@@ -9175,7 +9175,6 @@ function readMediaStartupGroups(
       descendantsByName(children, presentationNamespace, "cond").some(
         (condition) =>
           attribute(condition, "evt") !== "" ||
-          Number(attribute(condition, "delay")) !== 0 ||
           first(condition, presentationNamespace, "tn") !== undefined,
       )
     )
@@ -9183,6 +9182,9 @@ function readMediaStartupGroups(
 
     const commands = descendantsByName(children, presentationNamespace, "cmd");
     if (commands.length !== effects.length) continue;
+    const playTargets = new Set<number>();
+    const stopTargets = new Set<number>();
+    const stopConditions = new Set<XmlElement>();
     const valid = effects.every((effect) => {
       if (
         attribute(effect, "presetClass") !== "mediacall" ||
@@ -9199,8 +9201,7 @@ function readMediaStartupGroups(
       if (
         command === undefined ||
         others.length > 0 ||
-        attribute(command, "type") !== "call" ||
-        !/^(?:play|playFrom\(0(?:\.0+)?\))$/u.test(attribute(command, "cmd"))
+        attribute(command, "type") !== "call"
       )
         return false;
       const targets = descendantsByName(
@@ -9209,13 +9210,45 @@ function readMediaStartupGroups(
         "spTgt",
       );
       const target = targets[0];
-      return (
-        targets.length === 1 &&
-        target !== undefined &&
-        mediaTargets.has(Number(attribute(target, "spid")))
-      );
+      if (targets.length !== 1 || target === undefined) return false;
+      const targetId = Number(attribute(target, "spid"));
+      if (!mediaTargets.has(targetId)) return false;
+      const call = attribute(command, "cmd");
+      if (/^(?:play|playFrom\(0(?:\.0+)?\))$/u.test(call)) {
+        playTargets.add(targetId);
+      } else if (call === "stop" && attribute(effect, "presetID") === "3") {
+        const conditionList = first(effect, presentationNamespace, "stCondLst");
+        if (conditionList === undefined) return false;
+        const [condition, ...more] = elements(
+          conditionList,
+          presentationNamespace,
+          "cond",
+        );
+        if (
+          condition === undefined ||
+          more.length > 0 ||
+          !(Number(attribute(condition, "delay")) > 0) ||
+          condition.firstChild !== null
+        )
+          return false;
+        stopTargets.add(targetId);
+        stopConditions.add(condition);
+      } else {
+        return false;
+      }
+      return true;
     });
-    if (valid) startupGroups.add(wrapper);
+    if (
+      valid &&
+      [...stopTargets].every((targetId) => playTargets.has(targetId)) &&
+      descendantsByName(children, presentationNamespace, "cond").every(
+        (condition) =>
+          stopConditions.has(condition) ||
+          Number(attribute(condition, "delay")) === 0,
+      )
+    ) {
+      startupGroups.add(wrapper);
+    }
   }
   return startupGroups;
 }

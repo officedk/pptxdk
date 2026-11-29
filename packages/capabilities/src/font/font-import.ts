@@ -8,7 +8,6 @@ import {
   type Font,
   type FontFace,
   type MasterPlaceholderMap,
-  type NativePlaceholderRef,
   type PlaceholderListStyles,
   type PlaceholderMap,
   type Theme,
@@ -1004,23 +1003,10 @@ function attachEmbeddedFontsToSubtree(
           placeholderContext.slideTextNodeStyle,
         ],
       );
-    } else if (
-      node.props["placeholder"] !== undefined ||
-      node.props["nativePlaceholder"] !== undefined
-    ) {
-      const placeholderKey =
-        typeof node.props["placeholder"] === "string"
-          ? node.props["placeholder"]
-          : undefined;
-      const nativeRef = isPlainRecord(node.props["nativePlaceholder"])
-        ? (node.props["nativePlaceholder"] as NativePlaceholderRef)
-        : undefined;
-      const layoutPh =
-        placeholderKey === undefined
-          ? undefined
-          : nextLayout?.placeholders?.[placeholderKey];
-      const role = layoutPh?.type ?? nativeRef?.type;
-      if (role !== undefined) {
+    } else if (typeof node.props["placeholder"] === "string") {
+      const layoutPh = nextLayout?.placeholders?.[node.props["placeholder"]];
+      if (layoutPh !== undefined) {
+        const role = layoutPh.type;
         const category = masterTextStyleCategoryForRole(role);
         const masterTx = nextLayout?.master?.textStyles?.[category];
         const masterPh =

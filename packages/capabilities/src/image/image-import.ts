@@ -931,18 +931,13 @@ export function readImagePic(
     stretch.ignoreEmptyChild(A_NS, "fillRect");
   }
 
-  const imageCompatiblePlaceholderRoles = new Set<string>([
-    "pic",
-    "clipArt",
-    "obj",
-  ]);
   const claim =
     nativeRef === undefined
       ? undefined
       : resolvePlaceholderImportClaim({
           context,
           nativeRef,
-          compatibleRoles: imageCompatiblePlaceholderRoles,
+          objectKind: "image",
         });
   const matchedKey = claim?.bound === true ? claim.key : undefined;
   const matchedLayoutPh = claim?.layoutPlaceholder;
@@ -1102,14 +1097,10 @@ export function readImagePic(
       requireHeight: true,
     });
     if (resolvedBox === undefined || resolvedBox.height === undefined) {
-      diagnostics.push({
-        code: "unsupported-mechanism",
-        category: "unsupported",
-        disposition: "omitted",
+      emitPlaceholderUnbindDiagnostic({
+        diagnostics,
         location: picLocation,
-        namespaceUri: P_NS,
-        localName: "ph",
-        mechanismHint: "orphan-placeholder-without-box",
+        retainedAs: "omitted",
       });
       return { diagnostics };
     }
@@ -1188,9 +1179,6 @@ export function readImagePic(
     src,
     ...(objectName === undefined ? {} : { name: objectName }),
     ...(matchedKey === undefined ? {} : { placeholder: matchedKey }),
-    ...(matchedKey === undefined || nativeRef === undefined
-      ? {}
-      : { nativePlaceholder: nativeRef }),
     ...(alt === undefined ? {} : { alt }),
     ...(clickResult?.link === undefined ? {} : { link: clickResult.link }),
     ...(geometry === undefined ? {} : { geometry }),

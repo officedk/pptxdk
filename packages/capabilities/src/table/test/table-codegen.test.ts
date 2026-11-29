@@ -43,7 +43,6 @@ describe("table capability codegen", () => {
         },
         data: {
           type: "tbl",
-          explicitType: true,
           idx: 1,
           style: {
             position: "absolute",
@@ -146,7 +145,6 @@ describe("table capability codegen", () => {
         table({
           id: "ph-tbl",
           placeholder: "data",
-          nativePlaceholder: { type: "tbl", explicitType: true, idx: 1 },
           columns: ["1fr", "2fr"],
         }).append(row().append(cell("A"), cell("B"))),
       ),

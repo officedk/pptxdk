@@ -1,8 +1,5 @@
 import { defineObjectCodegen, type CodegenContext } from "@pptxdk/codegen";
-import {
-  nativePlaceholderRefSchema,
-  readInternalDeclarationProps,
-} from "@pptxdk/core/capability";
+import { readInternalDeclarationProps } from "@pptxdk/core/capability";
 import type { CommonNode } from "@pptxdk/core/document";
 
 import {
@@ -16,21 +13,6 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
   }
   const proto = Object.getPrototypeOf(value);
   return proto === Object.prototype || proto === null;
-}
-
-function validatePlaceholderNativeRef(
-  value: unknown,
-  ctx: CodegenContext,
-): void {
-  const parsed = nativePlaceholderRefSchema.safeParse(value);
-  if (!parsed.success) {
-    const issue = parsed.error.issues[0];
-    ctx.fail(
-      "unexpressible-value",
-      issue?.message ?? "Placeholder.nativePlaceholder cannot be expressed",
-      "@nativePlaceholder",
-    );
-  }
 }
 
 function validatePlaceholderStyle(value: unknown, ctx: CodegenContext): void {
@@ -78,9 +60,7 @@ function collectPlaceholderProps(
         `@${key}`,
       );
     }
-    if (key === "nativePlaceholder") {
-      validatePlaceholderNativeRef(value, ctx);
-    } else if (key === "style") {
+    if (key === "style") {
       validatePlaceholderStyle(value, ctx);
     }
     entries.push([key, value]);

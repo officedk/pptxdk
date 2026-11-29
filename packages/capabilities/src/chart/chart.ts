@@ -34,6 +34,7 @@ import {
   parseMorphKey,
   parseOptionalName,
 } from "../shared/identity.ts";
+import { compatiblePlaceholderRoles } from "../shared/placeholder-roles.ts";
 import { resolvePlaceholderGeometry } from "../shared/style-inheritance.ts";
 import {
   writeChartTextProperties,
@@ -1014,8 +1015,6 @@ export const chartPlaceholderMechanism = defineCanvasMechanism({
   import: chartPlaceholderImportHandler,
 });
 
-const chartCompatiblePlaceholderRoles = new Set<string>(["chart", "obj"]);
-
 export const chartDataLabelsMechanism =
   defineChartCanvasMechanism("chart-data-labels");
 export const chartTrendlineMechanism =
@@ -1077,9 +1076,8 @@ export const chartCapability: ObjectCapabilityModule<
   ): BoundObjectCapability {
     const placeholder = context.placeholder;
     if (placeholder !== undefined) {
-      const role =
-        placeholder.layoutPlaceholder?.type ?? placeholder.nativeRef.type;
-      if (!chartCompatiblePlaceholderRoles.has(role)) {
+      const role = placeholder.nativeRef.type;
+      if (!compatiblePlaceholderRoles.chart.has(role)) {
         fail(
           "incompatible-placeholder-content",
           `Chart cannot be bound to ${role} placeholder`,

@@ -215,11 +215,11 @@ describe("SlideMaster and SlideLayout import", () => {
     ]);
     assert.equal(comparisonPlaceholders["body-1"]?.type, "body");
     assert.equal(comparisonPlaceholders["body-1"]?.idx, 1);
-    assert.equal(comparisonPlaceholders["content-2"]?.type, "obj");
+    assert.equal(comparisonPlaceholders["content-2"]?.type, "content");
     assert.equal(comparisonPlaceholders["content-2"]?.idx, 2);
     assert.equal(comparisonPlaceholders["body-3"]?.type, "body");
     assert.equal(comparisonPlaceholders["body-3"]?.idx, 3);
-    assert.equal(comparisonPlaceholders["content-4"]?.type, "obj");
+    assert.equal(comparisonPlaceholders["content-4"]?.type, "content");
     assert.equal(comparisonPlaceholders["content-4"]?.idx, 4);
   });
 

@@ -4,13 +4,11 @@ import {
   colorValueSchema,
   layoutStyleShape,
   linkTargetSchema,
-  nativePlaceholderRefSchema,
   textStyleShape,
   type AuthorId,
   type ColorValue,
   type LayoutStyle,
   type LinkTarget,
-  type NativePlaceholderRef,
   type TextStyle,
 } from "@pptxdk/core/capability";
 import { pxToEmu, xmlEscape } from "@pptxdk/emit";
@@ -2457,7 +2455,6 @@ export type ChartProps = MotionProps & {
   readonly id?: AuthorId | undefined;
   readonly name?: string | undefined;
   readonly placeholder?: string | undefined;
-  readonly nativePlaceholder?: NativePlaceholderRef | undefined;
   readonly morphKey?: MorphKey | undefined;
   readonly link?: LinkTarget | undefined;
   readonly axes?: ChartAxes | undefined;
@@ -2492,7 +2489,6 @@ const chartPropsObjectSchema = z.strictObject({
   id: authorIdSchema.optional(),
   name: xmlStringSchema("Chart.name").optional(),
   placeholder: z.string().optional(),
-  nativePlaceholder: nativePlaceholderRefSchema.optional(),
   morphKey: morphKeySchema.optional(),
   link: linkTargetSchema.optional(),
   axes: chartAxesSchema.optional(),

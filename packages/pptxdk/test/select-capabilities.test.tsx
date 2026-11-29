@@ -295,7 +295,6 @@ describe("@officedk/pptxdk/build capability selection", () => {
       }).append(
         createPlaceholderNode({
           placeholder: "body",
-          nativePlaceholder: { type: "obj", idx: 1 },
         }),
       ),
     );

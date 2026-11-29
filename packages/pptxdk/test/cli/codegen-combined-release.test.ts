@@ -116,7 +116,6 @@ describe("pptxdk CLI combined release directory and ZIP relocated rebuild", () =
           },
           picture: {
             type: "pic",
-            explicitType: true,
             idx: 1,
             style: {
               position: "absolute",
@@ -128,7 +127,6 @@ describe("pptxdk CLI combined release directory and ZIP relocated rebuild", () =
           },
           table: {
             type: "tbl",
-            explicitType: true,
             idx: 2,
             style: {
               position: "absolute",
@@ -140,7 +138,6 @@ describe("pptxdk CLI combined release directory and ZIP relocated rebuild", () =
           },
           chart: {
             type: "chart",
-            explicitType: true,
             idx: 3,
             style: {
               position: "absolute",
@@ -151,8 +148,7 @@ describe("pptxdk CLI combined release directory and ZIP relocated rebuild", () =
             },
           },
           emptySlot: {
-            type: "obj",
-            explicitType: false,
+            type: "content",
             idx: 4,
             style: {
               position: "absolute",

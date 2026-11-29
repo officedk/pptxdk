@@ -544,7 +544,7 @@ describe("importPptx postcondition invariants", () => {
     // 1. PrimaryTitle retains binding
     const primaryTitle = byName("PrimaryTitle");
     assert.equal(primaryTitle.props["placeholder"], "title");
-    assert.ok(primaryTitle.props["nativePlaceholder"] !== undefined);
+    assert.equal(primaryTitle.props["nativePlaceholder"], undefined);
 
     // 2. DuplicateTitle unbinds and materializes 5-layer geometry, background, font, eastAsianFontFamily, and % lineHeight
     const dupTitle = byName("DuplicateTitle");

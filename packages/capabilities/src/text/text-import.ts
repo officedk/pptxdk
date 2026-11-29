@@ -76,6 +76,7 @@ import {
   type TextList,
 } from "../shared/text-schemas.ts";
 import {
+  hasVisibleBoxStyle,
   readSpPrAppearance,
   readSpPrVisuals,
   type LineEndStyle,
@@ -162,15 +163,6 @@ const algnToTextAlign: Readonly<
 };
 
 // Metadata placeholders (`dt`, `ftr`, `sldNum`) are owned by `footerPlaceholderShapeImportHandler`.
-const textCompatiblePlaceholderRoles = new Set<string>([
-  "title",
-  "ctrTitle",
-  "subTitle",
-  "body",
-  "hdr",
-  "obj",
-]);
-
 const footerPlaceholderRoles = new Set<string>(["dt", "ftr", "sldNum"]);
 
 /** Side-effect-free predicate distinguishing `<p:sp>` text boxes (`txBox="1"`) from shapes and placeholders. */
@@ -1411,8 +1403,7 @@ export function readTextPlaceholderSp(
   const claim = resolvePlaceholderImportClaim({
     context,
     nativeRef,
-    compatibleRoles: textCompatiblePlaceholderRoles,
-    allowMasterDirectFallback: true,
+    objectKind: "text",
   });
   const layoutPlaceholder = claim.layoutPlaceholder;
   const masterPlaceholder = claim.masterPlaceholder;
@@ -1479,14 +1470,10 @@ export function readTextPlaceholderSp(
       requireHeight: false,
     });
     if (resolvedBox === undefined) {
-      diagnostics.push({
-        code: "unsupported-mechanism",
-        category: "unsupported",
-        disposition: "omitted",
+      emitPlaceholderUnbindDiagnostic({
+        diagnostics,
         location: { ...location, xpath: cursor.xpath },
-        namespaceUri: P_NS,
-        localName: "ph",
-        mechanismHint: "orphan-placeholder-without-box",
+        retainedAs: "omitted",
       });
       return { diagnostics };
     }
@@ -1506,6 +1493,17 @@ export function readTextPlaceholderSp(
         height: resolvedBox.height ?? 100,
       },
     });
+    const hasText = imported?.importedParagraphs.some(({ runs }) =>
+      runs.some((run) => run.kind === "slide-number" || run.text.length > 0),
+    );
+    if (!hasText && !hasVisibleBoxStyle(freeVisualStyle)) {
+      emitPlaceholderUnbindDiagnostic({
+        diagnostics,
+        location: { ...location, xpath: cursor.xpath },
+        retainedAs: "omitted",
+      });
+      return { diagnostics };
+    }
     const baseTextStyle = stripPlaceholderClearSentinels({
       ...resolvePlaceholderBaseTextStyle(
         claim.inheritanceContext,
@@ -1643,7 +1641,6 @@ export function readTextPlaceholderSp(
     return { node: freeNode, diagnostics };
   }
 
-  const matchedKey = claim.key;
   const { boxStyle, singleText, paragraphsToPopulate } =
     flattenImportedTextBody(imported, visualStyle);
 
@@ -1682,8 +1679,7 @@ export function readTextPlaceholderSp(
   const props: TextDeclarationProps = {
     ...(objectName === undefined ? {} : { name: objectName }),
     ...(link === undefined ? {} : { link }),
-    ...(matchedKey === undefined ? {} : { placeholder: matchedKey }),
-    nativePlaceholder: nativeRef,
+    placeholder: claim.key,
     ...(validatedStyle === undefined ? {} : { style: validatedStyle }),
   };
 

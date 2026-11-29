@@ -39,6 +39,7 @@ import {
   parseMorphKey,
   parseOptionalName,
 } from "../shared/identity.ts";
+import { compatiblePlaceholderRoles } from "../shared/placeholder-roles.ts";
 import { resolvePlaceholderGeometry } from "../shared/style-inheritance.ts";
 import {
   emitTextBody,
@@ -1096,8 +1097,6 @@ function tableLayoutModel(
   };
 }
 
-const tableCompatiblePlaceholderRoles = new Set<string>(["tbl", "obj"]);
-
 /** Typed native canvas mechanism connecting emit, paint, and import for `table`. */
 export const tableMechanism = defineCanvasMechanism({
   key: "table",
@@ -1134,9 +1133,8 @@ export const tableCapability: ObjectCapabilityModule<
   ): BoundObjectCapability {
     const placeholder = context.placeholder;
     if (placeholder !== undefined) {
-      const role =
-        placeholder.layoutPlaceholder?.type ?? placeholder.nativeRef.type;
-      if (!tableCompatiblePlaceholderRoles.has(role)) {
+      const role = placeholder.nativeRef.type;
+      if (!compatiblePlaceholderRoles.table.has(role)) {
         fail(
           "incompatible-placeholder-content",
           `Table cannot be bound to ${role} placeholder`,

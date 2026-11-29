@@ -1,4 +1,9 @@
-import { assertValidLang, type TextStyle } from "@pptxdk/core";
+import {
+  assertValidLang,
+  placeholderRoleSchema,
+  type ContentPlaceholderRole,
+  type TextStyle,
+} from "@pptxdk/core";
 import { z } from "zod";
 
 import type { ImportDiagnostic, ImportLocation } from "#/diagnostics.ts";
@@ -7,6 +12,13 @@ import type { XmlElementCursor } from "#/xml-reader.ts";
 
 const integerStringPattern = /^-?\d+$/u;
 const hexRgbPattern = /^[0-9a-fA-F]{6}$/u;
+
+/** Decodes the absent `p:ph/@type` separately from an explicit `obj`. */
+export const ooxmlPlaceholderRoleSchema: z.ZodType<ContentPlaceholderRole> =
+  placeholderRoleSchema
+    .refine((role) => role !== "content")
+    .optional()
+    .transform((role) => role ?? "content");
 
 /** Parses an OOXML signed integer attribute string into a safe integer. */
 export const ooxmlIntSchema = z

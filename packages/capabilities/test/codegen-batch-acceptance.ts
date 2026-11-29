@@ -825,6 +825,7 @@ async function setupConsumerNodeModules(nodeModulesDir: string): Promise<void> {
 export async function verifyBatchGeneratedSourcesAndRelocatedRebuilds(
   cases: readonly BatchCodegenCase[],
   representativeRelocateScenarioIds: readonly string[],
+  relocateOriginLabel: BatchCodegenCase["originLabel"] = "direct",
 ): Promise<{
   readonly typecheckedCaseCount: number;
   readonly relocatedRebuildCount: number;
@@ -901,7 +902,8 @@ export async function verifyBatchGeneratedSourcesAndRelocatedRebuilds(
 
     const selectedRelocate = writtenDirs.filter(
       ({ item }) =>
-        item.originLabel === "direct" && representativeIds.has(item.scenarioId),
+        item.originLabel === relocateOriginLabel &&
+        representativeIds.has(item.scenarioId),
     );
     for (const id of representativeIds) {
       assert.ok(

@@ -94,6 +94,7 @@ describe("Ticket 01 Slice 1: Rect, tri-state TextMetrics & warning-free table ce
           type: "title" as const,
           style: { left: 40, top: 20, width: 400, height: 80 },
         },
+        body: { type: "body", idx: 1 },
       },
     });
     const doc = createElement(
@@ -274,7 +275,7 @@ describe("Ticket 01 Slice 1: Rect, tri-state TextMetrics & warning-free table ce
             width: 120,
             height: 40,
           },
-          nativePlaceholder: { type: "body", idx: 1 },
+          placeholder: "body",
         }),
         createElement(
           Group,

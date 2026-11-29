@@ -25,14 +25,6 @@ import {
 const chartAllowedPropKeySet = new Set(chartAllowedPropKeys);
 const objectMotionPropKeys = motionPropKeySet;
 
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    return false;
-  }
-  const proto = Object.getPrototypeOf(value);
-  return proto === Object.prototype || proto === null;
-}
-
 function validatePropWithSchema(
   schema: z.ZodType,
   value: unknown,
@@ -75,18 +67,6 @@ function validateChartStructure(
     }
   }
 
-  const nativePh = props["nativePlaceholder"];
-  if (
-    isPlainRecord(nativePh) &&
-    Object.hasOwn(nativePh, "sz") &&
-    nativePh["sz"] !== undefined
-  ) {
-    ctx.fail(
-      "unexpressible-value",
-      "Chart.nativePlaceholder.sz is no longer supported; use size",
-      "@nativePlaceholder.sz",
-    );
-  }
   validatePropWithSchema(chartAxesSchema, props["axes"], "axes", ctx);
   validatePropWithSchema(chartTitleSchema, props["title"], "title", ctx);
   validatePropWithSchema(

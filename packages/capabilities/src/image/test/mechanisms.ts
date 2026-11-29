@@ -206,7 +206,6 @@ const pictureHolderLayout = defineSlideLayout({
   placeholders: {
     photo: {
       type: "pic",
-      explicitType: true,
       idx: 10,
       size: "quarter",
       style: {

@@ -21,7 +21,6 @@ describe("chart capability codegen", () => {
           id: "combo-chart",
           name: "Combo Overview",
           placeholder: "chart",
-          nativePlaceholder: { type: "chart", idx: 2 },
           link: { url: "https://example.com/report" },
           title: {
             text: "Revenue & Margin",
@@ -160,10 +159,6 @@ describe("chart capability codegen", () => {
 
     assert.match(vanillaSource, /chart\(\s*\{/u);
     assert.match(vanillaSource, /placeholder: "chart"/u);
-    assert.match(
-      vanillaSource,
-      /nativePlaceholder: \{ type: "chart", idx: 2 \}/u,
-    );
     assert.match(vanillaSource, /morphScope\.handle\("sales-chart"\)/u);
     assert.match(vanillaSource, /lighter\("accent1", 0\.4\)/u);
     assert.match(vanillaSource, /displayBlanksAs: "gap"/u);

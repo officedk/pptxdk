@@ -99,12 +99,14 @@ export const contentPlaceholderRoles = [
   "clipArt",
   "tbl",
   "chart",
+  "content",
   "obj",
   "sldNum",
   "dgm",
   "media",
 ] as const;
 
+/** Placeholder roles. `content` leaves the OOXML `type` attribute absent and `obj` writes it explicitly. */
 export type ContentPlaceholderRole = (typeof contentPlaceholderRoles)[number];
 const rawPlaceholderRoleSchema = z.enum(contentPlaceholderRoles);
 export const placeholderRoleSchema: z.ZodType<ContentPlaceholderRole> =
@@ -230,7 +232,6 @@ export type LayoutPlaceholderSpec<
   Role extends ContentPlaceholderRole = ContentPlaceholderRole,
 > = {
   readonly type: Role;
-  readonly explicitType?: boolean | undefined;
   readonly idx?: number | undefined;
   readonly size?: PlaceholderSize | undefined;
   readonly orient?: PlaceholderOrient | undefined;
@@ -244,7 +245,6 @@ export type LayoutPlaceholderSpec<
 
 const basePlaceholderSpecSchema = z.strictObject({
   type: rawPlaceholderRoleSchema,
-  explicitType: z.boolean().optional(),
   idx: z.number().int().nonnegative().optional(),
   size: rawPlaceholderSizeSchema.optional(),
   orient: rawPlaceholderOrientSchema.optional(),
@@ -311,7 +311,6 @@ export const masterTextStylesSchema: z.ZodType<MasterTextStyles> =
 
 export type NativePlaceholderRef = {
   readonly type: ContentPlaceholderRole;
-  readonly explicitType?: boolean | undefined;
   readonly idx?: number | undefined;
   readonly size?: PlaceholderSize | undefined;
   readonly orient?: PlaceholderOrient | undefined;
@@ -321,7 +320,6 @@ export type NativePlaceholderRef = {
 const rawNativePlaceholderRefSchema = z
   .strictObject({
     type: rawPlaceholderRoleSchema,
-    explicitType: z.boolean().optional(),
     idx: z.number().int().nonnegative().optional(),
     size: rawPlaceholderSizeSchema.optional(),
     orient: rawPlaceholderOrientSchema.optional(),
@@ -490,6 +488,7 @@ const baseAuthorKeyByRole: Readonly<Record<ContentPlaceholderRole, string>> = {
   ctrTitle: "ctrTitle",
   subTitle: "subTitle",
   body: "body",
+  content: "content",
   obj: "content",
   pic: "pic",
   clipArt: "clipArt",
@@ -513,14 +512,11 @@ const baseAuthorKeyByRole: Readonly<Record<ContentPlaceholderRole, string>> = {
 export function allocatePlaceholderAuthorKeys(
   specs: readonly {
     readonly type: ContentPlaceholderRole;
-    readonly explicitType?: boolean | undefined;
     readonly idx?: number | undefined;
   }[],
 ): readonly string[] {
   const counts = new Map<string, number>();
-  const bases = specs.map((spec) =>
-    spec.explicitType === false ? "content" : baseAuthorKeyByRole[spec.type],
-  );
+  const bases = specs.map((spec) => baseAuthorKeyByRole[spec.type]);
   for (const base of bases) {
     counts.set(base, (counts.get(base) ?? 0) + 1);
   }
@@ -594,6 +590,7 @@ export function matchMasterPlaceholderSpec(
     case "ctrTitle":
       return specs.find((spec) => spec.type === "title");
     case "subTitle":
+    case "content":
     case "obj":
     case "pic":
     case "clipArt":
@@ -602,8 +599,17 @@ export function matchMasterPlaceholderSpec(
     case "dgm":
     case "media":
       return specs.find((spec) => spec.type === "body");
-    default:
+    case "title":
+    case "body":
+    case "dt":
+    case "ftr":
+    case "sldNum":
+    case "hdr":
       return undefined;
+    default: {
+      const exhaustive: never = role;
+      return exhaustive;
+    }
   }
 }
 
@@ -617,6 +623,7 @@ export function masterTextStyleCategoryForRole(
       return "titleStyle";
     case "body":
     case "subTitle":
+    case "content":
     case "obj":
     case "pic":
     case "clipArt":

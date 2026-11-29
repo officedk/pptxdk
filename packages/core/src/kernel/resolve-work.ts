@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 
@@ -52,12 +51,6 @@ export function createResolveFileCache() {
       const bytes = files.get(pathOf(file));
       if (bytes === undefined)
         throw new Error("Local resource was not prepared during binding");
-      return bytes;
-    },
-    readSync: (file: LocalFile): Uint8Array => {
-      const path = pathOf(file);
-      const bytes = files.get(path) ?? markImmutableBytes(readFileSync(path));
-      files.set(path, bytes);
       return bytes;
     },
     async complete<T>(work: ResolveWork<T>, signal?: AbortSignal): Promise<T> {

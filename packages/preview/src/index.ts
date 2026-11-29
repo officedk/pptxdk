@@ -1,4 +1,3 @@
-import { createRequire } from "node:module";
 import { setImmediate } from "node:timers/promises";
 
 import {
@@ -19,7 +18,6 @@ import {
   getInternalResolution,
   type ResolvedObjectLayer,
 } from "@pptxdk/core/kernel";
-import type { Resvg as ResvgClass } from "@resvg/resvg-js";
 
 import {
   PreviewPageRangeError,
@@ -39,11 +37,7 @@ import {
   type ScreenGeometry,
   type ScreenPoint,
 } from "#/options.ts";
-import {
-  decodeImageToPngBytes,
-  loadImageDecoders,
-  loadImageDecodersSync,
-} from "#/raster.ts";
+import { decodeImageToPngBytes, loadImageDecoders } from "#/raster.ts";
 import {
   createPageRasterRegistry,
   sanitizeSvgForRasterization,
@@ -151,25 +145,6 @@ export function screenGeometry(
       height: roundScreenMetric(bottom - top),
     }),
   };
-}
-
-let cachedResvg: typeof ResvgClass | undefined;
-
-function getResvg(): typeof ResvgClass {
-  if (cachedResvg === undefined) {
-    const require = createRequire(import.meta.url);
-    const loaded: unknown = require("@resvg/resvg-js");
-    if (
-      typeof loaded !== "object" ||
-      loaded === null ||
-      !("Resvg" in loaded) ||
-      typeof loaded.Resvg !== "function"
-    ) {
-      throw new Error("Failed to load @resvg/resvg-js Resvg constructor");
-    }
-    cachedResvg = loaded.Resvg as typeof ResvgClass;
-  }
-  return cachedResvg;
 }
 
 function maxPaintObjectId(layers: readonly ResolvedObjectLayer[]): number {
@@ -453,37 +428,6 @@ export async function paint(
   resolution: Resolution,
   options: PaintOptions = {},
 ): Promise<PaintResult> {
-  const work = paintPages(resolution, options, false);
-  let step = work.next();
-  while (!step.done) {
-    try {
-      await step.value;
-    } catch (error) {
-      if (options.signal?.aborted) throw options.signal.reason;
-      throw error;
-    }
-    options.signal?.throwIfAborted();
-    step = work.next();
-  }
-  return step.value;
-}
-
-/** Temporary synchronous adapter for tests migrating to paint. */
-export function paintSync(
-  resolution: Resolution,
-  options: PaintOptions = {},
-): PaintResult {
-  const step = paintPages(resolution, options, true).next();
-  if (!step.done)
-    throw new TypeError("Synchronous paint tests require immediate page bytes");
-  return step.value;
-}
-
-function* paintPages(
-  resolution: Resolution,
-  options: PaintOptions,
-  synchronous: boolean,
-): Generator<Promise<unknown>, PaintResult> {
   const { pages: requestedPages, signal } = validatePaintOptions(options);
   if (signal?.aborted) throw signal.reason;
 
@@ -498,8 +442,7 @@ function* paintPages(
   for (const [index, slide] of internal.slides.entries()) {
     const pageNumber = slide.index;
     if (selected !== undefined && !selected.has(pageNumber)) continue;
-    if (!synchronous && signal !== undefined && pages.length > 0)
-      yield setImmediate();
+    if (signal !== undefined && pages.length > 0) await setImmediate();
     signal?.throwIfAborted();
 
     const slideObservation = resolution.report.slides[index];
@@ -722,11 +665,11 @@ function* paintPages(
     const failedHooks = new Set<PaintContext["registerRasterResource"]>();
     let decoders: Awaited<ReturnType<typeof loadImageDecoders>> | undefined;
     if (rasterCount > 0) {
-      if (synchronous) decoders = loadImageDecodersSync();
-      else
-        yield loadImageDecoders().then((loaded) => {
-          decoders = loaded;
-        });
+      try {
+        decoders = await loadImageDecoders();
+      } finally {
+        signal?.throwIfAborted();
+      }
     }
     for (const entry of errors) {
       if (!("resource" in entry)) {
@@ -789,18 +732,12 @@ function* paintPages(
       internal.dimensions,
       rasterRegistry,
     );
-    let png: Uint8Array | undefined;
-    if (synchronous) {
-      const Resvg = getResvg();
-      png = new Uint8Array(
-        new Resvg(svg, { font: { loadSystemFonts: false } }).render().asPng(),
-      );
-    } else {
-      yield rasterize(svg).then((bytes) => {
-        png = bytes;
-      });
+    let png: Uint8Array;
+    try {
+      png = await rasterize(svg);
+    } finally {
+      signal?.throwIfAborted();
     }
-    if (png === undefined) throw new Error("Rasterizer returned no page bytes");
     pages.push(
       Object.freeze({
         id: slide.id,

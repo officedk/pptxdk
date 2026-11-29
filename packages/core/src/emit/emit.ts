@@ -1123,11 +1123,10 @@ function addPresentationContribution(
   });
 }
 
-function* finalizePresentationContributions(
+async function finalizePresentationContributions(
   document: DocumentEmitState,
   options: EmitOptions,
-  synchronous: boolean,
-): Generator<Promise<Uint8Array>, void, Uint8Array> {
+): Promise<void> {
   for (const collection of document.presentationCollections.values()) {
     for (const record of collection.records.values()) {
       for (const item of record.items.values()) {
@@ -1147,9 +1146,8 @@ function* finalizePresentationContributions(
           try {
             const prepared = item.resolveBytes!(claim.characters, {
               signal: options.signal,
-              synchronous,
             });
-            bytes = prepared instanceof Uint8Array ? prepared : yield prepared;
+            bytes = prepared instanceof Uint8Array ? prepared : await prepared;
             if (options.signal?.aborted) throw options.signal.reason;
           } catch (error) {
             if (options.signal?.aborted) throw options.signal.reason;
@@ -1572,38 +1570,6 @@ export async function emit(
   resolution: Resolution,
   options: EmitOptions = {},
 ): Promise<EmitResult> {
-  const work = emitWork(resolution, options, false);
-  let step = work.next();
-  while (!step.done) {
-    let bytes: Uint8Array;
-    try {
-      bytes = await step.value;
-    } catch (error) {
-      step = work.throw(error);
-      continue;
-    }
-    step = work.next(bytes);
-  }
-  return step.value;
-}
-
-/** Temporary synchronous adapter for tests migrating to emit. */
-export function emitSync(
-  resolution: Resolution,
-  options: EmitOptions = {},
-): EmitResult {
-  const work = emitWork(resolution, options, true);
-  const step = work.next();
-  if (!step.done)
-    throw new TypeError("Synchronous emit tests require immediate part bytes");
-  return step.value;
-}
-
-function* emitWork(
-  resolution: Resolution,
-  options: EmitOptions,
-  synchronous: boolean,
-): Generator<Promise<Uint8Array>, EmitResult, Uint8Array> {
   const target = validateOptions(options);
   if (options.signal?.aborted) throw options.signal.reason;
   const internal = getInternalResolution(resolution);
@@ -2054,7 +2020,8 @@ function* emitWork(
     };
   });
 
-  yield* finalizePresentationContributions(docEmit, options, synchronous);
+  await finalizePresentationContributions(docEmit, options);
+  options.signal?.throwIfAborted();
 
   const parts = pptxParts(
     internal.dimensions,

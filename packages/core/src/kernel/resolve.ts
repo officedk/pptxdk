@@ -4454,31 +4454,6 @@ export function createResolver(
   };
 }
 
-/** Temporary synchronous adapter for tests migrating to createResolver. */
-export function createResolverSync(
-  modules: readonly CapabilityModule[],
-  catalog: readonly ContainerSlots[] = [],
-) {
-  const bound = bindCapabilityModules(modules, catalog);
-  return (
-    declaration: DeclarationContainer | DeclarationNode,
-    options: ResolveOptions = {},
-  ): Resolution => {
-    validateResolveOptions(options);
-    options.signal?.throwIfAborted();
-    const files = createResolveFileCache();
-    return finishResolveWork(
-      resolveDocument(
-        captureDeclaration(declaration),
-        bound,
-        options,
-        files.readSync,
-      ),
-      files.readSync,
-    );
-  };
-}
-
 function validateBoundSlideCapability(bound: unknown): BoundSlideCapability {
   if (typeof bound !== "object" || bound === null) {
     throw new CapabilityError(

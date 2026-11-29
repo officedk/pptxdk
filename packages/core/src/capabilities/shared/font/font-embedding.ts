@@ -164,15 +164,9 @@ export function fontPresentationContributions(
       checked.primaryLegacyFamily,
     );
     const resourceClaim = { kind: "font-face", key: use.claimKey };
-    const resolveBytes =
+    const resolveBytes: CapabilityPresentationContribution["item"]["resolveBytes"] =
       requested === "subset"
-        ? (
-            characters: string,
-            options: {
-              readonly signal?: AbortSignal | undefined;
-              readonly synchronous: boolean;
-            },
-          ) =>
+        ? (characters, { signal }) =>
             buildEmbeddedEotPayload(
               use.bytes!,
               checked,
@@ -180,7 +174,7 @@ export function fontPresentationContributions(
               characters,
               use,
               requiresVisibleFontGlyph,
-              options,
+              signal,
             )
         : undefined;
     contributions.push({

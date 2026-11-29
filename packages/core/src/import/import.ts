@@ -53,7 +53,6 @@ import {
 } from "#/kernel/pptx-read/namespaces.ts";
 import {
   openPptxPackage,
-  openPptxPackageAsync,
   resolvePartPath,
   type ParsedRelationshipEntry,
   type PptxPackage,
@@ -561,38 +560,16 @@ export function createImporter(
     options: ImportOptions = {},
   ): Promise<ImportResult> {
     importOptionsSchema.parse(options);
-    const pkg = await openPptxPackageAsync(input, options.signal);
-    const work = importPackage(pkg, handlers, options);
-    let step = work.next();
-    while (!step.done) {
-      await setImmediate();
-      step = work.next();
-    }
-    if (options.signal?.aborted) throw options.signal.reason;
-    return step.value;
+    const pkg = await openPptxPackage(input, options.signal);
+    return importPackage(pkg, handlers, options);
   };
 }
 
-/** Temporary synchronous adapter for tests migrating to createImporter. */
-export function createImporterSync(
-  capabilities: readonly RegisteredCapabilityModule[],
-) {
-  const handlers = collectHandlers(capabilities);
-  return (input: Uint8Array, options: ImportOptions = {}): ImportResult => {
-    importOptionsSchema.parse(options);
-    if (options.signal?.aborted) throw options.signal.reason;
-    const work = importPackage(openPptxPackage(input), handlers, options);
-    let step = work.next();
-    while (!step.done) step = work.next();
-    return step.value;
-  };
-}
-
-function* importPackage(
+async function importPackage(
   pkg: PptxPackage,
   handlers: RegisteredImportHandlers,
   options: ImportOptions,
-): Generator<void, ImportResult> {
+): Promise<ImportResult> {
   const diagnostics: ImportDiagnostic[] = [...pkg.relDiagnostics];
 
   const presCursor = pkg.presentationRoot;
@@ -687,7 +664,7 @@ function* importPackage(
   if (sldIdLst !== undefined) {
     const sldIds = sldIdLst.children(P_NS, "sldId");
     for (let index = 0; index < sldIds.length; index += 1) {
-      if (options.signal !== undefined && index > 0) yield;
+      if (options.signal !== undefined && index > 0) await setImmediate();
       if (options.signal?.aborted) {
         throw options.signal.reason;
       }
@@ -835,6 +812,7 @@ function* importPackage(
     diagnostics: Object.freeze(diagnostics),
   });
 
+  if (options.signal?.aborted) throw options.signal.reason;
   return { document: deckNode, report };
 }
 

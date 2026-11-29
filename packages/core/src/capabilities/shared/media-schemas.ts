@@ -20,16 +20,6 @@ export const mediaTrimSchema: z.ZodType<MediaTrim> = z
     path: ["end"],
   });
 
-/** Checks the interval against a known duration after individual values are parsed. */
-export function isMediaTrimWithinDuration(
-  { start, end }: MediaTrim,
-  duration: number,
-): boolean {
-  const endpoint =
-    typeof end === "number" ? end : duration - (end?.fromEnd ?? 0);
-  return (start ?? 0) < endpoint && endpoint <= duration;
-}
-
 export const mediaPlaybackPropsShape = {
   autoPlay: z.boolean().optional(),
   loop: z.boolean().optional(),

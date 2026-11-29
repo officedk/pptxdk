@@ -14,7 +14,6 @@ import type { ResolveWork } from "#/kernel/resolve-work.ts";
 
 import type { LoadedImage } from "./image-decode.ts";
 import {
-  isMediaTrimWithinDuration,
   mediaPlaybackPropsSchema,
   mediaPlaybackPropsShape,
   supportsMediaProperty,
@@ -25,6 +24,13 @@ import {
   type DetectMedia,
   type LoadedMedia,
 } from "./media-source.ts";
+import {
+  emitNativeTrimEnd,
+  emitNativeTrimStart,
+  isMediaTrimWithinDuration,
+  maxMediaStopDelay,
+  mediaStopDelay,
+} from "./media-trim.ts";
 import {
   bindPicture,
   emitImageModel,
@@ -142,13 +148,23 @@ export function* bindMediaPicture(
   const media = yield* readMediaSource(input.props["src"], options.detectMedia);
   const duration =
     media.kind === "embedded" ? media.format.duration : undefined;
-  if (loop && typeof trim?.end === "number" && duration === undefined) {
-    throw new CapabilityError(
-      "invalid-parameter",
-      "Media trim.end needs a known clip duration for looping. Use { fromEnd: milliseconds } to trim from the end.",
-      "trim.end",
-      { field: "trim.end" },
-    );
+  if (typeof trim?.end === "number" && duration === undefined) {
+    if (loop) {
+      throw new CapabilityError(
+        "invalid-parameter",
+        "Media trim.end needs a known clip duration for looping. Use { fromEnd: milliseconds } to trim from the end.",
+        "trim.end",
+        { field: "trim.end" },
+      );
+    }
+    if (mediaStopDelay(trim.end, trim.start) > maxMediaStopDelay) {
+      throw new CapabilityError(
+        "invalid-parameter",
+        `Media trim.end exceeds the native delay maximum of ${maxMediaStopDelay} milliseconds for media with unknown duration. Use { fromEnd: milliseconds } to trim from the end.`,
+        "trim.end",
+        { field: "trim.end" },
+      );
+    }
   }
   if (
     trim !== undefined &&
@@ -222,17 +238,11 @@ export function emitMediaPicture(
   const start = trim?.start;
   const duration =
     media.kind === "embedded" ? media.format.duration : undefined;
-  // PresentationML trim end counts backwards from the end of the underlying asset.
-  const end =
-    typeof trim?.end === "number"
-      ? duration === undefined
-        ? undefined
-        : duration - trim.end
-      : trim?.end?.fromEnd;
+  const end = emitNativeTrimEnd(trim?.end, duration);
   const trimXml =
     start === undefined && trim?.end === undefined
       ? ""
-      : `<p14:trim${start === undefined ? "" : ` st="${decimalTime.format(start)}"`}${end === undefined ? "" : ` end="${decimalTime.format(end)}"`}/>`;
+      : `<p14:trim${start === undefined ? "" : ` st="${emitNativeTrimStart(start)}"`}${end === undefined ? "" : ` end="${end}"`}/>`;
   const relationship = media.kind === "embedded" ? "embed" : "link";
   const properties = `<a:${kind}File r:link="${xmlEscape(legacy)}"/><p:extLst><p:ext uri="${mediaExtensionUri}"><p14:media xmlns:p14="${P14_NS}" r:${relationship}="${xmlEscape(mediaId)}">${trimXml}</p14:media></p:ext></p:extLst>`;
   const output = emitImageModel(model.picture, context, {
@@ -242,7 +252,7 @@ export function emitMediaPicture(
   const stopAfter =
     typeof trim?.end !== "number" || duration !== undefined
       ? undefined
-      : Math.max(1, Math.round(trim.end - (start ?? 0)));
+      : mediaStopDelay(trim.end, start);
   const target = `<p:tgtEl><p:spTgt spid="${context.id}"/></p:tgtEl>`;
   const click = `<p:cond evt="onClick" delay="0">${target}</p:cond>`;
   const condition = '<p:stCondLst><p:cond delay="0"/></p:stCondLst>';
@@ -296,10 +306,3 @@ export function emitMediaPicture(
     },
   };
 }
-
-// Native universal time offsets use decimal notation without an exponent.
-const decimalTime = new Intl.NumberFormat("en-US", {
-  useGrouping: false,
-  signDisplay: "never",
-  maximumSignificantDigits: 17,
-});

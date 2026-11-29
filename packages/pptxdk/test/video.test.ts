@@ -136,6 +136,47 @@ it("rejects absolute loop endpoints when the media duration is unknown", async (
   }
 });
 
+it("imports case-insensitive native trim units for linked media", async () => {
+  const { build, importPptx } = await import("@officedk/pptxdk");
+  const { strFromU8, strToU8, unzipSync, zipSync } = await import("fflate");
+  const { pptx } = await build(
+    deck().append(
+      slide({ id: "page" }).append(
+        video({
+          src: { externalUrl: "https://example.com/clip.mp4" },
+          loop: true,
+          trim: { start: 1, end: { fromEnd: 1 } },
+        }),
+      ),
+    ),
+  );
+  const files = unzipSync(pptx);
+  const path = "ppt/slides/slide1.xml";
+  const xml = strFromU8(files[path]!);
+  for (const [nativeStart, nativeEnd, start, fromEnd] of [
+    ["250mS", "1S", 250, 1000],
+    ["250µs", "1MiN", 0.25, 60000],
+    ["250", "1.001s", 250, 1001],
+  ] as const) {
+    files[path] = strToU8(
+      xml.replace('st="1" end="1"', `st="${nativeStart}" end="${nativeEnd}"`),
+    );
+    const imported = await importPptx(zipSync(files));
+    assert.deepEqual(imported.report.diagnostics, []);
+    const resolved = await resolve(imported.document);
+    assert.deepEqual(resolved.report.slides[0]?.objects[0]?.video?.trim, {
+      start,
+      end: { fromEnd },
+    });
+    const rebuilt = await build(imported.document);
+    assert.ok(
+      strFromU8(unzipSync(rebuilt.pptx)[path]!).includes(
+        `<p14:trim st="${start}" end="${fromEnd}"/>`,
+      ),
+    );
+  }
+});
+
 it("converts author and native trim endpoints using the movie duration", async () => {
   const { build, importPptx } = await import("@officedk/pptxdk");
   const { strFromU8, strToU8, unzipSync, zipSync } = await import("fflate");
@@ -176,9 +217,11 @@ it("converts author and native trim endpoints using the movie duration", async (
     ],
   );
 
-  for (const [nativeTail, endpoint] of [
-    ["1ns", 3999.999999],
-    ["0.000000000000001", { fromEnd: 0.000000000000001 }],
+  for (const [nativeTail, endpoint, rebuiltTail] of [
+    ["1.2s", 2800, "1200"],
+    ["1ns", { fromEnd: 0.000001 }, "0.000001"],
+    ["0.0000000000003ms", { fromEnd: 0.0000000000003 }, "0.0000000000003"],
+    ["0.000000000000001", { fromEnd: 0.000000000000001 }, "0.000000000000001"],
   ] as const) {
     files[path] = strToU8(xml.replace('end="1200"', `end="${nativeTail}"`));
     const imported = await importPptx(zipSync(files));
@@ -188,7 +231,78 @@ it("converts author and native trim endpoints using the movie duration", async (
       start: 250,
       end: endpoint,
     });
+    const rebuilt = await build(imported.document);
+    assert.ok(
+      strFromU8(unzipSync(rebuilt.pptx)[path]!).includes(
+        `<p14:trim st="250" end="${rebuiltTail}"/>`,
+      ),
+    );
   }
+});
+
+it("round-trips positive absolute endpoints below the duration's number precision", async () => {
+  const { build, importPptx } = await import("@officedk/pptxdk");
+  const { strFromU8, unzipSync } = await import("fflate");
+  const src = new Uint8Array(
+    Buffer.from(
+      "000000146674797069736f6d000000006d703431" +
+        "000000246d6f6f760000001c6d766864000000000000000000000000000003e800000fa0",
+      "hex",
+    ),
+  );
+  for (const [end, nativeTail] of [
+    [1e-13, "3999.9999999999999"],
+    [1e-15, "3999.999999999999999"],
+  ] as const) {
+    const { pptx } = await build(
+      deck().append(
+        slide({ id: "page" }).append(video({ src, loop: true, trim: { end } })),
+      ),
+    );
+    const xml = strFromU8(unzipSync(pptx)["ppt/slides/slide1.xml"]!);
+    assert.ok(xml.includes(`<p14:trim end="${nativeTail}"/>`));
+    const imported = await importPptx(pptx);
+    assert.deepEqual(imported.report.diagnostics, []);
+    const resolved = await resolve(imported.document);
+    assert.deepEqual(resolved.report.slides[0]?.objects[0]?.video?.trim, {
+      end,
+    });
+  }
+});
+
+it("reports a native tail equal to the full media duration", async () => {
+  const { build, importPptx } = await import("@officedk/pptxdk");
+  const { strFromU8, strToU8, unzipSync, zipSync } = await import("fflate");
+  // The movie header declares 1,001 ticks at 1,000 Hz.
+  const src = new Uint8Array(
+    Buffer.from(
+      "000000146674797069736f6d000000006d703431" +
+        "000000246d6f6f760000001c6d766864000000000000000000000000000003e8000003e9",
+      "hex",
+    ),
+  );
+  const { pptx } = await build(
+    deck().append(
+      slide({ id: "page" }).append(
+        video({ src, trim: { end: { fromEnd: 1 } } }),
+      ),
+    ),
+  );
+  const files = unzipSync(pptx);
+  const path = "ppt/slides/slide1.xml";
+  const xml = strFromU8(files[path]!);
+  files[path] = strToU8(xml.replace('end="1"', 'end="1.001s"'));
+  const imported = await importPptx(zipSync(files));
+  assert.deepEqual(
+    imported.report.diagnostics.map((issue) => ({
+      code: issue.code,
+      attributeOrElement:
+        "attributeOrElement" in issue ? issue.attributeOrElement : undefined,
+    })),
+    [{ code: "invalid-xml-value", attributeOrElement: "p14:trim" }],
+  );
+  const resolved = await resolve(imported.document);
+  assert.equal(resolved.report.slides[0]?.objects[0]?.video?.trim, undefined);
 });
 
 it("rejects invalid trim intervals with a known clip duration", async () => {
@@ -210,6 +324,7 @@ it("rejects invalid trim intervals with a known clip duration", async () => {
     { end: { fromEnd: NaN } },
     { end: { fromEnd: 4001 } },
     { start: 250, end: { fromEnd: 3750 } },
+    { start: 1000.3, end: { fromEnd: 2999.7 } },
   ]) {
     await assert.rejects(
       resolve(
@@ -219,6 +334,45 @@ it("rejects invalid trim intervals with a known clip duration", async () => {
         error instanceof BuildError &&
         error.diagnostics.some(({ code }) => code === "invalid-prop"),
     );
+  }
+});
+
+it("limits offline absolute playback to a native unsigned millisecond delay", async () => {
+  const { BuildError, build } = await import("@officedk/pptxdk");
+  const { strFromU8, unzipSync } = await import("fflate");
+  const src = { externalUrl: "https://example.com/clip.mp4" };
+  await assert.rejects(
+    resolve(
+      deck().append(
+        slide({ id: "page" }).append(video({ src, trim: { end: 4294967296 } })),
+      ),
+    ),
+    (error: unknown) =>
+      error instanceof BuildError &&
+      error.diagnostics.some(
+        ({ code, field, path, message }) =>
+          code === "invalid-prop" &&
+          field === "trim.end" &&
+          path.endsWith("/trim.end") &&
+          /4294967295.*fromEnd/u.test(message),
+      ),
+  );
+  for (const [start, end, nativeDelay] of [
+    [1, 4294967296, 4294967295],
+    [0, 0.1, 1],
+  ] as const) {
+    const { pptx } = await build(
+      deck().append(
+        slide({ id: "page" }).append(video({ src, trim: { start, end } })),
+      ),
+    );
+    const xml = strFromU8(unzipSync(pptx)["ppt/slides/slide1.xml"]!);
+    assert.ok(
+      xml.includes(
+        `delay="${nativeDelay}"/></p:stCondLst><p:childTnLst><p:cmd type="call" cmd="stop"`,
+      ),
+    );
+    assert.ok(xml.includes(`dur="${nativeDelay}" fill="hold" display="0"`));
   }
 });
 
@@ -249,6 +403,20 @@ it("recovers an offline trim endpoint only when the media has native trim metada
   const untrimmed = await importPptx(zipSync(files));
   const roundtrip = await resolve(untrimmed.document);
   assert.equal(roundtrip.report.slides[0]?.objects[0]?.video?.trim, undefined);
+
+  files[path] = strToU8(xml.replace('dur="2800"', 'dur="4294967296"'));
+  const oversized = await importPptx(zipSync(files));
+  assert.deepEqual(
+    oversized.report.diagnostics.map((issue) => [
+      issue.code,
+      issue.location.xpath?.endsWith("/p:video/p:cMediaNode/p:cTn/@dur"),
+    ]),
+    [["invalid-xml-value", true]],
+  );
+  const recovered = await resolve(oversized.document);
+  assert.equal(recovered.report.slides[0]?.objects[0]?.video?.kind, "external");
+  assert.equal(recovered.report.slides[0]?.objects[0]?.video?.trim, undefined);
+  await build(oversized.document);
 });
 
 it("reports typed errors for unsupported video data, hosts, motion, and targets", async () => {

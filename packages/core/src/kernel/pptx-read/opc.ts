@@ -8,6 +8,7 @@ import {
   type ImportDiagnostic,
 } from "#/kernel/pptx-read/diagnostics.ts";
 import {
+  CONTENT_TYPES_NS,
   OPC_REL_NS,
   P_NS,
   REL_OFFICE_DOCUMENT,
@@ -120,6 +121,7 @@ export type PptxPackage = {
   readonly presentationRels: readonly ParsedRelationshipEntry[];
   readonly relDiagnostics: readonly ImportDiagnostic[];
   hasPart(partPath: string): boolean;
+  readContentType(partPath: string): string | undefined;
   readTextPart(partPath: string): string | undefined;
   readDetachedBytes(partPath: string): Uint8Array | undefined;
   readRelationships(partPath: string): {
@@ -194,6 +196,35 @@ export async function openPptxPackage(
   });
   if (signal?.aborted) throw signal.reason;
   return openPackageEntries(entries);
+}
+
+function readContentTypes(bytes: Uint8Array | undefined) {
+  const overrides = new Map<string, string>();
+  const defaults = new Map<string, string>();
+  if (bytes !== undefined) {
+    try {
+      const root = parseXmlPart("[Content_Types].xml", strFromU8(bytes));
+      for (const item of Array.from(
+        root.getElementsByTagNameNS(CONTENT_TYPES_NS, "Override"),
+      )) {
+        const part = item.getAttribute("PartName");
+        const contentType = item.getAttribute("ContentType");
+        if (part?.startsWith("/") && contentType)
+          overrides.set(part.slice(1), contentType);
+      }
+      for (const item of Array.from(
+        root.getElementsByTagNameNS(CONTENT_TYPES_NS, "Default"),
+      )) {
+        const extension = item.getAttribute("Extension");
+        const contentType = item.getAttribute("ContentType");
+        if (extension && contentType)
+          defaults.set(extension.toLowerCase(), contentType);
+      }
+    } catch (error) {
+      if (!(error instanceof MalformedXmlPartError)) throw error;
+    }
+  }
+  return { overrides, defaults };
 }
 
 function openPackageEntries(
@@ -368,6 +399,7 @@ function openPackageEntries(
   };
 
   const presRels = readRelationships(presentationPath);
+  let contentTypes: ReturnType<typeof readContentTypes> | undefined;
 
   return {
     presentationPath,
@@ -376,6 +408,14 @@ function openPackageEntries(
     relDiagnostics: presRels.diagnostics,
     hasPart(partPath: string): boolean {
       return entries.has(partPath);
+    },
+    readContentType(partPath: string): string | undefined {
+      contentTypes ??= readContentTypes(entries.get("[Content_Types].xml"));
+      const extension = posix.extname(partPath).slice(1).toLowerCase();
+      return (
+        contentTypes.overrides.get(partPath) ??
+        contentTypes.defaults.get(extension)
+      );
     },
     readTextPart(partPath: string): string | undefined {
       const bytes = entries.get(partPath);

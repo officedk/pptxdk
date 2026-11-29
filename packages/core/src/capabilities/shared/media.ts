@@ -7,7 +7,8 @@ import {
   type EmitOutput,
   type ObjectResolution,
 } from "#/kernel/capability.ts";
-import { P14_NS, R_NS } from "#/kernel/pptx-read/namespaces.ts";
+import type { MediaKind } from "#/kernel/pptx-read/media.ts";
+import { P14_NS, REL_MEDIA, R_NS } from "#/kernel/pptx-read/namespaces.ts";
 import { xmlEscape } from "#/kernel/pptx-write/xml.ts";
 import type { ResolveWork } from "#/kernel/resolve-work.ts";
 
@@ -15,6 +16,7 @@ import type { LoadedImage } from "./image-decode.ts";
 import {
   mediaPlaybackPropsSchema,
   mediaPlaybackPropsShape,
+  supportsMediaProperty,
   type MediaTrim,
 } from "./media-schemas.ts";
 import {
@@ -30,10 +32,6 @@ import {
 } from "./picture.ts";
 import { compatiblePlaceholderRoles } from "./placeholder-roles.ts";
 
-export type MediaKind = "video" | "audio";
-
-export const mediaRelationshipType =
-  "http://schemas.microsoft.com/office/2007/relationships/media";
 export const mediaExtensionUri = "{DAA4B4D4-6D71-4841-9C94-3DE7FCFB9230}";
 export const mediaAction = "ppaction://media";
 
@@ -84,19 +82,9 @@ export function* bindMediaPicture(
 ): ResolveWork<BoundObjectCapability> {
   const isVideo = options.kind === "video";
   const label = isVideo ? "Video" : "Audio";
-  const allowed = new Set([
-    "id",
-    "name",
-    "alt",
-    "style",
-    "src",
-    "poster",
-    ...Object.keys(mediaPlaybackPropsShape),
-    ...(isVideo
-      ? ["placeholder", "morphKey", "fit", "crop", "geometry"]
-      : ["hideDuringShow"]),
-  ]);
-  const unknown = Object.keys(input.props).find((key) => !allowed.has(key));
+  const unknown = Object.keys(input.props).find(
+    (key) => !supportsMediaProperty(options.kind, key),
+  );
   if (unknown !== undefined) {
     throw new CapabilityError(
       "unknown-parameter",
@@ -213,11 +201,11 @@ export function emitMediaPicture(
           bytes: media.bytes,
           extension: media.format.extension,
           contentType: media.format.contentType,
-          relationshipType: mediaRelationshipType,
+          relationshipType: REL_MEDIA,
         }
       : {
           externalTarget: media.externalUrl,
-          relationshipType: mediaRelationshipType,
+          relationshipType: REL_MEDIA,
         },
   );
   const { trim } = playback;
@@ -242,7 +230,7 @@ export function emitMediaPicture(
   const stopAfter =
     trim?.end === undefined || duration !== undefined
       ? undefined
-      : trim.end - (start ?? 0);
+      : Math.max(1, Math.round(trim.end - (start ?? 0)));
   const target = `<p:tgtEl><p:spTgt spid="${context.id}"/></p:tgtEl>`;
   const click = `<p:cond evt="onClick" delay="0">${target}</p:cond>`;
   const condition = '<p:stCondLst><p:cond delay="0"/></p:stCondLst>';
@@ -251,20 +239,44 @@ export function emitMediaPicture(
     ...output,
     timing(ids) {
       const rootChildren: string[] = [];
-      const startupEffects = playback.autoPlay
-        ? [
-            `<p:par><p:cTn id="${ids.take()}" presetID="1" presetClass="mediacall" presetSubtype="0" fill="hold" nodeType="withEffect">${condition}<p:childTnLst><p:cmd type="call" cmd="playFrom(0.0)"><p:cBhvr><p:cTn id="${ids.take()}" dur="1" fill="hold"/>${target}</p:cBhvr></p:cmd></p:childTnLst></p:cTn></p:par>`,
-          ]
-        : [];
+      const mediaCommand = (
+        preset: number,
+        command: string,
+        nodeType: "withEffect" | "clickEffect",
+        delay = 0,
+        repeatAfter?: number,
+      ): string => {
+        const repeat =
+          repeatAfter === undefined
+            ? ""
+            : ` dur="${repeatAfter}" repeatCount="indefinite"`;
+        const startCondition = `<p:stCondLst><p:cond delay="${delay}"/></p:stCondLst>`;
+        return `<p:par><p:cTn id="${ids.take()}" presetID="${preset}" presetClass="mediacall" presetSubtype="0" fill="hold" nodeType="${nodeType}"${repeat}>${startCondition}<p:childTnLst><p:cmd type="call" cmd="${command}"><p:cBhvr><p:cTn id="${ids.take()}" dur="1" fill="hold"/>${target}</p:cBhvr></p:cmd></p:childTnLst></p:cTn></p:par>`;
+      };
+      // PowerPoint ignores a media node duration as an absolute clip boundary.
+      // Stop a single play explicitly or replay the same trimmed start each cycle.
+      const effects = (trigger: "withEffect" | "clickEffect"): string[] => [
+        !playback.autoPlay && stopAfter === undefined
+          ? mediaCommand(2, "togglePause", trigger)
+          : mediaCommand(
+              1,
+              "playFrom(0.0)",
+              trigger,
+              0,
+              playback.loop ? stopAfter : undefined,
+            ),
+        ...(stopAfter !== undefined && !playback.loop
+          ? [mediaCommand(3, "stop", "withEffect", stopAfter)]
+          : []),
+      ];
+      const startupEffects = playback.autoPlay ? effects("withEffect") : [];
 
       if (!playback.autoPlay) {
         const seq = ids.take();
         const group = ids.take();
         const step = ids.take();
-        const effect = ids.take();
-        const command = ids.take();
         rootChildren.push(
-          `<p:seq concurrent="1" nextAc="seek"><p:cTn id="${seq}" restart="whenNotActive" fill="hold" evtFilter="cancelBubble" nodeType="interactiveSeq"><p:stCondLst>${click}</p:stCondLst><p:endSync evt="end" delay="0"><p:rtn val="all"/></p:endSync><p:childTnLst><p:par><p:cTn id="${group}" fill="hold">${condition}<p:childTnLst><p:par><p:cTn id="${step}" fill="hold">${condition}<p:childTnLst><p:par><p:cTn id="${effect}" presetID="2" presetClass="mediacall" presetSubtype="0" fill="hold" nodeType="clickEffect">${condition}<p:childTnLst><p:cmd type="call" cmd="togglePause"><p:cBhvr><p:cTn id="${command}" dur="1" fill="hold"/>${target}</p:cBhvr></p:cmd></p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn><p:nextCondLst>${click}</p:nextCondLst></p:seq>`,
+          `<p:seq concurrent="1" nextAc="seek"><p:cTn id="${seq}" restart="whenNotActive" fill="hold" evtFilter="cancelBubble" nodeType="interactiveSeq"><p:stCondLst>${click}</p:stCondLst><p:endSync evt="end" delay="0"><p:rtn val="all"/></p:endSync><p:childTnLst><p:par><p:cTn id="${group}" fill="hold">${condition}<p:childTnLst><p:par><p:cTn id="${step}" fill="hold">${condition}<p:childTnLst>${effects("clickEffect").join("")}</p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn><p:nextCondLst>${click}</p:nextCondLst></p:seq>`,
         );
       }
       const audioEnd =
@@ -272,7 +284,7 @@ export function emitMediaPicture(
           ? '<p:endCondLst><p:cond evt="onStopAudio" delay="0"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:endCondLst>'
           : "";
       rootChildren.push(
-        `<p:${kind}><p:cMediaNode${mediaAttributes}><p:cTn id="${ids.take()}"${stopAfter === undefined ? "" : ` dur="${Math.round(stopAfter)}"`}${playback.loop ? ' repeatCount="indefinite"' : ""} fill="hold" display="0"><p:stCondLst><p:cond delay="indefinite"/></p:stCondLst>${audioEnd}</p:cTn>${target}</p:cMediaNode></p:${kind}>`,
+        `<p:${kind}><p:cMediaNode${mediaAttributes}><p:cTn id="${ids.take()}"${stopAfter === undefined ? "" : ` dur="${stopAfter}"`}${playback.loop ? ' repeatCount="indefinite"' : ""} fill="hold" display="0"><p:stCondLst><p:cond delay="indefinite"/></p:stCondLst>${audioEnd}</p:cTn>${target}</p:cMediaNode></p:${kind}>`,
       );
       // PowerPoint needs a main sequence to dispatch object clicks to the interactive sequence.
       return {

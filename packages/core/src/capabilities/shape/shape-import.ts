@@ -59,6 +59,7 @@ import {
   type ShapeTreeImportOutcome,
   type XmlElementCursor,
 } from "#/kernel/pptx-read/index.ts";
+import { isTextGradient } from "#/kernel/theme.ts";
 
 const BodyPrAttrSchema = z.object({
   wrap: z.enum(["square", "none"]).optional(),
@@ -527,6 +528,10 @@ function readShapeParagraph(
   }
 
   const pStyle: ParagraphStyle = {
+    ...(isTextGradient(defRunStyle?.color) ? { color: defRunStyle.color } : {}),
+    ...(defRunStyle?.textStroke === undefined
+      ? {}
+      : { textStroke: defRunStyle.textStroke }),
     ...(align === undefined ? {} : { align }),
     ...(lineHeight === undefined ? {} : { lineHeight }),
     ...(spacingAfter === undefined ? {} : { spacingAfter }),

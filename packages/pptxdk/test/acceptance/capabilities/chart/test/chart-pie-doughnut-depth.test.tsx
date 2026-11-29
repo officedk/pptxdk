@@ -1118,3 +1118,101 @@ describe("pie and doughnut depth", () => {
     assert.deepEqual(visibleSiblingFile.errors, []);
   });
 });
+
+it("roundtrips chart-group point label fill and stroke for pie and scatter", async () => {
+  const {
+    build: buildPublic,
+    importPptx,
+    linearGradient,
+  } = await import("@officedk/pptxdk");
+  const label = {
+    labelColor: linearGradient(90, "#FF0000", "#0000FF"),
+    dataLabels: {
+      value: true,
+      style: { textStroke: { color: "#008000" as const, width: 2 } },
+    },
+  };
+  const initial = await buildPublic(
+    deck().append(
+      documentSlide({ id: "labels" }).append(
+        documentChart({
+          groups: [
+            {
+              kind: "pie",
+              data: { kind: "shared-categories", categories: ["A", "B"] },
+              dataLabels: { value: true },
+              series: [
+                { name: "Series", values: [4, 2], points: { 0: label } },
+              ],
+            },
+          ],
+        }),
+        documentChart({
+          groups: [
+            {
+              kind: "scatter",
+              data: { kind: "xy" },
+              dataLabels: { value: true },
+              series: [
+                { name: "Series", x: [1, 2], y: [4, 2], points: { 0: label } },
+                {
+                  name: "Override",
+                  x: [1, 2],
+                  y: [3, 1],
+                  points: {
+                    0: {
+                      labelColor: "#603813",
+                      dataLabels: { style: { textStroke: "none" } },
+                    },
+                  },
+                },
+              ],
+            },
+          ],
+        }),
+      ),
+    ),
+  );
+  const entries = unzipSync(initial.pptx);
+  for (const index of [1, 2]) {
+    const part = `ppt/charts/chart${index}.xml`;
+    const xml = chartXml(entries, index);
+    const labelXml = /<c:dLbl><c:idx val="0"\/>.*?<\/c:dLbl>/u.exec(xml)?.[0];
+    assert.ok(labelXml);
+    const modified = xml
+      .replace(labelXml, "")
+      .replace(
+        /<\/c:ser>(?!.*<\/c:ser>)/u,
+        `</c:ser><c:dLbls>${labelXml}<c:showVal val="1"/></c:dLbls>`,
+      );
+    assert.ok(modified.includes("</c:ser><c:dLbls>" + labelXml));
+    entries[part] = strToU8(modified);
+  }
+  const imported = await importPptx(zipSync(entries));
+  assert.deepEqual(imported.report.diagnostics, []);
+  const rebuilt = unzipSync((await buildPublic(imported.document)).pptx);
+  for (const index of [1, 2]) {
+    const labelXml = /<c:dLbl><c:idx val="0"\/>.*?<\/c:dLbl>/u.exec(
+      chartXml(rebuilt, index),
+    )?.[0];
+    assert.ok(labelXml);
+    assert.match(
+      labelXml,
+      /<a:gradFill.*val="FF0000".*val="0000FF".*<\/a:gradFill>/u,
+    );
+    assert.match(labelXml, /<a:ln w="19050">.*val="008000".*<\/a:ln>/u);
+  }
+  const scatterLabels = [
+    ...chartXml(rebuilt, 2).matchAll(
+      /<c:dLbl><c:idx val="0"\/>.*?<\/c:dLbl>/gu,
+    ),
+  ];
+  assert.equal(scatterLabels.length, 2);
+  const override = scatterLabels[1]?.[0] ?? "";
+  assert.match(
+    override,
+    /<a:solidFill><a:srgbClr val="603813"\/><\/a:solidFill>/u,
+  );
+  assert.match(override, /<a:ln><a:noFill\/><\/a:ln>/u);
+  assert.doesNotMatch(override, /<a:gradFill\b/u);
+});

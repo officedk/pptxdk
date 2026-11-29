@@ -44,6 +44,7 @@ import {
   type TextInlineImportHandler,
   type XmlElementCursor,
 } from "#/kernel/pptx-read/index.ts";
+import { isTextGradient } from "#/kernel/theme.ts";
 
 import {
   createParagraphNode,
@@ -391,6 +392,7 @@ function readParagraph(
   let lnSpcNode: XmlElementCursor | undefined;
   let spcAftNode: XmlElementCursor | undefined;
   let defParaSizePt: number | undefined;
+  let defaultRunStyle: Pick<ParsedRunStyle, "color" | "textStroke"> | undefined;
 
   if (pPr !== undefined) {
     const rawPPr = pPr.attrsObject([
@@ -550,6 +552,11 @@ function readParagraph(
         allowShadowNone,
       );
       defParaSizePt = parsedDef.sizePt;
+      const { color, textStroke } = parsedDef.style;
+      defaultRunStyle = {
+        ...(isTextGradient(color) ? { color } : {}),
+        ...(textStroke === undefined ? {} : { textStroke }),
+      };
     }
   }
 
@@ -753,6 +760,7 @@ function readParagraph(
   }
 
   const style: ParagraphStyle = {
+    ...defaultRunStyle,
     ...(align === undefined ? {} : { align }),
     ...(lineHeight === undefined ? {} : { lineHeight }),
     ...(spacingAfter === undefined ? {} : { spacingAfter }),

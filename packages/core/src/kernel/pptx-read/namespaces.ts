@@ -20,6 +20,8 @@ export const R_NS =
   "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 export const REL_OFFICE_DOCUMENT =
   "http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument";
+export const REL_MEDIA =
+  "http://schemas.microsoft.com/office/2007/relationships/media";
 export const REL_CHART =
   "http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart";
 export const REL_SLIDE =

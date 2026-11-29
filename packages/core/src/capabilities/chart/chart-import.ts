@@ -1364,6 +1364,7 @@ function readDataLabelsElement(
   kind: ChartKind,
   isGroupLevel: boolean,
   inheritedChartStyle: ChartTextStyle | undefined,
+  groupLabels?: ImportedDataLabelsResult,
 ): ImportedDataLabelsResult {
   const pointLabels = new Map<number, false | ChartDataLabelSettings>();
   const pointRawColors = new Map<number, TextFillValue>();
@@ -1417,7 +1418,11 @@ function readDataLabelsElement(
     rawStyle?.color ?? inheritedChartStyle?.color ?? "dk1";
   const pointLabelColors = new Map<number, TextFillValue>();
   for (const [idx, color] of pointRawColors.entries()) {
-    if (!stableJsonEqual(color, inheritedLabelColor)) {
+    if (
+      isGroupLevel ||
+      groupLabels?.pointLabelColors.has(idx) ||
+      !stableJsonEqual(color, inheritedLabelColor)
+    ) {
       pointLabelColors.set(idx, color);
     }
   }
@@ -1425,7 +1430,13 @@ function readDataLabelsElement(
   const inheritedStroke =
     rawStyle?.textStroke ?? inheritedChartStyle?.textStroke;
   for (const [idx, textStroke] of pointRawStrokes) {
-    if (stableJsonEqual(textStroke, inheritedStroke)) continue;
+    const groupPoint = groupLabels?.pointLabels.get(idx);
+    if (
+      !isGroupLevel &&
+      !(groupPoint && groupPoint.style?.textStroke !== undefined) &&
+      stableJsonEqual(textStroke, inheritedStroke)
+    )
+      continue;
     const point = pointLabels.get(idx);
     if (point !== undefined && point !== false) {
       pointLabels.set(idx, { ...point, style: { textStroke } });
@@ -1494,6 +1505,60 @@ function diffPointDataLabels(
     }
   }
   return Object.keys(out).length === 0 ? undefined : out;
+}
+
+function readEffectivePointLabels(
+  group: ImportedDataLabelsResult | undefined,
+  series: ImportedDataLabelsResult | undefined,
+  pointCount: number,
+): ReadonlyMap<number, Pick<ChartPoint, "labelColor" | "dataLabels">> {
+  const result = new Map<
+    number,
+    Pick<ChartPoint, "labelColor" | "dataLabels">
+  >();
+  const baseline = series?.dataLabels ?? group?.dataLabels;
+  const useGroup = series?.dataLabels !== false && group?.dataLabels !== false;
+  const indexes = new Set([
+    ...(useGroup ? (group?.pointLabels.keys() ?? []) : []),
+    ...(series?.pointLabels.keys() ?? []),
+  ]);
+  for (const index of indexes) {
+    if (
+      useGroup &&
+      !series?.pointLabels.has(index) &&
+      (index < 0 || index >= pointCount)
+    )
+      continue;
+    const groupPoint = useGroup ? group?.pointLabels.get(index) : undefined;
+    const seriesPoint = series?.pointLabels.get(index);
+    const hidden =
+      seriesPoint === false ||
+      (seriesPoint === undefined && groupPoint === false);
+    const groupSettings = groupPoint || undefined;
+    const seriesSettings = seriesPoint || undefined;
+    const style = { ...groupSettings?.style, ...seriesSettings?.style };
+    const point = hidden
+      ? false
+      : diffPointDataLabels(
+          {
+            ...groupSettings,
+            ...seriesSettings,
+            ...(Object.keys(style).length === 0 ? {} : { style }),
+          },
+          baseline,
+        );
+    const labelColor = hidden
+      ? undefined
+      : (series?.pointLabelColors.get(index) ??
+        (useGroup ? group?.pointLabelColors.get(index) : undefined));
+    if (point !== undefined || labelColor !== undefined) {
+      result.set(index, {
+        ...(labelColor === undefined ? {} : { labelColor }),
+        ...(point === undefined ? {} : { dataLabels: point }),
+      });
+    }
+  }
+  return result;
 }
 
 function readSeriesTrendlines(
@@ -1787,6 +1852,7 @@ function readCategorySeries(
   fallbackIndex: number,
   stacking: "stacked" | "percent" | undefined,
   inheritedChartStyle: ChartTextStyle | undefined,
+  groupLabels: ImportedDataLabelsResult | undefined,
 ): ImportedCategorySeriesDraft {
   const idx = readIntVal(serCursor.child(C_NS, "idx")) ?? fallbackIndex;
   const order = readIntVal(serCursor.child(C_NS, "order")) ?? idx;
@@ -1863,25 +1929,13 @@ function readCategorySeries(
   const dLblsResult =
     dLblsCursor === undefined
       ? undefined
-      : readDataLabelsElement(dLblsCursor, kind, false, inheritedChartStyle);
-  if (dLblsResult !== undefined) {
-    for (const [ptIdx, labelColor] of dLblsResult.pointLabelColors.entries()) {
-      const existing = pointsRecord[ptIdx] ?? {};
-      pointsRecord[ptIdx] = {
-        ...existing,
-        labelColor,
-      };
-    }
-    for (const [ptIdx, ptLabel] of dLblsResult.pointLabels.entries()) {
-      const diffed = diffPointDataLabels(ptLabel, dLblsResult.dataLabels);
-      if (diffed === undefined) continue;
-      const existing = pointsRecord[ptIdx] ?? {};
-      pointsRecord[ptIdx] = {
-        ...existing,
-        dataLabels: diffed,
-      };
-    }
-  }
+      : readDataLabelsElement(
+          dLblsCursor,
+          kind,
+          false,
+          inheritedChartStyle,
+          groupLabels,
+        );
 
   const catCursor = serCursor.child(C_NS, "cat");
   const catData =
@@ -1931,6 +1985,13 @@ function readCategorySeries(
   }
 
   const pointCount = Math.max(catData.values.length, valData.length);
+  for (const [index, label] of readEffectivePointLabels(
+    groupLabels,
+    dLblsResult,
+    pointCount,
+  )) {
+    pointsRecord[index] = { ...pointsRecord[index], ...label };
+  }
   const categories =
     catData.values.length === 0 && valData.length > 0
       ? Array.from({ length: valData.length }, (_, i) => String(i + 1))
@@ -1981,6 +2042,7 @@ function readScatterSeries(
   groupMarkers: boolean,
   fallbackIndex: number,
   inheritedChartStyle: ChartTextStyle | undefined,
+  groupLabels: ImportedDataLabelsResult | undefined,
 ): {
   readonly order: number;
   readonly series: ScatterChartSeries;
@@ -2043,25 +2105,8 @@ function readScatterSeries(
           "scatter",
           false,
           inheritedChartStyle,
+          groupLabels,
         );
-  if (dLblsResult !== undefined) {
-    for (const [ptIdx, labelColor] of dLblsResult.pointLabelColors.entries()) {
-      const existing = pointsRecord[ptIdx] ?? {};
-      pointsRecord[ptIdx] = {
-        ...existing,
-        labelColor,
-      };
-    }
-    for (const [ptIdx, ptLabel] of dLblsResult.pointLabels.entries()) {
-      const diffed = diffPointDataLabels(ptLabel, dLblsResult.dataLabels);
-      if (diffed === undefined) continue;
-      const existing = pointsRecord[ptIdx] ?? {};
-      pointsRecord[ptIdx] = {
-        ...existing,
-        dataLabels: diffed as false | ScatterDataLabels,
-      };
-    }
-  }
 
   const xCursor = serCursor.child(C_NS, "xVal");
   const yCursor = serCursor.child(C_NS, "yVal");
@@ -2108,6 +2153,19 @@ function readScatterSeries(
     }
   }
 
+  for (const [index, { labelColor, dataLabels }] of readEffectivePointLabels(
+    groupLabels,
+    dLblsResult,
+    x.length,
+  )) {
+    pointsRecord[index] = {
+      ...pointsRecord[index],
+      ...(labelColor === undefined ? {} : { labelColor }),
+      ...(dataLabels === undefined
+        ? {}
+        : { dataLabels: dataLabels as false | ScatterDataLabels }),
+    };
+  }
   const normalizedPoints: Record<number, ScatterChartPoint> = {};
   for (const [key, pt] of Object.entries(pointsRecord)) {
     const numKey = Number(key);
@@ -2428,7 +2486,14 @@ function readChartGroupElement(
     const rawEntries = groupCursor
       .children(C_NS, "ser")
       .map((ser, idx) =>
-        readScatterSeries(ser, line, markers, idx, seriesBaseStyle),
+        readScatterSeries(
+          ser,
+          line,
+          markers,
+          idx,
+          seriesBaseStyle,
+          groupLabelsResult,
+        ),
       )
       .toSorted((a, b) => a.order - b.order);
     const rawSeries = rawEntries.map((entry) => entry.series);
@@ -2505,7 +2570,14 @@ function readChartGroupElement(
   const rawSeries = groupCursor
     .children(C_NS, "ser")
     .map((ser, idx) =>
-      readCategorySeries(ser, kind, idx, stacking, seriesBaseStyle),
+      readCategorySeries(
+        ser,
+        kind,
+        idx,
+        stacking,
+        seriesBaseStyle,
+        groupLabelsResult,
+      ),
     )
     .toSorted((a, b) => a.order - b.order);
   const seriesDataLabelsStyle = commonSeriesDataLabelsStyle(rawSeries);

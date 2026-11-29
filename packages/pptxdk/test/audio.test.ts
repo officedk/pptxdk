@@ -77,7 +77,7 @@ it("omits hidden audio from the static preview and preserves visible external po
 
 it("writes and reimports the authored trim range for a PCM WAV", async () => {
   const { build, importPptx } = await import("@officedk/pptxdk");
-  const { strFromU8, unzipSync } = await import("fflate");
+  const { strFromU8, strToU8, unzipSync, zipSync } = await import("fflate");
   const header = Buffer.from(
     "5249464624f4010057415645666d74201000000001000100803e0000007d0000020010006461746100f40100",
     "hex",
@@ -95,6 +95,27 @@ it("writes and reimports the authored trim range for a PCM WAV", async () => {
   const imported = await importPptx(pptx);
   const result = await resolve(imported.document);
   assert.deepEqual(result.report.slides[0]?.objects[0]?.audio?.trim, trim);
+  const entries = unzipSync(pptx);
+  const part = "ppt/slides/slide1.xml";
+  entries[part] = strToU8(
+    strFromU8(entries[part]!).replace(
+      'st="250" end="1200"',
+      'st="250" end="-1"',
+    ),
+  );
+  const recovered = await importPptx(zipSync(entries));
+  assert.ok(
+    recovered.report.diagnostics.some(
+      (issue) =>
+        issue.code === "invalid-xml-value" &&
+        issue.disposition === "recovered" &&
+        issue.attributeOrElement === "p14:trim",
+    ),
+  );
+  const recoveredResult = await resolve(recovered.document);
+  assert.deepEqual(recoveredResult.report.slides[0]?.objects[0]?.audio?.trim, {
+    start: 250,
+  });
 });
 
 it("reports typed build errors for unsupported audio files, placements, and properties", async () => {
@@ -364,4 +385,311 @@ it("isolates grouped and master audio and ignores graphic animation on a slide a
   assert.match(regenerated, /nodeType="interactiveSeq"/u);
   assert.doesNotMatch(regenerated, /presetClass="entr"/u);
   assert.equal([...regenerated.matchAll(/<a:audioFile /gu)].length, 1);
+});
+
+it("reports unsupported audio poster cropping and preserves its layout and source", async () => {
+  const { build, importPptx } = await import("@officedk/pptxdk");
+  const { strFromU8, strToU8, unzipSync, zipSync } = await import("fflate");
+  const poster = { externalUrl: "https://example.com/cover.png" };
+  const { pptx } = await build(
+    deck().append(
+      slide({ id: "page" }).append(
+        audio({
+          name: "Cropped audio",
+          src: { externalUrl: "https://example.com/tone.wav" },
+          poster,
+          style: {
+            position: "absolute",
+            left: 20,
+            top: 50,
+            width: 75,
+            height: 90,
+          },
+        }),
+      ),
+    ),
+  );
+  const entries = unzipSync(pptx);
+  const part = "ppt/slides/slide1.xml";
+  const xml = strFromU8(entries[part]!);
+  assert.match(xml, /<a:stretch>/u);
+  entries[part] = strToU8(
+    xml.replace("<a:stretch>", '<a:srcRect l="10000"/><a:stretch>'),
+  );
+  const imported = await importPptx(zipSync(entries));
+  assert.ok(
+    imported.report.diagnostics.some(
+      (issue) =>
+        issue.code === "compatibility-fallback" &&
+        issue.preferredMechanism === "audio-poster-crop" &&
+        issue.location.part === part &&
+        issue.location.objectName === "Cropped audio",
+    ),
+  );
+  const result = await resolve(imported.document);
+  assert.deepEqual(result.report.slides[0]?.objects[0]?.box, {
+    x: 20,
+    y: 50,
+    width: 75,
+    height: 90,
+  });
+  const rebuilt = await build(imported.document);
+  const relationships = strFromU8(
+    unzipSync(rebuilt.pptx)["ppt/slides/_rels/slide1.xml.rels"]!,
+  );
+  assert.match(relationships, /https:\/\/example\.com\/cover\.png/u);
+});
+
+it("identifies the malformed native volume and recovers its default", async () => {
+  const { build, importPptx } = await import("@officedk/pptxdk");
+  const { strFromU8, strToU8, unzipSync, zipSync } = await import("fflate");
+  const { pptx } = await build(
+    deck().append(
+      slide({ id: "page" }).append(
+        audio({
+          name: "Volume test",
+          src: { externalUrl: "https://example.com/tone.wav" },
+          volume: 0.8,
+        }),
+      ),
+    ),
+  );
+  const entries = unzipSync(pptx);
+  const part = "ppt/slides/slide1.xml";
+  const xml = strFromU8(entries[part]!);
+  assert.match(xml, /<p:cMediaNode vol="80000"/u);
+  entries[part] = strToU8(xml.replace('vol="80000"', 'vol="100001"'));
+  const imported = await importPptx(zipSync(entries));
+  assert.ok(
+    imported.report.diagnostics.some(
+      (issue) =>
+        issue.code === "invalid-xml-value" &&
+        issue.disposition === "recovered" &&
+        issue.attributeOrElement === "p:cMediaNode/@vol" &&
+        issue.rawValue === "100001" &&
+        issue.location.part === part &&
+        issue.location.xpath?.endsWith("/p:cMediaNode/@vol") === true &&
+        issue.location.objectName === "Volume test",
+    ),
+  );
+  const result = await resolve(imported.document);
+  assert.equal(result.report.slides[0]?.objects[0]?.audio?.volume, 0.5);
+});
+
+it("roundtrips a literal audio name beginning with the native Morph prefix", async () => {
+  const { build, importPptx } = await import("@officedk/pptxdk");
+  const { strFromU8, unzipSync } = await import("fflate");
+  const name = "!!theme";
+  const initial = await build(
+    deck().append(
+      slide({ id: "page" }).append(
+        audio({ name, src: { externalUrl: "https://example.com/a.wav" } }),
+      ),
+    ),
+  );
+  const imported = await importPptx(initial.pptx);
+  assert.deepEqual(imported.report.diagnostics, []);
+  const roundtrip = await build(imported.document);
+  const xml = strFromU8(unzipSync(roundtrip.pptx)["ppt/slides/slide1.xml"]!);
+  assert.match(xml, /<p:cNvPr [^>]*name="!!theme"/u);
+});
+
+it("reports slide-jump hyperlinks on media while retaining the media objects", async () => {
+  const { build, importPptx } = await import("@officedk/pptxdk");
+  const { shape, video } = await import("@officedk/pptxdk/vanilla");
+  const { strFromU8, strToU8, unzipSync, zipSync } = await import("fflate");
+  const { pptx } = await build(
+    deck().append(
+      slide({ id: "page" }).append(
+        audio({
+          name: "Sound",
+          src: { externalUrl: "https://example.com/tone.wav" },
+        }),
+        video({
+          name: "Movie",
+          src: { externalUrl: "https://example.com/video.mp4" },
+        }),
+        shape({ link: { id: "target" }, style: { width: 30, height: 30 } }),
+      ),
+      slide({ id: "target" }),
+    ),
+  );
+  const part = "ppt/slides/slide1.xml";
+  const entries = unzipSync(pptx);
+  const xml = strFromU8(entries[part]!);
+  const jump =
+    /<a:hlinkClick [^>]*action="ppaction:\/\/hlinksldjump"[^>]*\/>/u.exec(
+      xml,
+    )?.[0];
+  assert.ok(jump);
+  entries[part] = strToU8(
+    xml.replaceAll('<a:hlinkClick r:id="" action="ppaction://media"/>', jump),
+  );
+  const imported = await importPptx(zipSync(entries));
+  assert.deepEqual(
+    imported.report.diagnostics
+      .filter(
+        (issue) =>
+          issue.code === "unsupported-mechanism" &&
+          issue.mechanismHint === "hyperlink-on-media" &&
+          issue.location.part === part &&
+          issue.location.xpath?.endsWith("/a:hlinkClick"),
+      )
+      .map((issue) => issue.location.objectName),
+    ["Sound", "Movie"],
+  );
+  const rebuilt = await build(imported.document);
+  const rebuiltXml = strFromU8(unzipSync(rebuilt.pptx)[part]!);
+  assert.equal(
+    [...rebuiltXml.matchAll(/ppaction:\/\/hlinksldjump/gu)].length,
+    1,
+  );
+  assert.equal([...rebuiltXml.matchAll(/ppaction:\/\/media/gu)].length, 2);
+});
+
+it("imports media pictures with only the modern media reference", async () => {
+  const { build, importPptx } = await import("@officedk/pptxdk");
+  const { createImporter, selectCapabilities } =
+    await import("@officedk/pptxdk/build");
+  const { video } = await import("@officedk/pptxdk/vanilla");
+  const { strFromU8, strToU8, unzipSync, zipSync } = await import("fflate");
+  const { pptx } = await build(
+    deck().append(
+      slide({ id: "page" }).append(
+        audio({
+          name: "Sound",
+          src: Uint8Array.from(
+            Buffer.from(
+              "524946462c00000057415645666d74201000000001000100803e0000007d00000200100064617461080000000000000000000000",
+              "hex",
+            ),
+          ),
+        }),
+        video({
+          name: "Movie",
+          src: { externalUrl: "https://example.com/play?id=1" },
+        }),
+      ),
+    ),
+  );
+  const part = "ppt/slides/slide1.xml";
+  const entries = unzipSync(pptx);
+  const xml = strFromU8(entries[part]!);
+  const legacyMarkers = /<a:(?:audio|video)File\b[^>]*\/>/gu;
+  assert.equal([...xml.matchAll(legacyMarkers)].length, 2);
+  entries[part] = strToU8(xml.replaceAll(legacyMarkers, ""));
+  const archive = zipSync(entries);
+  const imported = await importPptx(archive);
+  assert.deepEqual(imported.report.diagnostics, []);
+  const result = await resolve(imported.document);
+  assert.deepEqual(
+    result.report.slides[0]?.objects.map(({ kind }) => kind),
+    ["audio", "video"],
+  );
+  const audioOnly = createImporter(
+    await selectCapabilities(["audio", "image"]),
+  );
+  const selected = await audioOnly(archive);
+  assert.ok(
+    selected.report.diagnostics.some(
+      (issue) =>
+        issue.code === "unsupported-mechanism" &&
+        issue.mechanismHint === "video" &&
+        issue.location.objectName === "Movie",
+    ),
+  );
+});
+
+it("emits timed media commands for linked trim ends without consuming motion steps", async () => {
+  const { build, fade, importPptx } = await import("@officedk/pptxdk");
+  const { shape, video } = await import("@officedk/pptxdk/vanilla");
+  const { validatePptx } = await import("@pptxdk/validation");
+  const { strFromU8, unzipSync } = await import("fflate");
+  const trim = { start: 1000, end: 2500 };
+  const videoSrc = { externalUrl: "https://example.com/test.mp4" };
+  const audioSrc = { externalUrl: "https://example.com/test.wav" };
+  const document = deck().append(
+    slide({ id: "page" }).append(
+      video({ src: videoSrc, trim, autoPlay: true }),
+      audio({ src: audioSrc, trim }),
+      audio({ src: audioSrc, trim, autoPlay: true, loop: true }),
+      video({ src: videoSrc, trim, loop: true }),
+      shape({ enter: fade(), style: { width: 20, height: 20 } }),
+    ),
+  );
+  const built = await build(document);
+  const inspect = async (pptx: Uint8Array) => {
+    const xml = strFromU8(unzipSync(pptx)["ppt/slides/slide1.xml"]!);
+    assert.equal(
+      [
+        ...xml.matchAll(
+          /presetID="3" presetClass="mediacall"[^>]*nodeType="withEffect"><p:stCondLst><p:cond delay="1500"\/><\/p:stCondLst><p:childTnLst><p:cmd type="call" cmd="stop"/gu,
+        ),
+      ].length,
+      2,
+    );
+    assert.equal(
+      [
+        ...xml.matchAll(
+          /presetID="1" presetClass="mediacall"[^>]*dur="1500" repeatCount="indefinite"[^>]*><p:stCondLst><p:cond delay="0"\/><\/p:stCondLst><p:childTnLst><p:cmd type="call" cmd="playFrom\(0\.0\)"/gu,
+        ),
+      ].length,
+      2,
+    );
+    const validated = await validatePptx(pptx);
+    assert.deepEqual(validated.errors, []);
+  };
+  await inspect(built.pptx);
+  const imported = await importPptx(built.pptx);
+  assert.deepEqual(imported.report.diagnostics, []);
+  const observed = await resolve(imported.document);
+  assert.deepEqual(
+    observed.report.slides[0]?.objects.slice(0, 4).map(({ audio, video }) => {
+      const media = audio ?? video;
+      return [media?.autoPlay, media?.loop, media?.trim];
+    }),
+    [
+      [true, false, trim],
+      [false, false, trim],
+      [true, true, trim],
+      [false, true, trim],
+    ],
+  );
+  await inspect((await build(imported.document)).pptx);
+});
+
+it("reports a relative linked trim endpoint as a compatibility fallback", async () => {
+  const { build, importPptx } = await import("@officedk/pptxdk");
+  const { strFromU8, strToU8, unzipSync, zipSync } = await import("fflate");
+  const trim = { start: 250 };
+  const { pptx } = await build(
+    deck().append(
+      slide({ id: "page" }).append(
+        audio({
+          name: "External sound",
+          src: { externalUrl: "https://example.com/wav" },
+          trim,
+        }),
+      ),
+    ),
+  );
+  const part = "ppt/slides/slide1.xml";
+  const entries = unzipSync(pptx);
+  const xml = strFromU8(entries[part]!);
+  assert.match(xml, /<p14:trim st="250"\/>/u);
+  entries[part] = strToU8(
+    xml.replace('<p14:trim st="250"/>', '<p14:trim st="250" end="1000"/>'),
+  );
+  const imported = await importPptx(zipSync(entries));
+  assert.deepEqual(
+    imported.report.diagnostics.map((issue) => [
+      issue.code,
+      issue.location.part,
+      issue.location.objectName,
+      issue.location.xpath?.endsWith("/p14:trim/@end"),
+    ]),
+    [["compatibility-fallback", part, "External sound", true]],
+  );
+  const observed = await resolve(imported.document);
+  assert.deepEqual(observed.report.slides[0]?.objects[0]?.audio?.trim, trim);
 });

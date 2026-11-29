@@ -2114,41 +2114,54 @@ export function emitImageFillXml(
   ) {
     const imgRatio = fill.source.width / fill.source.height;
     const boxRatio = box.width / box.height;
-    if (fill.fit === "cover") {
-      let l = 0;
-      let t = 0;
-      let r = 0;
-      let b = 0;
-      if (imgRatio > boxRatio) {
-        const cropX = 1 - boxRatio / imgRatio;
-        l = Math.round(cropX * fill.position.x * 100000);
-        r = Math.round(cropX * (1 - fill.position.x) * 100000);
-      } else if (imgRatio < boxRatio) {
-        const cropY = 1 - imgRatio / boxRatio;
-        t = Math.round(cropY * fill.position.y * 100000);
-        b = Math.round(cropY * (1 - fill.position.y) * 100000);
+    switch (fill.fit) {
+      case "cover": {
+        let l = 0;
+        let t = 0;
+        let r = 0;
+        let b = 0;
+        if (imgRatio > boxRatio) {
+          const cropX = 1 - boxRatio / imgRatio;
+          l = Math.round(cropX * fill.position.x * 100000);
+          r = Math.round(cropX * (1 - fill.position.x) * 100000);
+        } else if (imgRatio < boxRatio) {
+          const cropY = 1 - imgRatio / boxRatio;
+          t = Math.round(cropY * fill.position.y * 100000);
+          b = Math.round(cropY * (1 - fill.position.y) * 100000);
+        }
+        const attrs = formatOoxmlRectAttrs({ l, t, r, b });
+        if (attrs !== "") {
+          srcRectXml = `<a:srcRect${attrs}/>`;
+        }
+        break;
       }
-      const attrs = formatOoxmlRectAttrs({ l, t, r, b });
-      if (attrs !== "") {
-        srcRectXml = `<a:srcRect${attrs}/>`;
+      case "contain": {
+        let l = 0;
+        let t = 0;
+        let r = 0;
+        let b = 0;
+        if (imgRatio > boxRatio) {
+          const insY = 1 - boxRatio / imgRatio;
+          t = Math.round(insY * fill.position.y * 100000);
+          b = Math.round(insY * (1 - fill.position.y) * 100000);
+        } else if (imgRatio < boxRatio) {
+          const insX = 1 - imgRatio / boxRatio;
+          l = Math.round(insX * fill.position.x * 100000);
+          r = Math.round(insX * (1 - fill.position.x) * 100000);
+        }
+        const attrs = formatOoxmlRectAttrs({ l, t, r, b });
+        if (attrs !== "") {
+          fillRectXml = `<a:fillRect${attrs}/>`;
+        }
+        break;
       }
-    } else if (fill.fit === "contain") {
-      let l = 0;
-      let t = 0;
-      let r = 0;
-      let b = 0;
-      if (imgRatio > boxRatio) {
-        const insY = 1 - boxRatio / imgRatio;
-        t = Math.round(insY * fill.position.y * 100000);
-        b = Math.round(insY * (1 - fill.position.y) * 100000);
-      } else if (imgRatio < boxRatio) {
-        const insX = 1 - imgRatio / boxRatio;
-        l = Math.round(insX * fill.position.x * 100000);
-        r = Math.round(insX * (1 - fill.position.x) * 100000);
-      }
-      const attrs = formatOoxmlRectAttrs({ l, t, r, b });
-      if (attrs !== "") {
-        fillRectXml = `<a:fillRect${attrs}/>`;
+      case "fill":
+        break;
+      default: {
+        const exhaustive: never = fill.fit;
+        throw new Error(
+          `Unsupported image background fit: ${String(exhaustive)}`,
+        );
       }
     }
   }
@@ -2206,21 +2219,32 @@ export function paintImageFillSvg(
   ) {
     const imgRatio = fill.source.width / fill.source.height;
     const boxRatio = box.width / box.height;
-    if (fill.fit === "cover") {
-      if (imgRatio > boxRatio) {
-        drawH = box.height;
-        drawW = box.height * imgRatio;
-      } else {
-        drawW = box.width;
-        drawH = box.width / imgRatio;
+    switch (fill.fit) {
+      case "cover": {
+        if (imgRatio > boxRatio) {
+          drawH = box.height;
+          drawW = box.height * imgRatio;
+        } else {
+          drawW = box.width;
+          drawH = box.width / imgRatio;
+        }
+        break;
       }
-    } else if (fill.fit === "contain") {
-      if (imgRatio > boxRatio) {
-        drawW = box.width;
-        drawH = box.width / imgRatio;
-      } else {
-        drawH = box.height;
-        drawW = box.height * imgRatio;
+      case "contain": {
+        if (imgRatio > boxRatio) {
+          drawW = box.width;
+          drawH = box.width / imgRatio;
+        } else {
+          drawH = box.height;
+          drawW = box.height * imgRatio;
+        }
+        break;
+      }
+      default: {
+        const exhaustive: never = fill.fit;
+        throw new Error(
+          `Unsupported image background fit: ${String(exhaustive)}`,
+        );
       }
     }
     drawX = (box.width - drawW) * fill.position.x;

@@ -21,12 +21,13 @@ export const codegenTargetSchema: z.ZodType<CodegenTarget> =
       : never
   >;
 
+export const codegenEntryNames = {
+  vanilla: "deck.ts",
+  react: "deck.tsx",
+} as const satisfies Readonly<Record<CodegenTarget, string>>;
+
 export type CodegenEntryName<T extends CodegenTarget = CodegenTarget> =
-  T extends "vanilla"
-    ? "deck.ts"
-    : T extends "react"
-      ? "deck.tsx"
-      : "deck.ts" | "deck.tsx";
+  (typeof codegenEntryNames)[T];
 
 export type CodegenOptions<T extends CodegenTarget = CodegenTarget> = {
   readonly target: T;

@@ -28,7 +28,7 @@ import {
   createSlideMasterNode,
   createSlideNode,
 } from "@pptxdk/core/document";
-import { describe, it } from "vitest";
+import { describe, expectTypeOf, it } from "vitest";
 
 describe("@pptxdk/codegen core contract", () => {
   it("parses supported targets, options, and diagnostics via exported Zod schemas", () => {
@@ -60,6 +60,7 @@ describe("@pptxdk/codegen core contract", () => {
     const vanilla = generate(doc, { target: "vanilla" });
     assert.equal(vanilla.target, "vanilla");
     assert.equal(vanilla.entry, "deck.ts");
+    expectTypeOf(vanilla.entry).toEqualTypeOf<"deck.ts">();
     assert.deepEqual(Object.keys(vanilla.files), ["deck.ts"]);
     assert.equal(typeof vanilla.files["deck.ts"], "string");
     assert.match(vanilla.files["deck.ts"] as string, /export default deck\(/u);
@@ -75,6 +76,7 @@ describe("@pptxdk/codegen core contract", () => {
     const react = generate(doc, { target: "react" });
     assert.equal(react.target, "react");
     assert.equal(react.entry, "deck.tsx");
+    expectTypeOf(react.entry).toEqualTypeOf<"deck.tsx">();
     assert.deepEqual(Object.keys(react.files), ["deck.tsx"]);
     assert.match(
       react.files["deck.tsx"] as string,
@@ -115,6 +117,25 @@ describe("@pptxdk/codegen core contract", () => {
         error.diagnostics[0]?.path === "deck@unknownDeckProp" &&
         error.diagnostics[0]?.field === "unknownDeckProp" &&
         !("severity" in error.diagnostics[0]),
+    );
+
+    const invalidSectionProp = createDeckNode({
+      width: 960,
+      height: 540,
+    }).append(
+      createSectionNode({ name: "Overview", unexpected: true }).append(
+        createSlideNode({ id: "s1" }),
+      ),
+    );
+    assert.throws(
+      () => generate(invalidSectionProp, { target: "vanilla" }),
+      (error: unknown) =>
+        error instanceof CodegenError &&
+        error.diagnostics[0]?.code === "invalid-document" &&
+        error.diagnostics[0]?.path === "deck/section[Overview]@unexpected" &&
+        error.diagnostics[0]?.field === "unexpected" &&
+        error.diagnostics[0]?.message ===
+          'Section does not support property "unexpected"',
     );
 
     const validEmptyDeck = createDeckNode({ width: 960, height: 540 }).append(

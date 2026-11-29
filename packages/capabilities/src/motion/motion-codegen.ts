@@ -19,8 +19,10 @@ import {
   motionDirectionSchema,
   motionMomentOffsetSchema,
   motionMomentSchema,
+  motionScopeAuthorPropKeys,
   motionScopeHandleSchema,
   motionScopeModeSchema,
+  motionStepAuthorPropKeys,
   motionStepAuthorPropsSchema,
   ownerMotionSchema,
   repeatCountSchema,
@@ -31,17 +33,11 @@ import {
   type MotionMomentOffset,
 } from "./motion-schemas.ts";
 
-const stepAllowedPropKeys = new Set(["n", "stepIdentity"]);
-const scopeAllowedPropKeys = new Set([
-  "scope",
-  "mode",
-  "each",
-  "delay",
-  "startAt",
-  "publishStart",
-  "publishEnd",
-  "motion",
+const stepAllowedPropKeys = new Set([
+  ...motionStepAuthorPropKeys,
+  "stepIdentity",
 ]);
+const scopeAllowedPropKeys = new Set(motionScopeAuthorPropKeys);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);

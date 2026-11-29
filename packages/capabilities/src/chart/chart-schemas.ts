@@ -2726,18 +2726,24 @@ export function parseChartAxisBySchema(
   return parsed.data;
 }
 
-const commonGroupKeys = new Set([
-  "kind",
-  "data",
-  "series",
-  "axes",
-  "dataLabels",
-]);
+// Category, scatter, and pie groups share these structural slots even when
+// their kind-specific schemas omit data or axes.
+const commonGroupShape = ColumnOrBarStackedGroupSchema.unwrap().pick({
+  kind: true,
+  data: true,
+  series: true,
+  axes: true,
+  dataLabels: true,
+} satisfies Readonly<
+  Record<keyof ChartGroup | "data" | "axes", boolean>
+>).shape;
 
 function groupOptionKeysFromShape(
   shape: Readonly<Record<string, unknown>>,
 ): readonly string[] {
-  return Object.keys(shape).filter((key) => !commonGroupKeys.has(key));
+  return Object.keys(shape).filter(
+    (key) => !Object.hasOwn(commonGroupShape, key),
+  );
 }
 
 const groupOptionsByKind: Readonly<Record<ChartKind, readonly string[]>> = {

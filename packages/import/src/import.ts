@@ -102,6 +102,13 @@ type RegisteredImportHandlers = {
   readonly deck: readonly DeckImportHandler[];
 };
 
+const importHandlerTargets = {
+  "shape-tree": true,
+  slide: true,
+  deck: true,
+  "text-inline": true,
+} satisfies Readonly<Record<ImportMechanismHandler["target"], boolean>>;
+
 function isImportMechanismHandler(
   value: unknown,
 ): value is ImportMechanismHandler {
@@ -109,7 +116,9 @@ function isImportMechanismHandler(
     return false;
   }
   const target = (value as { readonly target?: unknown }).target;
-  return target === "shape-tree" || target === "slide" || target === "deck";
+  return (
+    typeof target === "string" && Object.hasOwn(importHandlerTargets, target)
+  );
 }
 
 function collectHandlers(
@@ -136,6 +145,12 @@ function collectHandlers(
         case "text-inline":
           // Consumed directly by rich-text paragraph readers inside shape-tree/slide mechanisms.
           break;
+        default: {
+          const exhaustive: never = handler;
+          throw new Error(
+            `Unsupported import handler target: ${String(exhaustive)}`,
+          );
+        }
       }
     }
   }

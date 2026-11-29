@@ -348,21 +348,22 @@ function timingTarget(
 
 type NativeChartBuild = "series" | "category" | "seriesEl" | "categoryEl";
 
+const nativeChartBuildBy = {
+  series: "series",
+  category: "category",
+  seriesElements: "seriesEl",
+  categoryElements: "categoryEl",
+  paragraph: undefined,
+  word: undefined,
+  letter: undefined,
+} satisfies Readonly<
+  Record<Extract<TimingEffect["by"], string>, NativeChartBuild | undefined>
+>;
+
 function nativeChartBuild(
   by: TimingEffect["by"],
 ): NativeChartBuild | undefined {
-  switch (by) {
-    case "series":
-      return "series";
-    case "category":
-      return "category";
-    case "seriesElements":
-      return "seriesEl";
-    case "categoryElements":
-      return "categoryEl";
-    default:
-      return undefined;
-  }
+  return typeof by === "string" ? nativeChartBuildBy[by] : undefined;
 }
 
 function attributeNames(value: string): string {
@@ -847,8 +848,27 @@ function behaviorIds(
           singleMotion("ppt_y", fromY, 0, "sum", targetElement),
         ];
       }
-      default:
+      case "appear":
+      case "fade":
+      case "wipe":
+      case "spin":
+      case "breathe":
+      case "fillColor":
+      case "disappear":
+      case "fadeOut":
+      case "wipeOut":
+      case "flyOut":
+      case "zoomOut":
+      case "floatOut":
+      case "spinOut":
+      case "collapse":
         return [];
+      default: {
+        const exhaustive: never = effect.preset;
+        throw new Error(
+          `Unsupported mixed-shape effect: ${String(exhaustive)}`,
+        );
+      }
     }
   };
 

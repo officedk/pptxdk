@@ -24,6 +24,7 @@ import {
   CommonNode,
   SlideLayoutContainer,
   SlideMasterContainer,
+  sectionPropKeys,
 } from "@pptxdk/core/document";
 
 import { AssetRegistry } from "./assets.ts";
@@ -43,6 +44,7 @@ import {
 } from "./printer.ts";
 import {
   CodegenError,
+  codegenEntryNames,
   codegenOptionsSchema,
   expr,
   type CodegenContext,
@@ -504,9 +506,7 @@ export function createCodegen(
       );
     }
     const target = parsedOptions.data.target as T;
-    const entry = (
-      target === "vanilla" ? "deck.ts" : "deck.tsx"
-    ) as CodegenResult<T>["entry"];
+    const entry = codegenEntryNames[target];
 
     const allocator = new IdentifierAllocator();
     const assets = new AssetRegistry(allocator);
@@ -1303,9 +1303,11 @@ export function createCodegen(
           typeof rawSectionName === "string" && rawSectionName.trim() !== ""
             ? `deck/section[${rawSectionName}]`
             : `deck/section[${secIndex + 1}]`;
-        for (const [key, value] of Object.entries(sectionProps)) {
-          if (!isDefined(value)) continue;
-          if (key !== "name") {
+        const sectionEntries = Object.entries(sectionProps).filter(
+          ([, value]) => isDefined(value),
+        );
+        for (const [key] of sectionEntries) {
+          if (!sectionPropKeys.has(key)) {
             failAt(
               `${sectionPath}@${key}`,
               "invalid-document",
@@ -1349,7 +1351,7 @@ export function createCodegen(
         const secCtx = makeContext(sectionPath);
         if (target === "vanilla") {
           const sectionFn = useImport("section");
-          const arg = secCtx.formatProps([["name", rawSectionName]]);
+          const arg = secCtx.formatProps(sectionEntries);
           bodyRefsForDeck.push(
             secCtx.formatVanillaCall(sectionFn, [arg], sectionSlideRefs),
           );
@@ -1358,7 +1360,7 @@ export function createCodegen(
           bodyRefsForDeck.push(
             secCtx.formatJsxElement(
               sectionComp,
-              [["name", rawSectionName]],
+              sectionEntries,
               sectionSlideRefs,
             ),
           );

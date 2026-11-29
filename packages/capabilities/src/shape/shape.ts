@@ -27,6 +27,7 @@ import {
   applyTransformToPoints,
   evaluateGeometry,
   type Geometry,
+  type ResolvedGeometry,
 } from "../shared/geometry.ts";
 export {
   blockArc,
@@ -322,6 +323,11 @@ export const customGeometryShapeMechanism = defineCanvasMechanism({
   import: customGeometryShapeImportHandler,
 });
 
+const shapeMechanisms = {
+  preset: presetShapeMechanism,
+  custom: customGeometryShapeMechanism,
+} satisfies Readonly<Record<ResolvedGeometry["kind"], SealedCanvasMechanism>>;
+
 /** Shape module independently validates input, encapsulates bound state, and emits native PresentationML objects. */
 export const shapeCapability: ObjectCapabilityModule<
   BoundObjectCapability,
@@ -528,6 +534,7 @@ export const shapeCapability: ObjectCapabilityModule<
         });
         const geometryName =
           visual.geometry.kind === "custom" ? "custom" : visual.geometry.name;
+        const mechanism = shapeMechanisms[visual.geometry.kind];
 
         const evaluated = evaluateGeometry(visual.geometry, box);
         const connectionSites = applyTransformToPoints(
@@ -637,14 +644,10 @@ export const shapeCapability: ObjectCapabilityModule<
                 fontUsages: resolvedText.fontUsages,
               }),
           emit(emitContext: EmitContext): EmitOutput {
-            return resolvedModel.visual.geometry.kind === "custom"
-              ? customGeometryShapeMechanism.emit(resolvedModel, emitContext)
-              : presetShapeMechanism.emit(resolvedModel, emitContext);
+            return mechanism.emit(resolvedModel, emitContext);
           },
           paint(paintContext: PaintContext): PaintOutput {
-            return resolvedModel.visual.geometry.kind === "custom"
-              ? customGeometryShapeMechanism.paint(resolvedModel, paintContext)
-              : presetShapeMechanism.paint(resolvedModel, paintContext);
+            return mechanism.paint(resolvedModel, paintContext);
           },
         };
       },

@@ -140,6 +140,12 @@ const lineStyleObjectSchema = z.strictObject({
   opacity: visualStyleShape.opacity,
   boxShadow: visualStyleShape.boxShadow,
 });
+export const lineEndpointStyleShape = lineStyleObjectSchema.pick({
+  display: true,
+  zIndex: true,
+  opacity: true,
+  boxShadow: true,
+}).shape;
 export const lineStyleKeyList: readonly string[] = Object.keys(
   lineStyleObjectSchema.shape,
 );

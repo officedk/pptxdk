@@ -288,7 +288,12 @@ export function emitMediaPicture(
       rootChildren.push(
         `<p:${kind}><p:cMediaNode${mediaAttributes}><p:cTn id="${ids.take()}"${stopAfter === undefined ? "" : ` dur="${Math.round(stopAfter)}"`}${playback.loop ? ' repeatCount="indefinite"' : ""} fill="hold" display="0"><p:stCondLst><p:cond delay="indefinite"/></p:stCondLst>${audioEnd}</p:cTn>${target}</p:cMediaNode></p:${kind}>`,
       );
-      return { rootChildren, startupEffects };
+      // PowerPoint needs a main sequence to dispatch object clicks to the interactive sequence.
+      return {
+        rootChildren,
+        startupEffects,
+        requiresMainSequence: !playback.autoPlay,
+      };
     },
   };
 }

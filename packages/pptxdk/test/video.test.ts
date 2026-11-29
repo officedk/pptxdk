@@ -42,6 +42,10 @@ it("writes a media picture and standalone playback without the image or motion c
   const slideXml = strFromU8(unzipSync(pptx)["ppt/slides/slide1.xml"]!);
   assert.match(slideXml, /<a:videoFile /u);
   assert.match(slideXml, /<p14:media .*r:link=/u);
+  assert.match(
+    slideXml,
+    /<p:seq concurrent="1" nextAc="seek"><p:cTn id="\d+" dur="indefinite" nodeType="mainSeq"\/><p:prevCondLst><p:cond evt="onPrev" delay="0"><p:tgtEl><p:sldTgt\/><\/p:tgtEl><\/p:cond><\/p:prevCondLst><p:nextCondLst><p:cond evt="onNext" delay="0"><p:tgtEl><p:sldTgt\/><\/p:tgtEl><\/p:cond><\/p:nextCondLst><\/p:seq>/u,
+  );
   assert.match(slideXml, /nodeType="interactiveSeq"/u);
   assert.match(
     slideXml,

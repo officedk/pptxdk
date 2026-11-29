@@ -12,6 +12,7 @@ import {
   createMotionScopeHandle,
   fade,
 } from "#/capabilities/shared/motion-api.ts";
+import { videoCapability } from "#/capabilities/video/entry.ts";
 import {
   box,
   deck,
@@ -20,6 +21,7 @@ import {
   shape,
   slide,
   step,
+  video,
 } from "#/document/document.ts";
 import { createImporter, createResolver } from "#/document/stages.ts";
 import {
@@ -495,6 +497,25 @@ it("writes independent print masters and copies enabled notes corners only onto 
       error instanceof BuildError &&
       error.diagnostics[0]?.code === "missing-capability",
   );
+});
+
+it("imports a standalone media click sequence without requiring the motion capability", async () => {
+  const capabilities = [videoCapability];
+  const document = deck({ width: 640, height: 360 }).append(
+    slide({ id: "page" }).append(
+      video({
+        id: "clip",
+        src: { externalUrl: "https://example.com/clip.mp4" },
+        loop: true,
+      }),
+    ),
+  );
+  const { pptx } = await emit(await createResolver(capabilities)(document));
+  const imported = await createImporter(capabilities)(pptx);
+  assert.deepEqual(imported.report.diagnostics, []);
+  const resolved = await createResolver(capabilities)(imported.document);
+  assert.equal(resolved.report.slides[0]?.objects[0]?.video?.autoPlay, false);
+  assert.equal(resolved.report.slides[0]?.objects[0]?.video?.loop, true);
 });
 
 it("keeps print master metadata when dropping custom decorations and conflicting page text", async () => {

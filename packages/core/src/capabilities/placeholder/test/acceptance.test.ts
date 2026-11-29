@@ -14,10 +14,13 @@ import {
   slideLayout,
   slideMaster,
 } from "#/document/document.ts";
+import { createResolver } from "#/document/stages.ts";
+import { emit } from "#/emit/index.ts";
+import { createImporter } from "#/import/index.ts";
 import { BuildError } from "#/kernel/index.ts";
 
 import { runCapabilityScenario } from "../../../../test/acceptance-runner.ts";
-import { paintSync as paint } from "../../../../test/adapters.ts";
+import { paint } from "../../../../test/adapters.ts";
 import {
   Deck,
   Slide,
@@ -25,9 +28,6 @@ import {
   SlideMaster,
   expandDocument,
 } from "../../../../test/adapters.ts";
-import { createResolver } from "../../../../test/sync-stages.ts";
-import { emit } from "../../../../test/sync-stages.ts";
-import { createImporter } from "../../../../test/sync-stages.ts";
 import { contentPlaceholderRoundtripScenario } from "./mechanisms.ts";
 
 const importDocument = createImporter(documentCapabilities);
@@ -66,8 +66,8 @@ describe("Placeholder capability acceptance & isolation", () => {
       },
     });
 
-    assert.throws(
-      () =>
+    await assert.rejects(
+      async () =>
         resolveDocument(
           deck().append(
             slide({ id: "missing-binding" }).append(createPlaceholderNode({})),
@@ -78,8 +78,8 @@ describe("Placeholder capability acceptance & isolation", () => {
         error.diagnostics.some((diag) => diag.code === "broken-reference"),
     );
 
-    assert.throws(
-      () =>
+    await assert.rejects(
+      async () =>
         resolveDocument(
           deck().append(
             slideMaster({ id: "m-rej" }).append(slideLayout(validLayout)),
@@ -124,8 +124,8 @@ describe("Placeholder capability acceptance & isolation", () => {
         ),
       ),
     );
-    assert.throws(
-      () => resolveDocument(badChildDoc),
+    await assert.rejects(
+      async () => resolveDocument(badChildDoc),
       (error: unknown) =>
         error instanceof BuildError &&
         error.diagnostics.some((diag) => diag.code === "invalid-structure"),
@@ -188,7 +188,7 @@ describe("Placeholder capability acceptance & isolation", () => {
       ),
     );
 
-    const basePptx = emit(resolveDocument(sourceDoc)).pptx;
+    const basePptx = (await emit(await resolveDocument(sourceDoc))).pptx;
     const entries = unzipSync(basePptx);
     const slide1Xml = strFromU8(entries["ppt/slides/slide1.xml"]!);
     const corruptedSlide1Xml = slide1Xml.replace(/<p:spPr\/>/u, "");
@@ -196,8 +196,9 @@ describe("Placeholder capability acceptance & isolation", () => {
     entries["ppt/slides/slide1.xml"] = strToU8(corruptedSlide1Xml);
     const corruptedBytes = new Uint8Array(zipSync(entries));
 
-    const imported = importDocument(corruptedBytes);
+    const pendingImported = importDocument(corruptedBytes);
     corruptedBytes.fill(0);
+    const imported = await pendingImported;
 
     expect(imported.report.diagnostics).toHaveLength(1);
     const diag = imported.report.diagnostics[0]!;
@@ -208,8 +209,8 @@ describe("Placeholder capability acceptance & isolation", () => {
     expect(diag.location.slideIndex).toBe(0);
     expect(diag.location.xpath).toMatch(/\/p:sp\[1\]$/u);
 
-    const recoveredResolution = resolveDocument(imported.document);
-    const recoveredEmit = emit(recoveredResolution);
+    const recoveredResolution = await resolveDocument(imported.document);
+    const recoveredEmit = await emit(recoveredResolution);
     const recoveredValidation = await validatePptx(recoveredEmit.pptx);
     assert.deepEqual(recoveredValidation.errors, []);
     expect(recoveredValidation.slides).toHaveLength(2);
@@ -226,7 +227,7 @@ describe("Placeholder capability acceptance & isolation", () => {
       "Slide 2 Healthy PH",
     );
 
-    const recoveredPaint = paint(recoveredResolution);
+    const recoveredPaint = await paint(recoveredResolution);
     expect(recoveredPaint.pages).toHaveLength(2);
     expect(recoveredPaint.pages[0]?.errors).toEqual([]);
     expect(recoveredPaint.pages[1]?.errors).toEqual([]);

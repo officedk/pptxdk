@@ -5,12 +5,12 @@ import { describe, it } from "vitest";
 
 import { documentCapabilities } from "#/document/all.ts";
 import { box, deck, shape, slide } from "#/document/document.ts";
+import { createResolver } from "#/document/stages.ts";
+import { emit } from "#/emit/index.ts";
+import { createImporter } from "#/import/index.ts";
 import { CommonNode } from "#/kernel/index.ts";
 
-import { paintSync as paint } from "../../../../test/adapters.ts";
-import { createResolver } from "../../../../test/sync-stages.ts";
-import { emit } from "../../../../test/sync-stages.ts";
-import { createImporter } from "../../../../test/sync-stages.ts";
+import { paint } from "../../../../test/adapters.ts";
 
 const resolveDocument = createResolver(documentCapabilities);
 const importDocument = createImporter(documentCapabilities);
@@ -92,17 +92,17 @@ describe("Box expanded layout OOXML import", () => {
       ),
     );
 
-    const initialResolution = resolveDocument(doc);
-    const initialPptx = emit(initialResolution).pptx;
+    const initialResolution = await resolveDocument(doc);
+    const initialPptx = (await emit(initialResolution)).pptx;
     const initialValidation = await validatePptx(initialPptx);
     assert.deepEqual(initialValidation.errors, []);
 
-    const imported = importDocument(initialPptx);
+    const imported = await importDocument(initialPptx);
     assert.deepEqual(imported.report.diagnostics, []);
 
-    const roundtripResolution = resolveDocument(imported.document);
-    const roundtripPptx = emit(roundtripResolution).pptx;
-    const roundtripPaint = paint(roundtripResolution);
+    const roundtripResolution = await resolveDocument(imported.document);
+    const roundtripPptx = (await emit(roundtripResolution)).pptx;
+    const roundtripPaint = await paint(roundtripResolution);
     const roundtripValidation = await validatePptx(roundtripPptx);
 
     assert.deepEqual(roundtripValidation.errors, []);

@@ -5,12 +5,10 @@ import { strToU8, zipSync } from "fflate";
 import { describe, it } from "vitest";
 
 import { documentCapabilities } from "#/document/all.ts";
-import { A_NS, P_NS } from "#/import/index.ts";
+import { createResolver } from "#/document/stages.ts";
+import { emit } from "#/emit/index.ts";
+import { createImporter, A_NS, P_NS } from "#/import/index.ts";
 import { CommonNode } from "#/kernel/index.ts";
-
-import { createResolver } from "../../../../test/sync-stages.ts";
-import { emit } from "../../../../test/sync-stages.ts";
-import { createImporter } from "../../../../test/sync-stages.ts";
 
 const importDocument = createImporter(documentCapabilities);
 const resolveDocument = createResolver(documentCapabilities);
@@ -117,7 +115,7 @@ function collectNodes(root: CommonNode): CommonNode[] {
 }
 
 describe("Line import and <p:sp> normalization", () => {
-  it("normalizes empty no-fill line/connector <p:sp> (including 0-extent) into <Line> while preserving filled or text <p:sp> as <Shape>", () => {
+  it("normalizes empty no-fill line/connector <p:sp> (including 0-extent) into <Line> while preserving filled or text <p:sp> as <Shape>", async () => {
     const pptx = buildPptxWithSlideBody(`
       <p:sp>
         <p:nvSpPr><p:cNvPr id="2" name="Horiz Sp Line"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>
@@ -148,7 +146,7 @@ describe("Line import and <p:sp> normalization", () => {
       </p:sp>
     `);
 
-    const imported = importDocument(pptx);
+    const imported = await importDocument(pptx);
     assert.deepEqual(imported.report.diagnostics, []);
     const nodes = collectNodes(imported.document);
     const lines = nodes.filter((n) => n.type === "line");
@@ -180,14 +178,14 @@ describe("Line import and <p:sp> normalization", () => {
       },
     );
 
-    const resolution = resolveDocument(imported.document);
+    const resolution = await resolveDocument(imported.document);
     assert.equal(
       resolution.slides[0]?.objects.filter((o) => o.kind === "line").length,
       2,
     );
   });
 
-  it("imports <p:cxnSp> with missing anchor targets using box-layout fallback diagnostics", () => {
+  it("imports <p:cxnSp> with missing anchor targets using box-layout fallback diagnostics", async () => {
     const pptx = buildPptxWithSlideBody(`
       <p:sp>
         <p:nvSpPr><p:cNvPr id="2" name="Live Target"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>
@@ -211,7 +209,7 @@ describe("Line import and <p:sp> normalization", () => {
       </p:cxnSp>
     `);
 
-    const imported = importDocument(pptx);
+    const imported = await importDocument(pptx);
     const nodes = collectNodes(imported.document);
     const broken = nodes.find((n) => n.props["name"] === "Broken Connector");
     assert.ok(broken !== undefined);
@@ -225,14 +223,14 @@ describe("Line import and <p:sp> normalization", () => {
           d.preferredMechanism === "connector-anchor",
       ),
     );
-    const resolution = resolveDocument(imported.document);
+    const resolution = await resolveDocument(imported.document);
     assert.equal(
       resolution.slides[0]?.objects.filter((o) => o.kind === "line").length,
       1,
     );
   });
 
-  it("imports <p:cxnSp> and normalized <p:sp> inside <p:grpSp> while keeping group union bounds intact", () => {
+  it("imports <p:cxnSp> and normalized <p:sp> inside <p:grpSp> while keeping group union bounds intact", async () => {
     const pptx = buildPptxWithSlideBody(`
       <p:grpSp>
         <p:nvGrpSpPr><p:cNvPr id="2" name="Diag Group"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>
@@ -273,7 +271,7 @@ describe("Line import and <p:sp> normalization", () => {
       </p:grpSp>
     `);
 
-    const imported = importDocument(pptx);
+    const imported = await importDocument(pptx);
     assert.deepEqual(imported.report.diagnostics, []);
     const nodes = collectNodes(imported.document);
     const grp = nodes.find((n) => n.type === "group");
@@ -296,7 +294,7 @@ describe("Line import and <p:sp> normalization", () => {
       },
     );
 
-    const resolution = resolveDocument(imported.document);
+    const resolution = await resolveDocument(imported.document);
     assert.equal(resolution.slides[0]?.objects[0]?.kind, "group");
     assert.equal(
       resolution.slides[0]?.objects[0]?.members?.some((m) => m.kind === "line"),
@@ -304,7 +302,7 @@ describe("Line import and <p:sp> normalization", () => {
     );
   });
 
-  it("preserves port >= 4 bindings on <p:cxnSp> targeting octagon (slide and group) and degrades out-of-range idx=8", () => {
+  it("preserves port >= 4 bindings on <p:cxnSp> targeting octagon (slide and group) and degrades out-of-range idx=8", async () => {
     const pptx = buildPptxWithSlideBody(`
       <p:sp>
         <p:nvSpPr><p:cNvPr id="2" name="OctA"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>
@@ -369,7 +367,7 @@ describe("Line import and <p:sp> normalization", () => {
       </p:grpSp>
     `);
 
-    const imported = importDocument(pptx);
+    const imported = await importDocument(pptx);
     const nodes = collectNodes(imported.document);
     const octPort5 = nodes.find((n) => n.props["name"] === "OctPort5");
     assert.ok(octPort5 !== undefined);
@@ -401,7 +399,7 @@ describe("Line import and <p:sp> normalization", () => {
     );
   });
 
-  it("imports custom geometry <a:custGeom><a:cxnLst> connection sites and preserves port >= 4 on <p:cxnSp>", () => {
+  it("imports custom geometry <a:custGeom><a:cxnLst> connection sites and preserves port >= 4 on <p:cxnSp>", async () => {
     const pptx = buildPptxWithSlideBody(`
       <p:sp>
         <p:nvSpPr><p:cNvPr id="2" name="CustShape"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>
@@ -443,7 +441,7 @@ describe("Line import and <p:sp> normalization", () => {
         </p:spPr>
       </p:cxnSp>
     `);
-    const imported = importDocument(pptx);
+    const imported = await importDocument(pptx);
     assert.deepEqual(imported.report.diagnostics, []);
     const nodes = collectNodes(imported.document);
     const conn = nodes.find((n) => n.props["name"] === "CustPort4");
@@ -451,7 +449,7 @@ describe("Line import and <p:sp> normalization", () => {
       { ...(conn?.props["from"] as object) },
       { id: "CustShape", port: 4 },
     );
-    const resolution = resolveDocument(imported.document);
+    const resolution = await resolveDocument(imported.document);
     const resolvedConn = resolution.slides[0]?.objects.find(
       (o) => o.name === "CustPort4",
     );
@@ -508,9 +506,9 @@ describe("Line import and <p:sp> normalization", () => {
         </p:spPr>
       </p:cxnSp>
     `);
-    const imported = importDocument(pptx);
+    const imported = await importDocument(pptx);
     assert.deepEqual(imported.report.diagnostics, []);
-    const resolution = resolveDocument(imported.document);
+    const resolution = await resolveDocument(imported.document);
     const resolvedConn = resolution.slides[0]?.objects.find(
       (o) => o.name === "CenterConn",
     );
@@ -518,13 +516,13 @@ describe("Line import and <p:sp> normalization", () => {
     assert.equal(resolvedConn?.box?.x, 150);
     assert.equal(resolvedConn?.box?.y, 150);
 
-    const emitted = emit(resolution);
+    const emitted = await emit(resolution);
     const validation = await validatePptx(emitted.pptx);
     assert.deepEqual(validation.errors, []);
 
-    const reimported = importDocument(emitted.pptx);
+    const reimported = await importDocument(emitted.pptx);
     assert.deepEqual(reimported.report.diagnostics, []);
-    const reResolved = resolveDocument(reimported.document);
+    const reResolved = await resolveDocument(reimported.document);
     const reConn = reResolved.slides[0]?.objects.find(
       (o) => o.name === "CenterConn",
     );
@@ -532,7 +530,7 @@ describe("Line import and <p:sp> normalization", () => {
     assert.equal(reConn?.box?.y, 150);
   });
 
-  it("drops entire <a:cxnLst> when any <a:cxn> is invalid to avoid connection index shift", () => {
+  it("drops entire <a:cxnLst> when any <a:cxn> is invalid to avoid connection index shift", async () => {
     const pptx = buildPptxWithSlideBody(`
       <p:sp>
         <p:nvSpPr><p:cNvPr id="2" name="PartialCorruptCust"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>
@@ -574,7 +572,7 @@ describe("Line import and <p:sp> normalization", () => {
         </p:spPr>
       </p:cxnSp>
     `);
-    const imported = importDocument(pptx);
+    const imported = await importDocument(pptx);
     assert.ok(
       imported.report.diagnostics.some((d) => d.code === "invalid-xml-value"),
     );

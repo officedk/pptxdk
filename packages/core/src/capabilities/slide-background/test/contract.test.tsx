@@ -7,12 +7,12 @@ import { describe, it } from "vitest";
 
 import { linearGradient } from "#/capabilities/shape/shape.ts";
 import { slideBackgroundCapability } from "#/document/index.ts";
+import { createResolver } from "#/document/stages.ts";
+import { emit } from "#/emit/index.ts";
 import { BuildError } from "#/kernel/index.ts";
 
-import { paintSync as paint } from "../../../../test/adapters.ts";
+import { paint } from "../../../../test/adapters.ts";
 import { Deck, Slide, expandDocument } from "../../../../test/adapters.ts";
-import { createResolver } from "../../../../test/sync-stages.ts";
-import { emit } from "../../../../test/sync-stages.ts";
 
 const png1x1 = new Uint8Array(
   Buffer.from(
@@ -45,10 +45,10 @@ describe("slide capabilities resolved contract", () => {
       ),
     );
 
-    const resolution = resolve(doc);
+    const resolution = await resolve(doc);
 
     // Paint directly from Resolution without running emit().
-    const painted = paint(resolution);
+    const painted = await paint(resolution);
     assert.equal(painted.pages.length, 4);
 
     assert.deepEqual(painted.pages[0]?.errors, []);
@@ -68,8 +68,8 @@ describe("slide capabilities resolved contract", () => {
     assert.match(painted.pages[2]?.svg ?? "", /<linearGradient/u);
     assert.match(painted.pages[3]?.svg ?? "", /<image/u);
 
-    const emitted1 = emit(resolution);
-    const emitted2 = emit(resolution);
+    const emitted1 = await emit(resolution);
+    const emitted2 = await emit(resolution);
     assert.deepEqual((await validatePptx(emitted1.pptx)).errors, []);
     assert.deepEqual((await validatePptx(emitted2.pptx)).errors, []);
 
@@ -100,8 +100,8 @@ describe("slide capabilities resolved contract", () => {
         }),
       ),
     );
-    assert.throws(
-      () => resolve(invalidDoc),
+    await assert.rejects(
+      async () => resolve(invalidDoc),
       (error: unknown) =>
         error instanceof BuildError &&
         error.diagnostics.some(

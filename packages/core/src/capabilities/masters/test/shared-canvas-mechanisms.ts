@@ -19,7 +19,9 @@ import {
   slideMaster,
   text,
 } from "#/document/document.ts";
-import { CommonNode, DeckContainer } from "#/kernel/index.ts";
+import { emit } from "#/emit/index.ts";
+import { createImporter } from "#/import/index.ts";
+import { CommonNode, DeckContainer, type Resolution } from "#/kernel/index.ts";
 
 import type { CapabilityScenario } from "../../../../test/acceptance-runner.ts";
 import { Box } from "../../../../test/adapters.ts";
@@ -27,7 +29,7 @@ import { Group } from "../../../../test/adapters.ts";
 import { Image } from "../../../../test/adapters.ts";
 import { Shape } from "../../../../test/adapters.ts";
 import { Text } from "../../../../test/adapters.ts";
-import { paintSync as paint } from "../../../../test/adapters.ts";
+import { paint } from "../../../../test/adapters.ts";
 import {
   Deck,
   Slide,
@@ -35,8 +37,6 @@ import {
   SlideMaster,
 } from "../../../../test/adapters.ts";
 import type { ExhaustiveMechanismVerificationMap } from "../../../../test/mechanism-verification.ts";
-import { emit } from "../../../../test/sync-stages.ts";
-import { createImporter } from "../../../../test/sync-stages.ts";
 
 function solidPng(r: number, g: number, b: number): Uint8Array {
   const img = new PNG({ width: 8, height: 8 });
@@ -418,7 +418,7 @@ export const masterSharedCanvasMechanismVerifications: Pick<
 
 export async function verifyMasterLogoSingleEditPropagates(
   capabilities: Parameters<typeof createImporter>[0],
-  resolveDoc: (doc: ReturnType<typeof deck>) => Parameters<typeof emit>[0],
+  resolveDoc: (doc: ReturnType<typeof deck>) => Promise<Resolution>,
 ): Promise<void> {
   const layoutDef = defineSlideLayout({
     id: "logo-layout",
@@ -478,8 +478,8 @@ export async function verifyMasterLogoSingleEditPropagates(
       }),
     ),
   );
-  const initialPptx = emit(resolveDoc(initialDoc)).pptx;
-  const imported = createImporter(capabilities)(initialPptx);
+  const initialPptx = (await emit(await resolveDoc(initialDoc))).pptx;
+  const imported = await createImporter(capabilities)(initialPptx);
   assert.deepEqual(imported.report.diagnostics, []);
 
   // Move master Logo once on the imported document (left: 24 -> 540) and confirm BOTH slides update while local slide cards stay untouched.
@@ -494,11 +494,11 @@ export async function verifyMasterLogoSingleEditPropagates(
   );
   assert.ok(logoNode, "imported master must retain Logo Image node");
   logoNode.style({ left: 540 });
-  const movedResolution = resolveDoc(
+  const movedResolution = await resolveDoc(
     imported.document as ReturnType<typeof deck>,
   );
-  const movedPaint = paint(movedResolution);
-  const movedEmit = emit(movedResolution);
+  const movedPaint = await paint(movedResolution);
+  const movedEmit = await emit(movedResolution);
   const validation = await validatePptx(movedEmit.pptx);
   assert.deepEqual(validation.errors, []);
   assert.equal(movedPaint.pages.length, 2);

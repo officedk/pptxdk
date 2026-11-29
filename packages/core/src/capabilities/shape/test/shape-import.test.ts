@@ -6,11 +6,11 @@ import { describe, it } from "vitest";
 
 import { documentCapabilities } from "#/document/all.ts";
 import { deck, shape, slide } from "#/document/document.ts";
+import { createResolver } from "#/document/stages.ts";
+import { emit } from "#/emit/index.ts";
+import { createImporter } from "#/import/index.ts";
 import { CommonNode } from "#/kernel/index.ts";
 
-import { createResolver } from "../../../../test/sync-stages.ts";
-import { emit } from "../../../../test/sync-stages.ts";
-import { createImporter } from "../../../../test/sync-stages.ts";
 import { customBezierShape } from "./mechanisms.ts";
 
 const resolveDocument = createResolver(documentCapabilities);
@@ -62,7 +62,7 @@ describe("Shape OOXML import", () => {
         }),
       ),
     );
-    const basePptx = emit(resolveDocument(base)).pptx;
+    const basePptx = (await emit(await resolveDocument(base))).pptx;
 
     const mixedXml = `
       <p:sp>
@@ -103,7 +103,7 @@ describe("Shape OOXML import", () => {
       </p:sp>`;
 
     const externalPptx = replaceSlide1Xml(basePptx, mixedXml);
-    const imported = importDocument(externalPptx);
+    const imported = await importDocument(externalPptx);
 
     const diagnostics = imported.report.diagnostics;
     const pattDiag = diagnostics.find(
@@ -158,8 +158,8 @@ describe("Shape OOXML import", () => {
     assert.equal(blipDiag.location.objectId, 43);
 
     // Partial Card must survive with its editable geometry, border, outer shadow, and text intact.
-    const resolution = resolveDocument(imported.document);
-    const reemitted = emit(resolution);
+    const resolution = await resolveDocument(imported.document);
+    const reemitted = await emit(resolution);
     const validation = await validatePptx(reemitted.pptx);
     assert.deepEqual(validation.errors, []);
 
@@ -196,10 +196,11 @@ describe("Shape OOXML import", () => {
         }),
       ),
     );
-    const emitted = emit(resolveDocument(doc)).pptx;
+    const emitted = (await emit(await resolveDocument(doc))).pptx;
     const buffer = new Uint8Array(emitted);
-    const imported = importDocument(buffer);
+    const pendingImported = importDocument(buffer);
     buffer.fill(0);
+    const imported = await pendingImported;
 
     assert.deepEqual(imported.report.diagnostics, []);
     const importedShape = findNodesByType(imported.document, "shape").find(
@@ -221,7 +222,7 @@ describe("Shape OOXML import", () => {
     const base = deck({ width: 640, height: 360 }).append(
       slide({ id: "open-path-arrow" }),
     );
-    const basePptx = emit(resolveDocument(base)).pptx;
+    const basePptx = (await emit(await resolveDocument(base))).pptx;
     const spXml = `
       <p:sp>
         <p:nvSpPr><p:cNvPr id="77" name="Open Arc With Arrow"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>
@@ -235,7 +236,7 @@ describe("Shape OOXML import", () => {
           </a:ln>
         </p:spPr>
       </p:sp>`;
-    const imported = importDocument(replaceSlide1Xml(basePptx, spXml));
+    const imported = await importDocument(replaceSlide1Xml(basePptx, spXml));
     const arrowDiag = imported.report.diagnostics.find(
       (d) =>
         d.code === "unsupported-mechanism" &&

@@ -15,6 +15,9 @@ import {
   type SpanNode,
   type TextStyle,
 } from "#/document/document.ts";
+import { createResolver } from "#/document/stages.ts";
+import { emit } from "#/emit/index.ts";
+import { createImporter } from "#/import/index.ts";
 import { CommonNode, RichTextContainer } from "#/kernel/document.ts";
 
 import { Notes } from "../../../../test/adapters.ts";
@@ -22,9 +25,6 @@ import { Shape } from "../../../../test/adapters.ts";
 import { Cell, Row, Table } from "../../../../test/adapters.ts";
 import { P, SlideNumber, Span, Text } from "../../../../test/adapters.ts";
 import { Deck, Slide, expandDocument } from "../../../../test/adapters.ts";
-import { createResolver } from "../../../../test/sync-stages.ts";
-import { emit } from "../../../../test/sync-stages.ts";
-import { createImporter } from "../../../../test/sync-stages.ts";
 
 function nodeStyle(node: CommonNode): ParagraphStyle & TextStyle {
   return node.props["style"] ?? {};
@@ -124,10 +124,11 @@ describe("Rich text, font size units, and theme font roundtrip", () => {
       ),
     );
 
-    const initialEmit = emit(resolveDocument(doc));
+    const initialEmit = await emit(await resolveDocument(doc));
     const pptxCopy = new Uint8Array(initialEmit.pptx);
-    const imported = importDocument(pptxCopy);
+    const pendingImported = importDocument(pptxCopy);
     pptxCopy.fill(0);
+    const imported = await pendingImported;
 
     assert.deepEqual(imported.report.diagnostics, []);
 
@@ -154,7 +155,7 @@ describe("Rich text, font size units, and theme font roundtrip", () => {
     assert.equal(nodeStyle(span2).textTransform, "uppercase");
 
     // First re-emit without edits: validate rich text fidelity independently.
-    const roundtripEmit = emit(resolveDocument(imported.document));
+    const roundtripEmit = await emit(await resolveDocument(imported.document));
     const validation = await validatePptx(roundtripEmit.pptx);
     assert.deepEqual(validation.errors, []);
 
@@ -203,7 +204,7 @@ describe("Rich text, font size units, and theme font roundtrip", () => {
     // Edit Span 1 only and verify Span 2 style & text stay intact.
     span1.content("Edited ");
     span1.style({ color: "#059669" });
-    const editedEmit = emit(resolveDocument(imported.document));
+    const editedEmit = await emit(await resolveDocument(imported.document));
     const editedValidation = await validatePptx(editedEmit.pptx);
     assert.deepEqual(editedValidation.errors, []);
 
@@ -263,8 +264,8 @@ describe("Rich text, font size units, and theme font roundtrip", () => {
       ),
     );
 
-    const initial = emit(resolveDocument(doc));
-    const imported = importDocument(new Uint8Array(initial.pptx));
+    const initial = await emit(await resolveDocument(doc));
+    const imported = await importDocument(new Uint8Array(initial.pptx));
     assert.deepEqual(imported.report.diagnostics, []);
 
     const pNode = imported.document.query
@@ -284,7 +285,7 @@ describe("Rich text, font size units, and theme font roundtrip", () => {
     assert.equal(nodeStyle(sCustom).fontSize, "12pt");
     assert.equal(nodeStyle(sCustom).fontFamily, "CustomSans");
 
-    const reemitted = emit(resolveDocument(imported.document));
+    const reemitted = await emit(await resolveDocument(imported.document));
     const validation = await validatePptx(reemitted.pptx);
     assert.deepEqual(validation.errors, []);
     const runs = validation.slides[0]?.objects[0]?.text?.paragraphs[0]?.runs;
@@ -303,8 +304,8 @@ describe("Rich text, font size units, and theme font roundtrip", () => {
   });
 
   it("imports external <a:br/>, proportional <a:spcPct/>, dirty/smtClean, omitted font slots, and baseline=30000 as Sup losslessly", async () => {
-    const base = emit(
-      resolveDocument(
+    const base = await emit(
+      await resolveDocument(
         await expandDocument(
           createElement(
             Deck,
@@ -338,7 +339,7 @@ describe("Rich text, font size units, and theme font roundtrip", () => {
       slideXml.replace(/<p:txBody>[\s\S]*<\/p:txBody>/u, customTxBody),
     );
 
-    const imported = importDocument(zipSync(entries));
+    const imported = await importDocument(zipSync(entries));
     assert.deepEqual(imported.report.diagnostics, []);
 
     const textNode = imported.document.query
@@ -356,7 +357,7 @@ describe("Rich text, font size units, and theme font roundtrip", () => {
     const supChild = pNode.children[2] as RichTextContainer;
     assert.equal(supChild.type, "sup");
 
-    const rebuilt = emit(resolveDocument(imported.document));
+    const rebuilt = await emit(await resolveDocument(imported.document));
     const rebuiltXml = strFromU8(
       unzipSync(rebuilt.pptx)["ppt/slides/slide1.xml"]!,
     );
@@ -440,7 +441,7 @@ describe("Rich text, font size units, and theme font roundtrip", () => {
       ),
     );
 
-    const emitted = emit(resolveDocument(doc));
+    const emitted = await emit(await resolveDocument(doc));
     const entries = unzipSync(emitted.pptx);
     const slideXml = strFromU8(entries["ppt/slides/slide1.xml"]!);
     const notesPath = Object.keys(entries).find((key) =>
@@ -454,7 +455,7 @@ describe("Rich text, font size units, and theme font roundtrip", () => {
     assert.doesNotMatch(slideXml, /<a:endParaRPr[^>]*kern="/u);
     assert.match(notesXml, /<a:rPr [^>]*kern="100">/u);
 
-    const imported = importDocument(new Uint8Array(emitted.pptx));
+    const imported = await importDocument(new Uint8Array(emitted.pptx));
     assert.deepEqual(imported.report.diagnostics, []);
     const codegen = createCodegen(documentCapabilities)(imported.document, {
       target: "react",
@@ -482,7 +483,7 @@ describe("Rich text, font size units, and theme font roundtrip", () => {
     corruptEntries[notesPath] = strToU8(
       notesXml.replace(/kern="100"/u, 'kern="-1"'),
     );
-    const badImported = importDocument(zipSync(corruptEntries));
+    const badImported = await importDocument(zipSync(corruptEntries));
     const kernDiags = badImported.report.diagnostics.filter(
       (d) => d.code === "invalid-xml-value" && d.attributeOrElement === "@kern",
     );
@@ -548,7 +549,7 @@ describe("Rich text, font size units, and theme font roundtrip", () => {
       ),
     );
 
-    const resolution = resolveDocument(doc);
+    const resolution = await resolveDocument(doc);
     const num12 = resolution.slide("half-emu").get("num-12");
     assert.equal(num12.textMetrics?.status, "measured");
     assert.equal(num12.textMetrics.fits, true);
@@ -556,7 +557,7 @@ describe("Rich text, font size units, and theme font roundtrip", () => {
       num12.textMetrics.content.width * 9525 - 1e-9,
     );
 
-    const emitted = emit(resolution);
+    const emitted = await emit(resolution);
     const validation = await validatePptx(emitted.pptx);
     assert.deepEqual(validation.errors, []);
 
@@ -571,7 +572,7 @@ describe("Rich text, font size units, and theme font roundtrip", () => {
     );
     assert.match(slideXml, /<a:bodyPr wrap="square"/u);
 
-    const imported = importDocument(new Uint8Array(emitted.pptx));
+    const imported = await importDocument(new Uint8Array(emitted.pptx));
     assert.deepEqual(imported.report.diagnostics, []);
     const codegen = createCodegen(documentCapabilities)(imported.document, {
       target: "react",

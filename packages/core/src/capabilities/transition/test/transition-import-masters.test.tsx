@@ -29,7 +29,10 @@ import {
   slideLayout,
   slideMaster,
 } from "#/document/document.ts";
+import { createResolver } from "#/document/stages.ts";
+import { emit } from "#/emit/index.ts";
 import {
+  createImporter,
   A_NS,
   MC_NS,
   OPC_REL_NS,
@@ -49,7 +52,7 @@ import {
 } from "#/kernel/index.ts";
 
 import { Shape } from "../../../../test/adapters.ts";
-import { paintSync as paint } from "../../../../test/adapters.ts";
+import { paint } from "../../../../test/adapters.ts";
 import {
   Deck,
   Slide,
@@ -57,9 +60,6 @@ import {
   SlideMaster,
   expandDocument,
 } from "../../../../test/adapters.ts";
-import { createResolver } from "../../../../test/sync-stages.ts";
-import { emit } from "../../../../test/sync-stages.ts";
-import { createImporter } from "../../../../test/sync-stages.ts";
 
 const png1x1 = new Uint8Array(
   Buffer.from(
@@ -269,13 +269,13 @@ describe("Transition Zod schemas", () => {
       ),
     );
 
-    const jsxResolution = resolve(jsxDoc);
-    const impResolution = resolve(imperativeDoc);
+    const jsxResolution = await resolve(jsxDoc);
+    const impResolution = await resolve(imperativeDoc);
     assert.deepEqual(jsxResolution.report, impResolution.report);
 
-    const jsxEmitted = emit(jsxResolution);
-    const impEmitted = emit(impResolution);
-    const jsxPainted = paint(jsxResolution);
+    const jsxEmitted = await emit(jsxResolution);
+    const impEmitted = await emit(impResolution);
+    const jsxPainted = await paint(jsxResolution);
     for (const page of jsxPainted.pages) {
       assert.deepEqual(page.errors, []);
       assert.ok(page.png instanceof Uint8Array);
@@ -333,7 +333,7 @@ describe("Transition Zod schemas", () => {
         }),
       ),
     );
-    const staticPainted = paint(resolve(staticDoc));
+    const staticPainted = await paint(await resolve(staticDoc));
     for (let i = 0; i < 3; i += 1) {
       assert.equal(
         Buffer.compare(jsxPainted.pages[i]!.png!, staticPainted.pages[i]!.png!),
@@ -374,8 +374,8 @@ describe("Transition Zod schemas", () => {
     });
 
     // baselineOnly target rejects master/layout p14/p159 transitions.
-    assert.throws(
-      () => emit(jsxResolution, { target: targets.baselineOnly }),
+    await assert.rejects(
+      async () => emit(jsxResolution, { target: targets.baselineOnly }),
       (error: unknown) =>
         error instanceof BuildError &&
         error.diagnostics.some((d) => d.code === "target-violation"),
@@ -412,8 +412,8 @@ describe("Transition Zod schemas", () => {
         }),
       ),
     );
-    assert.throws(
-      () => resolve(layoutMorphMismatch),
+    await assert.rejects(
+      async () => resolve(layoutMorphMismatch),
       (error: unknown) =>
         error instanceof BuildError &&
         error.diagnostics.some(
@@ -457,8 +457,8 @@ describe("Transition Zod schemas", () => {
         }),
       ),
     );
-    assert.throws(
-      () => resolve(masterMorphMismatch),
+    await assert.rejects(
+      async () => resolve(masterMorphMismatch),
       (error: unknown) =>
         error instanceof BuildError &&
         error.diagnostics.some(
@@ -509,12 +509,12 @@ describe("Transition Zod schemas", () => {
         }),
       ),
     );
-    assert.equal(resolve(slideOverrideOk).report.slides.length, 2);
+    assert.equal((await resolve(slideOverrideOk)).report.slides.length, 2);
 
     // Trimmed resolver without transitionCapability rejects transition on SlideMaster & SlideLayout.
     const resolveNoTransition = createResolver([shapeCapability]);
-    assert.throws(
-      () =>
+    await assert.rejects(
+      async () =>
         resolveNoTransition(
           deck().append(
             slideMaster({ id: "m1", transition: transitions.fade() }).append(
@@ -607,9 +607,12 @@ describe("Transition Zod schemas", () => {
       ),
     );
 
-    const initialBytes = new Uint8Array(emit(resolve(initialDoc)).pptx);
-    const imported = importDocument(initialBytes);
+    const initialBytes = new Uint8Array(
+      (await emit(await resolve(initialDoc))).pptx,
+    );
+    const pendingImported = importDocument(initialBytes);
     initialBytes.fill(0);
+    const imported = await pendingImported;
 
     assert.deepEqual(imported.report.diagnostics, []);
     assert.ok(imported.document instanceof DeckContainer);
@@ -660,7 +663,7 @@ describe("Transition Zod schemas", () => {
       advanceAfter: undefined,
     });
 
-    const reemitted = emit(resolve(imported.document));
+    const reemitted = await emit(await resolve(imported.document));
     const revalidated = await validatePptx(reemitted.pptx, {
       allowedExtensions: ["p14", "p159"],
     });
@@ -735,7 +738,7 @@ describe("Transition Zod schemas", () => {
     });
 
     const importer = createImporter([transitionCapability]);
-    const result = importer(pptx);
+    const result = await importer(pptx);
     const slides = result.document.children.filter(
       (c): c is CommonNode => c instanceof CommonNode && c.kind === "slide",
     );
@@ -796,7 +799,7 @@ describe("Transition Zod schemas", () => {
 
     // Re-emitting imported document produces valid PPTX preserving Case A's push fallback, Case B's adopted push, and Case C's advanceAfter.
     const resolve = createResolver(documentCapabilities);
-    const rebuilt = emit(resolve(result.document));
+    const rebuilt = await emit(await resolve(result.document));
     const validated = await validatePptx(rebuilt.pptx, {
       allowedExtensions: ["p14", "p159"],
     });
@@ -817,7 +820,7 @@ describe("Transition Zod schemas", () => {
     assert.equal(validated.slides[2]?.advanceAfterMs, 2500);
   });
 
-  it("handles layout fallback, unsupported Choice+Fallback pairs, and leaves non-transition mc:AlternateContent unconsumed", () => {
+  it("handles layout fallback, unsupported Choice+Fallback pairs, and leaves non-transition mc:AlternateContent unconsumed", async () => {
     const p14Ns = "http://schemas.microsoft.com/office/powerpoint/2010/main";
     const pptx = zipSync({
       "_rels/.rels": strToU8(
@@ -855,7 +858,7 @@ describe("Transition Zod schemas", () => {
       (capability) => capability.declaration === "slide-masters",
     )!;
     const importer = createImporter([transitionCapability, mastersCap]);
-    const result = importer(pptx);
+    const result = await importer(pptx);
     assert.ok(result.document instanceof DeckContainer);
     const layout = result.document.masters[0]!.layouts[0]!;
     expect(layout.props["transition"]).toEqual(transitions.fade());

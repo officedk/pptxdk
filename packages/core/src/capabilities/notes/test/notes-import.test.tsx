@@ -19,7 +19,10 @@ import {
   span,
   text,
 } from "#/document/document.ts";
+import { createResolver } from "#/document/stages.ts";
+import { emit } from "#/emit/index.ts";
 import {
+  createImporter,
   A_NS,
   OPC_REL_NS,
   P14_NS,
@@ -35,10 +38,7 @@ import {
 } from "#/import/index.ts";
 import { CommonContainer, CommonNode, DeckContainer } from "#/kernel/index.ts";
 
-import { paintSync as paint } from "../../../../test/adapters.ts";
-import { createResolver } from "../../../../test/sync-stages.ts";
-import { emit } from "../../../../test/sync-stages.ts";
-import { createImporter } from "../../../../test/sync-stages.ts";
+import { paint } from "../../../../test/adapters.ts";
 
 const jostFont = font("Jost*", [
   {
@@ -145,12 +145,15 @@ describe("Speaker notes, slide order, hidden slides, and sections roundtrip", ()
       ),
     );
 
-    const initialPptx = emit(resolveDocument(original), {
-      embedFonts: "subset",
-    }).pptx;
+    const initialPptx = (
+      await emit(await resolveDocument(original), {
+        embedFonts: "subset",
+      })
+    ).pptx;
     const copy = new Uint8Array(initialPptx);
-    const imported = importDocument(copy);
+    const pendingImported = importDocument(copy);
     copy.fill(0);
+    const imported = await pendingImported;
 
     assert.deepEqual(imported.report.diagnostics, []);
     assert.ok(imported.document instanceof DeckContainer);
@@ -185,9 +188,9 @@ describe("Speaker notes, slide order, hidden slides, and sections roundtrip", ()
     );
     s1.moveTo(partTwo!);
 
-    const rebuiltResolution = resolveDocument(imported.document);
-    const rebuiltPptx = emit(rebuiltResolution).pptx;
-    const painted = paint(rebuiltResolution);
+    const rebuiltResolution = await resolveDocument(imported.document);
+    const rebuiltPptx = (await emit(rebuiltResolution)).pptx;
+    const painted = await paint(rebuiltResolution);
 
     // Paint never renders speaker notes onto the visible slide canvas.
     assert.equal(painted.pages.length, 3);
@@ -293,7 +296,7 @@ describe("Speaker notes, slide order, hidden slides, and sections roundtrip", ()
       ),
     });
 
-    const imported = importDocument(pptx);
+    const imported = await importDocument(pptx);
     assert.equal(imported.report.diagnostics.length, 1);
     const diag = imported.report.diagnostics[0]!;
     assert.equal(diag.code, "unsupported-mechanism");
@@ -302,7 +305,7 @@ describe("Speaker notes, slide order, hidden slides, and sections roundtrip", ()
       assert.equal(diag.loss?.lost, "custom-print-layout");
     }
 
-    const rebuilt = emit(resolveDocument(imported.document)).pptx;
+    const rebuilt = (await emit(await resolveDocument(imported.document))).pptx;
     const validated = await validatePptx(rebuilt);
     assert.deepEqual(validated.errors, []);
     assert.equal(validated.slides[0]?.id, "first-in-order");

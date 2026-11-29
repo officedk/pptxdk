@@ -10,14 +10,14 @@ import { describe, it } from "vitest";
 import { font } from "#/capabilities/shared/font/font.ts";
 import { documentCapabilities } from "#/document/all.ts";
 import { deck, shape, slide } from "#/document/document.ts";
+import { createResolver } from "#/document/stages.ts";
+import { emit } from "#/emit/index.ts";
+import { createImporter } from "#/import/index.ts";
 import { defineTheme } from "#/kernel/index.ts";
 
 import { P, Span, Text } from "../../../../test/adapters.ts";
-import { paintSync as paint } from "../../../../test/adapters.ts";
+import { paint } from "../../../../test/adapters.ts";
 import { Deck, Slide, expandDocument } from "../../../../test/adapters.ts";
-import { createResolver } from "../../../../test/sync-stages.ts";
-import { emit } from "../../../../test/sync-stages.ts";
-import { createImporter } from "../../../../test/sync-stages.ts";
 
 const resolveDocument = createResolver(documentCapabilities);
 const importDocument = createImporter(documentCapabilities);
@@ -128,16 +128,19 @@ describe("Embedded font resource roundtrip & isolation", () => {
         ),
       );
 
-      const initialEmit = emit(resolveDocument(doc), { embedFonts });
+      const initialEmit = await emit(await resolveDocument(doc), {
+        embedFonts,
+      });
       const pptxCopy = new Uint8Array(initialEmit.pptx);
-      const imported = importDocument(pptxCopy);
+      const pendingImported = importDocument(pptxCopy);
       // Zero caller buffer immediately to prove embedded font bytes are detached.
       pptxCopy.fill(0);
+      const imported = await pendingImported;
 
       assert.deepEqual(imported.report.diagnostics, []);
 
-      const importedResolution = resolveDocument(imported.document);
-      const painted = paint(importedResolution);
+      const importedResolution = await resolveDocument(imported.document);
+      const painted = await paint(importedResolution);
       assert.equal(painted.pages.length, 1);
       assert.deepEqual(painted.pages[0]?.errors, []);
       assert.ok(painted.pages[0]?.png instanceof Uint8Array);
@@ -145,7 +148,7 @@ describe("Embedded font resource roundtrip & isolation", () => {
       assert.equal(decoded.width, 640);
       assert.equal(decoded.height, 360);
 
-      const reemitted = emit(importedResolution, { embedFonts });
+      const reemitted = await emit(importedResolution, { embedFonts });
       const validation = await validatePptx(reemitted.pptx);
       assert.deepEqual(validation.errors, []);
       assert.equal(validation.slides[0]?.objects[0]?.text?.text, "Theme Bold");
@@ -177,13 +180,16 @@ describe("Embedded font resource roundtrip & isolation", () => {
         }),
       ),
     );
-    const initialEmit = emit(resolveDocument(doc), { embedFonts: "full" });
+    const initialEmit = await emit(await resolveDocument(doc), {
+      embedFonts: "full",
+    });
     const copy = new Uint8Array(initialEmit.pptx);
-    const imported = importDocument(copy);
+    const pendingImported = importDocument(copy);
     copy.fill(0);
+    const imported = await pendingImported;
     assert.deepEqual(imported.report.diagnostics, []);
 
-    const painted = paint(resolveDocument(imported.document));
+    const painted = await paint(await resolveDocument(imported.document));
     assert.deepEqual(painted.pages[0]?.errors, []);
     assert.ok(painted.pages[0]?.png instanceof Uint8Array);
   });
@@ -215,7 +221,7 @@ describe("Embedded font resource roundtrip & isolation", () => {
         ),
       ),
     );
-    const base = emit(resolveDocument(doc), { embedFonts: "full" });
+    const base = await emit(await resolveDocument(doc), { embedFonts: "full" });
     const baseEntries = unzipSync(base.pptx);
     const fontPart = Object.keys(baseEntries).find(
       (entry) => entry.startsWith("ppt/fonts/") && entry.endsWith(".fntdata"),
@@ -229,7 +235,7 @@ describe("Embedded font resource roundtrip & isolation", () => {
       ...baseEntries,
       [fontPart]: compressedBytes,
     });
-    const compressedImported = importDocument(compressedZip);
+    const compressedImported = await importDocument(compressedZip);
     assert.ok(
       compressedImported.report.diagnostics.some(
         (d) =>
@@ -245,7 +251,7 @@ describe("Embedded font resource roundtrip & isolation", () => {
       ...baseEntries,
       [fontPart]: obfuscatedBytes,
     });
-    const obfuscatedImported = importDocument(obfuscatedZip);
+    const obfuscatedImported = await importDocument(obfuscatedZip);
     assert.ok(
       obfuscatedImported.report.diagnostics.some(
         (d) =>
@@ -259,13 +265,13 @@ describe("Embedded font resource roundtrip & isolation", () => {
       ...baseEntries,
       [fontPart]: strToU8("not-a-font"),
     });
-    const corruptImported = importDocument(corruptZip);
+    const corruptImported = await importDocument(corruptZip);
     assert.ok(
       corruptImported.report.diagnostics.some((d) => d.code === "corrupt-part"),
     );
 
     // Text remains editable and re-emittable in all cases.
-    const rebuilt = emit(resolveDocument(corruptImported.document));
+    const rebuilt = await emit(await resolveDocument(corruptImported.document));
     const validation = await validatePptx(rebuilt.pptx);
     assert.deepEqual(validation.errors, []);
     assert.equal(validation.slides[0]?.objects[0]?.text?.text, "Keep Editable");
@@ -299,17 +305,17 @@ describe("Embedded font resource roundtrip & isolation", () => {
       ),
     );
 
-    const initial = emit(resolveDocument(doc));
-    const imported = importDocument(new Uint8Array(initial.pptx));
+    const initial = await emit(await resolveDocument(doc));
+    const imported = await importDocument(new Uint8Array(initial.pptx));
     assert.deepEqual(imported.report.diagnostics, []);
 
-    const resolution = resolveDocument(imported.document);
-    const painted = paint(resolution);
+    const resolution = await resolveDocument(imported.document);
+    const painted = await paint(resolution);
     assert.equal(painted.pages[0]?.svg, undefined);
     assert.equal(painted.pages[0]?.png, undefined);
     assert.equal(painted.pages[0]?.errors[0]?.code, "preview-missing-font");
 
-    const reemitted = emit(resolution);
+    const reemitted = await emit(resolution);
     const validation = await validatePptx(reemitted.pptx);
     assert.deepEqual(validation.errors, []);
     assert.equal(
@@ -355,16 +361,16 @@ describe("Embedded font resource roundtrip & isolation", () => {
         ),
       ),
     );
-    const colrInitial = emit(resolveDocument(colrDoc));
-    const colrImported = importDocument(new Uint8Array(colrInitial.pptx));
+    const colrInitial = await emit(await resolveDocument(colrDoc));
+    const colrImported = await importDocument(new Uint8Array(colrInitial.pptx));
     assert.deepEqual(colrImported.report.diagnostics, []);
-    const colrRes = resolveDocument(colrImported.document);
-    const colrPaint = paint(colrRes);
+    const colrRes = await resolveDocument(colrImported.document);
+    const colrPaint = await paint(colrRes);
     assert.equal(colrPaint.pages[0]?.svg, undefined);
     assert.equal(colrPaint.pages[0]?.png, undefined);
     // Unembedded color font roundtrip lacks embedded outline bytes, so preview reports preview-missing-font.
     assert.equal(colrPaint.pages[0]?.errors[0]?.code, "preview-missing-font");
-    const colrValidation = await validatePptx(emit(colrRes).pptx);
+    const colrValidation = await validatePptx((await emit(colrRes)).pptx);
     assert.deepEqual(colrValidation.errors, []);
     assert.equal(
       colrValidation.slides[0]?.objects[0]?.text?.text,

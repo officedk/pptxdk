@@ -12,7 +12,8 @@ import { describe, expect, it } from "vitest";
 import { shapeCapability } from "#/capabilities/shape/shape.ts";
 import { documentCapabilities } from "#/document/all.ts";
 import { deck, font, shape, slide } from "#/document/document.ts";
-import { pxToEmu, xmlEscape } from "#/emit/index.ts";
+import { createResolver } from "#/document/stages.ts";
+import { emit, pxToEmu, xmlEscape } from "#/emit/index.ts";
 import { parseCapabilityLayoutContract } from "#/kernel/capability.ts";
 import {
   BuildError,
@@ -29,10 +30,8 @@ import {
   runCapabilityScenario,
   type StageCounters,
 } from "../../../../test/acceptance-runner.ts";
-import { paintSync as paint } from "../../../../test/adapters.ts";
+import { paint } from "../../../../test/adapters.ts";
 import { Deck, Slide, expandDocument } from "../../../../test/adapters.ts";
-import { createResolver } from "../../../../test/sync-stages.ts";
-import { emit } from "../../../../test/sync-stages.ts";
 import {
   customBezierShape,
   shapeAndGroupRoundtripScenario,
@@ -62,11 +61,11 @@ function createMarkerNode(
 function previewDocWith(modules: readonly CapabilityModule[]) {
   const resolveWith = createResolver(modules);
   return async (document: CommonNode) => {
-    const resolution = resolveWith(document);
+    const resolution = await resolveWith(document);
     return {
       resolution,
-      ...emit(resolution),
-      ...paint(resolution),
+      ...(await emit(resolution)),
+      ...(await paint(resolution)),
     };
   };
 }
@@ -74,11 +73,11 @@ function previewDocWith(modules: readonly CapabilityModule[]) {
 function previewJsxWith(modules: readonly CapabilityModule[]) {
   const resolveWith = createResolver(modules);
   return async (element: ReactNode) => {
-    const resolution = resolveWith(await expandDocument(element));
+    const resolution = await resolveWith(await expandDocument(element));
     return {
       resolution,
-      ...emit(resolution),
-      ...paint(resolution),
+      ...(await emit(resolution)),
+      ...(await paint(resolution)),
     };
   };
 }
@@ -361,8 +360,8 @@ describe("Shape capability acceptance & bound extension contracts", () => {
       },
     };
     const brokenObjectResolve = createResolver([brokenObjectBinding]);
-    assert.throws(
-      () =>
+    await assert.rejects(
+      async () =>
         brokenObjectResolve(
           deck().append(
             slide({ id: "s1" }).append(
@@ -390,8 +389,8 @@ describe("Shape capability acceptance & bound extension contracts", () => {
       },
     };
     const brokenSlideResolve = createResolver([brokenSlideBinding]);
-    assert.throws(
-      () =>
+    await assert.rejects(
+      async () =>
         brokenSlideResolve(
           deck().append(slide({ id: "s1", background: "#123456" })),
         ),
@@ -404,7 +403,7 @@ describe("Shape capability acceptance & bound extension contracts", () => {
     );
   });
 
-  it("embeds subset fonts for Shape inline text across emit() and preserves paint() parity", () => {
+  it("embeds subset fonts for Shape inline text across emit() and preserves paint() parity", async () => {
     const jostSubsetFont = font("Jost*", [
       {
         weight: 400,
@@ -417,7 +416,7 @@ describe("Shape capability acceptance & bound extension contracts", () => {
       },
     ]);
     const resolveWith = createResolver(documentCapabilities);
-    const resolution = resolveWith(
+    const resolution = await resolveWith(
       deck({ width: 320, height: 180 }).append(
         slide({ id: "embed-shape" }).append(
           shape("Subset Font", {
@@ -436,9 +435,9 @@ describe("Shape capability acceptance & bound extension contracts", () => {
         ),
       ),
     );
-    const emitted = emit(resolution, { embedFonts: "subset" });
+    const emitted = await emit(resolution, { embedFonts: "subset" });
     assert.ok(emitted.pptx.byteLength > 0);
-    const painted = paint(resolution);
+    const painted = await paint(resolution);
     assert.deepEqual(painted.pages[0]?.errors, []);
     assert.ok(painted.pages[0]?.png !== undefined);
   });
@@ -505,7 +504,11 @@ describe("Shape capability acceptance & bound extension contracts", () => {
     editableCustom.set({ name: "Edited Radial", geometry: "diamond" });
 
     const editedValidation = await validatePptx(
-      emit(createResolver(documentCapabilities)(editable.document)).pptx,
+      (
+        await emit(
+          await createResolver(documentCapabilities)(editable.document),
+        )
+      ).pptx,
     );
     assert.deepEqual(editedValidation.errors, []);
     const editedObj = editedValidation.slides[0]?.objects.find(

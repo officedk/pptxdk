@@ -26,6 +26,9 @@ import {
   table,
   text,
 } from "#/document/document.ts";
+import { createResolver } from "#/document/stages.ts";
+import { emit } from "#/emit/index.ts";
+import { createImporter } from "#/import/index.ts";
 import { isFont } from "#/kernel/capability.ts";
 import { BuildError, defineTheme, type Theme } from "#/kernel/index.ts";
 
@@ -34,9 +37,6 @@ import {
   patchSfntOs2AndPost,
   replaceSfntNameTable,
 } from "../../../../test/sfnt-test-helpers.ts";
-import { createResolver } from "../../../../test/sync-stages.ts";
-import { emit } from "../../../../test/sync-stages.ts";
-import { createImporter } from "../../../../test/sync-stages.ts";
 
 const jostBookBytes = new Uint8Array(
   readFileSync(
@@ -223,7 +223,7 @@ function createSyntheticCjkTtf(
 const resolveText = createResolver(documentCapabilities);
 
 describe("Orthogonal dual-script font resolution, segmentation, and emission", () => {
-  it("segments mixed Latin/CJK/Kana/Hangul/fullwidth runs across theme slots and orthogonal Span overrides without false missing-glyph errors", () => {
+  it("segments mixed Latin/CJK/Kana/Hangul/fullwidth runs across theme slots and orthogonal Span overrides without false missing-glyph errors", async () => {
     const jostRegular = font("Jost*", [{ weight: 400, data: jostBookBytes }]);
     const jostBold = font("Jost*", [{ weight: 700, data: jostBoldBytes }]);
     const jostSpan = font("Jost Span", [{ weight: 400, data: jostBookBytes }], {
@@ -297,7 +297,7 @@ describe("Orthogonal dual-script font resolution, segmentation, and emission", (
       ),
     );
 
-    const resolution = resolveText(doc);
+    const resolution = await resolveText(doc);
     assert.equal(
       resolution.slide("s1").get("mixed").textMetrics?.status,
       "measured",
@@ -320,7 +320,7 @@ describe("Orthogonal dual-script font resolution, segmentation, and emission", (
     assert.equal(usedFamilies.has("Noto Sans CJK SC"), true);
   });
 
-  it("preserves inherited eastAsianFontFamily when overriding fontFamily in Box/P/Span and supports subset embedding across both scripts", () => {
+  it("preserves inherited eastAsianFontFamily when overriding fontFamily in Box/P/Span and supports subset embedding across both scripts", async () => {
     const latinFont = font("Jost*", [{ weight: 400, data: jostBookBytes }]);
     const cjkTtfBytes = createSyntheticCjkTtf(
       "Synthetic CJK",
@@ -416,8 +416,8 @@ describe("Orthogonal dual-script font resolution, segmentation, and emission", (
       ),
     );
 
-    const resolution = resolveText(doc);
-    const emitted = emit(resolution, { embedFonts: "subset" });
+    const resolution = await resolveText(doc);
+    const emitted = await emit(resolution, { embedFonts: "subset" });
     const parts = unzipSync(emitted.pptx);
     const presXml = strFromU8(parts["ppt/presentation.xml"]!);
     const slideXml = strFromU8(parts["ppt/slides/slide1.xml"]!);
@@ -430,7 +430,7 @@ describe("Orthogonal dual-script font resolution, segmentation, and emission", (
     );
   });
 
-  it("emits differential <a:rPr> slots for bound placeholders and falls back to fontFamily when EA is unconfigured", () => {
+  it("emits differential <a:rPr> slots for bound placeholders and falls back to fontFamily when EA is unconfigured", async () => {
     const latinFont = font("Jost*", [{ weight: 400, data: jostBookBytes }]);
     const notoEa = font(
       "Noto Sans CJK SC",
@@ -483,7 +483,9 @@ describe("Orthogonal dual-script font resolution, segmentation, and emission", (
     );
 
     const slideXml = strFromU8(
-      unzipSync(emit(resolveText(doc)).pptx)["ppt/slides/slide1.xml"]!,
+      unzipSync((await emit(await resolveText(doc))).pptx)[
+        "ppt/slides/slide1.xml"
+      ]!,
     );
     assert.match(
       slideXml,
@@ -511,8 +513,9 @@ describe("Orthogonal dual-script font resolution, segmentation, and emission", (
         }),
       ),
     );
-    assert.throws(
-      () => emit(resolveText(legacyFailDoc), { embedFonts: "full" }),
+    await assert.rejects(
+      async () =>
+        emit(await resolveText(legacyFailDoc), { embedFonts: "full" }),
       (err: unknown) =>
         err instanceof BuildError &&
         err.diagnostics.some((d) => d.code === "font-missing-glyph"),
@@ -616,11 +619,11 @@ describe("Orthogonal dual-script font resolution, segmentation, and emission", (
       ),
     );
 
-    const emitted = emit(resolveText(doc), { embedFonts: "full" });
+    const emitted = await emit(await resolveText(doc), { embedFonts: "full" });
     assert.deepEqual((await validatePptx(emitted.pptx)).errors, []);
 
     const importer = createImporter(documentCapabilities);
-    const imported = importer(emitted.pptx);
+    const imported = await importer(emitted.pptx);
     const importedTheme = imported.document.props["theme"] as Theme;
     assert.equal(isFont(importedTheme.fonts.major), true);
     assert.equal(isFont(importedTheme.fonts.minor), true);
@@ -641,13 +644,13 @@ describe("Orthogonal dual-script font resolution, segmentation, and emission", (
     }
 
     // Imported AST still builds and validates cleanly with preserved orthogonal slots.
-    const rebuilt = emit(resolveText(imported.document), {
+    const rebuilt = await emit(await resolveText(imported.document), {
       embedFonts: "full",
     });
     assert.deepEqual((await validatePptx(rebuilt.pptx)).errors, []);
   });
 
-  it("routes East Asian ambiguous punctuation by lang and paragraph context, keeps exclusions in Latin, and routes boundary spaces adjacent to Latin to the Latin slot", () => {
+  it("routes East Asian ambiguous punctuation by lang and paragraph context, keeps exclusions in Latin, and routes boundary spaces adjacent to Latin to the Latin slot", async () => {
     const latinFont = font("Jost*", [{ weight: 400, data: jostBookBytes }]);
     const notoEa = font(
       "Noto Sans CJK SC",
@@ -774,7 +777,7 @@ describe("Orthogonal dual-script font resolution, segmentation, and emission", (
       ),
     );
 
-    const resolution = resolveText(doc);
+    const resolution = await resolveText(doc);
     const s1 = resolution.slide("s1");
 
     const zhQuotes = s1.get("zh-quotes").textMetrics!;
@@ -846,7 +849,7 @@ describe("Orthogonal dual-script font resolution, segmentation, and emission", (
         }),
       ),
     );
-    const noSpaceRes = resolveText(cjkWithoutSpaceDoc).slide("s1");
+    const noSpaceRes = (await resolveText(cjkWithoutSpaceDoc)).slide("s1");
     const noSpaceWidth = noSpaceRes.get("no-space").textMetrics!;
     const enExclusions = noSpaceRes.get("en-exclusions").textMetrics!;
     assert.equal(noSpaceWidth.status, "measured");
@@ -859,7 +862,7 @@ describe("Orthogonal dual-script font resolution, segmentation, and emission", (
     );
 
     // Undeclared lang must never be injected into emitted XML; subset embedding collects partial EA only for 中文.
-    const emitted = emit(resolution);
+    const emitted = await emit(resolution);
     const slideXml = strFromU8(
       unzipSync(emitted.pptx)["ppt/slides/slide1.xml"]!,
     );
@@ -897,13 +900,13 @@ describe("Orthogonal dual-script font resolution, segmentation, and emission", (
         }),
       ),
     );
-    const subsetEmitted = emit(resolveText(subsetDoc), {
+    const subsetEmitted = await emit(await resolveText(subsetDoc), {
       embedFonts: "subset",
     });
     assert.ok(subsetEmitted.pptx.byteLength > 0);
   });
 
-  it("applies unkerned hmtx upper bound, per-piece rounding envelopes, and trailing-grapheme positive letterSpacing", () => {
+  it("applies unkerned hmtx upper bound, per-piece rounding envelopes, and trailing-grapheme positive letterSpacing", async () => {
     const latinFont = font("Jost*", [{ weight: 400, data: jostBookBytes }]);
     const notoEa = font(
       "Noto Sans CJK SC",
@@ -1018,7 +1021,7 @@ describe("Orthogonal dual-script font resolution, segmentation, and emission", (
       ),
     );
 
-    const s = resolveText(doc).slide("env");
+    const s = (await resolveText(doc)).slide("env");
     const avMetrics = s.get("kern-pair").textMetrics!;
     assert.equal(avMetrics.status, "measured");
     // Unkerned "AV" at 18pt = 1320/1000 * 18 * 4/3 = 31.68px (exceeds shaped 29.28px).
@@ -1051,7 +1054,7 @@ describe("Orthogonal dual-script font resolution, segmentation, and emission", (
     );
   });
 
-  it("includes 1-twip per-glyph bold overhang in the twip width envelope without inflating non-bold runs", () => {
+  it("includes 1-twip per-glyph bold overhang in the twip width envelope without inflating non-bold runs", async () => {
     const sample = "萃取动力学";
     const cps = Array.from(sample, (ch) => ch.codePointAt(0)!);
     const latinFont = font("Jost*", [
@@ -1106,7 +1109,7 @@ describe("Orthogonal dual-script font resolution, segmentation, and emission", (
       ),
     );
 
-    const s = resolveText(doc).slide("wps-bold");
+    const s = (await resolveText(doc)).slide("wps-bold");
     const boldMetrics = s.get("cjk-bold").textMetrics!;
     const regularMetrics = s.get("cjk-regular").textMetrics!;
     assert.equal(boldMetrics.status, "measured");
@@ -1168,7 +1171,7 @@ describe("Orthogonal dual-script font resolution, segmentation, and emission", (
       ),
     );
 
-    const resolution = resolveText(doc);
+    const resolution = await resolveText(doc);
     const s = resolution.slide("emu-guards");
     const gridText = s.get("grid-host").get("grid-auto-text");
     const paddedText = s.get("padded-frac-text");
@@ -1177,7 +1180,7 @@ describe("Orthogonal dual-script font resolution, segmentation, and emission", (
     assert.equal(paddedText.textMetrics?.status, "measured");
     assert.equal(paddedText.textMetrics.fits, true);
 
-    const emitted = emit(resolution);
+    const emitted = await emit(resolution);
     const validation = await validatePptx(emitted.pptx);
     assert.deepEqual(validation.errors, []);
 
@@ -1298,7 +1301,7 @@ describe("Orthogonal dual-script font resolution, segmentation, and emission", (
       ),
     );
 
-    const resolution = resolveText(doc);
+    const resolution = await resolveText(doc);
     const s = resolution.slide("emu-round2");
     const gridLong = s.get("grid-1024").get("grid-long-text");
     const flexLong = s.get("flex-1024").get("flex-long-text");
@@ -1314,7 +1317,7 @@ describe("Orthogonal dual-script font resolution, segmentation, and emission", (
     assert.equal(autoShape.textMetrics?.status, "measured");
     assert.equal(autoShape.textMetrics.fits, true);
 
-    const emitted = emit(resolution);
+    const emitted = await emit(resolution);
     const validation = await validatePptx(emitted.pptx);
     assert.deepEqual(validation.errors, []);
 

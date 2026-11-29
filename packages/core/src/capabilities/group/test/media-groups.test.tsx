@@ -13,6 +13,8 @@ import { groupCapability } from "#/capabilities/group/group.ts";
 import { imageCapability } from "#/capabilities/image/image.ts";
 import { shapeCapability } from "#/capabilities/shape/shape.ts";
 import { font } from "#/capabilities/shared/font/font.ts";
+import { createResolver } from "#/document/stages.ts";
+import { emit } from "#/emit/index.ts";
 import { BuildError, type BoundObjectCapability } from "#/kernel/index.ts";
 import { completeBinding } from "#/kernel/resolve-work.ts";
 
@@ -22,8 +24,6 @@ import { Image } from "../../../../test/adapters.ts";
 import { Shape } from "../../../../test/adapters.ts";
 import { P, Span, Text } from "../../../../test/adapters.ts";
 import { Deck, expandDocument, Slide } from "../../../../test/adapters.ts";
-import { createResolver } from "../../../../test/sync-stages.ts";
-import { emit } from "../../../../test/sync-stages.ts";
 import { build } from "../../../../test/test-helpers.ts";
 
 const png = new Uint8Array(
@@ -941,7 +941,7 @@ describe("images and native groups", () => {
     await assert.rejects(
       async () =>
         emit(
-          resolveClipped(
+          await resolveClipped(
             await expandDocument(
               createElement(
                 Deck,

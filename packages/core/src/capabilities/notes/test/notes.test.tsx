@@ -19,13 +19,13 @@ import {
   span,
   text,
 } from "#/document/document.ts";
-import type { BuildDiagnostic } from "#/kernel/index.ts";
+import { createResolver } from "#/document/stages.ts";
+import { emit } from "#/emit/index.ts";
+import { BuildError, type BuildDiagnostic } from "#/kernel/index.ts";
 
 import { Notes } from "../../../../test/adapters.ts";
 import { P, Span } from "../../../../test/adapters.ts";
 import { appendJSX, Deck, Slide } from "../../../../test/adapters.ts";
-import { createResolver } from "../../../../test/sync-stages.ts";
-import { emit } from "../../../../test/sync-stages.ts";
 import { build } from "../../../../test/test-helpers.ts";
 
 const jost = font("Jost*", [
@@ -42,20 +42,14 @@ const jost = font("Jost*", [
   },
 ]);
 
-function diagnosticsOf(error: unknown): readonly BuildDiagnostic[] {
-  return (
-    (error as { readonly diagnostics?: readonly BuildDiagnostic[] })
-      .diagnostics ?? []
-  );
-}
-
 async function rejectedDiagnostics(
   operation: Promise<unknown>,
 ): Promise<readonly BuildDiagnostic[]> {
   try {
     await operation;
   } catch (error) {
-    return diagnosticsOf(error);
+    assert.ok(error instanceof BuildError);
+    return error.diagnostics;
   }
   assert.fail("Expected the build to fail");
 }
@@ -356,11 +350,7 @@ describe("rich-text speaker notes", () => {
     );
     const missing = deck().append(slide({ id: "missing" }).append(notes("x")));
     assert.equal(
-      (
-        await rejectedDiagnostics(
-          Promise.resolve().then(() => emit(trimmed(missing))),
-        )
-      )[0]?.code,
+      (await rejectedDiagnostics(trimmed(missing)))[0]?.code,
       "missing-capability",
     );
 
@@ -401,11 +391,7 @@ describe("rich-text speaker notes", () => {
       documentCapabilities.filter((module) => module !== notesCapability),
     );
     assert.deepEqual(
-      (
-        await rejectedDiagnostics(
-          Promise.resolve().then(() => emit(trimmed(document))),
-        )
-      ).map(({ code, path }) => ({
+      (await rejectedDiagnostics(trimmed(document))).map(({ code, path }) => ({
         code,
         path,
       })),
@@ -429,7 +415,7 @@ describe("rich-text speaker notes", () => {
         ),
       ),
     );
-    const result = emit(trimmedText(document));
+    const result = await emit(await trimmedText(document));
     assert.deepEqual(result.report.slides[0]?.objects, []);
     assert.deepEqual(result.report.fonts, []);
   });
@@ -443,7 +429,7 @@ describe("rich-text speaker notes", () => {
         notes([paragraph("Only notes"), paragraph()], { id: "speech" }),
       ),
     );
-    const result = emit(notesOnlyResolve(document));
+    const result = await emit(await notesOnlyResolve(document));
     const read = await validatePptx(result.pptx);
     assert.deepEqual(read.errors, []);
     assert.equal(read.slides[0]?.notes?.text.text, "Only notes\n");

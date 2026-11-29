@@ -22,14 +22,14 @@ import {
   type TableRowStyle,
   type TableStyle,
 } from "#/document/document.ts";
+import { createResolver } from "#/document/stages.ts";
+import { emit } from "#/emit/index.ts";
+import { createImporter } from "#/import/index.ts";
 import { CommonNode } from "#/kernel/document.ts";
 import { defineTheme } from "#/kernel/index.ts";
 
 import { runCapabilityScenario } from "../../../../test/acceptance-runner.ts";
-import { paintSync as paint } from "../../../../test/adapters.ts";
-import { createResolver } from "../../../../test/sync-stages.ts";
-import { emit } from "../../../../test/sync-stages.ts";
-import { createImporter } from "../../../../test/sync-stages.ts";
+import { paint } from "../../../../test/adapters.ts";
 import { tablePositiveScenario } from "./scenarios.ts";
 
 const resolveDocument = createResolver(documentCapabilities);
@@ -156,14 +156,17 @@ describe("native table import and editing roundtrip", () => {
       ),
     );
 
-    const initialResolution = resolveDocument(doc);
-    const initialEmitted = emit(initialResolution, { embedFonts: "full" });
+    const initialResolution = await resolveDocument(doc);
+    const initialEmitted = await emit(initialResolution, {
+      embedFonts: "full",
+    });
     const initialValid = await validatePptx(initialEmitted.pptx);
     const initialObs = initialValid.slides[0]!.objects[0]!;
     const detachedBytes = new Uint8Array(initialEmitted.pptx);
 
-    const imported = importDocument(detachedBytes);
+    const pendingImported = importDocument(detachedBytes);
     detachedBytes.fill(0);
+    const imported = await pendingImported;
     assert.deepEqual(imported.report.diagnostics, []);
 
     const importedSlide = importedSlides(imported.document)[0]!;
@@ -190,9 +193,9 @@ describe("native table import and editing roundtrip", () => {
       initialObs.table!.rowHeightsEmu[1]! / 9525,
     );
 
-    const reemittedResolution = resolveDocument(imported.document);
-    const reemitted = emit(reemittedResolution, { embedFonts: "full" });
-    const painted = paint(reemittedResolution);
+    const reemittedResolution = await resolveDocument(imported.document);
+    const reemitted = await emit(reemittedResolution, { embedFonts: "full" });
+    const painted = await paint(reemittedResolution);
     assert.deepEqual(painted.pages[0]?.errors, []);
     assert.ok(painted.pages[0]?.png instanceof Uint8Array);
 
@@ -245,7 +248,7 @@ describe("native table import and editing roundtrip", () => {
       ),
     );
 
-    const emitted = emit(resolveDocument(doc));
+    const emitted = await emit(await resolveDocument(doc));
     const parts = unzipSync(emitted.pptx);
     // Simulate external PowerPoint/POI output where anchor omits gridSpan/rowSpan and relies on hMerge/vMerge.
     const slidePath = "ppt/slides/slide1.xml";
@@ -255,10 +258,10 @@ describe("native table import and editing roundtrip", () => {
       .replace('<a:tc vMerge="1" gridSpan="2">', '<a:tc vMerge="1">');
     parts[slidePath] = strToU8(externalSlideXml);
 
-    const imported = importDocument(zipSync(parts));
+    const imported = await importDocument(zipSync(parts));
     assert.deepEqual(imported.report.diagnostics, []);
 
-    const roundtrip = emit(resolveDocument(imported.document));
+    const roundtrip = await emit(await resolveDocument(imported.document));
     const valid = await validatePptx(roundtrip.pptx);
     assert.deepEqual(valid.errors, []);
     assert.deepEqual(valid.slides[0]?.objects[0]?.table?.merges, [
@@ -344,9 +347,9 @@ describe("native table import and editing roundtrip", () => {
     };
     attachFonts(importedSlide);
 
-    const editedResolution = resolveDocument(imported.document);
-    const editedEmitted = emit(editedResolution);
-    const editedPainted = paint(editedResolution, { pages: [1] });
+    const editedResolution = await resolveDocument(imported.document);
+    const editedEmitted = await emit(editedResolution);
+    const editedPainted = await paint(editedResolution, { pages: [1] });
     assert.deepEqual(editedPainted.pages[0]?.errors, []);
     assert.ok(editedPainted.pages[0]?.png instanceof Uint8Array);
 
@@ -398,8 +401,9 @@ describe("native table import and editing roundtrip", () => {
         ),
       ),
     );
-    const imported = importDocument(fixtureBytes);
+    const pendingImported = importDocument(fixtureBytes);
     fixtureBytes.fill(0);
+    const imported = await pendingImported;
 
     const slides = importedSlides(imported.document);
     const slide3 = slides[2]!;
@@ -423,8 +427,8 @@ describe("native table import and editing roundtrip", () => {
       color: "#1E293B",
     });
 
-    const resolution = resolveDocument(imported.document);
-    const emitted = emit(resolution);
+    const resolution = await resolveDocument(imported.document);
+    const emitted = await emit(resolution);
     const valid = await validatePptx(emitted.pptx);
     assert.deepEqual(valid.errors, []);
     const validTable = valid.slides[2]!.objects.find(

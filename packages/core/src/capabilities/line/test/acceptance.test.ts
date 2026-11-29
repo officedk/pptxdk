@@ -7,25 +7,28 @@ import { describe, it } from "vitest";
 import { createCodegen } from "#/codegen/index.ts";
 import { documentCapabilities } from "#/document/all.ts";
 import { deck, line, shape, slide } from "#/document/document.ts";
+import { createResolver } from "#/document/stages.ts";
+import { emit } from "#/emit/index.ts";
+import { createImporter } from "#/import/index.ts";
 import { BuildError, CommonNode } from "#/kernel/index.ts";
 
 import {
   runCapabilityScenario,
   type StageCounters,
 } from "../../../../test/acceptance-runner.ts";
-import { paintSync as paint } from "../../../../test/adapters.ts";
+import { paint } from "../../../../test/adapters.ts";
 import { verifyBatchGeneratedSourcesAndRelocatedRebuilds } from "../../../../test/codegen-batch-acceptance.ts";
-import { createResolver } from "../../../../test/sync-stages.ts";
-import { emit } from "../../../../test/sync-stages.ts";
-import { createImporter } from "../../../../test/sync-stages.ts";
 import { connectorLineRoundtripScenario } from "./mechanisms.ts";
 
 const resolveDeck = createResolver(documentCapabilities);
 const importDeck = createImporter(documentCapabilities);
 const codegenDeck = createCodegen(documentCapabilities);
 
-function expectBuildErrorCode(fn: () => unknown, code: string): void {
-  assert.throws(
+async function expectBuildErrorCode(
+  fn: () => Promise<unknown>,
+  code: string,
+): Promise<void> {
+  await assert.rejects(
     fn,
     (error) =>
       error instanceof BuildError &&
@@ -56,8 +59,8 @@ describe("Line capability acceptance", () => {
     assert.ok(counters.validate >= 2);
   });
 
-  it("rejects invalid endpoint combinations, broken references, and zero-area 0x0 lines", () => {
-    expectBuildErrorCode(
+  it("rejects invalid endpoint combinations, broken references, and zero-area 0x0 lines", async () => {
+    await expectBuildErrorCode(
       () =>
         resolveDeck(
           deck({ width: 960, height: 540 }).append(
@@ -72,7 +75,7 @@ describe("Line capability acceptance", () => {
       "broken-reference",
     );
 
-    expectBuildErrorCode(
+    await expectBuildErrorCode(
       () =>
         resolveDeck(
           deck({ width: 960, height: 540 }).append(
@@ -144,8 +147,8 @@ describe("Line capability acceptance", () => {
       ),
     );
 
-    const resolution = resolveDeck(doc);
-    const emitted = emit(resolution);
+    const resolution = await resolveDeck(doc);
+    const emitted = await emit(resolution);
     const validated = await validatePptx(emitted.pptx);
     assert.deepEqual(validated.errors, []);
 
@@ -157,11 +160,11 @@ describe("Line capability acceptance", () => {
     assert.match(slideXml, /<a:stCxn id="\d+" idx="7"\/>/u);
     assert.match(slideXml, /<a:endCxn id="\d+" idx="6"\/>/u);
 
-    const painted = paint(resolution);
+    const painted = await paint(resolution);
     assert.deepEqual(painted.pages[0]?.errors, []);
     assert.ok((painted.pages[0]?.png?.byteLength ?? 0) > 0);
 
-    const imported = importDeck(emitted.pptx);
+    const imported = await importDeck(emitted.pptx);
     assert.deepEqual(imported.report.diagnostics, []);
 
     const collect = (root: CommonNode): CommonNode[] => {

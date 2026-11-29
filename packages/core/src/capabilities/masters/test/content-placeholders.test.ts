@@ -7,12 +7,12 @@ import { describe, expect, it } from "vitest";
 
 import { documentCapabilities } from "#/document/all.ts";
 import { font } from "#/document/document.ts";
+import { createResolver } from "#/document/stages.ts";
+import { emit } from "#/emit/index.ts";
+import { createImporter } from "#/import/index.ts";
 import { CommonNode, SlideContainer } from "#/kernel/document.ts";
 
-import { paintSync as paint } from "../../../../test/adapters.ts";
-import { createResolver } from "../../../../test/sync-stages.ts";
-import { emit } from "../../../../test/sync-stages.ts";
-import { createImporter } from "../../../../test/sync-stages.ts";
+import { paint } from "../../../../test/adapters.ts";
 
 const jostFont = font("Jost*", [
   {
@@ -49,7 +49,7 @@ function readFixture(name: string): Uint8Array {
 describe("Native content placeholders fixtures", () => {
   it("imports, emits, validates, and paints ph-populated-placeholders.pptx cleanly", async () => {
     const bytes = readFixture("ph-populated-placeholders.pptx");
-    const imported = importDocument(bytes);
+    const imported = await importDocument(bytes);
 
     // Every diagnostic on the raw Office fixture is an unsupported non-core mechanism (theme 3D, slide 3 tableStyleId, slide 8 SmartArt -> Group fallback).
     expect(
@@ -64,8 +64,8 @@ describe("Native content placeholders fixtures", () => {
       ),
     ).toBe(true);
 
-    const resolution = resolveDocument(imported.document);
-    const { pptx } = emit(resolution);
+    const resolution = await resolveDocument(imported.document);
+    const { pptx } = await emit(resolution);
     const validation = await validatePptx(pptx);
     expect(validation.errors).toEqual([]);
     expect(validation.slides).toHaveLength(9);
@@ -124,7 +124,7 @@ describe("Native content placeholders fixtures", () => {
     expect(s9Xml).not.toMatch(/<p:txBody/u);
 
     // Paint non-text placeholder slides (pic, clipArt, tbl, empty dgm slot, unpopulated media) cleanly with zero diagnostics.
-    const preview = paint(resolution, { pages: [1, 2, 3, 8, 9] });
+    const preview = await paint(resolution, { pages: [1, 2, 3, 8, 9] });
     expect(preview.pages).toHaveLength(5);
     for (const page of preview.pages) {
       expect(page.errors).toEqual([]);
@@ -132,7 +132,7 @@ describe("Native content placeholders fixtures", () => {
     }
 
     // Re-importing the emitted PPTX preserves all 9 slides and placeholder bindings without errors.
-    const reimported = importDocument(pptx);
+    const reimported = await importDocument(pptx);
     expect(reimported.report.diagnostics).toEqual([]);
 
     // Supplying an outline font to Slide 4 (chart) and Slides 5-7 (text) paints cleanly with zero diagnostics.
@@ -147,9 +147,12 @@ describe("Native content placeholders fixtures", () => {
         node.style({ fontFamily: jostFont });
       }
     }
-    const fontBackedPreview = paint(resolveDocument(reimported.document), {
-      pages: [4, 5, 6, 7],
-    });
+    const fontBackedPreview = await paint(
+      await resolveDocument(reimported.document),
+      {
+        pages: [4, 5, 6, 7],
+      },
+    );
     expect(fontBackedPreview.pages).toHaveLength(4);
     for (const page of fontBackedPreview.pages) {
       expect(page.errors).toEqual([]);
@@ -159,7 +162,7 @@ describe("Native content placeholders fixtures", () => {
 
   it("roundtrips ph-unpopulated-placeholders.pptx preserving empty content placeholders and painting blank previews", async () => {
     const bytes = readFixture("ph-unpopulated-placeholders.pptx");
-    const imported = importDocument(bytes);
+    const imported = await importDocument(bytes);
     expect(
       imported.report.diagnostics.every((d) => d.category === "unsupported"),
     ).toBe(true);
@@ -171,8 +174,8 @@ describe("Native content placeholders fixtures", () => {
       ),
     ).toBe(false);
 
-    const resolution = resolveDocument(imported.document);
-    const { pptx } = emit(resolution);
+    const resolution = await resolveDocument(imported.document);
+    const { pptx } = await emit(resolution);
     const validation = await validatePptx(pptx);
     expect(validation.errors).toEqual([]);
     expect(validation.slides).toHaveLength(9);
@@ -203,7 +206,7 @@ describe("Native content placeholders fixtures", () => {
       }
     }
 
-    const preview = paint(resolution, { pages: [4, 5, 6, 7, 8, 9] });
+    const preview = await paint(resolution, { pages: [4, 5, 6, 7, 8, 9] });
     expect(preview.pages).toHaveLength(6);
     for (const page of preview.pages) {
       expect(page.errors).toEqual([]);
@@ -212,11 +215,11 @@ describe("Native content placeholders fixtures", () => {
       expect(page.svg).not.toMatch(/<path\b/u);
     }
 
-    const reimported = importDocument(pptx);
+    const reimported = await importDocument(pptx);
     expect(reimported.report.diagnostics).toEqual([]);
   });
 
-  it("imports supported spPr fills and shadows on unpopulated placeholders and reports unsupported-mechanism for unsupported fills or effects", () => {
+  it("imports supported spPr fills and shadows on unpopulated placeholders and reports unsupported-mechanism for unsupported fills or effects", async () => {
     const bytes = readFixture("ph-unpopulated-placeholders.pptx");
     const supportedEntries = unzipSync(bytes);
     const slide4Xml = strFromU8(supportedEntries["ppt/slides/slide4.xml"]!);
@@ -226,7 +229,7 @@ describe("Native content placeholders fixtures", () => {
         '<p:spPr><a:solidFill><a:srgbClr val="DC2626"/></a:solidFill><a:effectLst><a:outerShdw blurRad="50800"><a:srgbClr val="000000"/></a:outerShdw></a:effectLst></p:spPr>',
       ),
     );
-    const importedSupported = importDocument(zipSync(supportedEntries));
+    const importedSupported = await importDocument(zipSync(supportedEntries));
     expect(
       importedSupported.report.diagnostics.filter(
         (d) => d.location.part === "ppt/slides/slide4.xml",
@@ -251,7 +254,9 @@ describe("Native content placeholders fixtures", () => {
         '<p:spPr><a:pattFill prst="pct5"/><a:effectLst><a:glow rad="50800"/></a:effectLst></p:spPr>',
       ),
     );
-    const importedUnsupported = importDocument(zipSync(unsupportedEntries));
+    const importedUnsupported = await importDocument(
+      zipSync(unsupportedEntries),
+    );
     const slide4Unsupported = importedUnsupported.report.diagnostics.filter(
       (
         d,

@@ -46,12 +46,12 @@ import {
   zoom,
   zoomOut,
 } from "#/document/document.ts";
+import { createResolver } from "#/document/stages.ts";
+import { emit } from "#/emit/index.ts";
+import { createImporter } from "#/import/index.ts";
 
 import { MotionScope, Step } from "../../../../test/adapters.ts";
 import { Deck, Slide, expandDocument } from "../../../../test/adapters.ts";
-import { createResolver } from "../../../../test/sync-stages.ts";
-import { emit } from "../../../../test/sync-stages.ts";
-import { createImporter } from "../../../../test/sync-stages.ts";
 
 describe("motion capability codegen", () => {
   it("generates vanilla and react source for motion-step (filtering stepIdentity) and motion-scope choreography", () => {
@@ -757,7 +757,7 @@ describe("motion capability codegen", () => {
     );
   });
 
-  it("roundtrips imported chart granularity animations and preserves deterministic output", () => {
+  it("roundtrips imported chart granularity animations and preserves deterministic output", async () => {
     const chartDoc = deck({ width: 640, height: 360 }).append(
       slide({ id: "chart-by" }).append(
         step({ n: 1 }).append(
@@ -813,10 +813,11 @@ describe("motion capability codegen", () => {
 
     const resolveAll = createResolver(documentCapabilities);
     const importAll = createImporter(documentCapabilities);
-    const built = emit(resolveAll(chartDoc));
+    const built = await emit(await resolveAll(chartDoc));
     const pptxCopy = new Uint8Array(built.pptx);
-    const imported = importAll(pptxCopy);
+    const pendingImported = importAll(pptxCopy);
     pptxCopy.fill(0);
+    const imported = await pendingImported;
     assert.deepEqual(imported.report.diagnostics, []);
 
     const generate = createCodegen(documentCapabilities);

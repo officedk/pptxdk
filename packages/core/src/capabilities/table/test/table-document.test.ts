@@ -16,11 +16,11 @@ import {
   span,
   table,
 } from "#/document/document.ts";
+import { createResolver } from "#/document/stages.ts";
+import { emit } from "#/emit/index.ts";
 import { CommonContainer, RichTextContainer } from "#/kernel/document.ts";
 import { BuildError } from "#/kernel/index.ts";
 
-import { createResolver } from "../../../../test/sync-stages.ts";
-import { emit } from "../../../../test/sync-stages.ts";
 import { build } from "../../../../test/test-helpers.ts";
 
 const notoSansScRegular = new Uint8Array(
@@ -144,7 +144,7 @@ describe("table authoring through the common document", () => {
     );
 
     await assert.rejects(
-      async () => emit(createResolver([])(document)),
+      async () => emit(await createResolver([])(document)),
       (error: unknown) => {
         assert.ok(error instanceof BuildError);
         assert.ok(

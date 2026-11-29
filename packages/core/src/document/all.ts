@@ -1,5 +1,6 @@
 import { boxCapability } from "#/capabilities/box/box.ts";
 import { chartCapability } from "#/capabilities/chart/chart.ts";
+import { commentCapability } from "#/capabilities/comment/entry.ts";
 import { footerPlaceholderCapability } from "#/capabilities/footer-placeholder/footer-placeholder.ts";
 import { groupCapability } from "#/capabilities/group/group.ts";
 import { imageCapability } from "#/capabilities/image/image.ts";
@@ -19,6 +20,7 @@ import type { CapabilityModule } from "#/kernel/capability.ts";
 const baselineCapabilities = [
   boxCapability,
   chartCapability,
+  commentCapability,
   footerPlaceholderCapability,
   groupCapability,
   imageCapability,
@@ -39,6 +41,7 @@ const baselineCapabilities = [
 export const documentCapabilities: readonly [
   typeof boxCapability,
   typeof chartCapability,
+  typeof commentCapability,
   typeof footerPlaceholderCapability,
   typeof groupCapability,
   typeof imageCapability,

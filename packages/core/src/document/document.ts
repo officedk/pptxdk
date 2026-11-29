@@ -899,6 +899,12 @@ export type {
   TransitionDuration,
   TransitionSpeed,
 };
+export {
+  comment,
+  createCommentNode,
+  type CommentAuthorProps,
+  type CommentNode,
+} from "#/capabilities/comment/comment-declaration.ts";
 export type { NotesDeclarationProps } from "#/capabilities/notes/notes-declaration.ts";
 
 export type {

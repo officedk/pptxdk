@@ -42,7 +42,7 @@ const schemaValidatorProfile = {
   officeVersion: schemaValidatorOfficeVersion,
 } as const;
 const validationScope =
-  "Open XML SDK 3.0.2 under Microsoft365 profile Transitional package, schema, and constraint validation; local reader independently verifies OPC relationships, content types, and slide, shape, image, group, text, and transition structures, and verifies transition Choice/Fallback Requires and target extension constraints branch by branch. SDK MC selects Choice or Fallback solely according to its support; all compatibility branches and unknown extensions for p14/p159/c15 are not guaranteed to be schema-validated. Validation does not equal full standard certification or application evidence.";
+  "Open XML SDK 3.0.2 under Microsoft365 profile Transitional package, schema, and constraint validation; local reader independently verifies OPC relationships, content types, and slide, shape, image, group, text, transition, and legacy comment structures, and verifies transition Choice/Fallback Requires and target extension constraints branch by branch. SDK MC selects Choice or Fallback solely according to its support; all compatibility branches and unknown extensions for p14/p159/c15 are not guaranteed to be schema-validated. Validation does not equal full standard certification or application evidence.";
 const applicationEvidence = "not-validated";
 const minimumSlideLayoutId = 2_147_483_648;
 const maximumSlideLayoutId = 4_294_967_295;
@@ -514,6 +514,18 @@ export type FileSlideMaster = {
   readonly layouts: readonly FileSlideLayout[];
 };
 
+/** Native legacy review metadata independently read from the comment parts. */
+export type FileComment = {
+  readonly authorId: number;
+  readonly index: number;
+  readonly author: string;
+  readonly initials: string;
+  /** Native comment coordinates in 1/8 pt units. */
+  readonly position: { readonly x: number; readonly y: number };
+  readonly createdAt?: string;
+  readonly text: string;
+};
+
 export type FileSlide = {
   readonly id: string;
   readonly name?: string;
@@ -534,6 +546,7 @@ export type FileSlide = {
   readonly animations?: readonly FileAnimationStep[];
   readonly animationContainers?: readonly FileAnimationContainer[];
   readonly notes?: FileNotes;
+  readonly comments?: readonly FileComment[];
 };
 
 export type FileAnimationContainer = {
@@ -11109,7 +11122,7 @@ function readSections(
   return { sections, used: true };
 }
 
-function notesRelationship(
+function relationshipsOfType(
   relationships: Map<string, Map<string, XmlElement>>,
   source: string,
   type: string,
@@ -11127,7 +11140,7 @@ function readNotes(
   theme: ThemeTextReader,
   errors: ValidationIssue[],
 ): FileNotes | undefined {
-  const notesSlides = notesRelationship(
+  const notesSlides = relationshipsOfType(
     relationships,
     slidePath,
     `${relationshipNamespace}/notesSlide`,
@@ -11159,7 +11172,7 @@ function readNotes(
     );
     return undefined;
   }
-  const slideRelations = notesRelationship(
+  const slideRelations = relationshipsOfType(
     relationships,
     notesPath,
     `${relationshipNamespace}/slide`,
@@ -11178,7 +11191,7 @@ function readNotes(
       "Notes slide must reference its owning slide exactly once",
     );
   }
-  const masters = notesRelationship(
+  const masters = relationshipsOfType(
     relationships,
     notesPath,
     `${relationshipNamespace}/notesMaster`,
@@ -11210,7 +11223,7 @@ function readNotes(
     );
     return undefined;
   }
-  const masterThemes = notesRelationship(
+  const masterThemes = relationshipsOfType(
     relationships,
     masterPath,
     `${relationshipNamespace}/theme`,
@@ -11299,6 +11312,256 @@ function readNotes(
   };
 }
 
+const commentPartTypes = {
+  commentAuthors: {
+    root: "cmAuthorLst",
+    contentType:
+      "application/vnd.openxmlformats-officedocument.presentationml.commentAuthors+xml",
+    path: /^ppt\/commentAuthors\.xml$/u,
+  },
+  comments: {
+    root: "cmLst",
+    contentType:
+      "application/vnd.openxmlformats-officedocument.presentationml.comments+xml",
+    path: /^ppt\/comments\/comment\d+\.xml$/u,
+  },
+} as const;
+
+const commentRelationshipKinds = ["commentAuthors", "comments"] as const;
+
+function readCommentPartRoot(
+  documents: Documents,
+  source: string,
+  target: string,
+  kind: (typeof commentRelationshipKinds)[number],
+  errors: ValidationIssue[],
+): XmlElement | undefined {
+  const root = documents.get(target)?.documentElement;
+  if (
+    root?.namespaceURI === presentationNamespace &&
+    root.localName === commentPartTypes[kind].root
+  ) {
+    return root;
+  }
+  issue(
+    errors,
+    source,
+    "invalid-comment-relationship",
+    `The ${kind} relationship must target a Transitional ${commentPartTypes[kind].root} part`,
+  );
+  return undefined;
+}
+
+/** Verifies the relationships that implicitly attach legacy authors and comments to their owners. */
+function readLegacyComments(
+  files: XmlFiles,
+  documents: Documents,
+  relationships: Map<string, Map<string, XmlElement>>,
+  contentTypes: Parameters<typeof contentTypeForPart>[1],
+  errors: ValidationIssue[],
+): ReadonlyMap<string, readonly FileComment[]> {
+  const presentation = "ppt/presentation.xml";
+  const slidePaths = new Set(
+    relationshipsOfType(
+      relationships,
+      presentation,
+      `${relationshipNamespace}/slide`,
+    )
+      .filter((rel) => attribute(rel, "TargetMode") !== "External")
+      .map((rel) =>
+        relationshipTargetPath(presentation, attribute(rel, "Target")),
+      ),
+  );
+  const ownerByTarget = new Map<string, string>();
+  const partsByKind = {
+    commentAuthors: new Map<string, XmlElement>(),
+    comments: new Map<string, XmlElement>(),
+  };
+  for (const source of relationships.keys()) {
+    for (const kind of commentRelationshipKinds) {
+      const relations = relationshipsOfType(
+        relationships,
+        source,
+        `${relationshipNamespace}/${kind}`,
+      );
+      if (relations.length === 0) continue;
+      if (
+        relations.length !== 1 ||
+        (kind === "commentAuthors"
+          ? source !== presentation
+          : !slidePaths.has(source))
+      ) {
+        issue(
+          errors,
+          source,
+          "invalid-comment-relationship",
+          `Expected one ${kind} relationship from its ${kind === "commentAuthors" ? "presentation" : "slide"} owner`,
+        );
+        continue;
+      }
+      const rel = relations[0]!;
+      if (attribute(rel, "TargetMode") === "External") {
+        issue(
+          errors,
+          source,
+          "invalid-comment-relationship",
+          `The ${kind} relationship must be internal`,
+        );
+        continue;
+      }
+      const target = relationshipTargetPath(source, attribute(rel, "Target"));
+      const root = readCommentPartRoot(documents, source, target, kind, errors);
+      if (root === undefined) continue;
+      if (ownerByTarget.has(target)) {
+        issue(
+          errors,
+          target,
+          "invalid-comment-relationship",
+          "The comment part must belong to only one owner",
+        );
+      }
+      ownerByTarget.set(target, source);
+      partsByKind[kind].set(source, root);
+    }
+  }
+  for (const part of Object.keys(files)) {
+    const root = documents.get(part)?.documentElement;
+    const type = contentTypeForPart(part, contentTypes);
+    for (const { root: rootName, contentType, path } of Object.values(
+      commentPartTypes,
+    )) {
+      if (
+        path.test(part) ||
+        type === contentType ||
+        (root?.namespaceURI === presentationNamespace &&
+          root.localName === rootName)
+      ) {
+        if (type !== contentType) {
+          issue(
+            errors,
+            part,
+            "invalid-comment-content-type",
+            `Expected content type ${contentType}`,
+          );
+        }
+        if (!ownerByTarget.has(part)) {
+          issue(
+            errors,
+            part,
+            "orphan-comment-part",
+            "The comment part is missing its owner relationship",
+          );
+        }
+        if (
+          [...(relationships.get(part)?.values() ?? [])].some((rel) =>
+            attribute(rel, "Type").startsWith(`${relationshipNamespace}/`),
+          )
+        ) {
+          issue(
+            errors,
+            part,
+            "invalid-comment-relationship",
+            "A legacy comment part cannot relate to another standard part",
+          );
+        }
+      }
+    }
+  }
+  const authors = new Map<
+    number,
+    {
+      author: string;
+      initials: string;
+      lastIndex: number;
+      indexes: Set<number>;
+    }
+  >();
+  const authorRoot = partsByKind.commentAuthors.get(presentation);
+  if (authorRoot !== undefined) {
+    for (const entry of elements(
+      authorRoot,
+      presentationNamespace,
+      "cmAuthor",
+    )) {
+      const id = integerAttribute(entry, "id");
+      const lastIndex = integerAttribute(entry, "lastIdx");
+      const author = attribute(entry, "name");
+      const initials = entry.getAttribute("initials");
+      if (
+        id === undefined ||
+        id < 0 ||
+        lastIndex === undefined ||
+        lastIndex < 0 ||
+        author.trim() === "" ||
+        initials === null ||
+        authors.has(id)
+      ) {
+        issue(
+          errors,
+          presentation,
+          "invalid-comment-author",
+          "Invalid or duplicate legacy comment author",
+        );
+        continue;
+      }
+      authors.set(id, { author, initials, lastIndex, indexes: new Set() });
+    }
+  } else if (partsByKind.comments.size > 0) {
+    issue(
+      errors,
+      presentation,
+      "missing-comment-authors",
+      "Legacy comments require a presentation-level author table",
+    );
+  }
+
+  const commentsBySlide = new Map<string, readonly FileComment[]>();
+  for (const [slide, root] of partsByKind.comments) {
+    const comments: FileComment[] = [];
+    for (const entry of elements(root, presentationNamespace, "cm")) {
+      const authorId = integerAttribute(entry, "authorId");
+      const author = authorId === undefined ? undefined : authors.get(authorId);
+      const index = integerAttribute(entry, "idx");
+      const pos = first(entry, presentationNamespace, "pos");
+      const x = integerAttribute(pos, "x");
+      const y = integerAttribute(pos, "y");
+      const text = first(entry, presentationNamespace, "text")?.textContent;
+      if (
+        authorId === undefined ||
+        author === undefined ||
+        index === undefined ||
+        index < 1 ||
+        index > author.lastIndex ||
+        author.indexes.has(index) ||
+        x === undefined ||
+        y === undefined ||
+        text == null
+      ) {
+        issue(
+          errors,
+          slide,
+          "invalid-legacy-comment",
+          "Invalid legacy comment or duplicate comment index for its author",
+        );
+        continue;
+      }
+      author.indexes.add(index);
+      const createdAt = entry.getAttribute("dt");
+      comments.push({
+        authorId,
+        index,
+        author: author.author,
+        initials: author.initials,
+        position: { x, y },
+        ...(createdAt === null ? {} : { createdAt }),
+        text,
+      });
+    }
+    commentsBySlide.set(slide, comments);
+  }
+  return commentsBySlide;
+}
+
 function readPresentation(
   files: XmlFiles,
   documents: Documents,
@@ -11319,6 +11582,13 @@ function readPresentation(
   slides: FileSlide[];
   extensions: ValidationExtension[];
 } {
+  const commentsBySlide = readLegacyComments(
+    files,
+    documents,
+    relationships,
+    contentTypes,
+    errors,
+  );
   const firstMaster = mastersRead.masters[0];
   const part = "ppt/presentation.xml";
   const document = documents.get(part);
@@ -11529,6 +11799,7 @@ function readPresentation(
       },
       errors,
     );
+    const comments = commentsBySlide.get(slidePath);
     const notes = readNotes(
       slidePath,
       files,
@@ -11614,6 +11885,7 @@ function readPresentation(
             animationContainers: animationRead.containers,
           }),
       ...(notes === undefined ? {} : { notes }),
+      ...(comments === undefined ? {} : { comments }),
     });
   });
   const pendingExtensions = slides.flatMap((slide) => [...slide.objects]);

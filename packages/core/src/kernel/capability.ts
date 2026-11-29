@@ -343,6 +343,7 @@ export type {
   Resolution,
   ResolutionDimensionsSummary,
   ResolutionReport,
+  ResolvedComment,
   ResolvedFooter,
   ResolvedFooterSlot,
   ResolvedImage,

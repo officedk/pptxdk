@@ -48,6 +48,7 @@ import {
   lineAdjustSchema,
   lineAllowedPropKeyList,
   lineEndpointSchema,
+  lineEndpointStyleShape,
   lineRoutingSchema,
   lineStyleKeyList,
   type LineAdjust,
@@ -89,13 +90,6 @@ export {
 const allowedParameters: readonly string[] = lineAllowedPropKeyList;
 export const lineStyleKeys = lineStyleKeyList;
 const allowedStyleKeySet = new Set<string>(lineStyleKeyList);
-const endpointModeAllowedStyleKeys = new Set<string>([
-  "display",
-  "zIndex",
-  "opacity",
-  "boxShadow",
-]);
-
 function record(input: unknown): Record<string, unknown> {
   return typeof input === "object" && input !== null && !Array.isArray(input)
     ? (input as Record<string, unknown>)
@@ -141,6 +135,11 @@ function validateNonNegativeSize(
   return value;
 }
 
+const routedConnectorPrefixes = {
+  elbow: "bentConnector",
+  curved: "curvedConnector",
+} as const satisfies Readonly<Record<Exclude<LineRouting, "straight">, string>>;
+
 function resolveConnectorGeometry(
   rawRouting: unknown,
   rawAdjust: unknown,
@@ -181,7 +180,7 @@ function resolveConnectorGeometry(
     return { routing, geometry: "straightConnector1" };
   }
 
-  const prefix = routing === "elbow" ? "bentConnector" : "curvedConnector";
+  const prefix = routedConnectorPrefixes[routing];
   if (parsedAdjust === undefined) {
     return { routing, geometry: `${prefix}3` as const };
   }
@@ -414,7 +413,7 @@ export const lineCapability: ObjectCapabilityModule<
             `Line.style does not support ${key}`,
           );
         }
-        if (!endpointModeAllowedStyleKeys.has(key)) {
+        if (!Object.hasOwn(lineEndpointStyleShape, key)) {
           throw new CapabilityError(
             "invalid-style",
             `Line with from/to endpoints cannot declare geometric or layout style.${key}`,

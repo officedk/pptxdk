@@ -5,6 +5,7 @@ export {
   deckPropsSchema,
   linkTargetSchema,
   placeholderSizeSchema,
+  sectionPropKeys,
   sectionPropsSchema,
   slideBackgroundSchema,
   slideCorePropsSchema,

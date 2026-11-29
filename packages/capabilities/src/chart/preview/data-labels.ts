@@ -3,6 +3,7 @@ import type { Rect, ThemeContext } from "@pptxdk/core/capability";
 import type { TextStyle } from "../../shared/text-service.ts";
 import { mergeDataLabels } from "../chart-labels.ts";
 import type { ParsedChart } from "../chart-model.ts";
+import type { ChartDataLabelPosition } from "../chart-types.ts";
 import { formatChartNumber } from "./number-format.ts";
 import { resolveChartLineStroke, strokeAttrs } from "./style.ts";
 import {
@@ -25,110 +26,140 @@ type LabelPlacement = {
   readonly verticalAlign: "top" | "middle" | "bottom";
 };
 
+type BarLabelPosition = "center" | "insideEnd" | "insideBase" | "outsideEnd";
+
+const barLabelPositions = {
+  center: "center",
+  insideEnd: "insideEnd",
+  insideBase: "insideBase",
+  outsideEnd: "outsideEnd",
+  bestFit: "outsideEnd",
+  left: "outsideEnd",
+  right: "outsideEnd",
+  bottom: "outsideEnd",
+  top: "outsideEnd",
+} satisfies Readonly<Record<ChartDataLabelPosition, BarLabelPosition>>;
+
 function barLabelBox(
   anchor: PlottedBarAnchor,
-  position: string,
+  requestedPosition: ChartDataLabelPosition,
   textWidth: number,
   textHeight: number,
 ): LabelPlacement {
+  const position = barLabelPositions[requestedPosition];
   const pad = 3;
   const labelH = Math.max(textHeight, 10);
 
   if (!anchor.horizontal) {
     const colW = Math.max(anchor.width, textWidth + 2);
     const colX = anchor.x + (anchor.width - colW) / 2;
-    if (position === "center") {
+    const endIsTop = anchor.valueEndSide === "top";
+    switch (position) {
+      case "center":
+        return {
+          box: {
+            x: colX,
+            y: anchor.y,
+            width: colW,
+            height: Math.max(anchor.height, labelH),
+          },
+          align: "center",
+          verticalAlign: "middle",
+        };
+      case "insideEnd": {
+        const y = endIsTop
+          ? anchor.y + pad
+          : anchor.y + anchor.height - labelH - pad;
+        return {
+          box: { x: colX, y, width: colW, height: labelH },
+          align: "center",
+          verticalAlign: endIsTop ? "top" : "bottom",
+        };
+      }
+      case "insideBase": {
+        const y = endIsTop
+          ? anchor.y + anchor.height - labelH - pad
+          : anchor.y + pad;
+        return {
+          box: { x: colX, y, width: colW, height: labelH },
+          align: "center",
+          verticalAlign: endIsTop ? "bottom" : "top",
+        };
+      }
+      case "outsideEnd": {
+        const y = endIsTop
+          ? anchor.y - labelH - pad
+          : anchor.y + anchor.height + pad;
+        return {
+          box: { x: colX, y, width: colW, height: labelH },
+          align: "center",
+          verticalAlign: endIsTop ? "bottom" : "top",
+        };
+      }
+      default: {
+        const exhaustive: never = position;
+        throw new Error(
+          `Unsupported column label position: ${String(exhaustive)}`,
+        );
+      }
+    }
+  }
+
+  const barW = Math.max(textWidth + pad * 2, 12);
+  const barY = anchor.y + (anchor.height - labelH) / 2;
+  const endIsRight = anchor.valueEndSide === "right";
+  switch (position) {
+    case "center":
       return {
         box: {
-          x: colX,
-          y: anchor.y,
-          width: colW,
-          height: Math.max(anchor.height, labelH),
+          x: anchor.x,
+          y: barY,
+          width: Math.max(anchor.width, barW),
+          height: labelH,
         },
         align: "center",
         verticalAlign: "middle",
       };
-    }
-    const endIsTop = anchor.valueEndSide === "top";
-    if (position === "insideEnd") {
-      const y = endIsTop
-        ? anchor.y + pad
-        : anchor.y + anchor.height - labelH - pad;
+    case "insideEnd": {
+      const x = endIsRight
+        ? anchor.x + anchor.width - barW - pad
+        : anchor.x + pad;
       return {
-        box: { x: colX, y, width: colW, height: labelH },
-        align: "center",
-        verticalAlign: endIsTop ? "top" : "bottom",
+        box: { x, y: barY, width: barW, height: labelH },
+        align: endIsRight ? "right" : "left",
+        verticalAlign: "middle",
       };
     }
-    if (position === "insideBase") {
-      const y = endIsTop
-        ? anchor.y + anchor.height - labelH - pad
-        : anchor.y + pad;
+    case "insideBase": {
+      const x = endIsRight
+        ? anchor.x + pad
+        : anchor.x + anchor.width - barW - pad;
       return {
-        box: { x: colX, y, width: colW, height: labelH },
-        align: "center",
-        verticalAlign: endIsTop ? "bottom" : "top",
+        box: { x, y: barY, width: barW, height: labelH },
+        align: endIsRight ? "left" : "right",
+        verticalAlign: "middle",
       };
     }
-    // outsideEnd
-    const y = endIsTop
-      ? anchor.y - labelH - pad
-      : anchor.y + anchor.height + pad;
-    return {
-      box: { x: colX, y, width: colW, height: labelH },
-      align: "center",
-      verticalAlign: endIsTop ? "bottom" : "top",
-    };
+    case "outsideEnd": {
+      const x = endIsRight
+        ? anchor.x + anchor.width + pad
+        : anchor.x - barW - pad;
+      return {
+        box: { x, y: barY, width: barW, height: labelH },
+        align: endIsRight ? "left" : "right",
+        verticalAlign: "middle",
+      };
+    }
+    default: {
+      const exhaustive: never = position;
+      throw new Error(`Unsupported bar label position: ${String(exhaustive)}`);
+    }
   }
-
-  // Horizontal bar
-  const barW = Math.max(textWidth + pad * 2, 12);
-  const barY = anchor.y + (anchor.height - labelH) / 2;
-  if (position === "center") {
-    return {
-      box: {
-        x: anchor.x,
-        y: barY,
-        width: Math.max(anchor.width, barW),
-        height: labelH,
-      },
-      align: "center",
-      verticalAlign: "middle",
-    };
-  }
-  const endIsRight = anchor.valueEndSide === "right";
-  if (position === "insideEnd") {
-    const x = endIsRight
-      ? anchor.x + anchor.width - barW - pad
-      : anchor.x + pad;
-    return {
-      box: { x, y: barY, width: barW, height: labelH },
-      align: endIsRight ? "right" : "left",
-      verticalAlign: "middle",
-    };
-  }
-  if (position === "insideBase") {
-    const x = endIsRight
-      ? anchor.x + pad
-      : anchor.x + anchor.width - barW - pad;
-    return {
-      box: { x, y: barY, width: barW, height: labelH },
-      align: endIsRight ? "left" : "right",
-      verticalAlign: "middle",
-    };
-  }
-  // outsideEnd
-  const x = endIsRight ? anchor.x + anchor.width + pad : anchor.x - barW - pad;
-  return {
-    box: { x, y: barY, width: barW, height: labelH },
-    align: endIsRight ? "left" : "right",
-    verticalAlign: "middle",
-  };
 }
 
 function pointLabelBox(
   anchor: PlottedCartesianPointAnchor,
-  position: string,
+  position: ChartDataLabelPosition,
   textWidth: number,
   textHeight: number,
 ): LabelPlacement {
@@ -171,8 +202,11 @@ function pointLabelBox(
         align: "left",
         verticalAlign: "middle",
       };
+    case "insideEnd":
+    case "insideBase":
+    case "outsideEnd":
+    case "bestFit":
     case "top":
-    default:
       return {
         box: {
           x: anchor.x - w / 2,
@@ -183,13 +217,19 @@ function pointLabelBox(
         align: "center",
         verticalAlign: "bottom",
       };
+    default: {
+      const exhaustive: never = position;
+      throw new Error(
+        `Unsupported point label position: ${String(exhaustive)}`,
+      );
+    }
   }
 }
 
 function sliceLabelBox(options: {
   readonly anchor: PlottedSliceAnchor;
   readonly isDoughnut: boolean;
-  readonly requestedPosition: string | undefined;
+  readonly requestedPosition: ChartDataLabelPosition | undefined;
   readonly hasLeaderLines: boolean;
   readonly textWidth: number;
   readonly textHeight: number;
@@ -242,38 +282,51 @@ function sliceLabelBox(options: {
         : "outsideEnd";
   }
 
-  if (resolvedPos === "center") {
-    const r = (anchor.innerR + anchor.outerR) * 0.56;
-    const lx = anchor.cx + r * Math.cos(anchor.midAngleRad);
-    const ly = anchor.cy + r * Math.sin(anchor.midAngleRad);
-    return {
-      placement: {
-        box: { x: lx - w / 2, y: ly - h / 2, width: w, height: h },
-        align: "center",
-        verticalAlign: "middle",
-      },
-      leaderSvg: "",
-    };
+  switch (resolvedPos) {
+    case "center": {
+      const r = (anchor.innerR + anchor.outerR) * 0.56;
+      const lx = anchor.cx + r * Math.cos(anchor.midAngleRad);
+      const ly = anchor.cy + r * Math.sin(anchor.midAngleRad);
+      return {
+        placement: {
+          box: { x: lx - w / 2, y: ly - h / 2, width: w, height: h },
+          align: "center",
+          verticalAlign: "middle",
+        },
+        leaderSvg: "",
+      };
+    }
+    case "insideEnd": {
+      const r = Math.max(
+        anchor.innerR + 2,
+        anchor.outerR - Math.max(10, (anchor.outerR - anchor.innerR) * 0.25),
+      );
+      const lx = anchor.cx + r * Math.cos(anchor.midAngleRad);
+      const ly = anchor.cy + r * Math.sin(anchor.midAngleRad);
+      return {
+        placement: {
+          box: { x: lx - w / 2, y: ly - h / 2, width: w, height: h },
+          align: "center",
+          verticalAlign: "middle",
+        },
+        leaderSvg: "",
+      };
+    }
+    case "insideBase":
+    case "outsideEnd":
+    case "left":
+    case "right":
+    case "top":
+    case "bottom":
+      break;
+    default: {
+      const exhaustive: never = resolvedPos;
+      throw new Error(
+        `Unsupported slice label position: ${String(exhaustive)}`,
+      );
+    }
   }
 
-  if (resolvedPos === "insideEnd") {
-    const r = Math.max(
-      anchor.innerR + 2,
-      anchor.outerR - Math.max(10, (anchor.outerR - anchor.innerR) * 0.25),
-    );
-    const lx = anchor.cx + r * Math.cos(anchor.midAngleRad);
-    const ly = anchor.cy + r * Math.sin(anchor.midAngleRad);
-    return {
-      placement: {
-        box: { x: lx - w / 2, y: ly - h / 2, width: w, height: h },
-        align: "center",
-        verticalAlign: "middle",
-      },
-      leaderSvg: "",
-    };
-  }
-
-  // outsideEnd
   const cosM = Math.cos(anchor.midAngleRad);
   const sinM = Math.sin(anchor.midAngleRad);
   const ax = anchor.cx + anchor.outerR * cosM;

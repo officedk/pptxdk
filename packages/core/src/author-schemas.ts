@@ -319,17 +319,19 @@ export type SectionProps = {
   readonly name: string;
 };
 
-const rawSectionPropsSchema = z
-  .strictObject({
-    name: z
-      .string()
-      .refine(
-        (value) => value.trim() !== "",
-        "Section.name must be a non-empty string",
-      )
-      .pipe(xml10StringSchema),
-  })
-  .readonly();
+const sectionPropsObjectSchema = z.strictObject({
+  name: z
+    .string()
+    .refine(
+      (value) => value.trim() !== "",
+      "Section.name must be a non-empty string",
+    )
+    .pipe(xml10StringSchema),
+});
+const rawSectionPropsSchema = sectionPropsObjectSchema.readonly();
+export const sectionPropKeys: ReadonlySet<string> = new Set(
+  Object.keys(sectionPropsObjectSchema.shape),
+);
 /** Organizes slides into collapsible flat sections in PowerPoint. */
 export const sectionPropsSchema: z.ZodType<SectionProps> =
   rawSectionPropsSchema satisfies z.ZodType<
@@ -482,7 +484,7 @@ export function parseSectionProps(
   props: Readonly<Record<string, unknown>>,
   index: number,
 ): SectionProps {
-  const unknown = Object.keys(props).find((key) => key !== "name");
+  const unknown = Object.keys(props).find((key) => !sectionPropKeys.has(key));
   if (unknown !== undefined) {
     throw new BuildError([
       {

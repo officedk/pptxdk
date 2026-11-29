@@ -1,5 +1,4 @@
 import {
-  blockFlexLayoutProperties,
   createBlockFlexLayoutSolver,
   isStyleRecord,
   paddingStyleKeys,
@@ -21,7 +20,11 @@ import {
   type LayoutSolver,
   type LayoutSolverNode,
 } from "#/layout-protocol.ts";
-import { validateLayoutStyleValues } from "#/layout-schemas.ts";
+import {
+  layoutStyleShape,
+  paddingStyleShape,
+  validateLayoutStyleValues,
+} from "#/layout-schemas.ts";
 import { textStyleKeys } from "#/theme.ts";
 import type {
   BoundContainerCollaboration,
@@ -73,18 +76,8 @@ export type LayoutPassResult = {
 
 const customContainerModes: readonly CustomContainerMode[] = [gridLayoutMode];
 
-const layoutProperties = [
-  ...blockFlexLayoutProperties,
-  ...customContainerModes.flatMap((mode) => [
-    ...mode.containerStyleKeys,
-    ...mode.itemStyleKeys,
-  ]),
-] as const;
-
-const layoutPropertySet = new Set<string>(layoutProperties);
-
-export const layoutStyleKeys = layoutProperties.filter(
-  (key) => !(paddingStyleKeys as readonly string[]).includes(key),
+export const layoutStyleKeys = Object.keys(layoutStyleShape).filter(
+  (key) => !Object.hasOwn(paddingStyleShape, key),
 );
 
 function diagnostic(
@@ -130,7 +123,8 @@ function readStyle(
     fail(path, "invalid-style", "style must be an object", { field: "style" });
   }
   const unknown = Object.keys(value).find(
-    (key) => !layoutPropertySet.has(key) && !allowedPresentation.has(key),
+    (key) =>
+      !Object.hasOwn(layoutStyleShape, key) && !allowedPresentation.has(key),
   );
   if (unknown !== undefined) {
     fail(
@@ -294,7 +288,7 @@ export function parseCapabilityLayoutContract(options: {
       );
     }
     if (!allowPadding) {
-      const paddingKey = (paddingStyleKeys as readonly string[]).find(
+      const paddingKey = paddingStyleKeys.find(
         (key) => rawStyle[key] !== undefined,
       );
       if (paddingKey !== undefined) {
@@ -336,7 +330,7 @@ export function parseCapabilityLayoutContract(options: {
       }
     | undefined;
   if (allowPadding && rawStyle !== undefined) {
-    const hasPadding = (paddingStyleKeys as readonly string[]).some(
+    const hasPadding = paddingStyleKeys.some(
       (key) => rawStyle[key] !== undefined,
     );
     if (hasPadding) {
@@ -373,13 +367,13 @@ export function parseCapabilityLayoutContract(options: {
   };
 }
 
-const nativeElementKinds = new Set<string>([
-  "sp",
-  "pic",
-  "grpSp",
-  "graphicFrame",
-  "cxnSp",
-]);
+const nativeElementKinds = {
+  sp: true,
+  pic: true,
+  grpSp: true,
+  graphicFrame: true,
+  cxnSp: true,
+} satisfies Readonly<Record<NativeElementKind, boolean>>;
 
 export function validateBoundObjectCapability(
   bound: unknown,
@@ -397,8 +391,8 @@ export function validateBoundObjectCapability(
   if (
     typeof candidate.contract !== "object" ||
     candidate.contract === null ||
-    candidate.contract.nativeKind === undefined ||
-    !nativeElementKinds.has(candidate.contract.nativeKind) ||
+    typeof candidate.contract.nativeKind !== "string" ||
+    !Object.hasOwn(nativeElementKinds, candidate.contract.nativeKind) ||
     typeof candidate.contract.layoutStyle !== "object" ||
     candidate.contract.layoutStyle === null ||
     Array.isArray(candidate.contract.layoutStyle) ||

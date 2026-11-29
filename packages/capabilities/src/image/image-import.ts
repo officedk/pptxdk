@@ -1,5 +1,6 @@
 import {
   schemeColorNameSchema,
+  type BorderStyle,
   type ColorValue,
   type NativePlaceholderRef,
   type Shadow,
@@ -72,6 +73,15 @@ import {
   softEdgeFragmentSchema,
   srcRectFragmentSchema,
 } from "./image-schemas.ts";
+
+const borderStylesByDash = {
+  solid: "solid",
+  dash: "dashed",
+  dot: "dotted",
+  sysDot: "dotted",
+} satisfies Readonly<
+  Record<z.infer<typeof presetDashFragmentSchema>["val"], BorderStyle>
+>;
 
 const SchemeColorSchema = z.object({
   val: schemeColorNameSchema,
@@ -558,7 +568,7 @@ function readBorderStyle(
     borderColor = readColorElement(solidFill, part, slideIndex, diagnostics);
   }
 
-  let borderStyle: "solid" | "dashed" | "dotted" | undefined;
+  let borderStyle: BorderStyle | undefined;
   const prstDash = ln.child(A_NS, "prstDash");
   if (prstDash !== undefined) {
     const rawDash = prstDash.attrsObject(["val"]);
@@ -573,18 +583,7 @@ function readBorderStyle(
         rawValue: rawDash["val"] ?? "",
       });
     } else {
-      switch (parsedDash.data.val) {
-        case "solid":
-          borderStyle = "solid";
-          break;
-        case "dash":
-          borderStyle = "dashed";
-          break;
-        case "sysDot":
-        case "dot":
-          borderStyle = "dotted";
-          break;
-      }
+      borderStyle = borderStylesByDash[parsedDash.data.val];
     }
   }
 

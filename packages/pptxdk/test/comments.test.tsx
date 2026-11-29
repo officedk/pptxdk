@@ -265,7 +265,7 @@ it("imports legacy comments and reports private modern threads on the same slide
   for (const target of ["vanilla", "react"] as const) {
     const source = codegen(imported.document, { target });
     const entry = source.files[source.entry];
-    assert.equal(typeof entry, "string");
+    assert.ok(typeof entry === "string");
     assert.match(entry, /A&L/u);
   }
   const rebuilt = await build(imported.document);

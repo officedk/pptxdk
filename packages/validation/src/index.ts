@@ -11448,6 +11448,18 @@ function readLegacyComments(
             "The comment part is missing its owner relationship",
           );
         }
+        if (
+          [...(relationships.get(part)?.values() ?? [])].some((rel) =>
+            attribute(rel, "Type").startsWith(`${relationshipNamespace}/`),
+          )
+        ) {
+          issue(
+            errors,
+            part,
+            "invalid-comment-relationship",
+            "A legacy comment part cannot relate to another standard part",
+          );
+        }
       }
     }
   }

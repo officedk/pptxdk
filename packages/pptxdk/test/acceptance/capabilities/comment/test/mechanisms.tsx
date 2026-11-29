@@ -13,6 +13,7 @@ import type {
 import type { ExhaustiveMechanismVerificationMap } from "../../../mechanism-verification.ts";
 
 const reviewedAt = "2016-10-15T13:41:14.253";
+const followedUpAt = new Date("2024-02-03T04:05:06Z");
 const firstReview = "Confirm & revise\n\nSecond paragraph <here>.";
 const secondReview = "Follow up";
 
@@ -37,6 +38,7 @@ function assertCommentObservations(validation: ValidationResult): void {
           author: "Émile Zola",
           initials: "ÉZ",
           position: { x: 288, y: 288 },
+          createdAt: "2024-02-03T04:05:06.000Z",
           text: secondReview,
         },
       ],
@@ -99,7 +101,9 @@ export const commentRoundtripScenario: CapabilityScenario = {
         >
           {firstReview}
         </Comment>
-        <Comment author="Émile Zola">{secondReview}</Comment>
+        <Comment author="Émile Zola" createdAt={followedUpAt}>
+          {secondReview}
+        </Comment>
       </Slide>
       <Slide id="empty" />
       <Slide id="last">
@@ -124,7 +128,10 @@ export const commentRoundtripScenario: CapabilityScenario = {
           },
           firstReview,
         ),
-        comment({ author: "Émile Zola" }, secondReview),
+        comment(
+          { author: "Émile Zola", createdAt: followedUpAt },
+          secondReview,
+        ),
       ),
       slide({ id: "empty" }),
       slide({ id: "last" }).append(

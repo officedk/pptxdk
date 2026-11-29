@@ -14,10 +14,11 @@ import {
   type ImageBackgroundFit,
   type ImageBackgroundPosition,
   type LinearGradient,
+  type PaintContext,
   type PaintOutput,
-  type PaintRasterResource,
   type RadialGradient,
   type ResolvedColor,
+  type ResourceSource,
   type ThemeContext,
   type VisualStyle as CoreVisualStyle,
 } from "@pptxdk/core/capability";
@@ -46,11 +47,7 @@ import {
 } from "@pptxdk/import";
 import { z } from "zod";
 
-import {
-  decodeImageToPngBytes,
-  readImage,
-  type LoadedImage,
-} from "../image/image-decode.ts";
+import { readImage, type LoadedImage } from "../image/image-decode.ts";
 import {
   evaluateGeometry,
   readCustomGeometryXml,
@@ -610,9 +607,15 @@ function rotationUnits(style: VisualStyleRecord): {
   return { degrees, units };
 }
 
-function resolveImageFillSource(source: unknown): ResolvedImageFillSource {
-  if (isRecord(source) && typeof source["externalUrl"] === "string") {
-    return { kind: "external", externalUrl: source["externalUrl"] };
+function resolveImageFillSource(
+  source: ResourceSource,
+): ResolvedImageFillSource {
+  if (
+    typeof source === "object" &&
+    "externalUrl" in source &&
+    typeof source.externalUrl === "string"
+  ) {
+    return { kind: "external", externalUrl: source.externalUrl };
   }
   if (
     source instanceof URL &&
@@ -1623,7 +1626,7 @@ export function paintVisualModel(options: {
   readonly slideNumber: number;
   readonly objectId: number;
   readonly allowSingleZeroExtent?: boolean;
-  readonly registerRasterResource?: (resource: PaintRasterResource) => string;
+  readonly registerRasterResource: PaintContext["registerRasterResource"];
 }): PaintOutput {
   const { model, slideNumber, objectId } = options;
   const { box } = model;
@@ -1657,9 +1660,7 @@ export function paintVisualModel(options: {
       const patternSvg = imageFillMechanism.paint(model.fill, {
         id: candidateId,
         box,
-        ...(options.registerRasterResource === undefined
-          ? {}
-          : { registerRasterResource: options.registerRasterResource }),
+        registerRasterResource: options.registerRasterResource,
       }).svg;
       if (patternSvg !== "") {
         fillDefId = candidateId;
@@ -2160,7 +2161,7 @@ export function paintImageFillSvg(
   fill: ImageFillModel,
   id: string,
   box: ShapeBox,
-  registerRasterResource?: (resource: PaintRasterResource) => string,
+  registerRasterResource: PaintContext["registerRasterResource"],
 ): string {
   if (!isFinitePositiveBox(box)) {
     return "";
@@ -2176,9 +2177,9 @@ export function paintImageFillSvg(
     return `<pattern id="${id}" patternUnits="userSpaceOnUse" x="${bx}" y="${by}" width="${bw}" height="${bh}"><rect x="0" y="0" width="${bw}" height="${bh}" fill="#F1F5F9" fill-opacity="${imgOpacity}"/></pattern>`;
   }
 
-  let pngBytes: Uint8Array;
+  let href: string;
   try {
-    pngBytes = decodeImageToPngBytes(fill.source);
+    href = registerRasterResource(fill.source, { normalizeToPng: true });
   } catch (error) {
     if (
       error instanceof CapabilityError &&
@@ -2191,10 +2192,6 @@ export function paintImageFillSvg(
     }
     throw error;
   }
-  const href =
-    registerRasterResource !== undefined
-      ? registerRasterResource({ contentType: "image/png", bytes: pngBytes })
-      : `data:image/png;base64,${Buffer.from(pngBytes).toString("base64")}`;
   let drawX = 0;
   let drawY = 0;
   let drawW = box.width;
@@ -2251,9 +2248,7 @@ export const imageFillMechanism = defineCanvasMechanism({
     context: {
       readonly id: string;
       readonly box: ShapeBox;
-      readonly registerRasterResource?: (
-        resource: PaintRasterResource,
-      ) => string;
+      readonly registerRasterResource: PaintContext["registerRasterResource"];
     },
   ): PaintOutput {
     return {

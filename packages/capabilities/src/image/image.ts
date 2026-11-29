@@ -1,6 +1,7 @@
 import {
   CapabilityError,
   parseCapabilityLayoutContract,
+  resourceSourceSchema,
   type BoundObjectCapability,
   type BoundObjectNativeCollaboration,
   type CapabilityInput,
@@ -45,23 +46,17 @@ import {
 } from "../shared/visual.ts";
 import { imageCodegen } from "./image-codegen.ts";
 import { imageVisualStyleKeys, type ImageFit } from "./image-declaration.ts";
-import {
-  decodeImageToPngBytes,
-  readImage,
-  type LoadedImage,
-} from "./image-decode.ts";
+import { readImage, type LoadedImage } from "./image-decode.ts";
 import {
   imageImportHandler,
   picturePlaceholderImportHandler,
 } from "./image-import.ts";
 import {
-  externalImageSourceSchema,
   imageAltSchema,
   imageCoordinateValueSchema,
   imageCropInputSchema,
   imageExtentValueSchema,
   imageFitSchema,
-  imageSourceSchema,
   imageAllowedParameters,
   imageStyleKeys,
 } from "./image-schemas.ts";
@@ -71,7 +66,6 @@ export { readImage, type LoadedImage } from "./image-decode.ts";
 export {
   createImageNode,
   imageVisualStyleKeys,
-  type ExternalImageSource,
   type ImageCropInput,
   type ImageDeclarationProps,
   type ImageFit,
@@ -298,9 +292,9 @@ function paintImageModel(
     };
   }
 
-  let pngBytes: Uint8Array;
+  let href: string;
   try {
-    pngBytes = decodeImageToPngBytes(image);
+    href = paintContext.registerRasterResource(image, { normalizeToPng: true });
   } catch (error) {
     if (error instanceof CapabilityError) {
       throw new CapabilityError(error.code, error.message, error.path, {
@@ -382,13 +376,6 @@ function paintImageModel(
       );
       const opacityAttr =
         opacity === 1 ? "" : ` opacity="${roundSvgNumber(opacity)}"`;
-      const href =
-        paintContext.registerRasterResource !== undefined
-          ? paintContext.registerRasterResource({
-              contentType: "image/png",
-              bytes: pngBytes,
-            })
-          : `data:image/png;base64,${Buffer.from(pngBytes).toString("base64")}`;
       imageElement = `<image clip-path="url(#${clipId})" x="${roundSvgNumber(imgX)}" y="${roundSvgNumber(imgY)}" width="${roundSvgNumber(imgWidth)}" height="${roundSvgNumber(imgHeight)}" preserveAspectRatio="none"${opacityAttr} href="${href}"/>`;
 
       if (visual.softEdge !== undefined && visual.softEdge > 0) {
@@ -605,31 +592,22 @@ function parseCropValues(
 }
 
 function readImageSource(source: unknown): ResolvedImageSource {
-  const parsed = imageSourceSchema.safeParse(source);
+  const parsed = resourceSourceSchema.safeParse(source);
   if (!parsed.success) {
     throw new CapabilityError(
       "invalid-image-source",
       "Image.src must be a file path, file URL, image bytes, or externalUrl descriptor",
     );
   }
+  const data = parsed.data;
   if (
-    typeof parsed.data === "object" &&
-    parsed.data !== null &&
-    !(parsed.data instanceof Uint8Array) &&
-    !(parsed.data instanceof URL)
+    typeof data === "string" ||
+    data instanceof Uint8Array ||
+    data instanceof URL
   ) {
-    const externalParsed = externalImageSourceSchema.safeParse(parsed.data);
-    if (externalParsed.success) {
-      return {
-        kind: "external",
-        externalUrl: externalParsed.data.externalUrl,
-      };
-    }
+    return { kind: "embedded", ...readImage(data) };
   }
-  return {
-    kind: "embedded",
-    ...readImage(parsed.data),
-  };
+  return { kind: "external", externalUrl: data.externalUrl };
 }
 
 /** Typed native canvas mechanism connecting emit, paint, and import for `image`. */

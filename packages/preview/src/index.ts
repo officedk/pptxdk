@@ -7,7 +7,7 @@ import {
   type SlideLocator,
 } from "@pptxdk/core/build";
 import type {
-  PaintRasterResource,
+  PaintContext,
   PreviewTransform,
   Rect,
   ResolvedLayout,
@@ -37,6 +37,7 @@ import {
   type ScreenGeometry,
   type ScreenPoint,
 } from "#/options.ts";
+import { decodeImageToPngBytes } from "#/raster.ts";
 import {
   createPageRasterRegistry,
   sanitizeSvgForRasterization,
@@ -321,7 +322,7 @@ function paintLayer(
   placeholders: PreviewPlaceholder[],
   nodePaths: Map<number, string>,
   transforms: Map<number, PreviewTransform>,
-  registerRasterResource: (resource: PaintRasterResource) => string,
+  registerRasterResource: PaintContext["registerRasterResource"],
   paintIdOffset = 0,
   recordNodes = true,
 ): string {
@@ -450,8 +451,15 @@ export function paint(
     const rasterRegistry = createPageRasterRegistry(
       `shared-img-s${pageNumber}`,
     );
-    const registerRasterResource = (resource: PaintRasterResource): string =>
-      rasterRegistry.register(resource);
+    const registerRasterResource: PaintContext["registerRasterResource"] = (
+      resource,
+      options,
+    ) =>
+      rasterRegistry.register(
+        options?.normalizeToPng === true
+          ? { contentType: "image/png", bytes: decodeImageToPngBytes(resource) }
+          : resource,
+      );
 
     const masterOffset = maxPaintObjectId(slide.layers) + 1000;
     const wrapSharedObjectSvg = (svg: string): string =>

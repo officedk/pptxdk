@@ -1,5 +1,4 @@
 import { readFileSync } from "node:fs";
-import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 
 import {
@@ -7,8 +6,6 @@ import {
   isImmutableBytes,
   markImmutableBytes,
 } from "@pptxdk/core/capability";
-
-import { decodeGifFirstFrame } from "./gif-decoder.ts";
 
 export type ImageFormatExtension = "png" | "jpeg" | "gif";
 
@@ -280,122 +277,4 @@ export function readImage(source: unknown): LoadedImage {
     );
   }
   return { ...metadata, bytes };
-}
-
-interface PngInstance {
-  width: number;
-  height: number;
-  data: Buffer;
-}
-
-interface PngJsModule {
-  readonly PNG: {
-    new (options: { width: number; height: number }): PngInstance;
-    readonly sync: {
-      read(buffer: Buffer): PngInstance;
-      write(png: PngInstance): Buffer;
-    };
-  };
-}
-
-interface JpegJsModule {
-  decode(
-    jpegData: Uint8Array,
-    options?: { readonly tolerantDecoding?: boolean },
-  ): {
-    readonly width: number;
-    readonly height: number;
-    readonly data: Uint8Array;
-  };
-}
-
-let cachedDecoders:
-  | { readonly png: PngJsModule; readonly jpeg: JpegJsModule }
-  | undefined;
-
-// Memoize normalized preview PNG bytes for immutable LoadedImage buffers so slides or decks
-// reusing the same image do not repeatedly inflate and re-deflate identical pixel payloads.
-const normalizedPngByImmutableBytes = new WeakMap<Uint8Array, Uint8Array>();
-
-// Load pngjs and jpeg-js lazily only when paint() executes so resolve() and emit() never pull rasterizers.
-function imageDecoders(): {
-  readonly png: PngJsModule;
-  readonly jpeg: JpegJsModule;
-} {
-  if (cachedDecoders === undefined) {
-    const require = createRequire(import.meta.url);
-    cachedDecoders = {
-      png: require("pngjs") as PngJsModule,
-      jpeg: require("jpeg-js") as JpegJsModule,
-    };
-  }
-  return cachedDecoders;
-}
-
-/**
- * Decodes PNG, JPEG, or static first-frame GIF bytes into normalized PNG bytes for SVG embedding.
- * Throws `preview-corrupt-image` if compressed pixel data is invalid.
- */
-export function decodeImageToPngBytes(image: LoadedImage): Uint8Array {
-  const immutableSource = isImmutableBytes(image.bytes);
-  if (immutableSource) {
-    const cached = normalizedPngByImmutableBytes.get(image.bytes);
-    if (cached !== undefined) {
-      return cached;
-    }
-  }
-  const { png: pngModule, jpeg: jpegModule } = imageDecoders();
-  let decoded: {
-    readonly width: number;
-    readonly height: number;
-    readonly data: Uint8Array;
-  };
-  try {
-    switch (image.extension) {
-      case "png":
-        decoded = pngModule.PNG.sync.read(Buffer.from(image.bytes));
-        break;
-      case "jpeg":
-        decoded = jpegModule.decode(image.bytes, {
-          tolerantDecoding: false,
-        });
-        break;
-      case "gif":
-        decoded = decodeGifFirstFrame(image.bytes);
-        break;
-      default: {
-        const exhaustive: never = image.extension;
-        return exhaustive;
-      }
-    }
-  } catch (error) {
-    if (error instanceof CapabilityError) {
-      throw new CapabilityError(
-        error.code,
-        error.message,
-        error.path,
-        error.details ?? { format: image.extension },
-      );
-    }
-    throw new CapabilityError(
-      "preview-corrupt-image",
-      error instanceof Error
-        ? `Failed to decode ${image.extension.toUpperCase()} image for preview: ${error.message}`
-        : `Failed to decode ${image.extension.toUpperCase()} image for preview`,
-      undefined,
-      { format: image.extension },
-    );
-  }
-
-  const normalized = new pngModule.PNG({
-    width: decoded.width,
-    height: decoded.height,
-  });
-  normalized.data = Buffer.from(decoded.data);
-  const pngBytes = new Uint8Array(pngModule.PNG.sync.write(normalized));
-  if (immutableSource) {
-    markImmutableBytes(pngBytes);
-    normalizedPngByImmutableBytes.set(image.bytes, pngBytes);
-  }
-  return pngBytes;
 }

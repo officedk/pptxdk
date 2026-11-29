@@ -10,9 +10,9 @@ import { describe, it } from "vitest";
 
 const packageRoot = fileURLToPath(new URL("../", import.meta.url));
 const png1x1Base64 =
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/n1sAAAAASUVORK5CYII=";
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4AWO4I+f2HwAFWgJAuOrDfQAAAABJRU5ErkJggg==";
 const jpeg1x1Base64 =
-  "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////2wBDAf//////////////////////////////////////////////////////////////////////////////////////wAARCAABAAEDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAX/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIQAxAAAAFR/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABBQJ//8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAwEBPwF//8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAgEBPwF//8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQAGPwJ//8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPyF//9oADAMBAAIRAxEAPwD/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/9oACAEBAAE/IV//2Q==";
+  "/9j/4AAQSkZJRgABAQAAAQABAAD/2wCEAAMCAgMCAgMDAwMEAwMEBQgFBQQEBQoHBwYIDAoMDAsKCwsNDhIQDQ4RDgsLEBYQERMUFRUVDA8XGBYUGBIUFRQBAwQEBQQFCQUFCRQNCw0UFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFP/AABEIAAEAAQMBEQACEQEDEQH/xAGiAAABBQEBAQEBAQAAAAAAAAAAAQIDBAUGBwgJCgsQAAIBAwMCBAMFBQQEAAABfQECAwAEEQUSITFBBhNRYQcicRQygZGhCCNCscEVUtHwJDNicoIJChYXGBkaJSYnKCkqNDU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6g4SFhoeIiYqSk5SVlpeYmZqio6Slpqeoqaqys7S1tre4ubrCw8TFxsfIycrS09TV1tfY2drh4uPk5ebn6Onq8fLz9PX29/j5+gEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoLEQACAQIEBAMEBwUEBAABAncAAQIDEQQFITEGEkFRB2FxEyIygQgUQpGhscEJIzNS8BVictEKFiQ04SXxFxgZGiYnKCkqNTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqCg4SFhoeIiYqSk5SVlpeYmZqio6Slpqeoqaqys7S1tre4ubrCw8TFxsfIycrS09TV1tfY2dri4+Tl5ufo6ery8/T19vf4+fr/2gAMAwEAAhEDEQA/AOMr+qz+cj//2Q==";
 
 function runIsolated(conditions: readonly string[], script: string): string {
   const child = spawnSync(
@@ -52,7 +52,12 @@ registerHooks({
     ) {
       throw new Error("Non-React/non-preview path loaded forbidden module: " + specifier);
     }
-    return nextResolve(specifier, context);
+    const resolved = nextResolve(specifier, context);
+    assert.ok(
+      !resolved.url.includes("/preview/src/") && !resolved.url.includes("/preview/dist/"),
+      "Vanilla processing loaded the preview package: " + resolved.url,
+    );
+    return resolved;
   },
 });
 
@@ -91,7 +96,7 @@ assert.equal(typeof buildEntry.emit, "function");
 const png = new Uint8Array(Buffer.from("${png1x1Base64}", "base64"));
 const jpeg = new Uint8Array(Buffer.from("${jpeg1x1Base64}", "base64"));
 const doc = vanilla.deck({ width: 960, height: 540 }).append(
-  vanilla.slide({ id: "s1", background: "#112233", transition: root.transitions.fade() }).append(
+  vanilla.slide({ id: "s1", background: { image: png }, transition: root.transitions.fade() }).append(
     vanilla.box().style({ width: 320, height: 80 }).append(
       vanilla.text("No React", { id: "t1", style: { position: "absolute", left: 8, top: 8, width: 200, height: 32 } }),
     ),
@@ -197,6 +202,7 @@ process.stdout.write("ok");
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 
+const rasterDecoders = new Set();
 registerHooks({
   resolve(specifier, context, nextResolve) {
     if (
@@ -209,20 +215,32 @@ registerHooks({
     ) {
       throw new Error("Plain preview loaded React or validation: " + specifier);
     }
+    if (specifier === "pngjs" || specifier === "jpeg-js") {
+      assert.ok(
+        context.parentURL?.includes("/preview/src/") || context.parentURL?.includes("/preview/dist/"),
+        "Raster decoder must be loaded by the preview package: " + context.parentURL,
+      );
+      rasterDecoders.add(specifier);
+    }
     return nextResolve(specifier, context);
   },
 });
 
-const { deck, slide, shape } = await import("@officedk/pptxdk/vanilla");
+const { deck, image, slide, shape } = await import("@officedk/pptxdk/vanilla");
 const { preview } = await import("@officedk/pptxdk/preview");
+assert.equal(rasterDecoders.size, 0);
 const result = await preview(
   deck({ width: 320, height: 180 }).append(
     slide({ id: "s1", background: "#112233" }).append(
       shape({ style: { position: "absolute", left: 10, top: 10, width: 40, height: 40, background: "#FF0000" } }),
+      image({ src: new Uint8Array(Buffer.from("${png1x1Base64}", "base64")), style: { position: "absolute", left: 60, top: 10, width: 40, height: 40 } }),
+      image({ src: new Uint8Array(Buffer.from("${jpeg1x1Base64}", "base64")), style: { position: "absolute", left: 110, top: 10, width: 40, height: 40 } }),
     ),
   ),
 );
+assert.deepEqual(result.pages[0]?.errors, []);
 assert.ok(result.pages[0]?.png && result.pages[0].png.byteLength > 0);
+assert.deepEqual(rasterDecoders, new Set(["pngjs", "jpeg-js"]));
 
 const { paint } = await import("@pptxdk/preview");
 const { createResolver } = await import("@pptxdk/core/build");

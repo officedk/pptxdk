@@ -37,11 +37,14 @@
   "dependencies": {
     "@pptxdk/core": "workspace:*",
     "@resvg/resvg-js": "catalog:",
+    "jpeg-js": "catalog:",
+    "pngjs": "catalog:",
     "zod": "catalog:"
   },
   "devDependencies": {
     "@pptxdk/tooling-config": "workspace:*",
     "@types/node": "catalog:",
+    "@types/pngjs": "catalog:",
     "oxfmt": "catalog:",
     "oxlint": "catalog:",
     "oxlint-tsgolint": "catalog:",

@@ -310,6 +310,7 @@ export type ProductionDeclarationKind =
   | "date-time"
   | "notes"
   | "image"
+  | "video"
   | "line"
   | "shape"
   | "box"

@@ -47,6 +47,8 @@ import {
   P_NS,
   readOoxmlBoxInsets,
   readOoxmlRunAttrStyles,
+  readGradientFill,
+  readTextStroke,
   readRunFontSlots,
   XML_NS,
   type ImportDiagnostic,
@@ -172,10 +174,14 @@ function readShapeRunProperties(
   });
 
   const solidFill = rPrCursor.child(A_NS, "solidFill");
+  const gradient = rPrCursor.child(A_NS, "gradFill");
   const color =
-    solidFill === undefined
-      ? undefined
-      : readDrawingColor(solidFill, location, diagnostics);
+    gradient === undefined
+      ? solidFill === undefined
+        ? undefined
+        : readDrawingColor(solidFill, location, diagnostics)
+      : readGradientFill(gradient, location, diagnostics);
+  const textStroke = readTextStroke(rPrCursor, location, diagnostics);
 
   const effectLst = rPrCursor.child(A_NS, "effectLst");
   const effects =
@@ -199,6 +205,7 @@ function readShapeRunProperties(
         ? {}
         : { fontStyle: attrStyles.fontStyle }),
       ...(color === undefined ? {} : { color }),
+      ...(textStroke === undefined ? {} : { textStroke }),
       ...(attrStyles.letterSpacing === undefined
         ? {}
         : { letterSpacing: attrStyles.letterSpacing }),

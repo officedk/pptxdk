@@ -369,6 +369,7 @@ export type {
   TextList,
   TextNode,
   TextStyle,
+  TextFillValue,
   Transition,
   TransitionDirection,
   TransitionDuration,

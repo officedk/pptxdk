@@ -415,6 +415,7 @@ export async function runProductionMechanismVerifications(
   const batchSummary = await verifyBatchGeneratedSourcesAndRelocatedRebuilds(
     batchCases,
     [
+      "mechanism-text-box-roundtrip",
       "mechanism-image-roundtrip",
       "mechanism-embedded-font-roundtrip",
       "mechanism-text-field-datetime-roundtrip",

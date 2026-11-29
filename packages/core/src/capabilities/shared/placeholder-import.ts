@@ -385,7 +385,8 @@ export function stripPlaceholderClearSentinels(
       (key === "background" ||
         key === "border" ||
         key === "boxShadow" ||
-        key === "textShadow") &&
+        key === "textShadow" ||
+        key === "textStroke") &&
       value === "none"
     ) {
       continue;

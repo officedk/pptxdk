@@ -8,7 +8,11 @@ import {
   type ResolvedTextStyle,
   type TextStyle,
 } from "#/capabilities/shared/text-service.ts";
-import type { Rect, ThemeContext } from "#/kernel/capability.ts";
+import {
+  isTextGradient,
+  type Rect,
+  type ThemeContext,
+} from "#/kernel/capability.ts";
 
 export type ChartTextClipAllocator = {
   readonly defs: string[];
@@ -182,7 +186,8 @@ export function renderChartTextSvg(options: {
 
   const idPrefix =
     options.clipAllocator !== undefined &&
-    resolvedStyle.textShadow !== undefined
+    (resolvedStyle.textShadow !== undefined ||
+      isTextGradient(resolvedStyle.color))
       ? options.clipAllocator.nextClipId()
       : `rp-chart-txt-${options.slideNumber}`;
   let content = withPreviewFontBoundary(() =>

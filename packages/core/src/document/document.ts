@@ -866,6 +866,7 @@ export type {
   TextAlignment,
   TextList,
   TextStyle,
+  TextFillValue,
 } from "#/capabilities/shared/text-service.ts";
 export type { ShapeTextStyle } from "#/capabilities/shared/text-declaration.ts";
 export type { MorphProps } from "#/capabilities/shared/morph-api.ts";

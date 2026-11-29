@@ -340,6 +340,7 @@ function readAnchorCell(
         textTransform,
         textDecoration,
         textShadow,
+        textStroke,
         lang,
       } = singleTextRun.style;
       const hoistedAlign = singleParagraph?.style.align;
@@ -355,6 +356,7 @@ function readAnchorCell(
         ...(textTransform === undefined ? {} : { textTransform }),
         ...(textDecoration === undefined ? {} : { textDecoration }),
         ...(textShadow === undefined ? {} : { textShadow }),
+        ...(textStroke === undefined ? {} : { textStroke }),
         ...(lang === undefined ? {} : { lang }),
       };
       singleTextContent = singleTextRun.text;

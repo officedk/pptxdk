@@ -648,9 +648,11 @@ type CategoryLabelRange = {
 export type ChartTextStyleXml = {
   readonly chart: string;
   readonly title?: string;
+  readonly legend?: string;
   readonly axisTitles?: ReadonlyMap<string, string>;
   readonly axisStyles?: ReadonlyMap<string, string>;
   readonly groupDataLabels?: ReadonlyMap<number, string>;
+  readonly seriesDataLabels?: ReadonlyMap<number, string>;
   readonly pointLabels?: ReadonlyMap<string, string>;
 };
 
@@ -784,7 +786,9 @@ function dataLabels(
       ? categoryLabelFieldExtension(categoryLabelsEnabled(labels))
       : undefined,
   ];
-  const groupStyle = textStyles.groupDataLabels?.get(groupIndex);
+  const seriesStyle =
+    textStyles.seriesDataLabels?.get(series.seriesIndex) ??
+    textStyles.groupDataLabels?.get(groupIndex);
   const pointBase = seriesLabels === false ? {} : seriesLabels;
   const pointLabels = Object.entries<ChartPoint>(series.points ?? {}).flatMap(
     ([pointIndex, point]) => {
@@ -809,7 +813,7 @@ function dataLabels(
       }
       const style =
         textStyles.pointLabels?.get(`${series.seriesIndex}:${pointIndex}`) ??
-        groupStyle;
+        seriesStyle;
       return [
         el(
           "c:dLbl",
@@ -834,7 +838,7 @@ function dataLabels(
     "c:dLbls",
     null,
     pointLabels,
-    settings(base, groupStyle, true, categoryRange !== undefined),
+    settings(base, seriesStyle, true, categoryRange !== undefined),
   );
 }
 
@@ -1745,6 +1749,7 @@ export function chartPartXml(
               el("c:legendPos", { val: chartLegendPositions[parsed.legend] }),
               independentLegendEntries(parsed),
               el("c:overlay", { val: false }),
+              raw(textStyles.legend),
             ),
         el("c:plotVisOnly", { val: true }),
         parsed.displayBlanksAs === undefined

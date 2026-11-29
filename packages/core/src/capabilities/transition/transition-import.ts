@@ -55,50 +55,50 @@ const AdvTmXmlSchema = ooxmlNonNegativeIntSchema.refine(
   (value) => value <= 4_294_967_295,
 );
 
+const stripsDirectionByXml = {
+  lu: "leftUp",
+  ru: "rightUp",
+  ld: "leftDown",
+  rd: "rightDown",
+} as const satisfies Readonly<
+  Record<
+    "lu" | "ru" | "ld" | "rd",
+    "leftUp" | "rightUp" | "leftDown" | "rightDown"
+  >
+>;
+
 const StripsDirXmlSchema = z
   .enum(["lu", "ru", "ld", "rd"])
-  .transform((value) => {
-    switch (value) {
-      case "lu":
-        return "leftUp" as const;
-      case "ru":
-        return "rightUp" as const;
-      case "ld":
-        return "leftDown" as const;
-      case "rd":
-        return "rightDown" as const;
-    }
-  });
+  .transform((value) => stripsDirectionByXml[value]);
 
-const PushDirXmlSchema = z.enum(["l", "r", "u", "d"]).transform((value) => {
-  switch (value) {
-    case "l":
-      return "left" as const;
-    case "r":
-      return "right" as const;
-    case "u":
-      return "top" as const;
-    case "d":
-      return "bottom" as const;
-  }
-});
+const pushDirectionByXml = {
+  l: "left",
+  r: "right",
+  u: "top",
+  d: "bottom",
+} as const satisfies Readonly<
+  Record<"l" | "r" | "u" | "d", "left" | "right" | "top" | "bottom">
+>;
+
+const PushDirXmlSchema = z
+  .enum(["l", "r", "u", "d"])
+  .transform((value) => pushDirectionByXml[value]);
 
 const FlipDirXmlSchema = z.enum(["l", "r"]).transform((value) => {
   return value === "l" ? ("left" as const) : ("right" as const);
 });
 
+const morphOptionByXml = {
+  byObject: "object",
+  byWord: "word",
+  byChar: "character",
+} as const satisfies Readonly<
+  Record<"byObject" | "byWord" | "byChar", "object" | "word" | "character">
+>;
+
 const MorphOptionXmlSchema = z
   .enum(["byObject", "byWord", "byChar"])
-  .transform((value) => {
-    switch (value) {
-      case "byObject":
-        return "object" as const;
-      case "byWord":
-        return "word" as const;
-      case "byChar":
-        return "character" as const;
-    }
-  });
+  .transform((value) => morphOptionByXml[value]);
 
 const supportedTransitionNamespaces = new Set<string>([P_NS, P14_NS, P159_NS]);
 
@@ -387,6 +387,10 @@ function finalizeSupportedTransition(
       return advProps;
     case "empty":
       return {};
+    default: {
+      const exhaustive: never = parsed;
+      return exhaustive;
+    }
   }
 }
 

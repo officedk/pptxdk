@@ -847,7 +847,7 @@ async function captureAsyncBuildDiagnostic(
 ): Promise<BuildDiagnostic> {
   try {
     await fn();
-    expect.unreachable("Expected async BuildError to be thrown");
+    return expect.unreachable("Expected async BuildError to be thrown");
   } catch (error) {
     expect(error).toBeInstanceOf(BuildError);
     const diag = (error as BuildError).diagnostics[0];

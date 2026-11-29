@@ -47,7 +47,7 @@ async function rejectedDiagnostics(
     assert.ok(error instanceof BuildError);
     return error.diagnostics;
   }
-  assert.fail("Expected the build to fail");
+  return assert.fail("Expected the build to fail");
 }
 
 function presentationXml(pptx: Uint8Array): string {

@@ -27,7 +27,9 @@ function skipSubBlocks(bytes: Uint8Array, startOffset: number): number {
       corruptGif("Failed to decode GIF image: truncated extension sub-block");
     }
   }
-  corruptGif("Failed to decode GIF image: unterminated extension sub-block");
+  return corruptGif(
+    "Failed to decode GIF image: unterminated extension sub-block",
+  );
 }
 
 function collectSubBlocks(
@@ -56,7 +58,9 @@ function collectSubBlocks(
     totalLength += size;
     offset += size;
   }
-  corruptGif("Failed to decode GIF image: unterminated image data sub-block");
+  return corruptGif(
+    "Failed to decode GIF image: unterminated image data sub-block",
+  );
 }
 
 function decompressLzw(

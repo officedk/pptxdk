@@ -160,7 +160,7 @@ function chartXml(pptx: Uint8Array, marker: string): string {
     const xml = strFromU8(bytes);
     if (xml.includes(marker)) return xml;
   }
-  assert.fail(`missing chart XML containing ${marker}`);
+  return assert.fail(`missing chart XML containing ${marker}`);
 }
 
 describe("integrated acceptance", () => {

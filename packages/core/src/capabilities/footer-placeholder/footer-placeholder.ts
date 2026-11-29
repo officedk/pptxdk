@@ -138,6 +138,10 @@ function defaultSlotBox(
         width: Math.round(dimensions.width * 0.23),
         height,
       };
+    default: {
+      const exhaustive: never = slot;
+      return exhaustive;
+    }
   }
 }
 

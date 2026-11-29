@@ -384,17 +384,15 @@ function lengthCentipoints(value: FontSize): number {
   return Math.round(Number(value) * 75);
 }
 
+const ooxmlTextAlignments = {
+  left: "l",
+  center: "ctr",
+  right: "r",
+  justify: "just",
+} as const satisfies Readonly<Record<TextAlignment, string>>;
+
 function ooxmlAlign(value: TextAlignment): string {
-  switch (value) {
-    case "left":
-      return "l";
-    case "center":
-      return "ctr";
-    case "right":
-      return "r";
-    case "justify":
-      return "just";
-  }
+  return ooxmlTextAlignments[value];
 }
 
 const ooxmlTextAnchors = {

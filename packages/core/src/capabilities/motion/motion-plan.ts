@@ -185,6 +185,10 @@ function planStartForGate(gate: MotionPlanStartGate): MotionPlanStart {
       return { kind: "event", dependency: gate.dependency };
     case "plan-start":
       return gate.start;
+    default: {
+      const exhaustive: never = gate;
+      return exhaustive;
+    }
   }
 }
 
@@ -2404,7 +2408,7 @@ function motionPlan(
         );
         if (lowered !== undefined) return lowered;
       }
-      fail(
+      return fail(
         "unknown-motion-start",
         "Unknown start has no provable parent activation or completion event source",
         path,

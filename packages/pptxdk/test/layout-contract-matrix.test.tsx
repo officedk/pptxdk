@@ -620,6 +620,10 @@ describe("Ticket 01: layout contract and min-content propagation", () => {
             groups: sampleChartGroups,
             style,
           });
+        default: {
+          const exhaustive: never = kind;
+          return exhaustive;
+        }
       }
     };
 
@@ -656,6 +660,10 @@ describe("Ticket 01: layout contract and min-content propagation", () => {
           );
         case "chart":
           return chart({ id, groups: sampleChartGroups, style });
+        default: {
+          const exhaustive: never = kind;
+          return exhaustive;
+        }
       }
     };
 

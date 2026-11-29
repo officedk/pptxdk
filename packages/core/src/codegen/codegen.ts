@@ -265,7 +265,7 @@ function parseCoreSchemaProp<T>(
   }
   const subPath =
     segments.length > 0 ? `@${propName}.${segments.join(".")}` : `@${propName}`;
-  failAt(
+  return failAt(
     `${ownerPath}${subPath}`,
     "unexpressible-value",
     issue?.message ?? `Invalid ${propName} declaration on ${ownerPath}`,

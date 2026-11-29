@@ -85,6 +85,9 @@ function layerRules(files: string[], patterns: Pattern[]): OxlintOverride {
 
 export default defineConfig({
   categories: { correctness: "error", suspicious: "warn" },
+  rules: {
+    "typescript/consistent-return": "error",
+  },
   jsPlugins: [
     fileURLToPath(
       new URL("./scripts/oxlint/static-imports.ts", import.meta.url),

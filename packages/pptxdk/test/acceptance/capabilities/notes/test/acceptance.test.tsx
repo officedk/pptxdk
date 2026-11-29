@@ -211,7 +211,7 @@ describe("Notes capability acceptance & bound slide contract", () => {
         assert.ok(error instanceof BuildError);
         return error.diagnostics;
       }
-      assert.fail("Expected BuildError");
+      return assert.fail("Expected BuildError");
     }
 
     const withBoxModules = [...trimmedModules, boxCapability] as const;

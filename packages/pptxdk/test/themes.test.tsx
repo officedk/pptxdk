@@ -1213,7 +1213,7 @@ describe("public theme entry", () => {
         if (object.authorId === testId) return object;
         pending.push(...(object.members ?? []));
       }
-      assert.fail(`missing report object ${testId}`);
+      return assert.fail(`missing report object ${testId}`);
     };
     const findFileObject = (slideIndex: number, testId: string) => {
       const id = findReportObject(
@@ -1227,7 +1227,7 @@ describe("public theme entry", () => {
         if (object.id === id) return object;
         pending.push(...(object.members ?? []));
       }
-      assert.fail(`missing file object ${testId}`);
+      return assert.fail(`missing file object ${testId}`);
     };
 
     for (const [index, { id: slideId }] of variants.entries()) {

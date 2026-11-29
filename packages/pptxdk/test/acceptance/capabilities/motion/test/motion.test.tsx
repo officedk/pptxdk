@@ -2142,6 +2142,10 @@ describe("object motion", () => {
           return { kind, data, series: singleSeries } as const;
         case "doughnut":
           return { kind, data, series: singleSeries } as const;
+        default: {
+          const exhaustive: never = kind;
+          return exhaustive;
+        }
       }
     };
     const result = await build(

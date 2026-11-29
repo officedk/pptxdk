@@ -60,7 +60,7 @@ export function serializeImageSrcProp(
     const assetVar = ctx.registerImageAsset(loaded.bytes, loaded.extension);
     return expr(assetVar);
   } catch (error) {
-    ctx.fail(
+    return ctx.fail(
       "unexpressible-value",
       error instanceof Error
         ? error.message

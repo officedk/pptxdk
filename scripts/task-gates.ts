@@ -85,6 +85,8 @@ const turboTaskQuery =
   "{ packages { items { name tasks { items { name fullName tags script command } } } } }";
 
 const defaultEntryCommand = "node --conditions=source scripts/task-gates.ts";
+const expectedRootLintCommand =
+  "turbo run '//#lint:root' && turbo run --filter=!// lint";
 const maxTurboOutputBytes = 16 * 1024 * 1024;
 
 function hasCommand(value: string | null | undefined): boolean {
@@ -230,6 +232,7 @@ function protectedVerificationTask(task: TurboTask): boolean {
     task.name === "test" ||
     task.name.startsWith("test:") ||
     task.name === "lint" ||
+    (task.packageName === "//" && task.name === "lint:root") ||
     task.name === "typecheck" ||
     task.name === "format:check"
   );
@@ -241,6 +244,7 @@ function assignRole(
 ): ScriptRole | undefined {
   const roles = roleTags(task.tags);
   const isPublicGate = publicGateTask(task);
+  const isRootLint = task.packageName === "//" && task.name === "lint";
   if (roles.length === 0) {
     diagnostics.push(
       `${task.fullName} is missing a unique role tag; please declare a quality scope or work purpose in Turbo task tags`,
@@ -268,9 +272,15 @@ function assignRole(
     );
     return undefined;
   }
-  if (!isPublicGate && scriptRole === "quality:entry") {
+  if (isRootLint && scriptRole !== "quality:entry") {
     diagnostics.push(
-      `${task.fullName} cannot use quality:entry; this role is only permitted for root check, check:heavy, and check:full`,
+      `${task.fullName} delegates to the package lint tasks and must use quality:entry`,
+    );
+    return undefined;
+  }
+  if (!isPublicGate && !isRootLint && scriptRole === "quality:entry") {
+    diagnostics.push(
+      `${task.fullName} cannot use quality:entry; this role is only permitted for root check, check:heavy, check:full, and lint`,
     );
     return undefined;
   }
@@ -342,6 +352,15 @@ function readTaskDirectory(
         if (script !== expectedCommand || command !== expectedCommand) {
           diagnostics.push(
             `${fullName} public entrypoint wiring error; package.json script and effective command must be ${expectedCommand}`,
+          );
+        }
+      } else if (packageItem.name === "//" && name === "lint") {
+        if (
+          script !== expectedRootLintCommand ||
+          command !== expectedRootLintCommand
+        ) {
+          diagnostics.push(
+            `${fullName} root lint wiring error; package.json script and effective command must be ${expectedRootLintCommand}`,
           );
         }
       }
@@ -434,7 +453,7 @@ function validateLayerClosure(
       );
       continue;
     }
-    if (publicGateTask(dependency)) {
+    if (publicGateTask(dependency) || dependency.role === "quality:entry") {
       diagnostics.push(
         `${layer.label} task graph contains ${dependency.fullName}: leaf task cannot depend on public aggregate entrypoint`,
       );

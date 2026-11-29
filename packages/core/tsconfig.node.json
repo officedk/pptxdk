@@ -2,7 +2,8 @@
   "extends": "@pptxdk/tooling-config/node.json",
   "compilerOptions": {
     "types": ["node"],
-    "declarationMap": false
+    "declarationMap": false,
+    "customConditions": ["source"]
   },
   "include": ["src/**/*.ts", "test/**/*.ts", "*.config.ts", "template/**/*.ts"]
 }

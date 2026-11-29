@@ -49,7 +49,8 @@ function patchTtfWeightClass(
       } else {
         let word = 0;
         for (let b = 0; b < 4; b += 1) {
-          word = (word << 8) | (o + b < bytes.byteLength ? bytes[o + b]! : 0);
+          word =
+            (word << 8) | (o + b < bytes.byteLength ? (bytes[o + b] ?? 0) : 0);
         }
         sum = (sum + (word >>> 0)) >>> 0;
       }
@@ -69,8 +70,7 @@ function patchTtfWeightClass(
 
   let dataOff = headerSize;
   let headOff: number | undefined;
-  for (let i = 0; i < sorted.length; i += 1) {
-    const [tag, raw] = sorted[i]!;
+  for (const [i, [tag, raw]] of sorted.entries()) {
     const bytes =
       tag === "head" && raw.byteLength >= 12 ? new Uint8Array(raw) : raw;
     if (tag === "head" && bytes.byteLength >= 12) {
@@ -174,7 +174,11 @@ function collectNodeText(node: unknown, out: string[] = []): string[] {
   return out;
 }
 
-const { document: importedReact } = importPptx(reactBuilt.pptx);
+const importBytes = new Uint8Array(reactBuilt.pptx);
+const pendingImport = importPptx(importBytes);
+assert(pendingImport instanceof Promise);
+importBytes.fill(0);
+const { document: importedReact } = await pendingImport;
 const importedSlides = importedReact.children.filter(
   (child) => child.type === "slide",
 );
@@ -258,7 +262,7 @@ assert(
       entry.family === "Jost*" && entry.weight === 350 && entry.hasResource,
   ),
 );
-const { document: imported350 } = importPptx(built350.pptx);
+const { document: imported350 } = await importPptx(built350.pptx);
 const importedTheme = imported350.props["theme"];
 assert(isTheme(importedTheme));
 const majorFont = importedTheme.fonts?.major;
@@ -317,9 +321,8 @@ const overrideRoundtripDeck = deck({
 const overrideBuilt = await build(overrideRoundtripDeck, {
   embedFonts: "subset",
 });
-const { document: importedOverride, report: overrideImportReport } = importPptx(
-  overrideBuilt.pptx,
-);
+const { document: importedOverride, report: overrideImportReport } =
+  await importPptx(overrideBuilt.pptx);
 assert.deepEqual(overrideImportReport.diagnostics, []);
 const importedOverrideSlide = importedOverride.children.find(
   (child) =>

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 
 import {
+  resolve,
   build,
   BuildError,
   CommonContainer,
@@ -9,7 +10,6 @@ import {
   defineTheme,
   fade,
   motionSchedule,
-  resolve,
   type ThemeColor,
 } from "@officedk/pptxdk";
 import {
@@ -665,7 +665,7 @@ describe("public React Mount adoption", () => {
 
     const built = await build(doc);
     assert.deepEqual((await validatePptx(built.pptx)).errors, []);
-    const resolved = resolve(doc);
+    const resolved = await resolve(doc);
     const objs = resolved.slides[0]?.objects ?? [];
     const narrowABox = objs.find((o) => o.authorId === "narrow-a")?.box;
     const narrowBBox = objs.find((o) => o.authorId === "narrow-b")?.box;
@@ -838,7 +838,7 @@ describe("public React fromVanilla bridge", () => {
 
     const built = await build(doc);
     assert.deepEqual((await validatePptx(built.pptx)).errors, []);
-    const resolved = resolve(doc);
+    const resolved = await resolve(doc);
     const objs = resolved.slides[0]?.objects ?? [];
     assert.equal(objs.find((o) => o.authorId === "tile-n1")?.box?.width, 110);
     assert.equal(objs.find((o) => o.authorId === "tile-w1")?.box?.width, 240);

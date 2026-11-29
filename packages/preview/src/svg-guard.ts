@@ -1,4 +1,4 @@
-import { bytesSha256, type PaintRasterResource } from "@pptxdk/core/capability";
+import { bytesSha256, type PaintRasterResource } from "@pptxdk/core/kernel";
 
 const EPSILON = 1e-6;
 const SAFE_OFFSCREEN_PAD = 512;
@@ -1256,6 +1256,7 @@ type RasterOccurrence = {
 function resolveRasterTokensInSvgTree(
   svgRoot: SvgElement,
   registry: PageRasterRegistry,
+  pendingRasterTokens: ReadonlyMap<string, string> | undefined,
 ): void {
   const occurrences: RasterOccurrence[] = [];
   const groups = new Map<string, RasterOccurrence[]>();
@@ -1266,8 +1267,12 @@ function resolveRasterTokensInSvgTree(
       if (child === undefined || child.kind !== "element") continue;
       if (child.tag === "image") {
         const href = child.attrs.get("href");
-        if (href !== undefined && href.startsWith(RASTER_TOKEN_PREFIX)) {
-          const id = Number(href.slice(RASTER_TOKEN_PREFIX.length));
+        const token =
+          href === undefined
+            ? undefined
+            : (pendingRasterTokens?.get(href) ?? href);
+        if (token !== undefined && token.startsWith(RASTER_TOKEN_PREFIX)) {
+          const id = Number(token.slice(RASTER_TOKEN_PREFIX.length));
           const entry =
             Number.isInteger(id) && id >= 0 ? registry.getEntry(id) : undefined;
           if (entry !== undefined) {
@@ -1430,6 +1435,7 @@ export function sanitizeSvgForRasterization(
   svg: string,
   dimensions: { readonly width: number; readonly height: number },
   rasterRegistry?: PageRasterRegistry,
+  pendingRasterTokens?: ReadonlyMap<string, string>,
 ): string {
   const width =
     Number.isFinite(dimensions.width) && dimensions.width > EPSILON
@@ -1488,7 +1494,7 @@ export function sanitizeSvgForRasterization(
   svgRoot.children.push(...keptRootChildren);
 
   if (rasterRegistry !== undefined && rasterRegistry.size > 0) {
-    resolveRasterTokensInSvgTree(svgRoot, rasterRegistry);
+    resolveRasterTokensInSvgTree(svgRoot, rasterRegistry, pendingRasterTokens);
   }
 
   return nodes.map(serializeSvgNode).join("");

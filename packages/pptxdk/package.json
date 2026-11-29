@@ -66,6 +66,7 @@
     "typecheck": "tsc -p tsconfig.node.json --noEmit --pretty false",
     "build": "rm -rf dist && tsc -p tsconfig.build.json --pretty false && rolldown -c && rm -rf dist/.declarations && chmod +x dist/cli.js",
     "test": "vitest run",
+    "test:acceptance": "vitest run --config vitest.acceptance.config.ts",
     "check:conditional": "node --conditions=source scripts/check-external-corpus.ts"
   },
   "dependencies": {
@@ -88,11 +89,7 @@
     "zod": "catalog:"
   },
   "devDependencies": {
-    "@pptxdk/capabilities": "workspace:*",
-    "@pptxdk/codegen": "workspace:*",
     "@pptxdk/core": "workspace:*",
-    "@pptxdk/emit": "workspace:*",
-    "@pptxdk/import": "workspace:*",
     "@pptxdk/preview": "workspace:*",
     "@pptxdk/react": "workspace:*",
     "@pptxdk/tooling-config": "workspace:*",

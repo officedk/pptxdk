@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 
-import { CapabilityError, deckPropsSchema } from "@pptxdk/core";
-import { createDeckNode } from "@pptxdk/core/document";
+import { describe, it } from "vitest";
+
+import { createDeckNode } from "#/kernel/document.ts";
+import { CapabilityError, deckPropsSchema } from "#/kernel/index.ts";
 import {
   backgroundValueSchema,
   borderObjectSchema,
@@ -69,8 +71,7 @@ import {
   type ThemeOverride,
   type ThemeShade,
   type VisualStyle,
-} from "@pptxdk/core/theme";
-import { describe, it } from "vitest";
+} from "#/kernel/theme.ts";
 
 describe("Slice 2: theme, color, font, and textStyle Zod schemas", () => {
   it("exports Zod schemas for color, font, visual, and text style primitives and preserves units", () => {

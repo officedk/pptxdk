@@ -16,7 +16,6 @@ export {
   isNativeColorSlot,
   isSchemeColorName,
   isSchemeColorSlot,
-  isSlideLayoutDefinition,
   isTheme,
   isThemeFontSlot,
   lighter,
@@ -24,8 +23,8 @@ export {
   schemeColorNames,
   schemeColorSlots,
   themeFontSlots,
-} from "@pptxdk/core";
-export { createMorphScope, isMorphKey } from "@pptxdk/core/capability";
+} from "@pptxdk/core/kernel";
+export { createMorphScope, isMorphKey } from "@pptxdk/core/kernel";
 export type {
   AuthorId,
   AuthorNodeGuard,
@@ -63,7 +62,6 @@ export type {
   MorphKey,
   MorphScope,
   NativeColorSlot,
-  NativePlaceholderRef,
   ObjectTransform,
   PaddingStyle,
   PlaceholderLevelStyle,
@@ -107,7 +105,7 @@ export type {
   ThemeShade,
   UnmeasuredFontIssue,
   VisualStyle,
-} from "@pptxdk/core";
+} from "@pptxdk/core/kernel";
 export {
   after,
   appear,
@@ -167,7 +165,7 @@ export {
   wipeOut,
   zoom,
   zoomOut,
-} from "@pptxdk/capabilities/document";
+} from "@pptxdk/core/document";
 export type {
   ArrowType,
   BoxAuthorProps,
@@ -370,4 +368,13 @@ export type {
   TransitionDirection,
   TransitionDuration,
   TransitionSpeed,
-} from "@pptxdk/capabilities/document";
+} from "@pptxdk/core/document";
+
+export type {
+  DeckProps,
+  SlideLayoutProps,
+  SlideMasterProps,
+  SlideProps,
+} from "@pptxdk/core/document";
+
+export { isSlideLayoutDefinition } from "@pptxdk/core/document";

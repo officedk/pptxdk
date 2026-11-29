@@ -1,5 +1,5 @@
-import { BuildError, toBuildDiagnostic } from "@pptxdk/core";
-import { CommonContainer, CommonNode } from "@pptxdk/core/document";
+import { BuildError, toBuildDiagnostic } from "@pptxdk/core/kernel";
+import { CommonContainer, CommonNode } from "@pptxdk/core/kernel";
 import { createElement, useRef, type ReactNode } from "react";
 
 import { Mount } from "#/mount.ts";

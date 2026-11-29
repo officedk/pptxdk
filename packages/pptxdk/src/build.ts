@@ -1,26 +1,10 @@
 import {
-  CodegenError,
-  codegenDiagnosticCodeSchema,
-  codegenDiagnosticSchema,
-  codegenOptionsSchema,
-  codegenTargetSchema,
-  createCodegen,
-  type CodegenDiagnostic,
-  type CodegenDiagnosticCode,
-  type CodegenEntryName,
-  type CodegenFileContent,
-  type CodegenOptions,
-  type CodegenResult,
-  type CodegenTarget,
-} from "@pptxdk/codegen";
-import {
   BuildError,
   CapabilityError,
   buildDiagnosticFontUnavailableReasonSchema,
   buildDiagnosticSchema,
   buildOptionsSchema,
   buildOptionsShape,
-  createResolver,
   emitOptionsSchema,
   extensionSchema,
   fontEmbeddingModeSchema,
@@ -39,9 +23,26 @@ import {
   type CapabilityModule,
   type Resolution,
   type ResolveOptions,
-} from "@pptxdk/core/build";
-import type { CommonNode } from "@pptxdk/core/document";
-import { emit, validateOptions } from "@pptxdk/emit";
+} from "@pptxdk/core/kernel";
+import type { CommonNode } from "@pptxdk/core/kernel";
+import { officialCapabilityNames } from "@pptxdk/core/stages";
+import {
+  CodegenError,
+  codegenDiagnosticCodeSchema,
+  codegenDiagnosticSchema,
+  codegenOptionsSchema,
+  codegenTargetSchema,
+  createCodegen,
+  type CodegenDiagnostic,
+  type CodegenDiagnosticCode,
+  type CodegenEntryName,
+  type CodegenFileContent,
+  type CodegenOptions,
+  type CodegenResult,
+  type CodegenTarget,
+} from "@pptxdk/core/stages";
+import { createResolver } from "@pptxdk/core/stages";
+import { emit, validateOptions } from "@pptxdk/core/stages";
 import {
   ImportError,
   cascadedOmissionSchema,
@@ -52,35 +53,22 @@ import {
   importLocationSchema,
   importOptionsSchema,
   importReportSchema,
-} from "@pptxdk/import";
+} from "@pptxdk/core/stages";
 import type { ReactNode } from "react";
 import { z } from "zod";
 
-import { emitBuildResult, resolveDocumentInput } from "./compose.ts";
+import {
+  emitBuildResult,
+  prepareDocumentInput,
+  resolveDocumentInput,
+} from "./compose.ts";
 
 type AssertExact<A, B> =
   (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2
     ? true
     : never;
 
-/** Complete list of official capability names in canonical order. */
-export const officialCapabilityNames = Object.freeze([
-  "box",
-  "chart",
-  "footer-placeholder",
-  "group",
-  "image",
-  "line",
-  "masters",
-  "motion",
-  "notes",
-  "placeholder",
-  "shape",
-  "slide-background",
-  "table",
-  "text",
-  "transition",
-] as const);
+export { officialCapabilityNames };
 
 /** Official capability module names accepted by `@officedk/pptxdk/build`. */
 export type OfficialCapabilityName =
@@ -118,35 +106,39 @@ const capabilitiesSelectionSchema = z
 const capabilityLoaders: Readonly<
   Record<OfficialCapabilityName, () => Promise<CapabilityModule>>
 > = {
-  box: async () => (await import("@pptxdk/capabilities/box")).boxCapability,
+  box: async () =>
+    (await import("@pptxdk/core/capabilities/box")).boxCapability,
   chart: async () =>
-    (await import("@pptxdk/capabilities/chart")).chartCapability,
+    (await import("@pptxdk/core/capabilities/chart")).chartCapability,
   "footer-placeholder": async () =>
-    (await import("@pptxdk/capabilities/footer-placeholder"))
+    (await import("@pptxdk/core/capabilities/footer-placeholder"))
       .footerPlaceholderCapability,
   group: async () =>
-    (await import("@pptxdk/capabilities/group")).groupCapability,
+    (await import("@pptxdk/core/capabilities/group")).groupCapability,
   image: async () =>
-    (await import("@pptxdk/capabilities/image")).imageCapability,
-  line: async () => (await import("@pptxdk/capabilities/line")).lineCapability,
+    (await import("@pptxdk/core/capabilities/image")).imageCapability,
+  line: async () =>
+    (await import("@pptxdk/core/capabilities/line")).lineCapability,
   masters: async () =>
-    (await import("@pptxdk/capabilities/masters")).mastersCapability,
+    (await import("@pptxdk/core/capabilities/masters")).mastersCapability,
   motion: async () =>
-    (await import("@pptxdk/capabilities/motion")).motionCapability,
+    (await import("@pptxdk/core/capabilities/motion")).motionCapability,
   notes: async () =>
-    (await import("@pptxdk/capabilities/notes")).notesCapability,
+    (await import("@pptxdk/core/capabilities/notes")).notesCapability,
   placeholder: async () =>
-    (await import("@pptxdk/capabilities/placeholder")).placeholderCapability,
+    (await import("@pptxdk/core/capabilities/placeholder"))
+      .placeholderCapability,
   shape: async () =>
-    (await import("@pptxdk/capabilities/shape")).shapeCapability,
+    (await import("@pptxdk/core/capabilities/shape")).shapeCapability,
   "slide-background": async () =>
-    (await import("@pptxdk/capabilities/slide-background"))
+    (await import("@pptxdk/core/capabilities/slide-background"))
       .slideBackgroundCapability,
   table: async () =>
-    (await import("@pptxdk/capabilities/table")).tableCapability,
-  text: async () => (await import("@pptxdk/capabilities/text")).textCapability,
+    (await import("@pptxdk/core/capabilities/table")).tableCapability,
+  text: async () =>
+    (await import("@pptxdk/core/capabilities/text")).textCapability,
   transition: async () =>
-    (await import("@pptxdk/capabilities/transition")).transitionCapability,
+    (await import("@pptxdk/core/capabilities/transition")).transitionCapability,
 };
 
 export type TrimmedResolveOptions = ResolveOptions & {
@@ -248,8 +240,9 @@ async function resolveSelected(
   signal?: AbortSignal,
 ): Promise<Resolution> {
   const signalOption = signal === undefined ? {} : { signal };
+  const prepared = prepareDocumentInput(input);
   const modules = await selectCapabilities(capabilities, signalOption);
-  return resolveDocumentInput(createResolver(modules), input, signalOption);
+  return resolveDocumentInput(createResolver(modules), prepared, signalOption);
 }
 
 /**
@@ -399,7 +392,7 @@ export type {
   ImportOptions,
   ImportReport,
   ImportResult,
-} from "@pptxdk/import";
+} from "@pptxdk/core/stages";
 export type {
   BuildDiagnostic,
   BuildDiagnosticFontUnavailableReason,
@@ -445,4 +438,4 @@ export type {
   TargetName,
   TextMetrics,
   UnmeasuredFontIssue,
-} from "@pptxdk/core/build";
+} from "@pptxdk/core/kernel";

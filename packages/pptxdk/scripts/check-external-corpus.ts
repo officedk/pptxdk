@@ -518,10 +518,10 @@ async function runSingleSampleWorker(params: {
     await writeFile(stageFile, serializeWorkerPayload(payload));
   };
 
-  let imported: ReturnType<typeof importPptx>;
+  let imported: Awaited<ReturnType<typeof importPptx>>;
   const rawBytes = new Uint8Array(await readFile(file));
   try {
-    imported = importPptx(rawBytes);
+    imported = await importPptx(rawBytes);
   } catch (error) {
     if (error instanceof ImportError) {
       await writeStage({
@@ -565,8 +565,8 @@ async function runSingleSampleWorker(params: {
   let emitStatus: "passed" | "skipped-font-unavailable" | "failed" = "passed";
   let emitFailure: string | undefined;
   try {
-    const resolution = resolve(imported.document);
-    const emitted = emit(resolution);
+    const resolution = await resolve(imported.document);
+    const emitted = await emit(resolution);
     const validated = await validatePptx(emitted.pptx);
     if (validated.errors.length > 0) {
       emitStatus = "failed";
@@ -611,11 +611,11 @@ async function runSingleSampleWorker(params: {
     const pool = await loadTopLevelSubstituteFontPool(fontsDir);
     const fontCache = new Map<string, Font>();
     const freshBytes = new Uint8Array(await readFile(file));
-    const paintDoc = importPptx(freshBytes).document;
+    const paintDoc = (await importPptx(freshBytes)).document;
     freshBytes.fill(0);
     applySubstituteFontsToDocument(paintDoc, pool, fontCache);
-    const resolution = resolve(paintDoc);
-    const painted = paint(resolution);
+    const resolution = await resolve(paintDoc);
+    const painted = await paint(resolution);
     const previewErrors = painted.pages.flatMap((page) => page.errors);
     const paintStatus =
       previewErrors.length > 0 ? "completed-with-page-errors" : "passed";

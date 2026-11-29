@@ -2,11 +2,11 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 import {
+  resolve,
   build,
   defineSlideLayout,
   font,
   placeholderSizeSchema,
-  resolve,
   type PlaceholderSize,
 } from "@officedk/pptxdk";
 import {
@@ -308,7 +308,7 @@ describe("Ticket 03: single-track layout and containers", () => {
     );
 
     const jsxBuilt = await build(await expandDocument(jsxDoc));
-    const vanillaRes = resolve(vanillaDoc);
+    const vanillaRes = await resolve(vanillaDoc);
 
     // Block root defaults: vertical stacking, width stretched to 640
     const plain = jsxBuilt.slide("plain-slide");

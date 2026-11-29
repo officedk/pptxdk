@@ -1,4 +1,4 @@
-import type { CommonContainer, CommonNode } from "@pptxdk/core/document";
+import type { CommonContainer, CommonNode } from "@pptxdk/core/kernel";
 import { createElement, type ReactNode } from "react";
 
 export const hostMountMarker = "__pptxdkMount";

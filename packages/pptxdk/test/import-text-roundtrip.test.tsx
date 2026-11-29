@@ -5,13 +5,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import {
+  emit,
+  importPptx,
+  resolve,
   ImportError,
   RichTextContainer,
   build,
-  emit,
   font,
-  importPptx,
-  resolve,
 } from "@officedk/pptxdk";
 import { createImporter, selectCapabilities } from "@officedk/pptxdk/build";
 import { importPptxFile } from "@officedk/pptxdk/node";
@@ -61,10 +61,11 @@ describe("pptxdk import -> edit -> resolve/preview/emit/build roundtrip", () => 
       ),
     );
 
-    const inputCopy = new Uint8Array(initial.pptx);
-    const imported = importPptx(inputCopy);
-    // Destroy caller buffer immediately after import to prove zero aliasing/retention.
+    const inputCopy = Buffer.from(initial.pptx);
+    const pending = importPptx(inputCopy);
     inputCopy.fill(0);
+    assert(pending instanceof Promise);
+    const imported = await pending;
 
     assert.equal(imported.report.evidence, "import");
     assert.equal(
@@ -83,9 +84,9 @@ describe("pptxdk import -> edit -> resolve/preview/emit/build roundtrip", () => 
     textNode.content("Edited Slide Title");
     textNode.style({ fontFamily: jostFont, color: "#1D4ED8" });
 
-    const resolved = resolve(imported.document);
+    const resolved = await resolve(imported.document);
     const painted = await preview(imported.document);
-    const emitted = emit(resolved);
+    const emitted = await emit(resolved);
     const rebuilt = await build(imported.document);
 
     assert.equal(painted.pages.length, 1);
@@ -117,6 +118,24 @@ describe("pptxdk import -> edit -> resolve/preview/emit/build roundtrip", () => 
     }
   });
 
+  it("rejects an in-flight byte import with the original cancellation reason", async () => {
+    const input = await build(
+      <Deck width={640} height={360}>
+        <Slide id="first" />
+        <Slide id="second" />
+      </Deck>,
+    );
+    const controller = new AbortController();
+    const reason = new Error("cancelled while importing bytes");
+
+    const pending = importPptx(Buffer.from(input.pptx), {
+      signal: controller.signal,
+    });
+    setImmediate(() => controller.abort(reason));
+
+    await assert.rejects(pending, (error: unknown) => error === reason);
+  });
+
   it("supports selective capability import via @officedk/pptxdk/build without loading unselected modules, React, or preview", async () => {
     const sample = await build(
       createElement(
@@ -145,7 +164,7 @@ describe("pptxdk import -> edit -> resolve/preview/emit/build roundtrip", () => 
     );
     const textOnly = await selectCapabilities(["text"]);
     const selectiveImporter = createImporter(textOnly);
-    const res = selectiveImporter(sample.pptx);
+    const res = await selectiveImporter(sample.pptx);
     assert.equal(res.report.slideCount, 1);
   });
 
@@ -246,8 +265,9 @@ describe("pptxdk import -> edit -> resolve/preview/emit/build roundtrip", () => 
     );
     const mutatedPptx = zipSync(entries);
 
-    const imported = importPptx(mutatedPptx);
+    const pendingImport = importPptx(mutatedPptx);
     mutatedPptx.fill(0);
+    const imported = await pendingImport;
 
     assert.equal(imported.report.diagnostics.length, 2);
     const unconsumedAttr = imported.report.diagnostics.find(

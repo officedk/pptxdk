@@ -2,6 +2,8 @@ import { readFileSync } from "node:fs";
 import { deflateSync } from "node:zlib";
 
 import {
+  emit,
+  resolve,
   BuildError,
   CodegenError,
   CommonNode,
@@ -10,12 +12,10 @@ import {
   codegen,
   codegenDiagnosticSchema,
   createMorphScope,
-  emit,
   font,
   preset,
   previewErrorSchema,
   previewPlaceholderSchema,
-  resolve,
   shapeCapability,
   targets,
   type BuildDiagnostic,
@@ -23,9 +23,9 @@ import {
   type PreviewError,
 } from "@officedk/pptxdk";
 import {
+  createResolver,
   buildDiagnosticSchema as buildSubpathDiagnosticSchema,
   createCodegen,
-  createResolver,
   previewErrorSchema as buildPreviewErrorSchema,
   previewPlaceholderSchema as buildPreviewPlaceholderSchema,
   selectCapabilities,
@@ -529,7 +529,7 @@ describe("typed stage errors & schemas — PreviewError, PreviewPlaceholder, and
     }
   });
 
-  it("records preview-unsupported-capability when an object capability omits paint while rendering sibling pages", () => {
+  it("records preview-unsupported-capability when an object capability omits paint while rendering sibling pages", async () => {
     const resolveCustom = createResolver([
       shapeCapability,
       {
@@ -589,7 +589,7 @@ describe("typed stage errors & schemas — PreviewError, PreviewPlaceholder, and
       ),
     );
 
-    const painted = paint(resolveCustom(doc));
+    const painted = await paint(await resolveCustom(doc));
     expect(painted.pages).toHaveLength(2);
     const [failedPage, okPage] = painted.pages;
     expect(failedPage?.svg).toBeUndefined();
@@ -654,7 +654,7 @@ describe("typed stage errors & schemas — PreviewError, PreviewPlaceholder, and
       ),
     );
 
-    const resolution = resolve(doc);
+    const resolution = await resolve(doc);
     const heroLocator = resolution.slide("external-media").get("hero-img");
     expect(heroLocator.image).toEqual({
       kind: "external",
@@ -806,7 +806,7 @@ describe("typed stage errors & schemas — PreviewError, PreviewPlaceholder, and
       ),
     );
 
-    const resolution = resolve(doc);
+    const resolution = await resolve(doc);
     expect("diagnostics" in resolution.report).toBe(false);
 
     const clampedShape = resolution
@@ -842,27 +842,12 @@ describe("typed stage errors & schemas — PreviewError, PreviewPlaceholder, and
   });
 });
 
-function captureBuildDiagnostic(fn: () => unknown): BuildDiagnostic {
-  try {
-    fn();
-    expect.unreachable("Expected BuildError to be thrown");
-  } catch (error) {
-    expect(error).toBeInstanceOf(BuildError);
-    const diag = (error as BuildError).diagnostics[0];
-    expect(diag).toBeDefined();
-    expect("severity" in (diag as object)).toBe(false);
-    const parsed = buildDiagnosticSchema.safeParse(diag);
-    expect(parsed.success).toBe(true);
-    return diag!;
-  }
-}
-
 async function captureAsyncBuildDiagnostic(
   fn: () => Promise<unknown>,
 ): Promise<BuildDiagnostic> {
   try {
     await fn();
-    expect.unreachable("Expected async BuildError to be thrown");
+    return expect.unreachable("Expected async BuildError to be thrown");
   } catch (error) {
     expect(error).toBeInstanceOf(BuildError);
     const diag = (error as BuildError).diagnostics[0];
@@ -903,9 +888,9 @@ describe("typed stage errors & schemas — BuildDiagnostic discriminated union",
     ).toBe(false);
   });
 
-  it("produces unknown-prop, invalid-prop, invalid-style, invalid-structure, duplicate-id, broken-reference, and invalid-continuity with field and branch payloads", () => {
+  it("produces unknown-prop, invalid-prop, invalid-style, invalid-structure, duplicate-id, broken-reference, and invalid-continuity with field and branch payloads", async () => {
     // 1. unknown-prop on props, style, and options
-    const unknownNodeProp = captureBuildDiagnostic(() =>
+    const unknownNodeProp = await captureAsyncBuildDiagnostic(() =>
       resolve(
         deck({ width: 320, height: 180 }).append(
           slide({ id: "s1" }).append(
@@ -927,7 +912,7 @@ describe("typed stage errors & schemas — BuildDiagnostic discriminated union",
       expect.unreachable(`Expected unknown-prop, got ${unknownNodeProp.code}`);
     }
 
-    const unknownStyleProp = captureBuildDiagnostic(() =>
+    const unknownStyleProp = await captureAsyncBuildDiagnostic(() =>
       resolve(
         deck({ width: 320, height: 180 }).append(
           slide({ id: "s1" }).append(
@@ -952,10 +937,10 @@ describe("typed stage errors & schemas — BuildDiagnostic discriminated union",
       expect.unreachable(`Expected unknown-prop, got ${unknownStyleProp.code}`);
     }
 
-    const validResolution = resolve(
+    const validResolution = await resolve(
       deck({ width: 320, height: 180 }).append(slide({ id: "s1" })),
     );
-    const unknownOptionProp = captureBuildDiagnostic(() =>
+    const unknownOptionProp = await captureAsyncBuildDiagnostic(() =>
       emit(validResolution, { unexpectedFlag: true } as never),
     );
     if (unknownOptionProp.code === "unknown-prop") {
@@ -970,7 +955,7 @@ describe("typed stage errors & schemas — BuildDiagnostic discriminated union",
     }
 
     // 2. invalid-prop with localized field
-    const invalidDeckWidth = captureBuildDiagnostic(() =>
+    const invalidDeckWidth = await captureAsyncBuildDiagnostic(() =>
       resolve(deck({ width: -10, height: 180 }).append(slide({ id: "s1" }))),
     );
     if (invalidDeckWidth.code === "invalid-prop") {
@@ -981,7 +966,7 @@ describe("typed stage errors & schemas — BuildDiagnostic discriminated union",
     }
 
     // 3. invalid-style with localized field
-    const invalidWidthStyle = captureBuildDiagnostic(() =>
+    const invalidWidthStyle = await captureAsyncBuildDiagnostic(() =>
       resolve(
         deck({ width: 320, height: 180 }).append(
           slide({ id: "s1" }).append(
@@ -1002,7 +987,7 @@ describe("typed stage errors & schemas — BuildDiagnostic discriminated union",
       );
     }
 
-    const invalidBgStyle = captureBuildDiagnostic(() =>
+    const invalidBgStyle = await captureAsyncBuildDiagnostic(() =>
       resolve(
         deck({ width: 320, height: 180 }).append(
           slide({ id: "s1" }).append(
@@ -1026,7 +1011,7 @@ describe("typed stage errors & schemas — BuildDiagnostic discriminated union",
     }
 
     // 4. invalid-structure
-    const emptyGroupDiag = captureBuildDiagnostic(() =>
+    const emptyGroupDiag = await captureAsyncBuildDiagnostic(() =>
       resolve(
         deck({ width: 320, height: 180 }).append(
           slide({ id: "s1" }).append(group({ id: "g-empty" })),
@@ -1037,7 +1022,7 @@ describe("typed stage errors & schemas — BuildDiagnostic discriminated union",
     expect(emptyGroupDiag.path).toBe("deck/slide[s1]/group[g-empty]");
 
     // 5. duplicate-id
-    const duplicateIdDiag = captureBuildDiagnostic(() =>
+    const duplicateIdDiag = await captureAsyncBuildDiagnostic(() =>
       resolve(
         deck({ width: 320, height: 180 }).append(
           slide({ id: "s1" }).append(
@@ -1056,7 +1041,7 @@ describe("typed stage errors & schemas — BuildDiagnostic discriminated union",
     }
 
     // 6. broken-reference (slide link & unknown layout placeholder)
-    const brokenLinkDiag = captureBuildDiagnostic(() =>
+    const brokenLinkDiag = await captureAsyncBuildDiagnostic(() =>
       resolve(
         deck({ width: 320, height: 180 }).append(
           slide({ id: "s1" }).append(
@@ -1095,12 +1080,12 @@ describe("typed stage errors & schemas — BuildDiagnostic discriminated union",
         },
       },
     });
-    const brokenPhDiag = captureBuildDiagnostic(() =>
+    const brokenPhDiag = await captureAsyncBuildDiagnostic(() =>
       resolve(
         deck({ width: 320, height: 180 }).append(
           slideMaster({ id: "m1" }).append(slideLayout(titleLayout)),
           slide({ id: "s1", layout: titleLayout }).append(
-            placeholder({ placeholder: "missingSlot" as never }),
+            placeholder({ placeholder: "missingSlot" }),
           ),
         ),
       ),
@@ -1115,7 +1100,7 @@ describe("typed stage errors & schemas — BuildDiagnostic discriminated union",
 
     // 7. invalid-continuity
     const morphScope = createMorphScope();
-    const continuityDiag = captureBuildDiagnostic(() =>
+    const continuityDiag = await captureAsyncBuildDiagnostic(() =>
       resolve(
         deck({ width: 320, height: 180 }).append(
           slide({ id: "s1" }).append(
@@ -1140,7 +1125,7 @@ describe("typed stage errors & schemas — BuildDiagnostic discriminated union",
     }
   });
 
-  it("produces font-unavailable and font-missing-glyph across resolve and emit with structured font and character payloads", () => {
+  it("produces font-unavailable and font-missing-glyph across resolve and emit with structured font and character payloads", async () => {
     const unbundledFont = font("Unbundled Display");
     const nonEmbeddableJost = font(
       "Jost*",
@@ -1149,7 +1134,7 @@ describe("typed stage errors & schemas — BuildDiagnostic discriminated union",
     );
 
     // 1. font-unavailable in resolve (content-sized Text)
-    const resolveMissingFont = captureBuildDiagnostic(() =>
+    const resolveMissingFont = await captureAsyncBuildDiagnostic(() =>
       resolve(
         deck({ width: 320, height: 180 }).append(
           slide({ id: "s1" }).append(
@@ -1181,7 +1166,7 @@ describe("typed stage errors & schemas — BuildDiagnostic discriminated union",
     }
 
     // 2. font-unavailable in emit when embedFonts is requested on fixed-box system font
-    const fixedSystemFontRes = resolve(
+    const fixedSystemFontRes = await resolve(
       deck({ width: 320, height: 180 }).append(
         slide({ id: "s1" }).append(
           text("Fixed-box headline", {
@@ -1198,7 +1183,7 @@ describe("typed stage errors & schemas — BuildDiagnostic discriminated union",
         ),
       ),
     );
-    const emitMissingFont = captureBuildDiagnostic(() =>
+    const emitMissingFont = await captureAsyncBuildDiagnostic(() =>
       emit(fixedSystemFontRes, { embedFonts: "full" }),
     );
     if (emitMissingFont.code === "font-unavailable") {
@@ -1215,7 +1200,7 @@ describe("typed stage errors & schemas — BuildDiagnostic discriminated union",
       );
     }
 
-    const nonEmbeddableRes = resolve(
+    const nonEmbeddableRes = await resolve(
       deck({ width: 320, height: 180 }).append(
         slide({ id: "s1" }).append(
           text("Non-embeddable", {
@@ -1232,7 +1217,7 @@ describe("typed stage errors & schemas — BuildDiagnostic discriminated union",
         ),
       ),
     );
-    const emitNotEmbeddable = captureBuildDiagnostic(() =>
+    const emitNotEmbeddable = await captureAsyncBuildDiagnostic(() =>
       emit(nonEmbeddableRes, { embedFonts: "subset" }),
     );
     if (emitNotEmbeddable.code === "font-unavailable") {
@@ -1245,7 +1230,7 @@ describe("typed stage errors & schemas — BuildDiagnostic discriminated union",
     }
 
     // 3. font-missing-glyph in content-sized resolve
-    const resolveMissingGlyph = captureBuildDiagnostic(() =>
+    const resolveMissingGlyph = await captureAsyncBuildDiagnostic(() =>
       resolve(
         deck({ width: 320, height: 180 }).append(
           slide({ id: "s1" }).append(
@@ -1272,7 +1257,7 @@ describe("typed stage errors & schemas — BuildDiagnostic discriminated union",
     }
 
     // 4. font-missing-glyph in fixed-box emit with embedFonts ("full" and "subset")
-    const fixedMissingGlyphRes = resolve(
+    const fixedMissingGlyphRes = await resolve(
       deck({ width: 320, height: 180 }).append(
         slide({ id: "s1" }).append(
           text("Fixed 汉", {
@@ -1290,7 +1275,7 @@ describe("typed stage errors & schemas — BuildDiagnostic discriminated union",
       ),
     );
     for (const mode of ["full", "subset"] as const) {
-      const emitMissingGlyph = captureBuildDiagnostic(() =>
+      const emitMissingGlyph = await captureAsyncBuildDiagnostic(() =>
         emit(fixedMissingGlyphRes, { embedFonts: mode }),
       );
       if (emitMissingGlyph.code === "font-missing-glyph") {
@@ -1309,14 +1294,14 @@ describe("typed stage errors & schemas — BuildDiagnostic discriminated union",
     }
   });
 
-  it("produces target-violation, missing-capability, invalid-resource, invalid-options, and render-failed across sync and async SDK entries", async () => {
+  it("produces target-violation, missing-capability, invalid-resource, invalid-options, and render-failed across SDK entries", async () => {
     // 1. target-violation on baselineOnly target with p14 sections
-    const sectionedRes = resolve(
+    const sectionedRes = await resolve(
       deck({ width: 320, height: 180 }).append(
         section({ name: "Intro" }).append(slide({ id: "s1" })),
       ),
     );
-    const targetDiag = captureBuildDiagnostic(() =>
+    const targetDiag = await captureAsyncBuildDiagnostic(() =>
       emit(sectionedRes, { target: targets.baselineOnly }),
     );
     if (targetDiag.code === "target-violation") {
@@ -1342,7 +1327,7 @@ describe("typed stage errors & schemas — BuildDiagnostic discriminated union",
     }
 
     const bareResolve = createResolver([]);
-    const missingShapeCapDiag = captureBuildDiagnostic(() =>
+    const missingShapeCapDiag = await captureAsyncBuildDiagnostic(() =>
       bareResolve(
         deck({ width: 320, height: 180 }).append(
           slide({ id: "s1" }).append(
@@ -1361,7 +1346,7 @@ describe("typed stage errors & schemas — BuildDiagnostic discriminated union",
     }
 
     // 3. invalid-resource on empty image bytes
-    const badImageDiag = captureBuildDiagnostic(() =>
+    const badImageDiag = await captureAsyncBuildDiagnostic(() =>
       resolve(
         deck({ width: 320, height: 180 }).append(
           slide({ id: "s1" }).append(
@@ -1382,7 +1367,7 @@ describe("typed stage errors & schemas — BuildDiagnostic discriminated union",
     }
 
     // 4. invalid-options on emit and buildFromSource
-    const nullOptionsDiag = captureBuildDiagnostic(() =>
+    const nullOptionsDiag = await captureAsyncBuildDiagnostic(() =>
       emit(sectionedRes, null as never),
     );
     expect(nullOptionsDiag.code).toBe("invalid-options");

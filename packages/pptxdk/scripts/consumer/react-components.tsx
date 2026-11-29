@@ -6,7 +6,9 @@ import {
   Chart,
   Deck,
   Group,
+  Image,
   Mount,
+  Placeholder,
   Row,
   Shape,
   Slide,
@@ -38,7 +40,7 @@ import {
   type ThemeOverride,
   type VanillaSlotResult,
 } from "@officedk/pptxdk/react";
-import { box, shape, text } from "@officedk/pptxdk/vanilla";
+import { box, placeholder, shape, text } from "@officedk/pptxdk/vanilla";
 import type { ReactElement } from "react";
 
 const sharedPadding = [8, 12] as const;
@@ -88,7 +90,7 @@ function createClosedBadge(props: {
 function createCardShell(props: {
   readonly id: string;
   readonly title: string;
-}): VanillaSlotResult<CommonContainer, CommonContainer> {
+}): VanillaSlotResult<CommonContainer> {
   const slot = box({
     id: `${props.id}-slot`,
     style: { display: "flex", flexDirection: "column", gap: 6 },
@@ -140,6 +142,36 @@ const rejectClosedChildren = () => (
   </>
 );
 void rejectClosedChildren;
+
+const emptyOnlyLayout = defineSlideLayout({
+  placeholders: { diagram: { type: "dgm" }, media: { type: "media" } },
+});
+const verifyUnpopulatedSlots = () => (
+  <>
+    <Slide
+      id="typed-empty-slots"
+      layout={emptyOnlyLayout}
+      placeholders={{ diagram: Placeholder({}), media: placeholder() }}
+    />
+    <Slide id="empty-placeholder-children" layout={emptyOnlyLayout}>
+      <Placeholder placeholder="diagram" />
+      <Placeholder placeholder="media" />
+    </Slide>
+    <Slide
+      id="invalid-media"
+      layout={emptyOnlyLayout}
+      // @ts-expect-error JSX Image cannot fill the unpopulated media slot
+      placeholders={{ media: <Image src="image.png" /> }}
+    />
+    <Slide
+      id="invalid-diagram"
+      layout={emptyOnlyLayout}
+      // @ts-expect-error JSX div cannot fill the unpopulated diagram slot
+      placeholders={{ diagram: <div /> }}
+    />
+  </>
+);
+void verifyUnpopulatedSlots;
 
 function verifyClosedThemeTypes(): ReactElement {
   // @ts-expect-error misspelled native theme color slot must fail type checking

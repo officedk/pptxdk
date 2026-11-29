@@ -53,6 +53,21 @@
       "cache": false,
       "tags": ["quality:heavy"]
     },
+    "test:acceptance": {
+      "dependsOn": ["build", "^build"],
+      "inputs": [
+        "src/**",
+        "test/acceptance/**",
+        "test/assets/**",
+        "test/fixtures/**",
+        "package.json",
+        "vitest.acceptance.config.ts",
+        "tsconfig.node.json"
+      ],
+      "outputs": [],
+      "cache": false,
+      "tags": ["quality:heavy"]
+    },
     "check:conditional": {
       "dependsOn": ["build", "^build"],
       "passThroughEnv": [

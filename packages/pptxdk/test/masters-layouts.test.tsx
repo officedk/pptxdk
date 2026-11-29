@@ -2,11 +2,11 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 import {
+  resolve,
   BuildError,
   build,
   defineSlideLayout,
   font,
-  resolve,
 } from "@officedk/pptxdk";
 import { preview } from "@officedk/pptxdk/preview";
 import {
@@ -111,8 +111,8 @@ describe("explicit SlideMaster and SlideLayout ownership", () => {
 
   it("reports empty-slide-master, foreign-slide-layout, and ambiguous-slide-layout with clear diagnostics", async () => {
     const emptyMasterDeck = deck().append(slideMaster({ id: "empty-m" }));
-    assert.throws(
-      () => resolve(emptyMasterDeck),
+    await assert.rejects(
+      async () => resolve(emptyMasterDeck),
       (error: unknown) =>
         error instanceof BuildError &&
         error.diagnostics.some(
@@ -131,8 +131,8 @@ describe("explicit SlideMaster and SlideLayout ownership", () => {
       ),
       slide({ id: "bad-slide", layout: foreignLayout }),
     );
-    assert.throws(
-      () => resolve(hostDeck),
+    await assert.rejects(
+      async () => resolve(hostDeck),
       (error: unknown) =>
         error instanceof BuildError &&
         error.diagnostics.some(
@@ -151,8 +151,8 @@ describe("explicit SlideMaster and SlideLayout ownership", () => {
     const plainDeckWithForeignDef = deck().append(
       slide({ id: "s1", layout: unmountedDef }),
     );
-    assert.throws(
-      () => resolve(plainDeckWithForeignDef),
+    await assert.rejects(
+      async () => resolve(plainDeckWithForeignDef),
       (error: unknown) =>
         error instanceof BuildError &&
         error.diagnostics.some(
@@ -170,8 +170,8 @@ describe("explicit SlideMaster and SlideLayout ownership", () => {
       slideMaster({ id: "m2" }).append(slideLayout(sharedDef)),
       slide({ id: "s1", layout: sharedDef }),
     );
-    assert.throws(
-      () => resolve(ambiguousDeck),
+    await assert.rejects(
+      async () => resolve(ambiguousDeck),
       (error: unknown) =>
         error instanceof BuildError &&
         error.diagnostics.some(

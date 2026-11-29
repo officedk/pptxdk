@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { build, codegen, defineTheme, importPptx } from "@officedk/pptxdk";
+import { importPptx, build, codegen, defineTheme } from "@officedk/pptxdk";
 import { buildFromSource } from "@officedk/pptxdk/node";
 import {
   cell,
@@ -116,7 +116,6 @@ describe("pptxdk CLI combined release directory and ZIP relocated rebuild", () =
           },
           picture: {
             type: "pic",
-            explicitType: true,
             idx: 1,
             style: {
               position: "absolute",
@@ -128,7 +127,6 @@ describe("pptxdk CLI combined release directory and ZIP relocated rebuild", () =
           },
           table: {
             type: "tbl",
-            explicitType: true,
             idx: 2,
             style: {
               position: "absolute",
@@ -140,7 +138,6 @@ describe("pptxdk CLI combined release directory and ZIP relocated rebuild", () =
           },
           chart: {
             type: "chart",
-            explicitType: true,
             idx: 3,
             style: {
               position: "absolute",
@@ -151,8 +148,7 @@ describe("pptxdk CLI combined release directory and ZIP relocated rebuild", () =
             },
           },
           emptySlot: {
-            type: "obj",
-            explicitType: false,
+            type: "content",
             idx: 4,
             style: {
               position: "absolute",
@@ -461,7 +457,7 @@ describe("pptxdk CLI combined release directory and ZIP relocated rebuild", () =
       const { pptx } = await build(combinedDeck, { embedFonts: "full" });
       await writeFile(inputPptx, pptx);
 
-      const importedCheck = importPptx(new Uint8Array(pptx));
+      const importedCheck = await importPptx(new Uint8Array(pptx));
       expect(importedCheck.report.diagnostics).toEqual([]);
 
       const deliveries: {

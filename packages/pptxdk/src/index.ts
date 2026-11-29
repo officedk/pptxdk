@@ -1,12 +1,18 @@
-import { documentCapabilities } from "@pptxdk/capabilities/all";
-import { slideBackgroundCapability } from "@pptxdk/capabilities/slide-background";
+import { documentCapabilities } from "@pptxdk/core";
+import {
+  codegen,
+  emit,
+  importPptx,
+  resolve as resolveDocument,
+} from "@pptxdk/core";
+import { slideBackgroundCapability } from "@pptxdk/core/capabilities/slide-background";
+import type { CommonNode as DocumentCommonNode } from "@pptxdk/core/kernel";
 import {
   CodegenError,
   codegenDiagnosticCodeSchema,
   codegenDiagnosticSchema,
   codegenOptionsSchema,
   codegenTargetSchema,
-  createCodegen,
   type CodegenDiagnostic,
   type CodegenDiagnosticCode,
   type CodegenEntryName,
@@ -14,13 +20,10 @@ import {
   type CodegenOptions,
   type CodegenResult,
   type CodegenTarget,
-} from "@pptxdk/codegen";
-import type { CommonNode as DocumentCommonNode } from "@pptxdk/core/document";
-import { emit } from "@pptxdk/emit";
+} from "@pptxdk/core/stages";
 import {
   ImportError,
   cascadedOmissionSchema,
-  createImporter,
   editabilityLossSchema,
   fatalImportIssueSchema,
   importDiagnosticSchema,
@@ -35,26 +38,15 @@ import {
   type ImportOptions,
   type ImportReport,
   type ImportResult,
-} from "@pptxdk/import";
+} from "@pptxdk/core/stages";
 import type { PreviewOptions, PreviewResult } from "@pptxdk/preview";
 import type { ReactNode } from "react";
 
-import { createStagePipeline } from "./compose.ts";
+import { createStagePipeline, prepareDocumentInput } from "./compose.ts";
 
-const pipeline = createStagePipeline(documentCapabilities);
-const importDocument = createImporter(documentCapabilities);
-const generateSource = createCodegen(documentCapabilities);
+const pipeline = createStagePipeline(resolveDocument);
 
-/**
- * Synchronously generates rebuildable vanilla TypeScript or React TSX source files from an
- * editable CommonNode document.
- */
-export function codegen<T extends CodegenTarget>(
-  document: DocumentCommonNode,
-  options: CodegenOptions<T>,
-): CodegenResult<T> {
-  return generateSource(document, options);
-}
+export { codegen };
 
 export {
   CodegenError,
@@ -73,16 +65,7 @@ export type {
   CodegenTarget,
 };
 
-/**
- * Synchronously imports a Transitional PPTX archive into an editable CommonNode document
- * and a structured `ImportReport`, detaching completely from caller-owned input bytes.
- */
-export function importPptx(
-  input: Uint8Array,
-  options?: ImportOptions,
-): ImportResult {
-  return importDocument(input, options);
-}
+export { importPptx };
 
 export {
   ImportError,
@@ -106,12 +89,12 @@ export type {
 };
 
 /**
- * Synchronously resolves an editable CommonNode document into an immutable Resolution snapshot.
+ * Resolves an editable document or JSX into an immutable Resolution.
  */
 export const resolve = pipeline.resolve;
 
 /**
- * Synchronously emits a PPTX archive and BuildReport from an existing Resolution.
+ * Emits a PPTX archive and BuildReport from an existing Resolution.
  */
 export { emit };
 
@@ -129,8 +112,9 @@ export async function preview(
   input: ReactNode | DocumentCommonNode,
   options: PreviewOptions = {},
 ): Promise<PreviewResult> {
-  const { preview: runPreview } = await import("./preview.ts");
-  return runPreview(input, options);
+  const prepared = prepareDocumentInput(input);
+  const { runPreview } = await import("./preview-result.ts");
+  return runPreview(prepared, options);
 }
 
 export type {
@@ -149,7 +133,7 @@ export {
   borderStyleSchema,
   borderValueSchema,
   boxShadowValueSchema,
-  externalImageFillSourceSchema,
+  externalResourceSourceSchema,
   footerPlaceholderSpecSchema,
   footerPlaceholdersSchema,
   headerFooterSchema,
@@ -157,8 +141,8 @@ export {
   imageBackgroundPositionKeywordSchema,
   imageBackgroundPositionSchema,
   imageBackgroundSchema,
-  imageFillSourceSchema,
   placeholderSizeSchema,
+  resourceSourceSchema,
   AuthorQuery,
   AuthorQueryError,
   BuildError,
@@ -187,7 +171,6 @@ export {
   isNativeColorSlot,
   isSchemeColorName,
   isSchemeColorSlot,
-  isSlideLayoutDefinition,
   isTheme,
   isThemeFontSlot,
   layoutLengthSchema,
@@ -212,12 +195,9 @@ export {
   slideNumberValueSchema,
   SlideContainer,
   SlideLayoutContainer,
-  slideLayoutDataPropsSchema,
   slideLayoutTypeSchema,
   slideLayoutTypeValues,
   SlideMasterContainer,
-  slideMasterDataPropsSchema,
-  slidePropsSchema,
   targetNameSchema,
   targetSchema,
   targets,
@@ -228,14 +208,19 @@ export {
   themeInputSchema,
   themeOverrideSchema,
   themeSchema,
-} from "@pptxdk/core";
-export { createMorphScope, isMorphKey } from "@pptxdk/core/capability";
+} from "@pptxdk/core/kernel";
+export {
+  slideLayoutDataPropsSchema,
+  slideMasterDataPropsSchema,
+  slidePropsSchema,
+} from "@pptxdk/core/document";
+export { createMorphScope, isMorphKey } from "@pptxdk/core/kernel";
 export type {
   DeclarationChild,
   DeclarationContainer,
   DeclarationNode,
   DeclarationText,
-} from "@pptxdk/core/build";
+} from "@pptxdk/core/kernel";
 export type {
   AuthorId,
   AuthorNodeGuard,
@@ -255,7 +240,6 @@ export type {
   ColorMapOverride,
   ColorValue,
   ContentPlaceholderRole,
-  DeckProps,
   DocumentProps,
   DocumentStyle,
   DocumentUpdate,
@@ -263,7 +247,7 @@ export type {
   EmitResult,
   EmptyPlaceholderMap,
   Extension,
-  ExternalImageFillSource,
+  ExternalResourceSource,
   Font,
   FontFace,
   FontFaceStyle,
@@ -282,7 +266,6 @@ export type {
   ImageBackground,
   ImageBackgroundFit,
   ImageBackgroundPosition,
-  ImageFillSource,
   LayoutChildReference,
   LayoutLength,
   LayoutPlaceholderSpec,
@@ -299,7 +282,6 @@ export type {
   MorphKey,
   MorphScope,
   NativeColorSlot,
-  NativePlaceholderRef,
   ObjectTransform,
   PaddingStyle,
   PlaceholderLevelStyle,
@@ -330,6 +312,7 @@ export type {
   ResolvedTableCell,
   ResolvedTableRow,
   ResolveOptions,
+  ResourceSource,
   RichTextItem,
   SchemeColorName,
   SchemeColorSlot,
@@ -339,12 +322,8 @@ export type {
   SlideBackground,
   SlideFooterValue,
   SlideNumberValue,
-  SlideLayoutDefinition,
-  SlideLayoutProps,
   SlideLayoutType,
   SlideLocator,
-  SlideMasterProps,
-  SlideProps,
   StyleUpdate,
   Target,
   TargetName,
@@ -359,10 +338,17 @@ export type {
   ThemeShade,
   UnmeasuredFontIssue,
   VisualStyle,
-} from "@pptxdk/core";
-export { defineSlideLayout } from "@pptxdk/capabilities/document";
-export { boxCapability } from "@pptxdk/capabilities/box";
-export { chartCapability } from "@pptxdk/capabilities/chart";
+} from "@pptxdk/core/kernel";
+export type {
+  DeckProps,
+  SlideLayoutDefinition,
+  SlideLayoutProps,
+  SlideMasterProps,
+  SlideProps,
+} from "@pptxdk/core/document";
+export { defineSlideLayout } from "@pptxdk/core/document";
+export { boxCapability } from "@pptxdk/core/capabilities/box";
+export { chartCapability } from "@pptxdk/core/capabilities/chart";
 export type {
   ChartAxis,
   ChartAxisCrossing,
@@ -409,12 +395,15 @@ export type {
   ScatterErrorBars,
   ScatterLine,
   SharedCategoryData,
-} from "@pptxdk/capabilities/chart";
-export { footerPlaceholderCapability } from "@pptxdk/capabilities/footer-placeholder";
-export { groupCapability } from "@pptxdk/capabilities/group";
-export { imageCapability } from "@pptxdk/capabilities/image";
-export type { ImageSource, ImageVisualStyle } from "@pptxdk/capabilities/image";
-export { lineCapability } from "@pptxdk/capabilities/line";
+} from "@pptxdk/core/capabilities/chart";
+export { footerPlaceholderCapability } from "@pptxdk/core/capabilities/footer-placeholder";
+export { groupCapability } from "@pptxdk/core/capabilities/group";
+export { imageCapability } from "@pptxdk/core/capabilities/image";
+export type {
+  ImageSource,
+  ImageVisualStyle,
+} from "@pptxdk/core/capabilities/image";
+export { lineCapability } from "@pptxdk/core/capabilities/line";
 export type {
   LineAdjust,
   LineEndpoint,
@@ -425,13 +414,13 @@ export type {
   LineStrokeValue,
   LineStyle,
   LineVisualStyle,
-} from "@pptxdk/capabilities/line";
-export { mastersCapability } from "@pptxdk/capabilities/masters";
-export { placeholderCapability } from "@pptxdk/capabilities/placeholder";
+} from "@pptxdk/core/capabilities/line";
+export { mastersCapability } from "@pptxdk/core/capabilities/masters";
+export { placeholderCapability } from "@pptxdk/core/capabilities/placeholder";
 export type {
   PlaceholderDeclarationProps,
   PlaceholderNode,
-} from "@pptxdk/capabilities/placeholder";
+} from "@pptxdk/core/capabilities/placeholder";
 export {
   after,
   appear,
@@ -460,7 +449,7 @@ export {
   wipeOut,
   zoom,
   zoomOut,
-} from "@pptxdk/capabilities/motion";
+} from "@pptxdk/core/capabilities/motion";
 export type {
   BreatheEffect,
   BreatheOptions,
@@ -513,9 +502,9 @@ export type {
   ResolvedMotionStep,
   SpinOptions,
   SteppedEffect,
-} from "@pptxdk/capabilities/motion";
-export { notesCapability } from "@pptxdk/capabilities/notes";
-export type { NotesDeclarationProps } from "@pptxdk/capabilities/notes-declaration";
+} from "@pptxdk/core/capabilities/motion";
+export { notesCapability } from "@pptxdk/core/capabilities/notes";
+export type { NotesDeclarationProps } from "@pptxdk/core/document";
 export {
   blockArc,
   linearGradient,
@@ -523,7 +512,7 @@ export {
   preset,
   radialGradient,
   shapeCapability,
-} from "@pptxdk/capabilities/shape";
+} from "@pptxdk/core/capabilities/shape";
 export type {
   CustomGeometry,
   Geometry,
@@ -532,8 +521,8 @@ export type {
   PathOptions,
   PresetGeometry,
   PresetGeometryName,
-} from "@pptxdk/capabilities/shape";
-export { tableCapability } from "@pptxdk/capabilities/table";
+} from "@pptxdk/core/capabilities/shape";
+export { tableCapability } from "@pptxdk/core/capabilities/table";
 export type {
   TableCellStyle,
   TableColumn,
@@ -542,12 +531,12 @@ export type {
   TableStyle,
   TableTextStyle,
   TableVerticalAlign,
-} from "@pptxdk/capabilities/table";
+} from "@pptxdk/core/capabilities/table";
 export {
   font,
   fromFontCollection,
   textCapability,
-} from "@pptxdk/capabilities/text";
+} from "@pptxdk/core/capabilities/text";
 export type {
   ParagraphStyle,
   RunTextStyle,
@@ -555,11 +544,11 @@ export type {
   TextAlignment,
   TextList,
   TextStyle,
-} from "@pptxdk/capabilities/text";
+} from "@pptxdk/core/capabilities/text";
 export {
   transitionCapability,
   transitions,
-} from "@pptxdk/capabilities/transition";
+} from "@pptxdk/core/capabilities/transition";
 export type {
   FlipTransition,
   MorphTransition,
@@ -569,4 +558,6 @@ export type {
   TransitionDirection,
   TransitionDuration,
   TransitionSpeed,
-} from "@pptxdk/capabilities/transition";
+} from "@pptxdk/core/capabilities/transition";
+
+export { isSlideLayoutDefinition } from "@pptxdk/core/document";

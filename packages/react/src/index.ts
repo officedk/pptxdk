@@ -2,8 +2,8 @@ import {
   BuildError,
   toBuildDiagnostic,
   type BuildDiagnostic,
-} from "@pptxdk/core";
-import type { CommonContainer, CommonNode } from "@pptxdk/core/document";
+} from "@pptxdk/core/kernel";
+import type { CommonContainer, CommonNode } from "@pptxdk/core/kernel";
 import type { ReactNode } from "react";
 
 import { assertAppendableAuthorIds } from "#/append.ts";
@@ -144,16 +144,61 @@ export async function appendJSX(
   }
 }
 
-export { Deck, Section, Slide, SlideLayout, SlideMaster } from "#/elements.ts";
-export type {
-  DeckProps,
-  ElementProps,
-  SectionProps,
-  SlideLayoutProps,
-  SlideMasterProps,
-  SlideProps,
-} from "#/elements.ts";
+export { Deck, Section } from "#/elements.ts";
+export type { DeckProps, ElementProps, SectionProps } from "#/elements.ts";
 export { Mount } from "#/mount.ts";
 export type { MountProps } from "#/mount.ts";
 export { fromVanilla } from "#/from-vanilla.ts";
 export type { VanillaFactoryProps, VanillaSlotResult } from "#/from-vanilla.ts";
+
+export {
+  Slide,
+  SlideLayout,
+  SlideMaster,
+  type SlideLayoutProps,
+  type SlideMasterProps,
+  type SlideProps,
+} from "#/elements.ts";
+export { Box, type BoxProps } from "#/author/box-elements.ts";
+export { Chart, type ChartProps } from "#/author/chart-elements.ts";
+export { Group, type GroupProps } from "#/author/group-elements.ts";
+export { Image, type ImageProps } from "#/author/image-elements.ts";
+export { Line, type LineProps } from "#/author/line-elements.ts";
+export {
+  MotionScope,
+  Step,
+  useMotionScope,
+  type MotionProps,
+  type MotionScopeProps,
+  type StepProps,
+} from "#/author/motion-elements.ts";
+export { Notes, type NotesProps } from "#/author/notes-elements.ts";
+export {
+  Placeholder,
+  type PlaceholderProps,
+} from "#/author/placeholder-elements.ts";
+export { Shape, type ShapeProps } from "#/author/shape-elements.ts";
+export {
+  Cell,
+  Row,
+  Table,
+  type CellProps,
+  type RowProps,
+  type TableProps,
+} from "#/author/table-elements.ts";
+export {
+  P,
+  SlideNumber,
+  Span,
+  Sub,
+  Sup,
+  Text,
+  type ParagraphProps,
+  type SlideNumberProps,
+  type SpanProps,
+  type SubProps,
+  type SupProps,
+  type TextProps,
+} from "#/author/text-elements.ts";
+export type { TypedElement } from "#/author/typed-element.ts";
+export type { JsxPlaceholders } from "#/author/placeholder-fills.ts";

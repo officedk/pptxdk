@@ -1,0 +1,53 @@
+import { boxCapability } from "#/capabilities/box/box.ts";
+import { chartCapability } from "#/capabilities/chart/chart.ts";
+import { footerPlaceholderCapability } from "#/capabilities/footer-placeholder/footer-placeholder.ts";
+import { groupCapability } from "#/capabilities/group/group.ts";
+import { imageCapability } from "#/capabilities/image/image.ts";
+import { lineCapability } from "#/capabilities/line/line.ts";
+import { mastersCapability } from "#/capabilities/masters/masters.ts";
+import { motionCapability } from "#/capabilities/motion/motion.ts";
+import { notesCapability } from "#/capabilities/notes/notes.ts";
+import { placeholderCapability } from "#/capabilities/placeholder/placeholder.ts";
+import { shapeCapability } from "#/capabilities/shape/shape.ts";
+import { slideBackgroundCapability } from "#/capabilities/slide-background/slide-background.ts";
+import { tableCapability } from "#/capabilities/table/table.ts";
+import { textCapability } from "#/capabilities/text/text.ts";
+import { transitionCapability } from "#/capabilities/transition/transition.ts";
+import type { CapabilityModule } from "#/kernel/capability.ts";
+
+const baselineCapabilities = [
+  boxCapability,
+  chartCapability,
+  footerPlaceholderCapability,
+  groupCapability,
+  imageCapability,
+  lineCapability,
+  mastersCapability,
+  motionCapability,
+  notesCapability,
+  placeholderCapability,
+  shapeCapability,
+  slideBackgroundCapability,
+  tableCapability,
+  textCapability,
+  transitionCapability,
+] as const satisfies readonly CapabilityModule[];
+
+/** Baseline capabilities enabled by the public document build; factories never register capabilities. */
+export const documentCapabilities: readonly [
+  typeof boxCapability,
+  typeof chartCapability,
+  typeof footerPlaceholderCapability,
+  typeof groupCapability,
+  typeof imageCapability,
+  typeof lineCapability,
+  typeof mastersCapability,
+  typeof motionCapability,
+  typeof notesCapability,
+  typeof placeholderCapability,
+  typeof shapeCapability,
+  typeof slideBackgroundCapability,
+  typeof tableCapability,
+  typeof textCapability,
+  typeof transitionCapability,
+] = Object.freeze(baselineCapabilities);

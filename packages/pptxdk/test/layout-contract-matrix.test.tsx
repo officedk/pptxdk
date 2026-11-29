@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { deflateSync } from "node:zlib";
 
-import { BuildError, build, font, resolve } from "@officedk/pptxdk";
+import { resolve, BuildError, build, font } from "@officedk/pptxdk";
 import { preview } from "@officedk/pptxdk/preview";
 import {
   Box,
@@ -246,8 +246,8 @@ describe("Ticket 01: layout contract and min-content propagation", () => {
     );
 
     const jsxExpanded = await expandDocument(jsxDoc);
-    const jsxResolution = resolve(jsxExpanded);
-    const vanillaResolution = resolve(vanillaDoc);
+    const jsxResolution = await resolve(jsxExpanded);
+    const vanillaResolution = await resolve(vanillaDoc);
 
     for (const res of [jsxResolution, vanillaResolution]) {
       const s = res.slide("chart-and-group-layout");
@@ -371,8 +371,8 @@ describe("Ticket 01: layout contract and min-content propagation", () => {
       ),
     );
 
-    const jsxRes = resolve(await expandDocument(jsxDoc));
-    const vanillaRes = resolve(vanillaDoc);
+    const jsxRes = await resolve(await expandDocument(jsxDoc));
+    const vanillaRes = await resolve(vanillaDoc);
 
     for (const res of [jsxRes, vanillaRes]) {
       const s = res.slide("image-flex-sibling");
@@ -514,8 +514,8 @@ describe("Ticket 01: layout contract and min-content propagation", () => {
     ];
 
     for (const item of collapseCases) {
-      assert.throws(
-        () => resolve(item.doc()),
+      await assert.rejects(
+        async () => resolve(item.doc()),
         (error: unknown) => {
           assert(
             error instanceof BuildError,
@@ -532,8 +532,8 @@ describe("Ticket 01: layout contract and min-content propagation", () => {
     }
 
     // Oversized dimensions should still report EMU range overflow rather than 0px.
-    assert.throws(
-      () =>
+    await assert.rejects(
+      async () =>
         resolve(
           deck({ width: 640, height: 360 }).append(
             slide({ id: "s1" }).append(
@@ -620,6 +620,10 @@ describe("Ticket 01: layout contract and min-content propagation", () => {
             groups: sampleChartGroups,
             style,
           });
+        default: {
+          const exhaustive: never = kind;
+          return exhaustive;
+        }
       }
     };
 
@@ -656,6 +660,10 @@ describe("Ticket 01: layout contract and min-content propagation", () => {
           );
         case "chart":
           return chart({ id, groups: sampleChartGroups, style });
+        default: {
+          const exhaustive: never = kind;
+          return exhaustive;
+        }
       }
     };
 
@@ -995,8 +1003,8 @@ describe("Ticket 01: layout contract and min-content propagation", () => {
     );
 
     const jsxExpanded = await expandDocument(jsxDoc);
-    const jsxRes = resolve(jsxExpanded);
-    const vanillaRes = resolve(vanillaDoc);
+    const jsxRes = await resolve(jsxExpanded);
+    const vanillaRes = await resolve(vanillaDoc);
 
     for (const res of [jsxRes, vanillaRes]) {
       for (const kind of capabilities) {
@@ -1128,8 +1136,8 @@ describe("Ticket 01: layout contract and min-content propagation", () => {
     );
 
     const jsxExpanded = await expandDocument(jsxDoc);
-    const jsxRes = resolve(jsxExpanded);
-    const vanillaRes = resolve(vanillaDoc);
+    const jsxRes = await resolve(jsxExpanded);
+    const vanillaRes = await resolve(vanillaDoc);
 
     for (const res of [jsxRes, vanillaRes]) {
       const s = res.slide("group-auto-pos");

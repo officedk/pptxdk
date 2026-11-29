@@ -3,12 +3,12 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 import {
+  emit,
+  resolve,
   BuildError,
   build,
   defineSlideLayout,
-  emit,
   font,
-  resolve,
   type FontUsage,
   type Rect,
   type TextMetrics,
@@ -94,6 +94,7 @@ describe("Ticket 01 Slice 1: Rect, tri-state TextMetrics & warning-free table ce
           type: "title" as const,
           style: { left: 40, top: 20, width: 400, height: 80 },
         },
+        body: { type: "body", idx: 1 },
       },
     });
     const doc = createElement(
@@ -274,7 +275,7 @@ describe("Ticket 01 Slice 1: Rect, tri-state TextMetrics & warning-free table ce
             width: 120,
             height: 40,
           },
-          nativePlaceholder: { type: "body", idx: 1 },
+          placeholder: "body",
         }),
         createElement(
           Group,
@@ -300,7 +301,7 @@ describe("Ticket 01 Slice 1: Rect, tri-state TextMetrics & warning-free table ce
     );
 
     const expanded = await expandDocument(doc);
-    const resolution = resolve(expanded);
+    const resolution = await resolve(expanded);
     const slideObs = resolution.report.slides[0]!;
     const byAuthor = (id: string) =>
       slideObs.objects.find((o) => o.authorId === id);
@@ -704,7 +705,7 @@ describe("Ticket 01 Slice 2: document-level FontUsage summary across all surface
     );
 
     const expanded = await expandDocument(doc);
-    const resolution = resolve(expanded);
+    const resolution = await resolve(expanded);
     const built = await build(expanded);
 
     const checkFonts = (fonts: readonly FontUsage[]) => {
@@ -792,8 +793,8 @@ describe("Ticket 01 Slice 3: resolve and emit font/glyph hard-error boundaries",
       expectedCodes: readonly string[],
     ) => {
       const expanded = await expandDocument(jsx);
-      assert.throws(
-        () => resolve(expanded),
+      await assert.rejects(
+        async () => resolve(expanded),
         (error: unknown) =>
           error instanceof BuildError &&
           error.diagnostics.some((d) => expectedCodes.includes(d.code)),
@@ -1083,7 +1084,7 @@ describe("Ticket 01 Slice 3: resolve and emit font/glyph hard-error boundaries",
         ),
       ),
     );
-    const wsRes = resolve(wsExpanded);
+    const wsRes = await resolve(wsExpanded);
     assert.equal(
       wsRes.report.slides[0]?.objects[0]?.textMetrics?.status,
       "measured",
@@ -1185,18 +1186,18 @@ describe("Ticket 01 Slice 3: resolve and emit font/glyph hard-error boundaries",
       ),
     );
 
-    const resolution = resolve(fixedMissingGlyphsDoc);
+    const resolution = await resolve(fixedMissingGlyphsDoc);
     assert.equal(
       resolution.report.slides[0]?.objects.find((o) => o.authorId === "t-fixed")
         ?.textMetrics?.status,
       "unmeasured",
     );
-    const plainEmit = emit(resolution);
+    const plainEmit = await emit(resolution);
     assert.ok(plainEmit.pptx.byteLength > 0);
 
     for (const mode of ["full", "subset"] as const) {
-      assert.throws(
-        () => emit(resolution, { embedFonts: mode }),
+      await assert.rejects(
+        async () => emit(resolution, { embedFonts: mode }),
         (error: unknown) =>
           error instanceof BuildError &&
           error.diagnostics.some((d) => d.code === "font-missing-glyph"),
@@ -1204,7 +1205,7 @@ describe("Ticket 01 Slice 3: resolve and emit font/glyph hard-error boundaries",
     }
 
     // Missing bytes and forbidden permissions fail emit with embedFonts
-    const missingBytesRes = resolve(
+    const missingBytesRes = await resolve(
       await expandDocument(
         createElement(
           Deck,
@@ -1232,9 +1233,9 @@ describe("Ticket 01 Slice 3: resolve and emit font/glyph hard-error boundaries",
         ),
       ),
     );
-    assert.ok(emit(missingBytesRes).pptx.byteLength > 0);
-    assert.throws(
-      () => emit(missingBytesRes, { embedFonts: "full" }),
+    assert.ok((await emit(missingBytesRes)).pptx.byteLength > 0);
+    await assert.rejects(
+      async () => emit(missingBytesRes, { embedFonts: "full" }),
       (error: unknown) =>
         error instanceof BuildError &&
         error.diagnostics.some(
@@ -1243,7 +1244,7 @@ describe("Ticket 01 Slice 3: resolve and emit font/glyph hard-error boundaries",
         ),
     );
 
-    const restrictedBytesRes = resolve(
+    const restrictedBytesRes = await resolve(
       await expandDocument(
         createElement(
           Deck,
@@ -1276,8 +1277,8 @@ describe("Ticket 01 Slice 3: resolve and emit font/glyph hard-error boundaries",
         ),
       ),
     );
-    assert.throws(
-      () => emit(restrictedBytesRes, { embedFonts: "subset" }),
+    await assert.rejects(
+      async () => emit(restrictedBytesRes, { embedFonts: "subset" }),
       (error: unknown) =>
         error instanceof BuildError &&
         error.diagnostics.some(

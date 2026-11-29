@@ -9,7 +9,8 @@
   "scripts": {
     "format:check": "oxfmt --list-different --no-error-on-unmatched-pattern *.json pnpm-workspace.yaml pnpm-lock.yaml *.config.ts .gitignore .dockerignore Dockerfile TODO.md rust-toolchain.toml .vscode .github .changeset/config.json .devcontainer resources scripts template test",
     "format:write": "oxfmt --write --no-error-on-unmatched-pattern *.json pnpm-workspace.yaml pnpm-lock.yaml *.config.ts .gitignore .dockerignore Dockerfile TODO.md rust-toolchain.toml .vscode .github .changeset/config.json .devcontainer resources scripts template test",
-    "lint": "oxlint --quiet --format=unix --no-error-on-unmatched-pattern *.config.ts scripts template test",
+    "lint": "turbo run '//#lint:root' && turbo run --filter=!// lint",
+    "lint:root": "oxlint --quiet --format=unix --no-error-on-unmatched-pattern *.config.ts scripts template test",
     "lint:fix": "oxlint --format=unix --no-error-on-unmatched-pattern *.config.ts scripts template test --fix",
     "typecheck": "tsc --build --noEmit --pretty false",
     "test": "vitest run",

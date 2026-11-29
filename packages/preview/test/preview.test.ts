@@ -1,20 +1,18 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 
-import { createResolver } from "@pptxdk/core/build";
 import {
+  createResolver,
   layoutStyleKeys,
   parseCapabilityLayoutContract,
   type ObjectCapabilityModule,
-} from "@pptxdk/core/capability";
-import {
   CommonNode,
   createDeckNode,
   createSlideNode,
-} from "@pptxdk/core/document";
+} from "@pptxdk/core/kernel";
 import {
-  PreviewPageRangeError,
   paint,
+  PreviewPageRangeError,
   paintOptionsSchema,
   previewPageNumberSchema,
   screenGeometry,
@@ -27,7 +25,7 @@ import {
   sanitizeSvgForRasterization,
 } from "#/svg-guard.ts";
 
-const unsupportedWidgetCapability: ObjectCapabilityModule = {
+const unsupportedWidgetCapability = {
   declaration: "custom-widget",
   bind: (input, context) => ({
     contract: parseCapabilityLayoutContract({
@@ -47,7 +45,7 @@ const unsupportedWidgetCapability: ObjectCapabilityModule = {
       emit: () => ({ xml: "" }),
     }),
   }),
-};
+} satisfies ObjectCapabilityModule;
 
 describe("@pptxdk/preview pure unit contract (without rasterizer)", () => {
   it("validates paint options and rejects non-positive page numbers, unknown keys, and bad signals", () => {
@@ -88,7 +86,7 @@ describe("@pptxdk/preview pure unit contract (without rasterizer)", () => {
     });
   });
 
-  it("handles zero-page paint, out-of-range pages, aborted signals, and unsupported capability diagnostics without loading resvg", () => {
+  it("handles zero-page paint, out-of-range pages, aborted signals, and unsupported capability diagnostics without loading resvg", async () => {
     const resolve = createResolver([unsupportedWidgetCapability]);
     const doc = createDeckNode({ width: 480, height: 270 }).append(
       createSlideNode({ id: "s1" }).append(
@@ -104,13 +102,13 @@ describe("@pptxdk/preview pure unit contract (without rasterizer)", () => {
         }),
       ),
     );
-    const resolution = resolve(doc);
+    const resolution = await resolve(doc);
 
-    const zeroPages = paint(resolution, { pages: [] });
+    const zeroPages = await paint(resolution, { pages: [] });
     assert.deepEqual(zeroPages.pages, []);
 
-    assert.throws(
-      () => paint(resolution, { pages: [2] }),
+    await assert.rejects(
+      async () => paint(resolution, { pages: [2] }),
       (error: unknown) =>
         error instanceof PreviewPageRangeError &&
         error.totalSlides === 1 &&
@@ -120,13 +118,13 @@ describe("@pptxdk/preview pure unit contract (without rasterizer)", () => {
     const controller = new AbortController();
     const reason = new Error("aborted paint");
     controller.abort(reason);
-    assert.throws(
-      () => paint(resolution, { signal: controller.signal }),
+    await assert.rejects(
+      async () => paint(resolution, { signal: controller.signal }),
       (error: unknown) => error === reason,
     );
 
     // Unsupported capability short-circuits before calling Resvg rasterization.
-    const errored = paint(resolution);
+    const errored = await paint(resolution);
     assert.equal(errored.pages.length, 1);
     assert.equal(errored.pages[0]?.png, undefined);
     assert.equal(errored.pages[0]?.svg, undefined);
@@ -135,6 +133,54 @@ describe("@pptxdk/preview pure unit contract (without rasterizer)", () => {
       "preview-unsupported-capability",
     );
     assert.equal(errored.pages[0]?.errors[0]?.capability, "custom-widget");
+  });
+
+  it("observes cancellation between pages even when the first page cannot rasterize", async () => {
+    const controller = new AbortController();
+    const reason = new Error("cancelled after the first page");
+    const paintedPages: number[] = [];
+    const capability: ObjectCapabilityModule = {
+      ...unsupportedWidgetCapability,
+      bind(input, context) {
+        const widget = unsupportedWidgetCapability.bind(input, context);
+        return {
+          ...widget,
+          resolve(context) {
+            return {
+              ...widget.resolve(context),
+              paint({ slideNumber }) {
+                paintedPages.push(slideNumber);
+                if (slideNumber === 1)
+                  setImmediate(() => controller.abort(reason));
+                throw new Error("Test widget has no preview output");
+              },
+            };
+          },
+        };
+      },
+    };
+    const document = createDeckNode({ width: 480, height: 270 });
+    for (const id of ["first", "second"]) {
+      document.append(
+        createSlideNode({ id }).append(
+          new CommonNode("custom-widget", "custom-widget", {
+            id: "widget",
+            style: {
+              position: "absolute",
+              left: 0,
+              top: 0,
+              width: 10,
+              height: 10,
+            },
+          }),
+        ),
+      );
+    }
+    const resolution = await createResolver([capability])(document);
+
+    const pending = paint(resolution, { signal: controller.signal });
+    await assert.rejects(pending, (error: unknown) => error === reason);
+    assert.deepEqual(paintedPages, [1]);
   });
 
   it("sanitizes zero-area clips, degenerate gradients, non-finite geometry, and extreme off-canvas bounds before rasterization", () => {

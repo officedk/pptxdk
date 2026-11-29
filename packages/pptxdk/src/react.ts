@@ -26,12 +26,12 @@ export {
   type SlideLayoutProps,
   type SlideMasterProps,
   type SlideProps,
-} from "./slide.ts";
-export { Box, type BoxProps } from "@pptxdk/capabilities/box-elements";
-export { Chart, type ChartProps } from "@pptxdk/capabilities/chart-elements";
-export { Group, type GroupProps } from "@pptxdk/capabilities/group-elements";
-export { Image, type ImageProps } from "@pptxdk/capabilities/image-elements";
-export { Line, type LineProps } from "@pptxdk/capabilities/line-elements";
+} from "@pptxdk/react";
+export { Box, type BoxProps } from "@pptxdk/react";
+export { Chart, type ChartProps } from "@pptxdk/react";
+export { Group, type GroupProps } from "@pptxdk/react";
+export { Image, type ImageProps } from "@pptxdk/react";
+export { Line, type LineProps } from "@pptxdk/react";
 export {
   MotionScope,
   Step,
@@ -39,13 +39,10 @@ export {
   type MotionProps,
   type MotionScopeProps,
   type StepProps,
-} from "@pptxdk/capabilities/motion-elements";
-export { Notes, type NotesProps } from "@pptxdk/capabilities/notes-elements";
-export {
-  Placeholder,
-  type PlaceholderProps,
-} from "@pptxdk/capabilities/placeholder-elements";
-export { Shape, type ShapeProps } from "@pptxdk/capabilities/shape-elements";
+} from "@pptxdk/react";
+export { Notes, type NotesProps } from "@pptxdk/react";
+export { Placeholder, type PlaceholderProps } from "@pptxdk/react";
+export { Shape, type ShapeProps } from "@pptxdk/react";
 export {
   Cell,
   Row,
@@ -53,7 +50,7 @@ export {
   type CellProps,
   type RowProps,
   type TableProps,
-} from "@pptxdk/capabilities/table-elements";
+} from "@pptxdk/react";
 export {
   P,
   SlideNumber,
@@ -67,7 +64,7 @@ export {
   type SubProps,
   type SupProps,
   type TextProps,
-} from "@pptxdk/capabilities/text-elements";
+} from "@pptxdk/react";
 export {
   AuthorQuery,
   AuthorQueryError,
@@ -86,7 +83,6 @@ export {
   isNativeColorSlot,
   isSchemeColorName,
   isSchemeColorSlot,
-  isSlideLayoutDefinition,
   isTheme,
   isThemeFontSlot,
   lighter,
@@ -94,8 +90,8 @@ export {
   schemeColorNames,
   schemeColorSlots,
   themeFontSlots,
-} from "@pptxdk/core";
-export { createMorphScope, isMorphKey } from "@pptxdk/core/capability";
+} from "@pptxdk/core/kernel";
+export { createMorphScope, isMorphKey } from "@pptxdk/core/kernel";
 export type {
   AuthorId,
   AuthorNodeGuard,
@@ -134,7 +130,6 @@ export type {
   MorphKey,
   MorphScope,
   NativeColorSlot,
-  NativePlaceholderRef,
   ObjectTransform,
   PaddingStyle,
   PlaceholderLevelStyle,
@@ -163,7 +158,6 @@ export type {
   Shadow,
   SlideBackground,
   SlideFooterValue,
-  SlideLayoutDefinition,
   SlideLayoutType,
   SlideLocator,
   SlideNumberValue,
@@ -179,7 +173,7 @@ export type {
   ThemeShade,
   UnmeasuredFontIssue,
   VisualStyle,
-} from "@pptxdk/core";
+} from "@pptxdk/core/kernel";
 export {
   after,
   appear,
@@ -215,7 +209,7 @@ export {
   wipeOut,
   zoom,
   zoomOut,
-} from "@pptxdk/capabilities/document";
+} from "@pptxdk/core/document";
 export type {
   ArrowType,
   BreatheEffect,
@@ -275,7 +269,6 @@ export type {
   IndependentCategorySeries,
   InferPlaceholderMap,
   InstantEffectOptions,
-  JsxPlaceholders,
   LineAdjust,
   LineEndpoint,
   LineLayoutStyle,
@@ -363,5 +356,10 @@ export type {
   TransitionDirection,
   TransitionDuration,
   TransitionSpeed,
-  TypedElement,
-} from "@pptxdk/capabilities/document";
+} from "@pptxdk/core/document";
+
+export type { JsxPlaceholders, TypedElement } from "@pptxdk/react";
+
+export type { SlideLayoutDefinition } from "@pptxdk/core/document";
+
+export { isSlideLayoutDefinition } from "@pptxdk/core/document";

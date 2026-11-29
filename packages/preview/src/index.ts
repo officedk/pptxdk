@@ -1,23 +1,23 @@
-import { createRequire } from "node:module";
+import { setImmediate } from "node:timers/promises";
 
 import {
   CapabilityError,
   type Resolution,
   type ResolutionReport,
   type SlideLocator,
-} from "@pptxdk/core/build";
+} from "@pptxdk/core/kernel";
 import type {
+  PaintContext,
   PaintRasterResource,
   PreviewTransform,
   Rect,
   ResolvedLayout,
   ResolvedObject,
-} from "@pptxdk/core/capability";
+} from "@pptxdk/core/kernel";
 import {
   getInternalResolution,
   type ResolvedObjectLayer,
-} from "@pptxdk/core/resolution";
-import type { Resvg as ResvgClass } from "@resvg/resvg-js";
+} from "@pptxdk/core/kernel";
 
 import {
   PreviewPageRangeError,
@@ -37,6 +37,7 @@ import {
   type ScreenGeometry,
   type ScreenPoint,
 } from "#/options.ts";
+import { decodeImageToPngBytes, loadImageDecoders } from "#/raster.ts";
 import {
   createPageRasterRegistry,
   sanitizeSvgForRasterization,
@@ -144,25 +145,6 @@ export function screenGeometry(
       height: roundScreenMetric(bottom - top),
     }),
   };
-}
-
-let cachedResvg: typeof ResvgClass | undefined;
-
-function getResvg(): typeof ResvgClass {
-  if (cachedResvg === undefined) {
-    const require = createRequire(import.meta.url);
-    const loaded: unknown = require("@resvg/resvg-js");
-    if (
-      typeof loaded !== "object" ||
-      loaded === null ||
-      !("Resvg" in loaded) ||
-      typeof loaded.Resvg !== "function"
-    ) {
-      throw new Error("Failed to load @resvg/resvg-js Resvg constructor");
-    }
-    cachedResvg = loaded.Resvg as typeof ResvgClass;
-  }
-  return cachedResvg;
 }
 
 function maxPaintObjectId(layers: readonly ResolvedObjectLayer[]): number {
@@ -317,11 +299,11 @@ function recordPaintPlaceholders(
 function paintLayer(
   layer: ResolvedObjectLayer,
   pageNumber: number,
-  errors: PreviewError[],
+  pendingOutcomes: (PreviewError | RasterRequest)[],
   placeholders: PreviewPlaceholder[],
   nodePaths: Map<number, string>,
   transforms: Map<number, PreviewTransform>,
-  registerRasterResource: (resource: PaintRasterResource) => string,
+  registerForHook: RegisterForHook,
   paintIdOffset = 0,
   recordNodes = true,
 ): string {
@@ -332,11 +314,11 @@ function paintLayer(
             paintLayer(
               child,
               pageNumber,
-              errors,
+              pendingOutcomes,
               placeholders,
               nodePaths,
               transforms,
-              registerRasterResource,
+              registerForHook,
               paintIdOffset,
               recordNodes,
             ),
@@ -348,11 +330,11 @@ function paintLayer(
               paintLayer(
                 child,
                 pageNumber,
-                errors,
+                pendingOutcomes,
                 placeholders,
                 nodePaths,
                 transforms,
-                registerRasterResource,
+                registerForHook,
                 paintIdOffset,
                 recordNodes,
               ),
@@ -385,7 +367,10 @@ function paintLayer(
         ...(layer.box === undefined ? {} : { box: layer.box }),
         theme: layer.theme,
         ...(childrenSvg === undefined ? {} : { childrenSvg }),
-        registerRasterResource,
+        registerRasterResource: registerForHook(
+          layer.path,
+          layer.declarationType,
+        ),
       });
       recordNodeIdentity();
       recordPaintPlaceholders(
@@ -401,13 +386,15 @@ function paintLayer(
         error instanceof CapabilityError && error.path !== undefined
           ? `${layer.path}/${error.path}`
           : layer.path;
-      errors.push(toPreviewError(error, errorPath, layer.declarationType));
+      pendingOutcomes.push(
+        toPreviewError(error, errorPath, layer.declarationType),
+      );
       return "";
     }
   }
 
   recordNodeIdentity();
-  errors.push(
+  pendingOutcomes.push(
     Object.freeze({
       code: "preview-unsupported-capability",
       path: layer.path,
@@ -418,11 +405,31 @@ function paintLayer(
   return "";
 }
 
+type RasterRequest = {
+  readonly resource: PaintRasterResource;
+  readonly path: string;
+  readonly field?: string;
+  readonly declaration: string;
+  readonly hook: PaintContext["registerRasterResource"];
+  readonly token: string;
+};
+
+type RegisterForHook = (
+  path: string,
+  declaration: string,
+) => PaintContext["registerRasterResource"];
+
+async function rasterize(svg: string): Promise<Uint8Array> {
+  const { renderAsync } = await import("@resvg/resvg-js");
+  const image = await renderAsync(svg, { font: { loadSystemFonts: false } });
+  return new Uint8Array(image.asPng());
+}
+
 /** Paints static preview pages directly from a Resolution without running emit(). */
-export function paint(
+export async function paint(
   resolution: Resolution,
   options: PaintOptions = {},
-): PaintResult {
+): Promise<PaintResult> {
   const { pages: requestedPages, signal } = validatePaintOptions(options);
   if (signal?.aborted) throw signal.reason;
 
@@ -437,21 +444,45 @@ export function paint(
   for (const [index, slide] of internal.slides.entries()) {
     const pageNumber = slide.index;
     if (selected !== undefined && !selected.has(pageNumber)) continue;
+    if (signal !== undefined && pages.length > 0) await setImmediate();
+    signal?.throwIfAborted();
 
     const slideObservation = resolution.report.slides[index];
     if (slideObservation === undefined) {
       throw new Error("Missing resolved slide observation for paint");
     }
 
-    const errors: PreviewError[] = [];
+    // Keep synchronous paint errors and deferred raster decode requests in one queue to preserve traversal order.
+    const pendingOutcomes: (PreviewError | RasterRequest)[] = [];
     const placeholders: PreviewPlaceholder[] = [];
     const nodePaths = new Map<number, string>();
     const transforms = new Map<number, PreviewTransform>();
     const rasterRegistry = createPageRasterRegistry(
       `shared-img-s${pageNumber}`,
     );
-    const registerRasterResource = (resource: PaintRasterResource): string =>
-      rasterRegistry.register(resource);
+    let rasterCount = 0;
+    const registerForHook: RegisterForHook = (path, declaration) => {
+      const register: PaintContext["registerRasterResource"] = (
+        resource,
+        options,
+      ) => {
+        if (options?.normalizeToPng !== true)
+          return rasterRegistry.register(resource);
+        const token = `urn:pptxdk-pending-raster:${rasterCount++}`;
+        pendingOutcomes.push({
+          resource,
+          path: options.diagnostic?.path ?? path,
+          ...(options.diagnostic === undefined
+            ? {}
+            : { field: options.diagnostic.field }),
+          declaration,
+          hook: register,
+          token,
+        });
+        return token;
+      };
+      return register;
+    };
 
     const masterOffset = maxPaintObjectId(slide.layers) + 1000;
     const wrapSharedObjectSvg = (svg: string): string =>
@@ -463,11 +494,11 @@ export function paint(
         paintLayer(
           layer,
           pageNumber,
-          errors,
+          pendingOutcomes,
           placeholders,
           nodePaths,
           transforms,
-          registerRasterResource,
+          registerForHook,
           masterOffset,
           false,
         ),
@@ -484,11 +515,11 @@ export function paint(
         paintLayer(
           layer,
           pageNumber,
-          errors,
+          pendingOutcomes,
           placeholders,
           nodePaths,
           transforms,
-          registerRasterResource,
+          registerForHook,
           layoutOffset,
           false,
         ),
@@ -504,11 +535,11 @@ export function paint(
         paintLayer(
           layer,
           pageNumber,
-          errors,
+          pendingOutcomes,
           placeholders,
           nodePaths,
           transforms,
-          registerRasterResource,
+          registerForHook,
         ),
       )
       .join("");
@@ -528,7 +559,10 @@ export function paint(
             dimensions: internal.dimensions,
             theme: slideCap.theme,
             slideNumber: pageNumber,
-            registerRasterResource,
+            registerRasterResource: registerForHook(
+              slideCap.path,
+              slideCap.declaration,
+            ),
           });
           if (slideCap.slot === "background" && previewOutput.svg !== "") {
             background = previewOutput.svg;
@@ -549,10 +583,12 @@ export function paint(
             error instanceof CapabilityError && error.path !== undefined
               ? error.path
               : slideCap.path;
-          errors.push(toPreviewError(error, errorPath, slideCap.declaration));
+          pendingOutcomes.push(
+            toPreviewError(error, errorPath, slideCap.declaration),
+          );
         }
       } else if (slideCap.slot === "background" && slideCap.hasSlideProps) {
-        errors.push(
+        pendingOutcomes.push(
           Object.freeze({
             code: "preview-unsupported-capability",
             path: slideCap.path,
@@ -572,7 +608,10 @@ export function paint(
           dimensions: internal.dimensions,
           theme: slide.inheritedBackground.theme,
           slideNumber: pageNumber,
-          registerRasterResource,
+          registerRasterResource: registerForHook(
+            slide.inheritedBackground.path,
+            slide.inheritedBackground.declaration,
+          ),
         });
         if (inheritedOutput.svg !== "") {
           background = inheritedOutput.svg;
@@ -587,7 +626,7 @@ export function paint(
           error instanceof CapabilityError && error.path !== undefined
             ? error.path
             : slide.inheritedBackground.path;
-        errors.push(
+        pendingOutcomes.push(
           toPreviewError(
             error,
             errorPath,
@@ -626,7 +665,41 @@ export function paint(
     };
     collect(slideObservation.objects);
 
-    const pageErrors = Object.freeze([...errors]);
+    const tokens = new Map<string, string>();
+    const pageErrors: PreviewError[] = [];
+    const failedHooks = new Set<PaintContext["registerRasterResource"]>();
+    let decoders: Awaited<ReturnType<typeof loadImageDecoders>> | undefined;
+    if (rasterCount > 0) {
+      try {
+        decoders = await loadImageDecoders();
+      } finally {
+        signal?.throwIfAborted();
+      }
+    }
+    for (const entry of pendingOutcomes) {
+      if (!("resource" in entry)) {
+        pageErrors.push(entry);
+        continue;
+      }
+      if (failedHooks.has(entry.hook)) continue;
+      try {
+        const bytes = decodeImageToPngBytes(entry.resource, decoders!);
+        tokens.set(
+          entry.token,
+          rasterRegistry.register({ bytes, contentType: "image/png" }),
+        );
+      } catch (error) {
+        failedHooks.add(entry.hook);
+        const issue = toPreviewError(error, entry.path, entry.declaration);
+        pageErrors.push(
+          Object.freeze({
+            ...issue,
+            ...(entry.field === undefined ? {} : { field: entry.field }),
+          }),
+        );
+      }
+    }
+    Object.freeze(pageErrors);
     const pagePlaceholders = Object.freeze([...placeholders]);
     if (pageErrors.length > 0) {
       pages.push(
@@ -660,11 +733,14 @@ export function paint(
       rawSvg,
       internal.dimensions,
       rasterRegistry,
+      tokens,
     );
-    const Resvg = getResvg();
-    const png = new Uint8Array(
-      new Resvg(svg, { font: { loadSystemFonts: false } }).render().asPng(),
-    );
+    let png: Uint8Array;
+    try {
+      png = await rasterize(svg);
+    } finally {
+      signal?.throwIfAborted();
+    }
     pages.push(
       Object.freeze({
         id: slide.id,

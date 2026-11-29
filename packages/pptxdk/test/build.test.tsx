@@ -6,11 +6,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import {
+  emit,
   build,
   BuildError,
   boxCapability,
   createMorphScope,
-  emit,
   font,
   shapeCapability,
   targets,
@@ -44,7 +44,7 @@ import {
   span as vanillaSpan,
   text as vanillaText,
 } from "@officedk/pptxdk/vanilla";
-import type { BoundObjectCapabilityModule } from "@pptxdk/core";
+import type { BoundObjectCapabilityModule } from "@pptxdk/core/kernel";
 import { validatePptx } from "@pptxdk/validation";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import * as fontkit from "fontkit";
@@ -899,8 +899,8 @@ describe("public build entry", () => {
     const pageNumberClaims: string[] = [];
     const observedShapeCapability: BoundObjectCapabilityModule = {
       declaration: shapeCapability.declaration,
-      bind(input, context) {
-        const bound = shapeCapability.bind(input, context);
+      *bind(input, context) {
+        const bound = yield* shapeCapability.bind(input, context);
         return {
           ...bound,
           resolve(resolveContext) {
@@ -920,7 +920,7 @@ describe("public build entry", () => {
       observedShapeCapability,
     ]);
     const shapeBuild = async (element: Parameters<typeof expandDocument>[0]) =>
-      emit(resolveShape(await expandDocument(element)));
+      emit(await resolveShape(await expandDocument(element)));
     const measurementFont = font("Jost", [{ weight: 400, data: jostBook }], {
       substitute: true,
     });
@@ -4794,9 +4794,9 @@ describe("public build entry", () => {
     const cleanupSeenAtCompile: number[] = [];
     const observedShape: BoundObjectCapabilityModule = {
       declaration: shapeCapability.declaration,
-      bind(input, context) {
+      *bind(input, context) {
         cleanupSeenAtParse.push(cleaned);
-        const bound = shapeCapability.bind(input, context);
+        const bound = yield* shapeCapability.bind(input, context);
         return {
           ...bound,
           resolve(resolveContext) {
@@ -4836,8 +4836,8 @@ describe("public build entry", () => {
       );
     }
 
-    const result = emit(
-      createResolver([observedShape])(
+    const result = await emit(
+      await createResolver([observedShape])(
         await expandDocument(deck(createElement(CleanupBeforeBuild))),
       ),
     );
@@ -4860,9 +4860,9 @@ describe("public build entry", () => {
     const emitOptions: EmitOptions[] = [];
     const observedShape: BoundObjectCapabilityModule = {
       declaration: shapeCapability.declaration,
-      bind(input, context) {
+      *bind(input, context) {
         parseOptions.push(context.options);
-        const bound = shapeCapability.bind(input, context);
+        const bound = yield* shapeCapability.bind(input, context);
         return {
           ...bound,
           resolve(resolveContext) {
@@ -4896,10 +4896,10 @@ describe("public build entry", () => {
       ),
       { signal: controller.signal },
     );
-    const resolution = createResolver([observedShape])(expanded, {
+    const resolution = await createResolver([observedShape])(expanded, {
       signal: controller.signal,
     });
-    const result = emit(resolution, {
+    const result = await emit(resolution, {
       signal: controller.signal,
       target: targets.baselineOnly,
       embedFonts: "full",
@@ -4942,7 +4942,7 @@ describe("public build entry", () => {
     await assert.rejects(
       async () =>
         emit(
-          resolveClipped(
+          await resolveClipped(
             await expandDocument(
               deck(
                 createElement(Shape, {
@@ -4972,8 +4972,8 @@ describe("public build entry", () => {
   });
 
   it("adheres to basic Transitional target along the same pipeline for explicit shape module", async () => {
-    const result = emit(
-      createResolver([shapeCapability])(
+    const result = await emit(
+      await createResolver([shapeCapability])(
         await expandDocument(
           deck(
             createElement(Shape, {
@@ -5381,7 +5381,7 @@ describe("public build entry", () => {
     await assert.rejects(
       async () =>
         emit(
-          createResolver([shapeCapability])(
+          await createResolver([shapeCapability])(
             await expandDocument(
               createElement(
                 Deck,

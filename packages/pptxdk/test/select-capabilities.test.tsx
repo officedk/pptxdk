@@ -12,10 +12,11 @@ import {
   transitions,
 } from "@officedk/pptxdk";
 import {
+  createImporter,
+  createResolver,
+  emit,
   BuildError,
   build as buildTrimmed,
-  createImporter,
-  emit,
   officialCapabilityNames,
   resolve as resolveTrimmed,
   selectCapabilities,
@@ -39,7 +40,7 @@ import {
   slideMaster,
   text,
 } from "@officedk/pptxdk/vanilla";
-import { createPlaceholderNode } from "@pptxdk/capabilities/placeholder";
+import { createPlaceholderNode } from "@pptxdk/core/capabilities/placeholder";
 import { validatePptx } from "@pptxdk/validation";
 import { PNG } from "pngjs";
 import { describe, it } from "vitest";
@@ -155,8 +156,8 @@ describe("@officedk/pptxdk/build capability selection", () => {
     const resolution = await resolveTrimmed(sharedDoc, {
       capabilities: ["shape", "transition"],
     });
-    const emitted = emit(resolution);
-    const painted = paint(resolution);
+    const emitted = await emit(resolution);
+    const painted = await paint(resolution);
 
     const validated = await validatePptx(emitted.pptx);
     assert.deepEqual(validated.errors, []);
@@ -240,6 +241,33 @@ describe("@officedk/pptxdk/build capability selection", () => {
     );
   });
 
+  it("reports a selectable capability for missing master and layout headerFooter", async () => {
+    const headerFooter = { footer: true };
+    for (const owner of ["master", "layout"] as const) {
+      const master = slideMaster({
+        id: "master",
+        ...(owner === "master" ? { headerFooter } : {}),
+      }).append(
+        slideLayout({
+          id: "layout",
+          ...(owner === "layout" ? { headerFooter } : {}),
+        }),
+      );
+      const document = deck().append(master, slide({ id: "page" }));
+      const missing: unknown = await resolveTrimmed(document, {
+        capabilities: [],
+      }).catch((error: unknown) => error);
+      assert.ok(missing instanceof BuildError);
+      const [diagnostic] = missing.diagnostics;
+      assert.equal(diagnostic?.code, "missing-capability", owner);
+      assert.equal(diagnostic.field, "headerFooter", owner);
+      assert.equal(diagnostic.capability, "masters", owner);
+      const modules = await selectCapabilities([diagnostic.capability]);
+      const resolution = await createResolver(modules)(document);
+      assert.equal(resolution.slides.length, 1, owner);
+    }
+  });
+
   it("supports masters, footer-placeholder, and placeholder in trimmed build and createImporter(selectCapabilities(officialCapabilityNames))", async () => {
     const contentLayout = defineSlideLayout({
       id: "content-layout",
@@ -295,7 +323,6 @@ describe("@officedk/pptxdk/build capability selection", () => {
       }).append(
         createPlaceholderNode({
           placeholder: "body",
-          nativePlaceholder: { type: "obj", idx: 1 },
         }),
       ),
     );
@@ -312,7 +339,7 @@ describe("@officedk/pptxdk/build capability selection", () => {
 
     const fullModules = await selectCapabilities(officialCapabilityNames);
     const importer = createImporter(fullModules);
-    const imported = importer(trimmed.pptx);
+    const imported = await importer(trimmed.pptx);
     assert.deepEqual(imported.report.diagnostics, []);
     assert.equal(
       imported.document.children.some(
@@ -433,7 +460,7 @@ describe("@officedk/pptxdk/build capability selection", () => {
       { capabilities: ["masters"] },
     );
 
-    const painted = paint(resolution);
+    const painted = await paint(resolution);
     assert.equal(painted.pages.length, 1);
     assert.deepEqual(painted.pages[0]?.errors, []);
     assert.deepEqual(painted.pages[0]?.placeholders, []);
@@ -498,7 +525,7 @@ describe("@officedk/pptxdk/build capability selection", () => {
       { capabilities: ["masters"] },
     );
 
-    const painted = paint(resolution);
+    const painted = await paint(resolution);
     assert.equal(painted.pages.length, 3);
     const expected = [
       { hex: "#EFF6FF", rgb: [0xef, 0xf6, 0xff] },

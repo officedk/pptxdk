@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { getEventListeners } from "node:events";
 import { createServer, type ServerResponse } from "node:http";
 
-import { BuildError, build, emit, resolve } from "@officedk/pptxdk";
+import { emit, resolve, BuildError, build } from "@officedk/pptxdk";
 import { Deck, expandDocument, Slide, Text } from "@officedk/pptxdk/react";
 import { validatePptx } from "@pptxdk/validation";
 import {
@@ -84,7 +84,7 @@ class ErrorBoundary extends Component<
   }
 }
 
-describe("React asynchronous content in public build", () => {
+describe("React asynchronous content in public stages", () => {
   it("loads React element implementation corresponding to NODE_ENV", () => {
     const element = createElement("react-mode-probe");
 
@@ -127,61 +127,67 @@ describe("React asynchronous content in public build", () => {
     assert.equal(getEventListeners(controller.signal, "abort").length, 0);
   });
 
-  it("rejects build, unmounts author components, and removes listeners when cancelled while suspended", async () => {
-    const controller = new AbortController();
-    const reason = new Error("aborted waiting for async content");
-    const never = new Promise<string>(() => {});
-    const started = Promise.withResolvers<void>();
-    let cleaned = 0;
+  it.each([
+    ["build", build],
+    ["resolve", resolve],
+  ] as const)(
+    "rejects %s, unmounts author components, and removes listeners when cancelled while suspended",
+    async (_name, runStage) => {
+      const controller = new AbortController();
+      const reason = new Error("aborted waiting for async content");
+      const never = new Promise<string>(() => {});
+      const started = Promise.withResolvers<void>();
+      let cleaned = 0;
 
-    function PendingContent() {
-      useEffect(() => {
-        started.resolve();
-        return () => {
-          cleaned += 1;
-        };
-      }, []);
-      return createElement(
-        ErrorBoundary,
-        null,
-        createElement(
-          Suspense,
-          {
-            fallback: createElement(
-              Text,
-              {
-                style: {
-                  position: "absolute",
-                  left: 0,
-                  top: 0,
-                  width: 240,
-                  height: 48,
+      function PendingContent() {
+        useEffect(() => {
+          started.resolve();
+          return () => {
+            cleaned += 1;
+          };
+        }, []);
+        return createElement(
+          ErrorBoundary,
+          null,
+          createElement(
+            Suspense,
+            {
+              fallback: createElement(
+                Text,
+                {
+                  style: {
+                    position: "absolute",
+                    left: 0,
+                    top: 0,
+                    width: 240,
+                    height: 48,
+                  },
                 },
-              },
-              "加载占位",
-            ),
-          },
-          createElement(Read, { promise: never }),
-        ),
+                "加载占位",
+              ),
+            },
+            createElement(Read, { promise: never }),
+          ),
+        );
+      }
+
+      const pending = runStage(deck(createElement(PendingContent)), {
+        signal: controller.signal,
+      });
+      const rejected = assert.rejects(
+        pending,
+        (error: unknown) => error === reason,
       );
-    }
+      await started.promise;
+      assert.equal(getEventListeners(controller.signal, "abort").length, 1);
 
-    const pendingBuild = build(deck(createElement(PendingContent)), {
-      signal: controller.signal,
-    });
-    const rejected = assert.rejects(
-      pendingBuild,
-      (error: unknown) => error === reason,
-    );
-    await started.promise;
-    assert.equal(getEventListeners(controller.signal, "abort").length, 1);
+      controller.abort(reason);
+      await rejected;
 
-    controller.abort(reason);
-    await rejected;
-
-    assert.equal(cleaned, 1);
-    assert.equal(getEventListeners(controller.signal, "abort").length, 0);
-  });
+      assert.equal(cleaned, 1);
+      assert.equal(getEventListeners(controller.signal, "abort").length, 0);
+    },
+  );
 
   it("does not re-enter commit phase when cancelled inside LayoutEffect", async () => {
     const controller = new AbortController();
@@ -458,8 +464,8 @@ describe("React asynchronous content in public build", () => {
     assert.equal(getEventListeners(expandController.signal, "abort").length, 0);
 
     // Sharing the already-aborted expansion signal with resolve() or build() cancels the resolve stage.
-    assert.throws(
-      () => resolve(expanded, { signal: expandController.signal }),
+    await assert.rejects(
+      async () => resolve(expanded, { signal: expandController.signal }),
       (error: unknown) => error === expandReason,
     );
     await assert.rejects(
@@ -472,8 +478,12 @@ describe("React asynchronous content in public build", () => {
 
     // A separate signal for resolve/emit succeeds when expansion itself succeeded, and cancels independently when aborted.
     const resolveController = new AbortController();
-    const resolution = resolve(expanded, { signal: resolveController.signal });
-    const emitted = emit(resolution, { signal: resolveController.signal });
+    const resolution = await resolve(expanded, {
+      signal: resolveController.signal,
+    });
+    const emitted = await emit(resolution, {
+      signal: resolveController.signal,
+    });
     const file = await validatePptx(emitted.pptx);
     assert.deepEqual(file.errors, []);
     assert.equal(file.slides[0]?.objects[0]?.text?.text, "完成内容");
@@ -481,69 +491,76 @@ describe("React asynchronous content in public build", () => {
     const abortedResolveController = new AbortController();
     const resolveReason = new Error("resolve cancelled independently");
     abortedResolveController.abort(resolveReason);
-    assert.throws(
-      () => resolve(expanded, { signal: abortedResolveController.signal }),
+    await assert.rejects(
+      async () =>
+        resolve(expanded, { signal: abortedResolveController.signal }),
       (error: unknown) => error === resolveReason,
     );
   });
 
-  it("awaits stable Promises inside Suspense and generates final content", async () => {
-    const started = Promise.withResolvers<void>();
-    let resolveContent: (value: string) => void = () => {};
-    const content = new Promise<string>((resolve) => {
-      resolveContent = resolve;
-    });
+  it.each([
+    ["build", build],
+    ["resolve", resolve],
+  ] as const)(
+    "%s awaits stable Promises inside Suspense and reports final content",
+    async (name, runStage) => {
+      const started = Promise.withResolvers<void>();
+      const content = Promise.withResolvers<string>();
 
-    function SuspendedContent() {
-      useEffect(() => {
-        started.resolve();
-      }, []);
-      return createElement(
-        Suspense,
-        {
-          fallback: createElement(
-            Text,
-            {
-              style: {
-                position: "absolute",
-                left: 0,
-                top: 0,
-                width: 240,
-                height: 48,
+      function SuspendedContent() {
+        useEffect(() => {
+          started.resolve();
+        }, []);
+        return createElement(
+          Suspense,
+          {
+            fallback: createElement(
+              Text,
+              {
+                style: {
+                  position: "absolute",
+                  left: 0,
+                  top: 0,
+                  width: 240,
+                  height: 48,
+                },
               },
-            },
-            "加载中",
-          ),
+              "加载中",
+            ),
+          },
+          createElement(Read, { promise: content.promise }),
+        );
+      }
+
+      const pending = runStage(deck(createElement(SuspendedContent)));
+      assert(pending instanceof Promise);
+      let settled = false;
+      void pending.then(
+        () => {
+          settled = true;
         },
-        createElement(Read, { promise: content }),
+        () => {
+          settled = true;
+        },
       );
-    }
 
-    const pendingBuild = build(deck(createElement(SuspendedContent)));
-    let settled = false;
-    void pendingBuild.then(
-      () => {
-        settled = true;
-      },
-      () => {
-        settled = true;
-      },
-    );
+      await started.promise;
+      assert.equal(settled, false);
 
-    await started.promise;
-    assert.equal(settled, false);
-
-    resolveContent("最终内容");
-    const result = await pendingBuild;
-    const file = await validatePptx(result.pptx);
-
-    assert.deepEqual(file.errors, []);
-    assert.deepEqual(
-      result.report.slides[0]?.objects.map(({ text }) => text),
-      ["最终内容"],
-    );
-    assert.equal(file.slides[0]?.objects[0]?.text?.text, "最终内容");
-  });
+      content.resolve("最终内容");
+      const result = await pending;
+      assert.deepEqual(
+        result.report.slides[0]?.objects.map(({ text }) => text),
+        ["最终内容"],
+      );
+      if (name === "build") {
+        assert("pptx" in result && result.pptx instanceof Uint8Array);
+        const file = await validatePptx(result.pptx);
+        assert.deepEqual(file.errors, []);
+        assert.equal(file.slides[0]?.objects[0]?.text?.text, "最终内容");
+      }
+    },
+  );
 
   it("mixes synchronous and entry-prefetched content, awaiting final commits of nested and empty fallbacks", async () => {
     const outer = Promise.withResolvers<string>();

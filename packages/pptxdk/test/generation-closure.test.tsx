@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 
 import {
+  emit,
   after,
   build,
   createMotionScopeHandle,
-  emit,
   fade,
   motionSchedule,
   transitions,
@@ -46,7 +46,7 @@ import {
   table,
   text,
 } from "@officedk/pptxdk/vanilla";
-import { shapeCapability } from "@pptxdk/capabilities/shape";
+import { shapeCapability } from "@pptxdk/core/capabilities/shape";
 import { validatePptx } from "@pptxdk/validation";
 import { strFromU8, unzipSync } from "fflate";
 import { describe, it } from "vitest";
@@ -573,9 +573,9 @@ describe("generation closure", () => {
   it("reports the same capability boundary when either entry is trimmed", async () => {
     const resolveShapeOnly = createResolver([shapeCapability]);
     const plainFailure = await Promise.resolve()
-      .then(() =>
+      .then(async () =>
         emit(
-          resolveShapeOnly(
+          await resolveShapeOnly(
             deck({ width: 240, height: 160 }).append(
               slide({ id: "trimmed" }).append(
                 text("not registered", {
@@ -615,7 +615,7 @@ describe("generation closure", () => {
         </Slide>
       </Deck>,
     )
-      .then((expanded) => emit(resolveShapeOnly(expanded)))
+      .then(async (expanded) => emit(await resolveShapeOnly(expanded)))
       .then(
         () => undefined,
         (error: unknown) => error,

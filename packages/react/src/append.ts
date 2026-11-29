@@ -1,8 +1,8 @@
-import { CommonNode, type CommonContainer } from "@pptxdk/core/document";
+import { CommonNode, type CommonContainer } from "@pptxdk/core/kernel";
 import {
   validateAuthorIdScopes,
   type DeclarationNode,
-} from "@pptxdk/core/host";
+} from "@pptxdk/core/kernel";
 
 function collectAnonymousIds(parent: CommonNode, ids: Set<string>): void {
   for (const child of parent.children) {

@@ -4,15 +4,16 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { build } from "@officedk/pptxdk";
+import { officialCapabilityNames } from "@officedk/pptxdk/build";
 import { Deck, Slide, Text } from "@officedk/pptxdk/react";
 import { createElement } from "react";
 import { describe, it } from "vitest";
 
 const packageRoot = fileURLToPath(new URL("../", import.meta.url));
 const png1x1Base64 =
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/n1sAAAAASUVORK5CYII=";
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4AWO4I+f2HwAFWgJAuOrDfQAAAABJRU5ErkJggg==";
 const jpeg1x1Base64 =
-  "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////2wBDAf//////////////////////////////////////////////////////////////////////////////////////wAARCAABAAEDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAX/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIQAxAAAAFR/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABBQJ//8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAwEBPwF//8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAgEBPwF//8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQAGPwJ//8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPyF//9oADAMBAAIRAxEAPwD/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/9oACAEBAAE/IV//2Q==";
+  "/9j/4AAQSkZJRgABAQAAAQABAAD/2wCEAAMCAgMCAgMDAwMEAwMEBQgFBQQEBQoHBwYIDAoMDAsKCwsNDhIQDQ4RDgsLEBYQERMUFRUVDA8XGBYUGBIUFRQBAwQEBQQFCQUFCRQNCw0UFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFP/AABEIAAEAAQMBEQACEQEDEQH/xAGiAAABBQEBAQEBAQAAAAAAAAAAAQIDBAUGBwgJCgsQAAIBAwMCBAMFBQQEAAABfQECAwAEEQUSITFBBhNRYQcicRQygZGhCCNCscEVUtHwJDNicoIJChYXGBkaJSYnKCkqNDU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6g4SFhoeIiYqSk5SVlpeYmZqio6Slpqeoqaqys7S1tre4ubrCw8TFxsfIycrS09TV1tfY2drh4uPk5ebn6Onq8fLz9PX29/j5+gEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoLEQACAQIEBAMEBwUEBAABAncAAQIDEQQFITEGEkFRB2FxEyIygQgUQpGhscEJIzNS8BVictEKFiQ04SXxFxgZGiYnKCkqNTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqCg4SFhoeIiYqSk5SVlpeYmZqio6Slpqeoqaqys7S1tre4ubrCw8TFxsfIycrS09TV1tfY2dri4+Tl5ufo6ery8/T19vf4+fr/2gAMAwEAAhEDEQA/AOMr+qz+cj//2Q==";
 
 function runIsolated(conditions: readonly string[], script: string): string {
   const child = spawnSync(
@@ -25,6 +26,27 @@ function runIsolated(conditions: readonly string[], script: string): string {
 }
 
 describe("@officedk/pptxdk centralized on-demand module isolation", () => {
+  for (const capability of officialCapabilityNames) {
+    it(`loads only ${capability} through the source and dist build entrypoints`, () => {
+      for (const conditions of [["--conditions=source"], []] as const) {
+        const child = spawnSync(
+          process.execPath,
+          [
+            ...conditions,
+            "scripts/consumer/capability-isolation.ts",
+            capability,
+          ],
+          {
+            cwd: packageRoot,
+            encoding: "utf8",
+            env: { ...process.env, NODE_OPTIONS: "" },
+          },
+        );
+        assert.equal(child.status, 0, child.stderr || child.stdout);
+      }
+    });
+  }
+
   it("runs vanilla build, resolve, emit, importPptx, codegen, and @pptxdk/core without loading React, preview, resvg, image decoders, validation, or cli-contract across source and dist", () => {
     const script = `
 import assert from "node:assert/strict";
@@ -38,7 +60,6 @@ registerHooks({
       specifier.startsWith("react/") ||
       specifier === "@pptxdk/react" ||
       specifier.startsWith("@pptxdk/react/") ||
-      specifier === "@pptxdk/capabilities" ||
       specifier.includes("@pptxdk/preview") ||
       specifier.includes("@resvg/resvg-js") ||
       specifier.includes("pngjs") ||
@@ -52,7 +73,12 @@ registerHooks({
     ) {
       throw new Error("Non-React/non-preview path loaded forbidden module: " + specifier);
     }
-    return nextResolve(specifier, context);
+    const resolved = nextResolve(specifier, context);
+    assert.ok(
+      !resolved.url.includes("/preview/src/") && !resolved.url.includes("/preview/dist/"),
+      "Vanilla processing loaded the preview package: " + resolved.url,
+    );
+    return resolved;
   },
 });
 
@@ -60,14 +86,7 @@ const root = await import("@officedk/pptxdk");
 const vanilla = await import("@officedk/pptxdk/vanilla");
 const buildEntry = await import("@officedk/pptxdk/build");
 await import("@officedk/pptxdk/node");
-const coreHost = await import("@pptxdk/core/host");
-await import("@pptxdk/core");
-await import("@pptxdk/core/build");
-await import("@pptxdk/core/capability");
-await import("@pptxdk/core/document");
-await import("@pptxdk/core/query");
-await import("@pptxdk/core/resolution");
-await import("@pptxdk/core/theme");
+const coreHost = await import("@pptxdk/core/kernel");
 
 for (const key of [
   "hostNodeCreator",
@@ -91,7 +110,7 @@ assert.equal(typeof buildEntry.emit, "function");
 const png = new Uint8Array(Buffer.from("${png1x1Base64}", "base64"));
 const jpeg = new Uint8Array(Buffer.from("${jpeg1x1Base64}", "base64"));
 const doc = vanilla.deck({ width: 960, height: 540 }).append(
-  vanilla.slide({ id: "s1", background: "#112233", transition: root.transitions.fade() }).append(
+  vanilla.slide({ id: "s1", background: { image: png }, transition: root.transitions.fade() }).append(
     vanilla.box().style({ width: 320, height: 80 }).append(
       vanilla.text("No React", { id: "t1", style: { position: "absolute", left: 8, top: 8, width: 200, height: 32 } }),
     ),
@@ -112,19 +131,73 @@ const doc = vanilla.deck({ width: 960, height: 540 }).append(
   ),
 );
 
-const resolution = root.resolve(doc);
-const emitted = root.emit(resolution);
+const resolution = await root.resolve(doc);
+const emitted = await root.emit(resolution);
 const built = await root.build(doc);
 assert.ok(emitted.pptx.byteLength > 0 && built.pptx.byteLength > 0);
 assert.equal(built.report.slides[0]?.objects.length, 7);
 
-const imported = root.importPptx(new Uint8Array(built.pptx));
+const imported = await root.importPptx(new Uint8Array(built.pptx));
 assert.equal(imported.report.slideCount, 1);
-const reEmitted = root.emit(root.resolve(imported.document));
+const reEmitted = await root.emit(await root.resolve(imported.document));
 assert.ok(reEmitted.pptx.byteLength > 0);
 const generated = root.codegen(imported.document, { target: "vanilla" });
 assert.equal(typeof generated.files[generated.entry], "string");
 
+process.stdout.write("ok");
+`;
+
+    for (const conditions of [["--conditions=source"], []] as const) {
+      assert.equal(runIsolated(conditions, script), "ok");
+    }
+  }, 45_000);
+
+  it("lazily awaits the shared HarfBuzz WASM initialization and cancels only the requesting emit", () => {
+    const script = `
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { emit, font, resolve } from "@officedk/pptxdk";
+import { deck, slide, text } from "@officedk/pptxdk/vanilla";
+
+const started = Promise.withResolvers();
+const ready = Promise.withResolvers();
+const instantiate = WebAssembly.instantiate;
+let initializations = 0;
+WebAssembly.instantiate = async (...args) => {
+  initializations += 1;
+  started.resolve();
+  await ready.promise;
+  return instantiate(...args);
+};
+
+const bytes = await readFile(new URL("./test/assets/fonts/Jost-400-Book.ttf", import.meta.url));
+const typeface = font("Jost*", [{ weight: 400, data: bytes }]);
+const resolution = await resolve(deck({ width: 320, height: 180 }).append(slide({ id: "s1" }).append(
+  text("Async subset", {
+    style: { position: "absolute", left: 0, top: 0, width: 240, height: 40, fontFamily: typeface, fontSize: 18 },
+  }),
+)));
+await emit(resolution, { embedFonts: "full" });
+assert.equal(initializations, 0);
+
+const controller = new AbortController();
+const reason = new Error("cancelled while the subsetter initializes");
+const cancelled = emit(resolution, { embedFonts: "subset", signal: controller.signal });
+const rejected = assert.rejects(cancelled, (error) => error === reason);
+const continuing = emit(resolution, { embedFonts: "subset" });
+await Promise.race([
+  started.promise,
+  continuing.then(() => assert.fail("Subset emit finished without asynchronous WASM initialization")),
+]);
+try {
+  controller.abort(reason);
+  await rejected;
+} finally {
+  ready.resolve();
+}
+const result = await continuing;
+assert.ok(result.pptx.byteLength > 0);
+assert.equal(initializations, 1);
 process.stdout.write("ok");
 `;
 
@@ -197,6 +270,7 @@ process.stdout.write("ok");
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 
+const rasterDecoders = new Set();
 registerHooks({
   resolve(specifier, context, nextResolve) {
     if (
@@ -209,30 +283,42 @@ registerHooks({
     ) {
       throw new Error("Plain preview loaded React or validation: " + specifier);
     }
+    if (specifier === "pngjs" || specifier === "jpeg-js") {
+      assert.ok(
+        context.parentURL?.includes("/preview/src/") || context.parentURL?.includes("/preview/dist/"),
+        "Raster decoder must be loaded by the preview package: " + context.parentURL,
+      );
+      rasterDecoders.add(specifier);
+    }
     return nextResolve(specifier, context);
   },
 });
 
-const { deck, slide, shape } = await import("@officedk/pptxdk/vanilla");
+const { deck, image, slide, shape } = await import("@officedk/pptxdk/vanilla");
 const { preview } = await import("@officedk/pptxdk/preview");
+assert.equal(rasterDecoders.size, 0);
 const result = await preview(
   deck({ width: 320, height: 180 }).append(
     slide({ id: "s1", background: "#112233" }).append(
       shape({ style: { position: "absolute", left: 10, top: 10, width: 40, height: 40, background: "#FF0000" } }),
+      image({ src: new Uint8Array(Buffer.from("${png1x1Base64}", "base64")), style: { position: "absolute", left: 60, top: 10, width: 40, height: 40 } }),
+      image({ src: new Uint8Array(Buffer.from("${jpeg1x1Base64}", "base64")), style: { position: "absolute", left: 110, top: 10, width: 40, height: 40 } }),
     ),
   ),
 );
+assert.deepEqual(result.pages[0]?.errors, []);
 assert.ok(result.pages[0]?.png && result.pages[0].png.byteLength > 0);
+assert.deepEqual(rasterDecoders, new Set(["pngjs", "jpeg-js"]));
 
 const { paint } = await import("@pptxdk/preview");
-const { createResolver } = await import("@pptxdk/core/build");
-const { createDeckNode, createSlideNode } = await import("@pptxdk/core/document");
-const { shapeCapability, createShapeNode } = await import("@pptxdk/capabilities/shape");
+const { createResolver } = await import("@pptxdk/core/kernel");
+const { createDeckNode, createSlideNode } = await import("@pptxdk/core/kernel");
+const { shapeCapability, createShapeNode } = await import("@pptxdk/core/capabilities/shape");
 const d = createDeckNode({ width: 320, height: 180 });
 const s = createSlideNode({ id: "s1" });
 s.append(createShapeNode({ id: "box", style: { position: "absolute", left: 10, top: 10, width: 40, height: 40, background: "#2563EB" } }));
 d.append(s);
-const painted = paint(createResolver([shapeCapability])({ children: [d] }));
+const painted = await paint(await createResolver([shapeCapability])({ children: [d] }));
 assert.ok(painted.pages[0]?.png && painted.pages[0].png.byteLength > 0);
 process.stdout.write("ok");
 `;
@@ -255,7 +341,7 @@ const { resolve } = await import("@officedk/pptxdk");
 const { deck, slide } = await import("@officedk/pptxdk/vanilla");
 assert.equal(previewEntry.previewPageNumberSchema.safeParse(2).success, true);
 const doc = deck({ width: 320, height: 180 }).append(slide({ id: "s1" }));
-const painted = previewEntry.paint(resolve(doc), { pages: [] });
+const painted = await previewEntry.paint(await resolve(doc), { pages: [] });
 assert.equal(painted.pages.length, 0);
 process.stdout.write("ok");
 `;
@@ -270,7 +356,7 @@ registerHooks({
     if (
       specifier.includes("@pptxdk/validation") ||
       specifier === "vitest" ||
-      specifier.includes("/capabilities/test/")
+      specifier.includes("/core/test/")
     ) {
       throw new Error("Production preview loaded test/validation dependency: " + specifier);
     }
@@ -343,12 +429,12 @@ registerHooks({
   resolve(specifier, context, nextResolve) {
     const resolved = nextResolve(specifier, context);
     if (
-      resolved.url.endsWith("/capabilities/src/text/text.ts") ||
-      resolved.url.endsWith("/capabilities/dist/text/text.js") ||
-      resolved.url.endsWith("/capabilities/src/chart/chart.ts") ||
-      resolved.url.endsWith("/capabilities/dist/chart/chart.js") ||
-      resolved.url.endsWith("/capabilities/src/table/table.ts") ||
-      resolved.url.endsWith("/capabilities/dist/table/table.js")
+      resolved.url.endsWith("/core/src/capabilities/text/text.ts") ||
+      resolved.url.endsWith("/core/dist/capabilities/text/text.js") ||
+      resolved.url.endsWith("/core/src/capabilities/chart/chart.ts") ||
+      resolved.url.endsWith("/core/dist/capabilities/chart/chart.js") ||
+      resolved.url.endsWith("/core/src/capabilities/table/table.ts") ||
+      resolved.url.endsWith("/core/dist/capabilities/table/table.js")
     ) {
       throw new Error("unselected capability implementation loaded: " + resolved.url);
     }
@@ -410,12 +496,12 @@ registerHooks({
   resolve(specifier, context, nextResolve) {
     const resolved = nextResolve(specifier, context);
     if (
-      resolved.url.endsWith("/capabilities/src/text/text.ts") ||
-      resolved.url.endsWith("/capabilities/dist/text/text.js") ||
-      resolved.url.endsWith("/capabilities/src/chart/chart.ts") ||
-      resolved.url.endsWith("/capabilities/dist/chart/chart.js") ||
-      resolved.url.endsWith("/capabilities/src/table/table.ts") ||
-      resolved.url.endsWith("/capabilities/dist/table/table.js")
+      resolved.url.endsWith("/core/src/capabilities/text/text.ts") ||
+      resolved.url.endsWith("/core/dist/capabilities/text/text.js") ||
+      resolved.url.endsWith("/core/src/capabilities/chart/chart.ts") ||
+      resolved.url.endsWith("/core/dist/capabilities/chart/chart.js") ||
+      resolved.url.endsWith("/core/src/capabilities/table/table.ts") ||
+      resolved.url.endsWith("/core/dist/capabilities/table/table.js")
     ) {
       throw new Error("unselected capability implementation loaded: " + resolved.url);
     }
@@ -474,11 +560,11 @@ registerHooks({
   resolve(specifier, context, nextResolve) {
     const resolved = nextResolve(specifier, context);
     if (
-      specifier === "@pptxdk/capabilities/all" ||
-      resolved.url.endsWith("/capabilities/src/all.ts") ||
-      resolved.url.endsWith("/capabilities/dist/all.js") ||
-      resolved.url.endsWith("/capabilities/src/chart/chart.ts") ||
-      resolved.url.endsWith("/capabilities/dist/chart/chart.js") ||
+      specifier === "@pptxdk/core" ||
+      resolved.url.endsWith("/core/src/document/all.ts") ||
+      resolved.url.endsWith("/core/dist/document/all.js") ||
+      resolved.url.endsWith("/core/src/capabilities/chart/chart.ts") ||
+      resolved.url.endsWith("/core/dist/capabilities/chart/chart.js") ||
       specifier === "react" ||
       specifier === "@pptxdk/react" ||
       specifier.includes("@pptxdk/preview") ||
@@ -495,11 +581,12 @@ const { createImporter, selectCapabilities, createResolver, emit } = await impor
 const modules = await selectCapabilities(["text"]);
 const importer = createImporter(modules);
 const bytes = new Uint8Array(Buffer.from("${sampleBase64}", "base64"));
-const imported = importer(bytes);
+const pendingImport = importer(bytes);
 bytes.fill(0);
+const imported = await pendingImport;
 assert.equal(imported.report.slideCount, 1);
 assert.deepEqual(imported.report.diagnostics, []);
-const emitted = emit(createResolver(modules)(imported.document));
+const emitted = await emit(await createResolver(modules)(imported.document));
 assert.ok(emitted.pptx instanceof Uint8Array && emitted.pptx.byteLength > 0);
 process.stdout.write("ok");
 `;
@@ -511,18 +598,16 @@ import { registerHooks } from "node:module";
 registerHooks({
   resolve(specifier, context, nextResolve) {
     if (
-      specifier === "@pptxdk/capabilities/text" ||
-      specifier === "./text.ts" ||
-      specifier === "./text.js" ||
-      specifier.endsWith("/capabilities/src/text/text.ts") ||
-      specifier.endsWith("/capabilities/dist/text/text.js")
+      specifier === "@pptxdk/core/capabilities/text" ||
+      specifier.endsWith("/core/src/capabilities/text/text.ts") ||
+      specifier.endsWith("/core/dist/capabilities/text/text.js")
     ) {
       throw new Error("Loaded forbidden text capability module: " + specifier);
     }
     const resolved = nextResolve(specifier, context);
     if (
-      resolved.url.endsWith("/capabilities/src/text/text.ts") ||
-      resolved.url.endsWith("/capabilities/dist/text/text.js")
+      resolved.url.endsWith("/core/src/capabilities/text/text.ts") ||
+      resolved.url.endsWith("/core/dist/capabilities/text/text.js")
     ) {
       throw new Error("Loaded forbidden text capability module: " + resolved.url);
     }
@@ -530,12 +615,12 @@ registerHooks({
   },
 });
 
-const { createResolver } = await import("@pptxdk/core/build");
-const { createDeckNode, createSlideNode } = await import("@pptxdk/core/document");
-const { tableCapability, createTableNode, createRowNode, createCellNode } = await import("@pptxdk/capabilities/table");
-const { chartCapability, createChartNode } = await import("@pptxdk/capabilities/chart");
-const { font } = await import("@pptxdk/capabilities/font");
-const { emit } = await import("@pptxdk/emit");
+const { createResolver } = await import("@pptxdk/core/kernel");
+const { createDeckNode, createSlideNode } = await import("@pptxdk/core/kernel");
+const { tableCapability, createTableNode, createRowNode, createCellNode } = await import("@pptxdk/core/capabilities/table");
+const { chartCapability, createChartNode } = await import("@pptxdk/core/capabilities/chart");
+const { font } = await import("@pptxdk/core/document");
+const { emit } = await import("@pptxdk/core/stages");
 const { paint } = await import("@pptxdk/preview");
 
 const jost = font("Jost*", [{ weight: 400, data: new Uint8Array(readFileSync(${JSON.stringify(jostReadPath)})) }]);
@@ -556,9 +641,9 @@ s1.append(
   }),
 );
 doc.append(s1);
-const resolution = createResolver([tableCapability, chartCapability])({ children: [doc] });
-if (emit(resolution).pptx.byteLength === 0) throw new Error("Expected PPTX output");
-const page = paint(resolution).pages[0];
+const resolution = await createResolver([tableCapability, chartCapability])({ children: [doc] });
+if ((await emit(resolution)).pptx.byteLength === 0) throw new Error("Expected PPTX output");
+const page = (await paint(resolution)).pages[0];
 if (!page || page.errors.length > 0 || !page.png || page.png.byteLength === 0 || !page.svg?.includes("<path")) {
   throw new Error("Expected clean page paint without textCapability");
 }

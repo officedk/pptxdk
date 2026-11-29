@@ -68,7 +68,7 @@ function assertMeasuredTextFits(
 
 describe("@pptxdk/aether-link full deck acceptance", () => {
   it("resolves, embeds all 6 English static fonts, paints 10 1280x720 PNGs, and validates native charts, placeholders, transitions, and motion", async () => {
-    const resolution = resolve(await expandDocument(<AetherLinkDeck />));
+    const resolution = await resolve(await expandDocument(<AetherLinkDeck />));
     assert.deepEqual(resolution.report.dimensions, {
       width: 1280,
       height: 720,
@@ -144,10 +144,10 @@ describe("@pptxdk/aether-link full deck acceptance", () => {
       }
     }
 
-    const result = emit(resolution, { embedFonts: "full" });
+    const result = await emit(resolution, { embedFonts: "full" });
     assert.equal(result.report.slides.length, 10);
 
-    const painted = paint(resolution);
+    const painted = await paint(resolution);
     assert.equal(painted.pages.length, 10);
     for (const page of painted.pages) {
       assert.deepEqual(page.errors, [], `preview page ${page.page} errors`);
@@ -385,13 +385,13 @@ describe("@pptxdk/aether-link Vanilla component library", () => {
       ),
     );
 
-    const resolved = resolve(standalone);
+    const resolved = await resolve(standalone);
     const objs = resolved.slide("vanilla-check").objects;
     assert.ok(objs.some((o) => o.authorId === "vanilla-panel"));
     assert.ok(objs.some((o) => o.authorId === "vanilla-tile"));
     assert.ok(objs.some((o) => o.authorId === "vanilla-diagram"));
     assert.ok(objs.some((o) => o.authorId === "vanilla-strip"));
-    const standaloneBuilt = emit(resolved);
+    const standaloneBuilt = await emit(resolved);
     assert.deepEqual((await validatePptx(standaloneBuilt.pptx)).errors, []);
 
     // Closed Vanilla factory bridged with fromVanilla statically rejects children.
@@ -405,7 +405,7 @@ describe("@pptxdk/aether-link Vanilla component library", () => {
     );
     void rejectChildrenCheck;
 
-    const bridgedResolution = resolve(
+    const bridgedResolution = await resolve(
       await expandDocument(
         <Deck width={800} height={450} theme={aetherTheme}>
           <Slide id="bridge-check">
@@ -440,7 +440,7 @@ describe("@pptxdk/aether-link Vanilla component library", () => {
       .get("bridged-panel")
       .get("bridged-tile").objects[0];
     assert.ok(tileObj !== undefined);
-    const built = emit(bridgedResolution);
+    const built = await emit(bridgedResolution);
     assert.deepEqual((await validatePptx(built.pptx)).errors, []);
   });
 });

@@ -14,6 +14,7 @@ import type { ResolveWork } from "#/kernel/resolve-work.ts";
 
 import type { LoadedImage } from "./image-decode.ts";
 import {
+  isMediaTrimWithinDuration,
   mediaPlaybackPropsSchema,
   mediaPlaybackPropsShape,
   supportsMediaProperty,
@@ -141,16 +142,25 @@ export function* bindMediaPicture(
   const media = yield* readMediaSource(input.props["src"], options.detectMedia);
   const duration =
     media.kind === "embedded" ? media.format.duration : undefined;
+  if (loop && typeof trim?.end === "number" && duration === undefined) {
+    throw new CapabilityError(
+      "invalid-parameter",
+      "Media trim.end needs a known clip duration for looping. Use { fromEnd: milliseconds } to trim from the end.",
+      "trim.end",
+      { field: "trim.end" },
+    );
+  }
   if (
     trim !== undefined &&
     duration !== undefined &&
-    ((trim.start ?? 0) > duration || (trim.end ?? 0) > duration)
+    !isMediaTrimWithinDuration(trim, duration)
   ) {
     throw new CapabilityError(
       "invalid-parameter",
-      "Media trim range must be within the clip duration",
+      "Media trim must describe a nonempty range within the clip duration",
     );
   }
+  if (typeof trim?.end === "object") Object.freeze(trim.end);
   const playback: MediaPlayback = Object.freeze({
     autoPlay,
     loop,
@@ -214,13 +224,15 @@ export function emitMediaPicture(
     media.kind === "embedded" ? media.format.duration : undefined;
   // PresentationML trim end counts backwards from the end of the underlying asset.
   const end =
-    trim?.end === undefined || duration === undefined
-      ? undefined
-      : duration - trim.end;
+    typeof trim?.end === "number"
+      ? duration === undefined
+        ? undefined
+        : duration - trim.end
+      : trim?.end?.fromEnd;
   const trimXml =
     start === undefined && trim?.end === undefined
       ? ""
-      : `<p14:trim${start === undefined ? "" : ` st="${decimalTime(start)}"`}${end === undefined ? "" : ` end="${decimalTime(end)}"`}/>`;
+      : `<p14:trim${start === undefined ? "" : ` st="${decimalTime.format(start)}"`}${end === undefined ? "" : ` end="${decimalTime.format(end)}"`}/>`;
   const relationship = media.kind === "embedded" ? "embed" : "link";
   const properties = `<a:${kind}File r:link="${xmlEscape(legacy)}"/><p:extLst><p:ext uri="${mediaExtensionUri}"><p14:media xmlns:p14="${P14_NS}" r:${relationship}="${xmlEscape(mediaId)}">${trimXml}</p14:media></p:ext></p:extLst>`;
   const output = emitImageModel(model.picture, context, {
@@ -228,7 +240,7 @@ export function emitMediaPicture(
     properties,
   });
   const stopAfter =
-    trim?.end === undefined || duration !== undefined
+    typeof trim?.end !== "number" || duration !== undefined
       ? undefined
       : Math.max(1, Math.round(trim.end - (start ?? 0)));
   const target = `<p:tgtEl><p:spTgt spid="${context.id}"/></p:tgtEl>`;
@@ -244,28 +256,17 @@ export function emitMediaPicture(
         command: string,
         nodeType: "withEffect" | "clickEffect",
         delay = 0,
-        repeatAfter?: number,
       ): string => {
-        const repeat =
-          repeatAfter === undefined
-            ? ""
-            : ` dur="${repeatAfter}" repeatCount="indefinite"`;
         const startCondition = `<p:stCondLst><p:cond delay="${delay}"/></p:stCondLst>`;
-        return `<p:par><p:cTn id="${ids.take()}" presetID="${preset}" presetClass="mediacall" presetSubtype="0" fill="hold" nodeType="${nodeType}"${repeat}>${startCondition}<p:childTnLst><p:cmd type="call" cmd="${command}"><p:cBhvr><p:cTn id="${ids.take()}" dur="1" fill="hold"/>${target}</p:cBhvr></p:cmd></p:childTnLst></p:cTn></p:par>`;
+        return `<p:par><p:cTn id="${ids.take()}" presetID="${preset}" presetClass="mediacall" presetSubtype="0" fill="hold" nodeType="${nodeType}">${startCondition}<p:childTnLst><p:cmd type="call" cmd="${command}"><p:cBhvr><p:cTn id="${ids.take()}" dur="1" fill="hold"/>${target}</p:cBhvr></p:cmd></p:childTnLst></p:cTn></p:par>`;
       };
       // PowerPoint ignores a media node duration as an absolute clip boundary.
-      // Stop a single play explicitly or replay the same trimmed start each cycle.
+      // An absolute endpoint without a source duration needs an explicit stop.
       const effects = (trigger: "withEffect" | "clickEffect"): string[] => [
         !playback.autoPlay && stopAfter === undefined
           ? mediaCommand(2, "togglePause", trigger)
-          : mediaCommand(
-              1,
-              "playFrom(0.0)",
-              trigger,
-              0,
-              playback.loop ? stopAfter : undefined,
-            ),
-        ...(stopAfter !== undefined && !playback.loop
+          : mediaCommand(1, "playFrom(0.0)", trigger),
+        ...(stopAfter !== undefined
           ? [mediaCommand(3, "stop", "withEffect", stopAfter)]
           : []),
       ];
@@ -296,9 +297,9 @@ export function emitMediaPicture(
   };
 }
 
-function decimalTime(time: number): string {
-  return time.toLocaleString("en-US", {
-    useGrouping: false,
-    maximumFractionDigits: 10,
-  });
-}
+// Native universal time offsets use decimal notation without an exponent.
+const decimalTime = new Intl.NumberFormat("en-US", {
+  useGrouping: false,
+  signDisplay: "never",
+  maximumSignificantDigits: 17,
+});

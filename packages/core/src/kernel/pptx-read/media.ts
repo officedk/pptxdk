@@ -63,7 +63,7 @@ export type ImportedMediaTiming = {
   readonly kind: MediaKind;
   readonly autoPlay: boolean;
   readonly loop: boolean;
-  readonly duration?: number;
+  readonly duration?: { readonly milliseconds: number; readonly xpath: string };
   readonly volume?: number;
   readonly muted?: boolean;
   readonly showWhenStopped?: boolean;

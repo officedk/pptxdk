@@ -107,6 +107,35 @@ it("imports embedded and linked videos without materializing the default poster"
   );
 });
 
+it("rejects absolute loop endpoints when the media duration is unknown", async () => {
+  const { BuildError } = await import("@officedk/pptxdk");
+  for (const src of [
+    { externalUrl: "https://example.com/clip.mp4" },
+    new Uint8Array(
+      Buffer.from("000000146674797069736f6d000000006d703431", "hex"),
+    ),
+  ]) {
+    await assert.rejects(
+      resolve(
+        deck({ width: 640, height: 360 }).append(
+          slide({ id: "page" }).append(
+            video({ src, loop: true, trim: { start: 250, end: 2800 } }),
+          ),
+        ),
+      ),
+      (error: unknown) =>
+        error instanceof BuildError &&
+        error.diagnostics.some(
+          (diagnostic) =>
+            diagnostic.code === "invalid-prop" &&
+            diagnostic.field === "trim.end" &&
+            diagnostic.path.endsWith("/trim.end") &&
+            /trim\.end.*fromEnd/u.test(diagnostic.message),
+        ),
+    );
+  }
+});
+
 it("converts author and native trim endpoints using the movie duration", async () => {
   const { build, importPptx } = await import("@officedk/pptxdk");
   const { strFromU8, strToU8, unzipSync, zipSync } = await import("fflate");
@@ -122,6 +151,11 @@ it("converts author and native trim endpoints using the movie duration", async (
     deck({ width: 640, height: 360 }).append(
       slide({ id: "page" }).append(
         video({ src, trim: { start: 250, end: 2800 } }),
+        video({
+          src,
+          loop: true,
+          trim: { start: 250, end: { fromEnd: 1500 } },
+        }),
       ),
     ),
   );
@@ -129,14 +163,63 @@ it("converts author and native trim endpoints using the movie duration", async (
   const path = "ppt/slides/slide1.xml";
   const xml = strFromU8(files[path]!);
   assert.match(xml, /<p14:trim st="250" end="1200"\/>/u);
+  assert.match(xml, /<p14:trim st="250" end="1500"\/>/u);
   files[path] = strToU8(xml.replace('end="1200"', 'end="1400"'));
   const imported = await importPptx(zipSync(files));
   assert.deepEqual(imported.report.diagnostics, []);
   const resolved = await resolve(imported.document);
-  assert.deepEqual(resolved.report.slides[0]?.objects[0]?.video?.trim, {
-    start: 250,
-    end: 2600,
-  });
+  assert.deepEqual(
+    resolved.report.slides[0]?.objects.map(({ video }) => video?.trim),
+    [
+      { start: 250, end: 2600 },
+      { start: 250, end: 2500 },
+    ],
+  );
+
+  for (const [nativeTail, endpoint] of [
+    ["1ns", 3999.999999],
+    ["0.000000000000001", { fromEnd: 0.000000000000001 }],
+  ] as const) {
+    files[path] = strToU8(xml.replace('end="1200"', `end="${nativeTail}"`));
+    const imported = await importPptx(zipSync(files));
+    assert.deepEqual(imported.report.diagnostics, []);
+    const resolved = await resolve(imported.document);
+    assert.deepEqual(resolved.report.slides[0]?.objects[0]?.video?.trim, {
+      start: 250,
+      end: endpoint,
+    });
+  }
+});
+
+it("rejects invalid trim intervals with a known clip duration", async () => {
+  const { BuildError } = await import("@officedk/pptxdk");
+  const src = new Uint8Array(
+    Buffer.from(
+      "000000146674797069736f6d000000006d703431" +
+        "000000246d6f6f760000001c6d766864000000000000000000000000000003e800000fa0",
+      "hex",
+    ),
+  );
+  for (const trim of [
+    { start: -1 },
+    { start: 4000 },
+    { end: 0 },
+    { end: 4001 },
+    { end: Infinity },
+    { end: { fromEnd: -1 } },
+    { end: { fromEnd: NaN } },
+    { end: { fromEnd: 4001 } },
+    { start: 250, end: { fromEnd: 3750 } },
+  ]) {
+    await assert.rejects(
+      resolve(
+        deck().append(slide({ id: "page" }).append(video({ src, trim }))),
+      ),
+      (error: unknown) =>
+        error instanceof BuildError &&
+        error.diagnostics.some(({ code }) => code === "invalid-prop"),
+    );
+  }
 });
 
 it("recovers an offline trim endpoint only when the media has native trim metadata", async () => {

@@ -225,10 +225,15 @@ export type ObjectTransform = {
   readonly flipV: boolean;
 };
 
-/** Media playback interval in milliseconds from the beginning of the source. */
+/** Media playback interval in milliseconds. */
 export type MediaTrim = {
+  /** Start position measured from the beginning of the source. */
   readonly start?: number | undefined;
-  readonly end?: number | undefined;
+  /**
+   * End position from the beginning, or the amount to remove from the end.
+   * An absolute position requires a known source duration when looping.
+   */
+  readonly end?: number | { readonly fromEnd: number } | undefined;
 };
 
 export type ResolvedVideo = Readonly<

@@ -11,15 +11,24 @@ const trimTimeSchema = z.number().finite().nonnegative();
 export const mediaTrimSchema: z.ZodType<MediaTrim> = z
   .strictObject({
     start: trimTimeSchema.optional(),
-    end: trimTimeSchema.optional(),
+    end: z
+      .union([trimTimeSchema, z.strictObject({ fromEnd: trimTimeSchema })])
+      .optional(),
   })
-  .refine(
-    ({ start, end }) => start === undefined || end === undefined || end > start,
-    {
-      message: "Media trim end must be greater than start",
-      path: ["end"],
-    },
-  );
+  .refine(({ start, end }) => typeof end !== "number" || end > (start ?? 0), {
+    message: "Media trim end must be greater than start",
+    path: ["end"],
+  });
+
+/** Checks the interval against a known duration after individual values are parsed. */
+export function isMediaTrimWithinDuration(
+  { start, end }: MediaTrim,
+  duration: number,
+): boolean {
+  const endpoint =
+    typeof end === "number" ? end : duration - (end?.fromEnd ?? 0);
+  return (start ?? 0) < endpoint && endpoint <= duration;
+}
 
 export const mediaPlaybackPropsShape = {
   autoPlay: z.boolean().optional(),

@@ -642,6 +642,7 @@ export async function paint(
       ancestors: readonly PreviewTransform[] = [],
     ): void => {
       for (const object of objects) {
+        if (object.audio?.hideDuringShow === true) continue;
         const own = transforms.get(object.id);
         const chain = own === undefined ? ancestors : [own, ...ancestors];
         const screen =

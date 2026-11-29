@@ -306,6 +306,7 @@ export type {
   ResolvedFooterSlot,
   ResolvedImage,
   ResolvedVideo,
+  ResolvedAudio,
   ResolvedLayout,
   ResolvedMaster,
   ResolvedObject,
@@ -577,6 +578,11 @@ export {
   type MediaPlaybackProps,
   type MediaTrim,
 } from "@pptxdk/core/capabilities/video";
+
+export {
+  audioCapability,
+  type AudioSource,
+} from "@pptxdk/core/capabilities/audio";
 
 export type { DateTimeFormat } from "@pptxdk/core/document";
 export type {

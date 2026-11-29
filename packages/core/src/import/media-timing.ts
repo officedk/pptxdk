@@ -351,7 +351,12 @@ export function readMediaTiming(
         ? 0.5
         : Number(rawVolume) / 100_000;
     const muted = readBool(mediaNode.getAttribute("mute"));
-    const showWhenStopped = readBool(mediaNode.getAttribute("showWhenStopped"));
+    const rawShowWhenStopped = mediaNode.getAttribute("showWhenStopped");
+    // CT_TLCommonMediaNodeData defaults to showing the native media icon.
+    const showWhenStopped =
+      rawShowWhenStopped === null || rawShowWhenStopped === ""
+        ? true
+        : readBool(rawShowWhenStopped);
     const starts =
       timeNode === undefined
         ? []

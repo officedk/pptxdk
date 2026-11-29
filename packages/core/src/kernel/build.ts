@@ -56,6 +56,7 @@ export type {
   ResolvedFooterSlot,
   ResolvedImage,
   ResolvedVideo,
+  ResolvedAudio,
   ResolvedLayout,
   ResolvedMaster,
   ResolvedObject,

@@ -1,6 +1,11 @@
 import { z } from "zod";
 
 import {
+  createAudioNode,
+  type AudioDeclarationProps,
+  type AudioNode,
+} from "#/capabilities/audio/audio-declaration.ts";
+import {
   createBoxNode,
   type BoxDeclarationProps,
 } from "#/capabilities/box/box-declaration.ts";
@@ -1013,5 +1018,13 @@ export function video(props: VideoDeclarationProps): VideoNode {
 
 export { createVideoNode, type VideoNode, type VideoDeclarationProps };
 export type { VideoSource } from "#/capabilities/video/video-declaration.ts";
+
+/** Declares a native audio clip or an external audio link. */
+export function audio(props: AudioDeclarationProps): AudioNode {
+  return createAudioNode(props);
+}
+
+export { createAudioNode, type AudioNode, type AudioDeclarationProps };
+export type { AudioSource } from "#/capabilities/audio/audio-declaration.ts";
 
 export type { DateTimeFormat } from "#/kernel/date-time-format.ts";

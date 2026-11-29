@@ -312,6 +312,7 @@ export type ProductionDeclarationKind =
   | "notes"
   | "image"
   | "video"
+  | "audio"
   | "line"
   | "shape"
   | "box"

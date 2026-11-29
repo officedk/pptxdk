@@ -139,3 +139,26 @@ export function readBmffMetadata(bytes: Uint8Array):
   }
   return { brands };
 }
+
+/** Distinguishes audio-only ISO BMFF files that use a generic ftyp brand. */
+export function hasBmffAudioOnlyTracks(bytes: Uint8Array): boolean {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let audio = false;
+  for (const box of bmffBoxes(view, 0, bytes.length)) {
+    if (box.type !== "moov") continue;
+    for (const track of bmffBoxes(view, box.dataStart, box.end)) {
+      if (track.type !== "trak") continue;
+      for (const media of bmffBoxes(view, track.dataStart, track.end)) {
+        if (media.type !== "mdia") continue;
+        for (const handler of bmffBoxes(view, media.dataStart, media.end)) {
+          if (handler.type !== "hdlr" || handler.end - handler.dataStart < 12)
+            continue;
+          const kind = fourcc(view, handler.dataStart + 8);
+          if (kind === "vide") return false;
+          if (kind === "soun") audio = true;
+        }
+      }
+    }
+  }
+  return audio;
+}

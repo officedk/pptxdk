@@ -73,6 +73,7 @@ export { officialCapabilityNames };
 
 /** Official capability module names accepted by `@officedk/pptxdk/build`. */
 export type OfficialCapabilityName =
+  | "audio"
   | "box"
   | "chart"
   | "comment"
@@ -109,6 +110,8 @@ const capabilitiesSelectionSchema = z
 const capabilityLoaders: Readonly<
   Record<OfficialCapabilityName, () => Promise<CapabilityModule>>
 > = {
+  audio: async () =>
+    (await import("@pptxdk/core/capabilities/audio")).audioCapability,
   box: async () =>
     (await import("@pptxdk/core/capabilities/box")).boxCapability,
   chart: async () =>
@@ -436,6 +439,7 @@ export type {
   ResolvedFooterSlot,
   ResolvedImage,
   ResolvedVideo,
+  ResolvedAudio,
   ResolvedLayout,
   ResolvedMaster,
   ResolvedObject,

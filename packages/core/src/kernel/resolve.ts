@@ -247,6 +247,7 @@ type SlideResolveState = {
 };
 
 type BoundCapabilityRegistry = {
+  readonly hasPlacementValidators: boolean;
   readonly declarations: ReadonlyMap<
     string,
     ObjectCapabilityModule | TransparentCapabilityModule
@@ -3030,61 +3031,45 @@ function isCustomColorMap(colorMap: ColorMap): boolean {
   );
 }
 
-function validateMediaHosts(
+function validateObjectPlacements(
   children: readonly CapabilityChild[],
   modules: BoundCapabilityRegistry,
   parentPath: string,
   diagnostics: BuildDiagnostic[],
   insideSlide: boolean,
-  insideGroup = false,
-  insideMotion = false,
+  ancestors: readonly CapabilityElement[] = [],
 ): void {
+  if (!modules.hasPlacementValidators) return;
+
   children.forEach((child, index) => {
     if (!("props" in child)) return;
     const path = `${parentPath}/${capabilityLabel(child, index)}`;
-    const isMedia = child.type === "video" || child.type === "audio";
-    const hasGraphicMotion = ["enter", "emphasis", "exit"].some((key) => {
-      const value = child.props[key];
-      return value !== undefined && (!Array.isArray(value) || value.length > 0);
-    });
-    if (isMedia && modules.declarations.get(child.type) !== undefined) {
-      if (!insideSlide || insideGroup) {
+    const module = modules.declarations.get(child.type);
+    if (module !== undefined && "bind" in module) {
+      try {
+        module.validatePlacement?.(child, { insideSlide, ancestors });
+      } catch (error) {
         diagnostics.push(
-          diagnostic(
-            path,
-            "unsupported-media-host",
-            "Media objects must be placed on a Slide outside of a Group",
-          ),
-        );
-      } else if (
-        insideMotion ||
-        hasGraphicMotion ||
-        ["startAt", "publishStart", "publishEnd", "motion"].some(
-          (key) => child.props[key] !== undefined,
-        )
-      ) {
-        diagnostics.push(
-          diagnostic(
-            path,
-            "unsupported-motion-host",
-            "Media objects cannot participate in graphic animation, Step, or MotionScope",
-          ),
+          error instanceof CapabilityError
+            ? capabilityErrorToDiagnostic(error, path)
+            : diagnostic(
+                path,
+                "capability-failure",
+                error instanceof Error ? error.message : String(error),
+              ),
         );
       }
-      return;
     }
-    validateMediaHosts(
-      child.children,
-      modules,
-      path,
-      diagnostics,
-      insideSlide,
-      insideGroup || child.type === "group",
-      insideMotion ||
-        hasGraphicMotion ||
-        child.type === "motion-step" ||
-        child.type === "motion-scope",
-    );
+    if (child.children.length > 0) {
+      validateObjectPlacements(
+        child.children,
+        modules,
+        path,
+        diagnostics,
+        insideSlide,
+        [...ancestors, child],
+      );
+    }
   });
 }
 
@@ -3136,7 +3121,7 @@ function* resolveSlideDeclaration(
     );
   }
   const children = node.children.map(capabilityChild);
-  validateMediaHosts(children, modules, path, slide.diagnostics, true);
+  validateObjectPlacements(children, modules, path, slide.diagnostics, true);
   const layoutSpec =
     layoutKey === undefined ? undefined : layoutByKey.get(layoutKey);
   const masterSpec =
@@ -3439,7 +3424,7 @@ function* resolveSharedCanvasLayers(args: {
     initialNextId = 2,
   } = args;
   const diagnostics: BuildDiagnostic[] = [];
-  validateMediaHosts(children, modules, path, diagnostics, false);
+  validateObjectPlacements(children, modules, path, diagnostics, false);
   if (diagnostics.length > 0) throw new BuildError(diagnostics);
   if (children.length === 0) {
     if (style !== undefined) {
@@ -4639,6 +4624,9 @@ function bindCapabilityModules(
   }
   return {
     declarations,
+    hasPlacementValidators: Array.from(declarations.values()).some(
+      (module) => "bind" in module && module.validatePlacement !== undefined,
+    ),
     slideModules,
     containerSlots: createContainerSlotRegistry(slideModules.values(), catalog),
   };

@@ -5,6 +5,7 @@ import { describe, it } from "vitest";
 
 import { motionCapability } from "#/capabilities/motion/motion.ts";
 import { shapeCapability } from "#/capabilities/shape/shape.ts";
+import { validateMediaPlacement } from "#/capabilities/shared/media-placement.ts";
 import {
   createMotionScopeHandle,
   fade,
@@ -41,6 +42,7 @@ import { createThemeContext } from "#/kernel/theme.ts";
 
 const testMediaTimingCapability: ObjectCapabilityModule = {
   declaration: "video",
+  validatePlacement: validateMediaPlacement,
   *bind(input, context) {
     const bound = yield* shapeCapability.bind(input, context);
     return {

@@ -189,12 +189,12 @@ export function isCodegenExpr(value: unknown): value is CodegenExpr {
   );
 }
 
+export type MediaAssetExtension = "mp4" | "mp3" | "wav" | "m4a";
+
 /**
  * Capability-facing context exposed to `ObjectCodegenContribution` and `SlideCodegenContribution`
  * handlers while emitting a single deck file.
  */
-export type MediaAssetExtension = "mp4" | "mp3" | "wav" | "m4a";
-
 export type CodegenContext = {
   readonly target: CodegenTarget;
   readonly path: string;

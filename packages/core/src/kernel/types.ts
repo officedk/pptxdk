@@ -898,6 +898,13 @@ export type BoundObjectCapability = {
   resolve(context: ObjectResolveContext): ObjectResolution;
 };
 
+/** Structural placement checked against the author tree before layout can remove hidden objects. */
+export type CapabilityPlacementContext = {
+  readonly insideSlide: boolean;
+  /** Outer to inner ancestor declarations within the canvas. */
+  readonly ancestors: readonly CapabilityElement[];
+};
+
 /**
  * Object capability module that binds per-build declaration state into a closed handle without exposing private parsed state.
  */
@@ -909,6 +916,10 @@ export type ObjectCapabilityModule<
   readonly declaration: string;
   readonly mechanisms?: Mechanisms;
   readonly codegen?: unknown;
+  validatePlacement?(
+    input: CapabilityInput,
+    context: CapabilityPlacementContext,
+  ): void;
   bind(
     input: CapabilityInput,
     context: CapabilityParseContext,

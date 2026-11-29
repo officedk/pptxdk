@@ -296,6 +296,7 @@ export type {
   CapabilityModule,
   CapabilityPackagePart,
   CapabilityParseContext,
+  CapabilityPlacementContext,
   CapabilityPartRelationship,
   CapabilityPartRelationshipTarget,
   CapabilitySharedPackagePart,

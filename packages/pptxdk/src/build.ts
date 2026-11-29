@@ -75,6 +75,7 @@ export { officialCapabilityNames };
 export type OfficialCapabilityName =
   | "box"
   | "chart"
+  | "comment"
   | "footer-placeholder"
   | "group"
   | "image"
@@ -112,6 +113,8 @@ const capabilityLoaders: Readonly<
     (await import("@pptxdk/core/capabilities/box")).boxCapability,
   chart: async () =>
     (await import("@pptxdk/core/capabilities/chart")).chartCapability,
+  comment: async () =>
+    (await import("@pptxdk/core/capabilities/comment")).commentCapability,
   "footer-placeholder": async () =>
     (await import("@pptxdk/core/capabilities/footer-placeholder"))
       .footerPlaceholderCapability,

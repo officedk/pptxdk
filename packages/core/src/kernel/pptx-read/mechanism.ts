@@ -142,7 +142,8 @@ export type SlideImportHandler = {
     | "header-footer"
     | "transition"
     | "timing"
-    | "notes";
+    | "notes"
+    | "comments";
   /** Refines matching when multiple mechanisms share a slide slot. */
   matches?(cursor: XmlElementCursor): boolean;
   read(context: SlideImportContext): SlideImportOutcome;

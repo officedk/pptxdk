@@ -18,6 +18,7 @@ import {
 } from "./acceptance-runner.ts";
 import type { PreviewResult } from "./adapters.ts";
 import { chartMechanismVerifications } from "./capabilities/chart/test/mechanisms.ts";
+import { commentMechanismVerifications } from "./capabilities/comment/test/mechanisms.tsx";
 import { groupMechanismVerifications } from "./capabilities/group/test/mechanisms.ts";
 import { imageMechanismVerifications } from "./capabilities/image/test/mechanisms.ts";
 import { lineMechanismVerifications } from "./capabilities/line/test/mechanisms.ts";
@@ -96,6 +97,7 @@ export const productionMechanismVerifications: ExhaustiveMechanismVerificationMa
     ...slideBackgroundMechanismVerifications,
     ...placeholderMechanismVerifications,
     ...notesMechanismVerifications,
+    ...commentMechanismVerifications,
     ...transitionMechanismVerifications,
     ...motionMechanismVerifications,
   };
@@ -190,6 +192,7 @@ const vanillaCalleeByKind: Readonly<Record<string, RegExp>> = {
   box: /\bbox\(/gu,
   cell: /\bcell\(/gu,
   chart: /\bchart\(/gu,
+  comment: /\bcomment\(/gu,
   group: /\bgroup\(/gu,
   image: /\bimage\(/gu,
   line: /\bline\(/gu,
@@ -214,6 +217,7 @@ const reactTagByKind: Readonly<Record<string, RegExp>> = {
   box: /<Box[\s>]/gu,
   cell: /<Cell[\s>]/gu,
   chart: /<Chart[\s>]/gu,
+  comment: /<Comment[\s>]/gu,
   group: /<Group[\s>]/gu,
   image: /<Image[\s>]/gu,
   line: /<Line[\s/>]/gu,
@@ -423,6 +427,7 @@ export async function runProductionMechanismVerifications(
     [
       "mechanism-text-box-roundtrip",
       "mechanism-image-roundtrip",
+      "mechanism-legacy-comments-roundtrip",
       "mechanism-video-roundtrip",
       "mechanism-video-placeholder-roundtrip",
       "mechanism-embedded-font-roundtrip",

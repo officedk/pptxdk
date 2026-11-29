@@ -457,19 +457,24 @@ function recordResourceObservation(
   slide.resourceObservations.push({ objectId, ...resource });
 }
 
-function packagePartPath(template: string, sequence: number): string {
+function packagePartPath(template: string, sequence?: number): string {
+  const path =
+    sequence === undefined
+      ? template
+      : template.replace("{n}", String(sequence));
   if (
-    (template.match(/\{n\}/gu) ?? []).length !== 1 ||
-    !/^(?:[a-z0-9_-]+\/)*[a-z0-9_-]+\.[a-z0-9]+$/iu.test(
-      template.replace("{n}", String(sequence)),
-    )
+    (sequence !== undefined &&
+      (template.match(/\{n\}/gu) ?? []).length !== 1) ||
+    !/^(?:[a-z0-9_-]+\/)*[a-z0-9_-]+\.[a-z0-9]+$/iu.test(path)
   ) {
     throw new CapabilityError(
       "invalid-part",
-      "Native part path must be a safe package-relative path containing a single part number",
+      sequence === undefined
+        ? "Native part path must be a safe package-relative path"
+        : "Native part path must be a safe package-relative path containing a single part number",
     );
   }
-  return template.replace("{n}", String(sequence));
+  return path;
 }
 
 /**
@@ -483,6 +488,16 @@ function allocateCapabilityPartPath(
   template: string,
   document: DocumentPackageState,
 ): string {
+  if (!template.includes("{n}")) {
+    const path = packagePartPath(template);
+    if (
+      document.packageParts.has(path) ||
+      document.presentationPartPaths.has(path)
+    ) {
+      throw new CapabilityError("duplicate-part", "Duplicate PPTX part path");
+    }
+    return path;
+  }
   for (
     let sequence = document.nextCapabilityPartIdByTemplate.get(template) ?? 1;
     ;
@@ -2037,6 +2052,7 @@ export async function emit(
           theme: slideCap.theme,
           options,
           slideNumber: resolvedSlide.index,
+          slides: resolution.report.slides,
           createTextFieldId: () => allocateTextFieldId(docEmit),
           allocateObjectId: () => nextSlideObjectId++,
           registerResource: (resource) => addResource(resource, packageCtx),

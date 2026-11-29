@@ -14,6 +14,7 @@ export * from "#/codegen/index.ts";
 export const officialCapabilityNames = Object.freeze([
   "box",
   "chart",
+  "comment",
   "footer-placeholder",
   "group",
   "image",

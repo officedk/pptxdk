@@ -339,6 +339,18 @@ export type ResolvedTable = {
   }[];
 };
 
+/** Read-only review metadata in slide pixels, independent of the slide canvas. */
+export type ResolvedComment = {
+  readonly id?: string;
+  readonly path: string;
+  readonly author: string;
+  readonly initials: string;
+  readonly position: ScreenPoint;
+  /** XML date-time as written, including the timezone if one was supplied. */
+  readonly createdAt?: string;
+  readonly text: string;
+};
+
 export type ResolvedSlide = {
   /** Page author id; also the stable identifier written to the slide part. */
   readonly id: string;
@@ -352,6 +364,7 @@ export type ResolvedSlide = {
   readonly showMasterPlaceholderAnimations?: boolean;
   readonly objects: readonly ResolvedObject[];
   readonly layouts?: readonly ResolvedLayout[];
+  readonly comments?: readonly ResolvedComment[];
   readonly footer?: ResolvedFooter;
   readonly capabilities?: Readonly<Record<string, unknown>>;
 };
@@ -456,7 +469,7 @@ export type CapabilityElement = {
   readonly type: string;
   readonly props: Readonly<Record<string, unknown>>;
   readonly children: readonly CapabilityChild[];
-  /** Page-affiliated declaration that remains part of the page below hidden canvas parents. */
+  /** Identifies a declaration that must be a direct child of a slide. */
   readonly pageAffiliated?: boolean;
 };
 
@@ -528,7 +541,7 @@ export type CapabilityResource =
 /** A slide native part and binary resources it references via part relationships. */
 export type CapabilityPackagePart = {
   readonly part: {
-    /** Relative package path template, which must contain exactly one `{n}` part sequence number. */
+    /** Fixed package-relative path or a template with one `{n}` sequence placeholder. */
     readonly pathTemplate: string;
     readonly contentType: string;
   };
@@ -559,7 +572,7 @@ export type CapabilityPartRelationship = {
 /** A slide-owned part whose content, content type, and relationship declarations stay with the capability. */
 export type CapabilitySlidePackagePart = {
   readonly part: {
-    /** Relative package path template, which must contain exactly one `{n}` part sequence number. */
+    /** Fixed package-relative path or a template with one `{n}` sequence placeholder. */
     readonly pathTemplate: string;
     readonly contentType: string;
   };
@@ -578,6 +591,7 @@ export type CapabilitySlidePackagePart = {
  */
 export type CapabilitySharedPackagePart = {
   readonly part: {
+    /** Fixed package-relative path or a template with one `{n}` sequence placeholder. */
     readonly pathTemplate: string;
     readonly contentType: string;
   };
@@ -1038,6 +1052,8 @@ export type SlideResolveContext = {
 
 export type SlideEmitContext = {
   readonly path: string;
+  /** Complete resolved page list for slide parts with document-wide metadata. */
+  readonly slides?: readonly ResolvedSlide[];
   readonly dimensions: { readonly width: number; readonly height: number };
   readonly theme: ThemeContext;
   readonly options: EmitOptions;
@@ -1090,6 +1106,7 @@ export type SlidePaintOutput = {
 /** Internal capability protocol result returned by `BoundSlideCapability.resolveSlide()`. */
 export type SlideResolution = {
   readonly observation?: unknown;
+  readonly comments?: readonly ResolvedComment[];
   readonly footer?: ResolvedFooter;
   readonly extensions: readonly Extension[];
   readonly resourceClaims?: readonly CapabilityResourceClaim[];

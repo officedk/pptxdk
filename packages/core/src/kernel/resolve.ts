@@ -109,6 +109,7 @@ import type {
   CapabilityModule,
   CapabilityResourceClaim,
   CapabilitySubPart,
+  ResolvedComment,
   DeckCapabilityBinding,
   Extension,
   FontUsage,
@@ -248,7 +249,6 @@ type SlideResolveState = {
 };
 
 type BoundCapabilityRegistry = {
-  readonly hasPlacementValidators: boolean;
   readonly declarations: ReadonlyMap<
     string,
     ObjectCapabilityModule | TransparentCapabilityModule
@@ -2745,8 +2745,7 @@ function collectOwnedContributions(
       }
       return;
     }
-    // Owned declarations are page-affiliated even below a hidden canvas parent, so this
-    // structure-only walk still reaches them.
+    // The declaration walk also reaches capability-owned nodes outside active canvas layout.
     collectOwnedContributions(
       child.children,
       modules,
@@ -3054,12 +3053,29 @@ function validateObjectPlacements(
   insideSlide: boolean,
   ancestors: readonly CapabilityElement[] = [],
 ): void {
-  if (!modules.hasPlacementValidators) return;
-
   children.forEach((child, index) => {
     if (!("props" in child)) return;
     const path = `${parentPath}/${capabilityLabel(child, index)}`;
     const module = modules.declarations.get(child.type);
+    if (
+      child.pageAffiliated === true &&
+      (!insideSlide || ancestors.length !== 0)
+    ) {
+      diagnostics.push(
+        module === undefined
+          ? diagnostic(
+              path,
+              "missing-capability",
+              `No capability module registered for ${child.type}`,
+            )
+          : diagnostic(
+              path,
+              "invalid-structure",
+              `${child.type} must be a direct child of Slide`,
+            ),
+      );
+      return;
+    }
     if (module !== undefined && "bind" in module) {
       try {
         module.validatePlacement?.(child, { insideSlide, ancestors });
@@ -3223,6 +3239,7 @@ function* resolveSlideDeclaration(
 
   const capabilities: Record<string, unknown> = {};
   let footer: ResolvedFooter | undefined;
+  let comments: readonly ResolvedComment[] | undefined;
   const slideCapabilities: ResolvedSlideCapabilityRecord[] = [];
   const input: CapabilityInput = {
     type: node.type,
@@ -3272,6 +3289,9 @@ function* resolveSlideDeclaration(
       });
       if (resolvedSlideCap.observation !== undefined) {
         capabilities[module.declaration] = resolvedSlideCap.observation;
+      }
+      if (resolvedSlideCap.comments !== undefined) {
+        comments = resolvedSlideCap.comments;
       }
       if (resolvedSlideCap.footer !== undefined) {
         footer = resolvedSlideCap.footer;
@@ -3360,6 +3380,7 @@ function* resolveSlideDeclaration(
     objects: projectedObjects,
     ...(sortedLayouts.length > 0 && { layouts: sortedLayouts }),
     ...(footer !== undefined && { footer }),
+    ...(comments !== undefined && { comments }),
     ...(Object.keys(capabilities).length > 0 && { capabilities }),
   };
 
@@ -3407,7 +3428,21 @@ function* resolveSlideDeclaration(
       ...(inheritedBackground === undefined ? {} : { inheritedBackground }),
       ...(masterLayers === undefined ? {} : { masterLayers }),
       ...(layoutLayers === undefined ? {} : { layoutLayers }),
-      content: resolvedChildren.content,
+      content: [
+        ...resolvedChildren.content,
+        ...(comments ?? []).map(
+          ({ id, path: commentPath, text }): QueryContentNode => ({
+            ...(id === undefined ? {} : { authorId: id }),
+            reference: {
+              kind: "part",
+              partKind: "comment",
+              path: commentPath,
+              text,
+            },
+            children: [],
+          }),
+        ),
+      ],
       layers: resolvedChildren.layers,
       slideCapabilities,
     },
@@ -4658,9 +4693,6 @@ function bindCapabilityModules(
   }
   return {
     declarations,
-    hasPlacementValidators: Array.from(declarations.values()).some(
-      (module) => "bind" in module && module.validatePlacement !== undefined,
-    ),
     slideModules,
     containerSlots: createContainerSlotRegistry(slideModules.values(), catalog),
   };

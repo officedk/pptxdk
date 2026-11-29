@@ -112,7 +112,8 @@ const {
   isTheme,
   preview,
 } = await import("@officedk/pptxdk");
-const { selectCapabilities } = await import("@officedk/pptxdk/build");
+const { build: buildTrimmed, selectCapabilities } =
+  await import("@officedk/pptxdk/build");
 assert.equal(typeof selectCapabilities, "function");
 assert.equal(typeof PreviewPageRangeError, "function");
 const built = await build(document, { embedFonts: "subset" });
@@ -203,6 +204,7 @@ for (const expectedText of [
 const { Fragment, createElement } = await import("react");
 const {
   Box,
+  Comment,
   Deck,
   Slide: ReactSlide,
   Text,
@@ -224,9 +226,39 @@ assert.equal(
   true,
 );
 
-// Verify omitted-metadata FontFace infers a non-hundred usWeightClass (350) and roundtrips through importPptx.
-const { box, darker, deck, defineTheme, font, lighter, shape, slide } =
+const { box, comment, darker, deck, defineTheme, font, lighter, shape, slide } =
   await import("@officedk/pptxdk/vanilla");
+const commentProps = { id: "review", author: "Ada Lovelace" };
+const commentText = "Packed review";
+const authoredReview = createElement(
+  Deck,
+  null,
+  createElement(
+    ReactSlide,
+    { id: "review-page" },
+    createElement(Comment, { ...commentProps, children: commentText }),
+  ),
+);
+const commandReview = deck().append(
+  slide({ id: "review-page" }).append(comment(commentProps, commentText)),
+);
+await assert.rejects(
+  buildTrimmed(authoredReview, { capabilities: [] }),
+  (error: unknown) =>
+    error instanceof BuildError &&
+    error.diagnostics[0]?.code === "missing-capability",
+);
+const packedReview = await buildTrimmed(authoredReview, {
+  capabilities: ["comment"],
+});
+assert.equal(packedReview.slide("review-page").get("review").kind, "comment");
+assert.equal(packedReview.report.slides[0]?.comments?.[0]?.initials, "AL");
+assert.deepEqual(
+  packedReview.report,
+  (await buildTrimmed(commandReview, { capabilities: ["comment"] })).report,
+);
+
+// Verify omitted-metadata FontFace infers a non-hundred usWeightClass (350) and roundtrips through importPptx.
 const jost350Bytes = patchTtfWeightClass(
   new Uint8Array(await readFile(new URL("./Jost.ttf", import.meta.url))),
   350,

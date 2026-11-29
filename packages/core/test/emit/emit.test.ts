@@ -57,7 +57,13 @@ const testMediaTimingCapability: ObjectCapabilityModule = {
               ...output,
               timing: (ids) => {
                 const media = `<p:video><p:cMediaNode><p:cTn id="${ids.take()}"/><p:tgtEl><p:spTgt spid="${emitContext.id}"/></p:tgtEl></p:cMediaNode></p:video>`;
-                return { rootChildren: [media] };
+                const effectId = ids.take();
+                const commandId = ids.take();
+                const startupEffect = `<p:par><p:cTn id="${effectId}" nodeType="withEffect" presetClass="mediacall" presetID="1"><p:stCondLst><p:cond delay="0"/></p:stCondLst><p:childTnLst><p:cmd type="call" cmd="playFrom(0.0)"><p:cBhvr><p:cTn id="${commandId}" dur="1"/><p:tgtEl><p:spTgt spid="${emitContext.id}"/></p:tgtEl></p:cBhvr></p:cmd></p:childTnLst></p:cTn></p:par>`;
+                return {
+                  rootChildren: [media],
+                  startupEffects: [startupEffect],
+                };
               },
             };
           },
@@ -88,15 +94,25 @@ describe("Shared slide timing", () => {
       const xml = strFromU8(unzipSync(pptx)["ppt/slides/slide1.xml"]!);
       assert.equal([...xml.matchAll(/<p:timing>/gu)].length, 1);
       assert.equal([...xml.matchAll(/nodeType="tmRoot"/gu)].length, 1);
-      assert.equal(xml.includes('nodeType="mainSeq"'), includeMotion);
+      assert.equal([...xml.matchAll(/nodeType="mainSeq"/gu)].length, 1);
+      const sequence =
+        /<p:cTn id="(\d+)" dur="indefinite" nodeType="mainSeq">/u.exec(xml);
+      assert.ok(sequence);
+      const mainSequenceId = sequence[1];
+      assert.ok(
+        xml.includes(
+          `<p:cond evt="onBegin" delay="0"><p:tn val="${mainSequenceId}"/></p:cond>`,
+        ),
+      );
+      assert.ok(
+        xml.indexOf('presetClass="mediacall"') < xml.indexOf("<p:video>"),
+      );
       assert.match(xml, /<p:video>.*?<p:spTgt spid="2"\/>.*?<\/p:video>/u);
       const ids = [...xml.matchAll(/<p:cTn id="(\d+)"/gu)].map((match) =>
         Number(match[1]),
       );
       assert.equal(new Set(ids).size, ids.length);
       assert.equal(ids[0], 1);
-      if (includeMotion)
-        assert.ok(ids[ids.length - 1]! > Math.max(...ids.slice(0, -1)));
     }
   });
 

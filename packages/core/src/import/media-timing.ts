@@ -46,6 +46,91 @@ const graphicBehaviors = new Set([
   "set",
 ]);
 
+function pChildren(
+  element: XmlElement | undefined,
+  name: string,
+): XmlElement[] {
+  return element === undefined
+    ? []
+    : descendants(element, name).filter(
+        (child) => child.parentNode === element,
+      );
+}
+
+function startsWithMainSequence(
+  step: XmlElement,
+  mainSequenceId: string,
+): boolean {
+  const start = pChildren(step, "stCondLst")[0];
+  const conditions = pChildren(start, "cond");
+  const entry = conditions.find(
+    (condition) =>
+      condition.getAttribute("evt") === "onBegin" &&
+      Number(condition.getAttribute("delay")) === 0 &&
+      pChildren(condition, "tn")[0]?.getAttribute("val") === mainSequenceId,
+  );
+  return (
+    entry !== undefined &&
+    conditions.every(
+      (condition) =>
+        condition === entry ||
+        (!condition.getAttribute("evt") &&
+          condition.getAttribute("delay") === "indefinite" &&
+          condition.childNodes.length === 0),
+    )
+  );
+}
+
+function readStartupCommands(
+  step: XmlElement,
+  mediaSpids: ReadonlySet<number>,
+): ReadonlyMap<XmlElement, number> | undefined {
+  const nodes = descendants(pChildren(step, "childTnLst")[0] ?? step, "*");
+  const effects = nodes.filter(
+    (node) => node.localName === "cTn" && node.hasAttribute("presetID"),
+  );
+  if (
+    effects.length === 0 ||
+    nodes.some(
+      (node) =>
+        graphicBehaviors.has(node.localName ?? "") ||
+        (node.localName === "cond" &&
+          (node.getAttribute("evt") ||
+            Number(node.getAttribute("delay")) !== 0 ||
+            pChildren(node, "tn").length > 0)),
+    )
+  )
+    return undefined;
+
+  const startup = new Map<XmlElement, number>();
+  for (const effect of effects) {
+    const [command, ...more] = pChildren(
+      pChildren(effect, "childTnLst")[0],
+      "cmd",
+    );
+    if (
+      effect.getAttribute("nodeType") !== "withEffect" ||
+      effect.getAttribute("presetClass") !== "mediacall" ||
+      command === undefined ||
+      more.length > 0 ||
+      command.getAttribute("type") !== "call" ||
+      !/^(?:play|playFrom\(0(?:\.0+)?\))$/u.test(
+        command.getAttribute("cmd") ?? "",
+      )
+    )
+      return undefined;
+
+    const [spid, ...others] = targetIds(command);
+    if (spid === undefined || others.length > 0 || !mediaSpids.has(spid))
+      return undefined;
+    startup.set(command, spid);
+  }
+  return startup.size ===
+    nodes.filter((node) => node.localName === "cmd").length
+    ? startup
+    : undefined;
+}
+
 type MediaTimingImport = {
   readonly bySpid: ReadonlyMap<number, ImportedMediaTiming>;
   readonly mediaSpids: ReadonlySet<number>;
@@ -162,6 +247,58 @@ export function readMediaTiming(
     }
   }
 
+  const automaticTargets = new Set<number>();
+  const startupCommands = new Set<XmlElement>();
+  let consumedMainSequence = false;
+  const mainSeqElement = pChildren(rootChildren.element, "seq").find(
+    (seq) => pChildren(seq, "cTn")[0]?.getAttribute("nodeType") === "mainSeq",
+  );
+  const mainTimeNode = pChildren(mainSeqElement, "cTn")[0];
+  const mainSequenceId = mainTimeNode?.getAttribute("id");
+  if (
+    mainSeqElement !== undefined &&
+    mainTimeNode !== undefined &&
+    mainSequenceId
+  ) {
+    const steps = pChildren(pChildren(mainTimeNode, "childTnLst")[0], "par");
+    const mediaEntryGroups = new Set<XmlElement>();
+    for (const wrapper of steps) {
+      const step = pChildren(wrapper, "cTn")[0];
+      if (step === undefined || !startsWithMainSequence(step, mainSequenceId))
+        break;
+      const commands = readStartupCommands(step, result.mediaSpids);
+      if (commands === undefined) continue;
+
+      mediaEntryGroups.add(wrapper);
+      for (const [command, spid] of commands) {
+        startupCommands.add(command);
+        automaticTargets.add(spid);
+      }
+    }
+    if (mediaEntryGroups.size > 0) {
+      const [sequence] = rootChildren.matchingChildren(
+        (node) => node === mainSeqElement,
+      );
+      const mainNode = sequence?.child(P_NS, "cTn");
+      const stepList = mainNode?.child(P_NS, "childTnLst");
+      for (const entry of stepList?.matchingChildren((node) =>
+        mediaEntryGroups.has(node),
+      ) ?? []) {
+        rootBranches.add(entry.element);
+        entry.suppressUnconsumed();
+      }
+      consumedMainSequence =
+        Array.from(stepList?.element.childNodes ?? []).filter(
+          (node) => node.nodeType === 1,
+        ).length === mediaEntryGroups.size;
+      if (consumedMainSequence && sequence !== undefined) {
+        rootBranches.add(sequence.element);
+        sequence.suppressUnconsumed();
+        mainNode?.suppressUnconsumed();
+      }
+    }
+  }
+
   for (const media of nativeMedia) {
     const mediaNode = descendants(media, "cMediaNode")[0];
     const spid = targetIds(media)[0];
@@ -186,6 +323,7 @@ export function readMediaTiming(
       continue;
     }
     const timeNode = descendants(mediaNode, "cTn")[0];
+    const duration = Number(timeNode?.getAttribute("dur"));
     const rawVolume = mediaNode.getAttribute("vol");
     const volume =
       rawVolume === null || rawVolume === ""
@@ -202,10 +340,12 @@ export function readMediaTiming(
     bySpid.set(spid, {
       kind: media.localName === "video" ? "video" : "audio",
       autoPlay:
-        !clickTargets.has(spid) &&
-        (starts.length === 0 ||
-          starts.some((cond) => cond.getAttribute("delay") === "0")),
+        automaticTargets.has(spid) ||
+        (!clickTargets.has(spid) &&
+          (starts.length === 0 ||
+            starts.some((cond) => cond.getAttribute("delay") === "0"))),
       loop: timeNode?.getAttribute("repeatCount") === "indefinite",
+      ...(Number.isFinite(duration) && duration > 0 ? { duration } : {}),
       ...(volume !== undefined &&
       Number.isFinite(volume) &&
       volume >= 0 &&
@@ -226,6 +366,7 @@ export function readMediaTiming(
       }
     }
     for (const command of descendants(timeNode, "cmd")) {
+      if (startupCommands.has(command)) continue;
       const spid = targetIds(command).find((id) => mediaPictures.has(id));
       if (spid !== undefined) report(command, "media-in-main-sequence", spid);
     }
@@ -242,10 +383,11 @@ export function readMediaTiming(
 
   // A selected media reader may be the sole timing consumer for an otherwise media-only page.
   if (
-    directBranches.length > 0 &&
+    rootBranches.size > 0 &&
     Array.from(rootChildren.element.childNodes).filter(
       (node) => node.nodeType === 1,
-    ).length === directBranches.length
+    ).length ===
+      directBranches.length + Number(consumedMainSequence)
   ) {
     root?.suppressUnconsumed();
   }

@@ -1683,8 +1683,6 @@ export const motionFillColorMechanism = defineShowMechanism({
 });
 
 export type MotionChoreographyEmitInput = {
-  readonly sequenceId: number;
-  readonly slideTarget: string;
   readonly stepGroups: readonly string[];
   readonly buildList: readonly string[];
 };
@@ -1725,30 +1723,7 @@ export const motionChoreographyMechanism = defineShowMechanism({
     model: MotionChoreographyEmitInput,
     _context: undefined,
   ): TimingBranches {
-    return {
-      rootChildren: [
-        element(
-          "p:seq",
-          { concurrent: true, nextAc: "seek" },
-          element(
-            "p:cTn",
-            { id: model.sequenceId, dur: "indefinite", nodeType: "mainSeq" },
-            element("p:childTnLst", undefined, ...model.stepGroups),
-          ),
-          element(
-            "p:prevCondLst",
-            undefined,
-            element("p:cond", { evt: "onPrev", delay: 0 }, model.slideTarget),
-          ),
-          element(
-            "p:nextCondLst",
-            undefined,
-            element("p:cond", { evt: "onNext", delay: 0 }, model.slideTarget),
-          ),
-        ),
-      ],
-      buildList: model.buildList,
-    };
+    return { mainSequenceSteps: model.stepGroups, buildList: model.buildList };
   },
   import: {
     target: "slide",
@@ -2086,7 +2061,7 @@ function writeMotionTiming(
   dimensions: { readonly width: number; readonly height: number },
   ids: TimingIds,
 ): MotionTimingWrite {
-  const sequenceId = ids.take();
+  const sequenceId = ids.mainSequenceId;
   const effectNodeIds = new Map<string, number>();
   const scopeNodeIds = new Map<string, number>();
   const targetGroupIds = new Map<string, number>();
@@ -3052,11 +3027,6 @@ function writeMotionTiming(
       ),
     );
   });
-  const slideTarget = element(
-    "p:tgtEl",
-    undefined,
-    element("p:sldTgt", undefined),
-  );
   const paragraphBuilds = new Map<
     string,
     {
@@ -3159,12 +3129,7 @@ function writeMotionTiming(
     }),
   ];
   const branches = motionChoreographyMechanism.emit(
-    {
-      sequenceId,
-      slideTarget,
-      stepGroups,
-      buildList,
-    },
+    { stepGroups, buildList },
     undefined,
   );
   return { ...branches, nativeProjections };

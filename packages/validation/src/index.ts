@@ -9085,6 +9085,116 @@ type SlideAnimationRead = {
   readonly containers: readonly FileAnimationContainer[];
 };
 
+function readMediaStartupGroups(
+  mainSequence: XmlElement,
+  sequenceChildren: XmlElement,
+  mediaTargets: ReadonlySet<number>,
+): ReadonlySet<XmlElement> {
+  const startupGroups = new Set<XmlElement>();
+  if (mediaTargets.size === 0) return startupGroups;
+
+  const sequenceId = attribute(mainSequence, "id");
+  const graphicBehaviors = new Set([
+    "anim",
+    "animClr",
+    "animEffect",
+    "animMotion",
+    "animRot",
+    "animScale",
+    "set",
+  ]);
+  for (const wrapper of elements(
+    sequenceChildren,
+    presentationNamespace,
+    "par",
+  )) {
+    const step = first(wrapper, presentationNamespace, "cTn");
+    if (step === undefined) break;
+    const start = first(step, presentationNamespace, "stCondLst");
+    const conditions =
+      start === undefined ? [] : elements(start, presentationNamespace, "cond");
+    const entry = conditions.find((condition) => {
+      const tn = first(condition, presentationNamespace, "tn");
+      return (
+        attribute(condition, "evt") === "onBegin" &&
+        Number(attribute(condition, "delay")) === 0 &&
+        tn !== undefined &&
+        attribute(tn, "val") === sequenceId
+      );
+    });
+    if (
+      entry === undefined ||
+      conditions.some(
+        (condition) =>
+          condition !== entry &&
+          (attribute(condition, "evt") !== "" ||
+            attribute(condition, "delay") !== "indefinite" ||
+            condition.firstChild !== null),
+      )
+    )
+      break;
+
+    const children = first(step, presentationNamespace, "childTnLst");
+    if (children === undefined) continue;
+    const effects = descendantsByName(
+      children,
+      presentationNamespace,
+      "cTn",
+    ).filter((node) => attribute(node, "presetID") !== "");
+    if (
+      effects.length === 0 ||
+      [...graphicBehaviors].some(
+        (name) =>
+          descendantsByName(children, presentationNamespace, name).length > 0,
+      ) ||
+      descendantsByName(children, presentationNamespace, "cond").some(
+        (condition) =>
+          attribute(condition, "evt") !== "" ||
+          Number(attribute(condition, "delay")) !== 0 ||
+          first(condition, presentationNamespace, "tn") !== undefined,
+      )
+    )
+      continue;
+
+    const commands = descendantsByName(children, presentationNamespace, "cmd");
+    if (commands.length !== effects.length) continue;
+    const valid = effects.every((effect) => {
+      if (
+        attribute(effect, "presetClass") !== "mediacall" ||
+        attribute(effect, "nodeType") !== "withEffect"
+      )
+        return false;
+      const effectChildren = first(effect, presentationNamespace, "childTnLst");
+      if (effectChildren === undefined) return false;
+      const [command, ...others] = elements(
+        effectChildren,
+        presentationNamespace,
+        "cmd",
+      );
+      if (
+        command === undefined ||
+        others.length > 0 ||
+        attribute(command, "type") !== "call" ||
+        !/^(?:play|playFrom\(0(?:\.0+)?\))$/u.test(attribute(command, "cmd"))
+      )
+        return false;
+      const targets = descendantsByName(
+        command,
+        presentationNamespace,
+        "spTgt",
+      );
+      const target = targets[0];
+      return (
+        targets.length === 1 &&
+        target !== undefined &&
+        mediaTargets.has(Number(attribute(target, "spid")))
+      );
+    });
+    if (valid) startupGroups.add(wrapper);
+  }
+  return startupGroups;
+}
+
 function readSlideAnimations(
   slide: XmlElement,
   part: string,
@@ -9168,6 +9278,7 @@ function readSlideAnimations(
   const nativeMediaNodes = ["video", "audio"].flatMap((kind) =>
     descendantsByName(timing, presentationNamespace, kind),
   );
+  const mediaTimingTargets = new Set<number>();
   for (const wrapper of nativeMediaNodes) {
     const mediaNode = first(wrapper, presentationNamespace, "cMediaNode");
     const timeNode =
@@ -9194,8 +9305,37 @@ function readSlideAnimations(
         "invalid-media-timing",
         `Invalid ${wrapper.localName} timing node or target`,
       );
+    } else {
+      mediaTimingTargets.add(targetId);
     }
   }
+
+  const mainSequences = descendantsByName(
+    timing,
+    presentationNamespace,
+    "cTn",
+  ).filter((timeNode) => attribute(timeNode, "nodeType") === "mainSeq");
+  if (mainSequences.length > 1) {
+    issue(
+      errors,
+      part,
+      "duplicate-main-sequence",
+      "Slide timing contains multiple main sequences",
+    );
+  }
+  const mainSequence = mainSequences[0];
+  const sequenceChildren =
+    mainSequence === undefined
+      ? undefined
+      : first(mainSequence, presentationNamespace, "childTnLst");
+  const mediaStartupGroups =
+    mainSequence === undefined || sequenceChildren === undefined
+      ? new Set<XmlElement>()
+      : readMediaStartupGroups(
+          mainSequence,
+          sequenceChildren,
+          mediaTimingTargets,
+        );
 
   const knownObjects = collectObjectIds(objects);
   const timingTreeNodes = new Map<number, TimingTreeNode>();
@@ -9209,7 +9349,8 @@ function readSlideAnimations(
       if (
         child.nodeType === 1 &&
         child.namespaceURI === presentationNamespace &&
-        (child.localName === "par" || child.localName === "seq")
+        (child.localName === "par" || child.localName === "seq") &&
+        !mediaStartupGroups.has(child as XmlElement)
       ) {
         result.push(child as XmlElement);
       }
@@ -9659,15 +9800,6 @@ function readSlideAnimations(
       }
     }
   }
-  const mainSequence = descendantsByName(
-    timing,
-    presentationNamespace,
-    "cTn",
-  ).find((timeNode) => attribute(timeNode, "nodeType") === "mainSeq");
-  const sequenceChildren =
-    mainSequence === undefined
-      ? undefined
-      : first(mainSequence, presentationNamespace, "childTnLst");
   if (sequenceChildren === undefined) {
     if (
       mainSequence === undefined &&
@@ -9953,11 +10085,12 @@ function readSlideAnimations(
 
   const result: FileAnimationStep[] = [];
   const parsedEffects: ParsedAnimationRecord[] = [];
-  for (const [stepIndex, stepNode] of elements(
+  const graphicSteps = elements(
     sequenceChildren,
     presentationNamespace,
     "par",
-  ).entries()) {
+  ).filter((wrapper) => !mediaStartupGroups.has(wrapper));
+  for (const [stepIndex, stepNode] of graphicSteps.entries()) {
     const stepTimeNode = first(stepNode, presentationNamespace, "cTn");
     if (stepTimeNode === undefined) {
       issue(errors, part, "invalid-animation-step", "Click step missing cTn");

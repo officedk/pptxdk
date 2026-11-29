@@ -155,7 +155,7 @@ describe("Image roundtrip, external links, and partial loss recovery", () => {
     );
   });
 
-  it("validates a media-only timing tree and reports the media extension", async () => {
+  it("recognizes slide-entry media playback while isolating media placed in a click step", async () => {
     const emitted = await emit(
       await resolveDocument(
         deck({ width: 640, height: 360 }).append(
@@ -176,7 +176,7 @@ describe("Image roundtrip, external links, and partial loss recovery", () => {
         )
         .replace(
           "</p:sld>",
-          '<p:timing><p:tnLst><p:par><p:cTn id="1" dur="indefinite" restart="never" nodeType="tmRoot"><p:childTnLst><p:video><p:cMediaNode><p:cTn id="2"/><p:tgtEl><p:spTgt spid="2"/></p:tgtEl></p:cMediaNode></p:video></p:childTnLst></p:cTn></p:par></p:tnLst></p:timing></p:sld>',
+          '<p:timing><p:tnLst><p:par><p:cTn id="1" dur="indefinite" restart="never" nodeType="tmRoot"><p:childTnLst><p:seq concurrent="1" nextAc="seek"><p:cTn id="3" dur="indefinite" nodeType="mainSeq"><p:childTnLst><p:par><p:cTn id="4" fill="hold"><p:stCondLst><p:cond delay="indefinite"/><p:cond evt="onBegin" delay="0"><p:tn val="3"/></p:cond></p:stCondLst><p:childTnLst><p:par><p:cTn id="5" fill="hold"><p:stCondLst><p:cond delay="0"/></p:stCondLst><p:childTnLst><p:par><p:cTn id="6" presetID="1" presetClass="mediacall" nodeType="withEffect"><p:stCondLst><p:cond delay="0"/></p:stCondLst><p:childTnLst><p:cmd type="call" cmd="playFrom(0.0)"><p:cBhvr><p:cTn id="7" dur="1"/><p:tgtEl><p:spTgt spid="2"/></p:tgtEl></p:cBhvr></p:cmd></p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:seq><p:video><p:cMediaNode><p:cTn id="2"><p:stCondLst><p:cond delay="indefinite"/></p:stCondLst></p:cTn><p:tgtEl><p:spTgt spid="2"/></p:tgtEl></p:cMediaNode></p:video></p:childTnLst></p:cTn></p:par></p:tnLst></p:timing></p:sld>',
         ),
     );
     files[relsPart] = strToU8(
@@ -214,6 +214,33 @@ describe("Image roundtrip, external links, and partial loss recovery", () => {
     const result = await validatePptx(bytes, { allowedExtensions: ["p14"] });
     assert.deepEqual(result.errors, []);
     assert.equal(result.slides[0]?.objects[0]?.kind, "video");
+    assert.equal(result.slides[0]?.animations?.length ?? 0, 0);
+    const imported = await importDocument(bytes);
+    assert.ok(
+      !imported.report.diagnostics.some(
+        (entry) =>
+          entry.code === "unsupported-mechanism" &&
+          entry.mechanismHint === "media-in-main-sequence",
+      ),
+    );
+    const clickTiming = strFromU8(files[slidePart]!).replace(
+      '<p:cond evt="onBegin" delay="0"><p:tn val="3"/></p:cond>',
+      "",
+    );
+    const clickBytes = zipSync({ ...files, [slidePart]: strToU8(clickTiming) });
+    const clicked = await importDocument(clickBytes);
+    assert.ok(
+      clicked.report.diagnostics.some(
+        (entry) =>
+          entry.code === "unsupported-mechanism" &&
+          entry.mechanismHint === "media-in-main-sequence",
+      ),
+    );
+    assert.ok(
+      (await validatePptx(clickBytes)).errors.some(
+        (entry) => entry.code === "unsupported-animation",
+      ),
+    );
     const disallowed = await validatePptx(bytes, { allowedExtensions: [] });
     assert.ok(
       disallowed.errors.some((issue) => issue.code === "forbidden-extension"),

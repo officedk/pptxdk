@@ -1,19 +1,21 @@
 import assert from "node:assert/strict";
 
 import { resolve } from "@officedk/pptxdk";
-import { deck, slide, video } from "@officedk/pptxdk/vanilla";
+import { box as layoutBox, deck, slide, video } from "@officedk/pptxdk/vanilla";
 import { it } from "vitest";
 
 it("resolves an embedded MP4 at the default poster size", async () => {
   const resolution = await resolve(
     deck({ width: 640, height: 360 }).append(
       slide({ id: "page" }).append(
-        video({
-          id: "clip",
-          src: new Uint8Array(
-            Buffer.from("000000146674797069736f6d000000006d703431", "hex"),
-          ),
-        }),
+        layoutBox({ style: { width: 320, height: 180 } }).append(
+          video({
+            id: "clip",
+            src: new Uint8Array(
+              Buffer.from("000000146674797069736f6d000000006d703431", "hex"),
+            ),
+          }),
+        ),
       ),
     ),
   );

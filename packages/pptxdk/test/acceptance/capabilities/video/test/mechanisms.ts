@@ -240,7 +240,11 @@ export const videoMechanismVerifications = {
   },
   "video-placeholder": {
     scenario: videoPlaceholderScenario,
-    assertNative({ validation }) {
+    assertNative({ pptx, validation }) {
+      const xml = strFromU8(unzipSync(pptx)["ppt/slides/slide1.xml"]!);
+      assert.equal((xml.match(/nodeType="mainSeq"/gu) ?? []).length, 1);
+      assert.equal((xml.match(/cmd="playFrom\(0\.0\)"/gu) ?? []).length, 3);
+      assert.doesNotMatch(xml, /nodeType="clickEffect"/u);
       const objects = validation.slides[0]?.objects ?? [];
       assert.deepEqual(
         objects.map((object) => object.placeholder?.idx),

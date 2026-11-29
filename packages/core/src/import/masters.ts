@@ -90,7 +90,11 @@ import {
   readThemeOverridePart,
   readThemePart,
 } from "#/kernel/pptx-read/themes.ts";
-import { readPlaceholderSpPrVisuals } from "#/kernel/pptx-read/visual.ts";
+import {
+  readPlaceholderSpPrVisuals,
+  readGradientFill,
+  readTextStroke,
+} from "#/kernel/pptx-read/visual.ts";
 import {
   hexRgb6Schema,
   normalizeBulletCharacter,
@@ -251,8 +255,15 @@ function readDefRPr(
   });
 
   const solidFill = rPr.child(A_NS, "solidFill");
+  const gradient = rPr.child(A_NS, "gradFill");
+  const location = { part: partPath };
   const color =
-    solidFill === undefined ? undefined : readStyleColor(solidFill, clrMap);
+    gradient === undefined
+      ? solidFill === undefined
+        ? undefined
+        : readStyleColor(solidFill, clrMap)
+      : readGradientFill(gradient, location, diagnostics);
+  const textStroke = readTextStroke(rPr, location, diagnostics);
   rPr.ignoreEmptyChild(A_NS, "noFill");
 
   let textShadow: PlaceholderLevelStyle["textShadow"];
@@ -331,6 +342,7 @@ function readDefRPr(
       ? {}
       : { textDecoration: attrStyles.textDecoration }),
     ...(textShadow === undefined ? {} : { textShadow }),
+    ...(textStroke === undefined ? {} : { textStroke }),
     ...(attrStyles.lang === undefined ? {} : { lang: attrStyles.lang }),
   };
 }

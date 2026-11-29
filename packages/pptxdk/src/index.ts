@@ -544,6 +544,7 @@ export type {
   TextAlignment,
   TextList,
   TextStyle,
+  TextFillValue,
 } from "@pptxdk/core/capabilities/text";
 export {
   transitionCapability,

@@ -8,6 +8,7 @@ export {
   readEffectList,
   readGradientFill,
   readLineBorder,
+  readTextStroke,
   readPlaceholderSpPrVisuals,
   readPlaceholderTransform,
   readTransformXml,

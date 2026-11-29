@@ -352,6 +352,7 @@ export type {
   TextAlignment,
   TextList,
   TextStyle,
+  TextFillValue,
   Transition,
   TransitionDirection,
   TransitionDuration,

@@ -32,14 +32,17 @@ import {
   CapabilityError,
   hasFontFaceBytes,
   isFont,
+  isTextGradient,
   paddingStyleKeys,
   peekFontFaceResource,
   resolveFontClassification,
+  type LinearGradient,
+  type RadialGradient,
   textStyleKeys,
   validateTextStyle,
   type CapabilityFontUsageClaim,
   type CapabilityPresentationContribution,
-  type ColorValue,
+  type TextFillValue,
   type Font,
   type FontFaceStyle,
   type FontReference,
@@ -57,7 +60,8 @@ import {
 } from "#/kernel/capability.ts";
 import {
   pxToEmu,
-  resolvedColorXml,
+  textFillXml,
+  textStrokeXml,
   xmlEscape,
 } from "#/kernel/pptx-write/xml.ts";
 
@@ -80,7 +84,15 @@ import {
   type RunTextStyle,
   type TextList,
 } from "./text-schemas.ts";
-import { resolveShadow, textShadowXml, type ResolvedShadow } from "./visual.ts";
+import {
+  borderAttributes,
+  gradientDefSvg,
+  resolveGradientSpec,
+  resolveShadow,
+  resolveTextStroke,
+  textShadowXml,
+  type ResolvedShadow,
+} from "./visual.ts";
 export { requiresFontGlyph } from "#/capabilities/shared/font/font-embedding.ts";
 export { paragraphStyleSchema, runStyleSchema, textListSchema };
 export type {
@@ -89,6 +101,7 @@ export type {
   LineHeight,
   TextAlignment,
   TextStyle,
+  TextFillValue,
 } from "#/kernel/capability.ts";
 export type { ParagraphStyle, RunTextStyle, TextList };
 
@@ -162,13 +175,14 @@ type RunStyle = {
   readonly fontSize?: FontSize | undefined;
   readonly fontWeight?: TextStyle["fontWeight"] | undefined;
   readonly fontStyle?: FontFaceStyle | undefined;
-  readonly color?: ColorValue | ResolvedColor | undefined;
+  readonly color?: TextFillValue | ResolvedColor | undefined;
   readonly themeFont?: "major" | "minor" | undefined;
   readonly eastAsianThemeFont?: "major" | "minor" | undefined;
   readonly letterSpacing?: number | undefined;
   readonly textTransform?: TextStyle["textTransform"] | undefined;
   readonly textDecoration?: TextStyle["textDecoration"] | undefined;
   readonly textShadow?: Shadow | "none" | undefined;
+  readonly textStroke?: TextStyle["textStroke"];
   readonly lang?: string | undefined;
   readonly baselineShift?: `${number}%` | undefined;
 };
@@ -292,6 +306,7 @@ export type PreviewDecoration = {
   readonly height: number;
   readonly color: RunStyle["color"];
   readonly textShadow?: Shadow | "none" | undefined;
+  readonly textStroke?: TextStyle["textStroke"];
   readonly glyphStart?: number;
   readonly glyphEnd?: number;
 };
@@ -303,6 +318,10 @@ export type PreviewGlyph = {
   readonly scale: number;
   readonly color: RunStyle["color"];
   readonly textShadow?: Shadow | "none" | undefined;
+  readonly textStroke?: TextStyle["textStroke"];
+  readonly advance: number;
+  readonly ascent: number;
+  readonly descent: number;
   readonly isSpace?: boolean;
   readonly clusterKey?: string;
 };
@@ -1049,7 +1068,7 @@ function mergeRunStyle(
     }
   }
   if (child.color !== undefined && !isResolvedColor(child.color)) {
-    declared["color"] = theme.resolveColor(child.color);
+    declared["color"] = resolveRunColor(theme, child.color);
   }
   if (child.lang !== undefined) {
     declared["lang"] = child.lang;
@@ -1128,7 +1147,7 @@ function mergeLocalRunDeclared(
     }
   }
   if (hasLocalDeclaration(child, "color") && !isResolvedColor(child["color"])) {
-    declared["color"] = theme.resolveColor(child["color"] as ColorValue);
+    declared["color"] = resolveRunColor(theme, child["color"] as TextFillValue);
   }
   return declared;
 }
@@ -1155,13 +1174,13 @@ function resolveRunStyleFromRecord(
     hasIndependentThemeMinorEa(theme) ||
     (eaFont !== undefined &&
       (eaFont.font ?? eaFont.family) !== (font.font ?? font.family));
-  const rawColor = style["color"] as ColorValue | ResolvedColor | undefined;
+  const rawColor = style["color"] as TextFillValue | ResolvedColor | undefined;
   const color =
     rawColor === undefined
-      ? theme.resolveColor(defaultTextStyle.color!)
+      ? resolveRunColor(theme, defaultTextStyle.color!)
       : isResolvedColor(rawColor)
         ? rawColor
-        : theme.resolveColor(rawColor);
+        : resolveRunColor(theme, rawColor);
   const resolved: RunStyle = {
     fontFamily: font.font ?? font.family,
     ...(includeEa && eaFont !== undefined
@@ -1197,6 +1216,7 @@ function resolveRunStyleFromRecord(
             "textDecoration"
           ] as TextStyle["textDecoration"],
         }),
+    textStroke: style["textStroke"] as TextStyle["textStroke"],
     ...(style["textShadow"] === undefined || style["textShadow"] === "none"
       ? {}
       : { textShadow: style["textShadow"] as Shadow }),
@@ -1249,16 +1269,19 @@ function readPlaceholderTextStyle(
     (eaFont !== undefined &&
       (eaFont.font ?? eaFont.family) !== (font.font ?? font.family));
   if (merged.color !== undefined && !isResolvedColor(merged.color)) {
-    masterTheme.resolveColor(merged.color);
+    resolveRunColor(masterTheme, merged.color);
   }
-  validateTextStyle({
-    ...merged,
-    fontFamily: font.font ?? font.family,
-    ...(includeEa && eaFont !== undefined
-      ? { eastAsianFontFamily: eaFont.font ?? eaFont.family }
-      : { eastAsianFontFamily: undefined }),
-    ...(isResolvedColor(merged.color) ? { color: undefined } : {}),
-  });
+  validateTextStyle(
+    {
+      ...merged,
+      fontFamily: font.font ?? font.family,
+      ...(includeEa && eaFont !== undefined
+        ? { eastAsianFontFamily: eaFont.font ?? eaFont.family }
+        : { eastAsianFontFamily: undefined }),
+      ...(isResolvedColor(merged.color) ? { color: undefined } : {}),
+    },
+    masterTheme,
+  );
   const result: ResolvedTextStyle = {
     ...merged,
     fontFamily: font.font ?? font.family,
@@ -1313,16 +1336,19 @@ function readTextStyle(
     (eaFont !== undefined &&
       (eaFont.font ?? eaFont.family) !== (font.font ?? font.family));
   if (style.color !== undefined && !isResolvedColor(style.color)) {
-    theme.resolveColor(style.color);
+    resolveRunColor(theme, style.color);
   }
-  validateTextStyle({
-    ...style,
-    fontFamily: font.font ?? font.family,
-    ...(includeEa && eaFont !== undefined
-      ? { eastAsianFontFamily: eaFont.font ?? eaFont.family }
-      : { eastAsianFontFamily: undefined }),
-    ...(isResolvedColor(style.color) ? { color: undefined } : {}),
-  });
+  validateTextStyle(
+    {
+      ...style,
+      fontFamily: font.font ?? font.family,
+      ...(includeEa && eaFont !== undefined
+        ? { eastAsianFontFamily: eaFont.font ?? eaFont.family }
+        : { eastAsianFontFamily: undefined }),
+      ...(isResolvedColor(style.color) ? { color: undefined } : {}),
+    },
+    theme,
+  );
   const result: ResolvedTextStyle = {
     ...style,
     fontFamily: font.font ?? font.family,
@@ -1666,6 +1692,15 @@ function runFontSlotsXml(style: RunStyle, differential = false): string {
   return `${latinXml}${eaXml}${csXml}`;
 }
 
+function resolveRunColor(
+  theme: ThemeContext,
+  fill: TextFillValue,
+): TextFillValue | ResolvedColor {
+  if (!isTextGradient(fill)) return theme.resolveColor(fill);
+  resolveGradientSpec(theme, fill, undefined);
+  return fill;
+}
+
 function runPropertiesXml(
   style: RunStyle,
   tag: "a:rPr" | "a:defRPr" | "a:endParaRPr",
@@ -1711,13 +1746,8 @@ function runPropertiesXml(
       }
     }
     const fillXml =
-      style.color === undefined
-        ? ""
-        : `<a:solidFill>${resolvedColorXml(
-            isResolvedColor(style.color)
-              ? style.color
-              : theme.resolveColor(style.color),
-          )}</a:solidFill>`;
+      style.color === undefined ? "" : textFillXml(theme, style.color);
+    const strokeXml = textStrokeXml(theme, style.textStroke);
     const shadowXml =
       style.textShadow === undefined
         ? ""
@@ -1731,7 +1761,7 @@ function runPropertiesXml(
       style.eastAsianThemeFont !== undefined;
     const fontXml = hasFontDecl ? runFontSlotsXml(style, true) : "";
     const attrText = attributes.length === 0 ? "" : ` ${attributes.join(" ")}`;
-    const childrenXml = `${fillXml}${shadowXml}${fontXml}`;
+    const childrenXml = `${strokeXml}${fillXml}${shadowXml}${fontXml}`;
     return childrenXml === ""
       ? `<${tag}${attrText}/>`
       : `<${tag}${attrText}>${childrenXml}</${tag}>`;
@@ -1739,9 +1769,7 @@ function runPropertiesXml(
   const font = normalizedFonts(style)[0]!;
   const points = fontSizePoints(style.fontSize);
   const bold = outputBold(font);
-  const color = isResolvedColor(style.color)
-    ? style.color
-    : theme.resolveColor(style.color ?? "dk1");
+  const strokeXml = textStrokeXml(theme, style.textStroke);
   const fontSlots = runFontSlotsXml(style);
   const decoration = resolveDecoration(style.textDecoration);
   const transform = resolveTransform(style.textTransform);
@@ -1765,7 +1793,7 @@ function runPropertiesXml(
       : [`spc="${letterSpacingCentipoints(style.letterSpacing)}"`]),
     ...baselineAttr,
   ].join(" ");
-  return `<${tag} ${attributes}><a:solidFill>${resolvedColorXml(color)}</a:solidFill>${textShadowXml(theme, style.textShadow)}${fontSlots}</${tag}>`;
+  return `<${tag} ${attributes}>${strokeXml}${textFillXml(theme, style.color ?? "dk1")}${textShadowXml(theme, style.textShadow)}${fontSlots}</${tag}>`;
 }
 
 function displayedText(run: Run): string {
@@ -2114,6 +2142,7 @@ function normalizeParagraphs(
     textTransform: textStyle.textTransform,
     textDecoration: textStyle.textDecoration,
     textShadow: textStyle.textShadow,
+    textStroke: textStyle.textStroke,
     lang: textStyle.lang,
   };
   validateRunStyle(baseRunStyle);
@@ -2266,6 +2295,7 @@ function normalizeParagraphs(
         textTransform: style.textTransform,
         textDecoration: style.textDecoration,
         textShadow: style.textShadow,
+        textStroke: style.textStroke,
         lang: style.lang,
       },
       effectiveTheme,
@@ -3037,6 +3067,7 @@ function decorationForSegment(
   endX: number,
   color: RunStyle["color"],
   textShadow: Shadow | "none" | undefined,
+  textStroke: TextStyle["textStroke"],
 ): PreviewDecoration | undefined {
   if (endX <= startX) return undefined;
   const unitsPerEm = face.unitsPerEm;
@@ -3060,6 +3091,7 @@ function decorationForSegment(
         height: thickness,
         color,
         ...(textShadow === undefined ? {} : { textShadow }),
+        textStroke,
       };
     }
     case "line-through": {
@@ -3079,6 +3111,7 @@ function decorationForSegment(
         height: thickness,
         color,
         ...(textShadow === undefined ? {} : { textShadow }),
+        textStroke,
       };
     }
     default: {
@@ -3539,6 +3572,10 @@ export function previewParagraphOutlines(
           y: baselineShiftPx - item.yOffset * scale,
           scale,
           color: piece.style.color,
+          textStroke: piece.style.textStroke,
+          advance: item.xAdvance * scale,
+          ascent: face.ascent * scale,
+          descent: Math.abs(face.descent * scale),
           ...(piece.style.textShadow === undefined
             ? {}
             : { textShadow: piece.style.textShadow }),
@@ -3562,6 +3599,7 @@ export function previewParagraphOutlines(
           segEndX,
           piece.style.color,
           piece.style.textShadow,
+          piece.style.textStroke,
         );
         if (decoration !== undefined) {
           decorations.push({
@@ -3733,6 +3771,10 @@ function shapeListPrefix(
         y: -item.yOffset * scale,
         scale,
         color: seg.style.color,
+        textStroke: seg.style.textStroke,
+        advance: item.xAdvance * scale,
+        ascent: prefixFace.ascent * scale,
+        descent: Math.abs(prefixFace.descent * scale),
         ...(seg.style.textShadow === undefined
           ? {}
           : { textShadow: seg.style.textShadow }),
@@ -3956,26 +3998,67 @@ export function previewTextBoxOutlines(options: {
   });
 }
 
-/** Serializes a single positioned glyph outline to an SVG path element. */
-export function renderGlyphPathSvg(
-  glyph: PreviewGlyph,
+type TextGradient = LinearGradient | RadialGradient;
+type GradientPaint = (gradient: TextGradient) => string;
+
+function textFillAttributes(
+  fill: RunStyle["color"],
+  theme: ThemeContext,
+  gradientPaint: GradientPaint,
+): string {
+  if (isTextGradient(fill)) return `fill="url(#${gradientPaint(fill)})"`;
+  const color = isResolvedColor(fill)
+    ? fill
+    : theme.resolveColor(fill ?? "tx1");
+  return `fill="#${color.hex}" fill-opacity="${color.alpha ?? 1}"`;
+}
+
+function textStrokeAttributes(
+  value: TextStyle["textStroke"],
   theme: ThemeContext,
 ): string {
+  const outline = resolveTextStroke(theme, value);
+  return outline === undefined ? "" : ` ${borderAttributes(outline)}`;
+}
+
+/** Font outlines use absolute M/L/Q/C/Z commands in an upward-positive coordinate system. */
+function screenGlyphPath(glyph: PreviewGlyph): string {
+  let position = 0;
+  return glyph.path.replace(
+    /([MLQCZ])|(-?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)/giu,
+    (_, command: string | undefined, coordinate: string | undefined) => {
+      if (command !== undefined) {
+        position = 0;
+        return command;
+      }
+      const value = Number(coordinate) * glyph.scale;
+      return ` ${roundSvgNumber(position++ % 2 === 0 ? glyph.x + value : glyph.y - value)}`;
+    },
+  );
+}
+
+function renderGlyphPathSvg(
+  glyph: PreviewGlyph,
+  theme: ThemeContext,
+  gradientPaint: GradientPaint,
+): string {
   if (glyph.path === "") return "";
-  const color = isResolvedColor(glyph.color)
-    ? glyph.color
-    : theme.resolveColor(glyph.color ?? "tx1");
-  return `<path d="${xmlEscape(glyph.path)}" fill="#${color.hex}" fill-opacity="${color.alpha ?? 1}" transform="translate(${glyph.x} ${glyph.y}) scale(${glyph.scale} ${-glyph.scale})"/>`;
+  const fill = textFillAttributes(glyph.color, theme, gradientPaint);
+  const stroke = textStrokeAttributes(glyph.textStroke, theme);
+  if (isTextGradient(glyph.color) || stroke !== "") {
+    return `<path d="${screenGlyphPath(glyph)}" ${fill}${stroke}/>`;
+  }
+  return `<path d="${xmlEscape(glyph.path)}" ${fill} transform="translate(${glyph.x} ${glyph.y}) scale(${glyph.scale} ${-glyph.scale})"/>`;
 }
 
 function renderDecorationRectSvg(
   deco: PreviewDecoration,
   theme: ThemeContext,
+  gradientPaint: GradientPaint,
 ): string {
-  const color = isResolvedColor(deco.color)
-    ? deco.color
-    : theme.resolveColor(deco.color ?? "tx1");
-  return `<rect x="${roundSvgNumber(deco.x)}" y="${roundSvgNumber(deco.y)}" width="${roundSvgNumber(deco.width)}" height="${roundSvgNumber(deco.height)}" fill="#${color.hex}" fill-opacity="${color.alpha ?? 1}"/>`;
+  const fill = textFillAttributes(deco.color, theme, gradientPaint);
+  const stroke = textStrokeAttributes(deco.textStroke, theme);
+  return `<rect x="${roundSvgNumber(deco.x)}" y="${roundSvgNumber(deco.y)}" width="${roundSvgNumber(deco.width)}" height="${roundSvgNumber(deco.height)}" ${fill}${stroke}/>`;
 }
 
 /** Renders box-level positioned glyph outlines into SVG path fragments without importing textCapability. */
@@ -3997,6 +4080,65 @@ export function renderTextOutlinesSvg(options: {
   const { theme, idPrefix = "txt", rotate = 0, ...layoutOptions } = options;
   const lines = previewTextBoxOutlines(layoutOptions);
   const defs: string[] = [];
+  // A gradient spans the laid-out text that shares the fill, including its decorations.
+  const gradientBounds = new Map<
+    string,
+    { gradient: TextGradient; x1: number; y1: number; x2: number; y2: number }
+  >();
+  const includeGradientBounds = (
+    color: RunStyle["color"],
+    x1: number,
+    y1: number,
+    x2: number,
+    y2: number,
+  ): void => {
+    if (!isTextGradient(color)) return;
+    const key = JSON.stringify(color);
+    const bounds = gradientBounds.get(key);
+    if (bounds === undefined) {
+      gradientBounds.set(key, { gradient: color, x1, y1, x2, y2 });
+    } else {
+      bounds.x1 = Math.min(bounds.x1, x1);
+      bounds.y1 = Math.min(bounds.y1, y1);
+      bounds.x2 = Math.max(bounds.x2, x2);
+      bounds.y2 = Math.max(bounds.y2, y2);
+    }
+  };
+  for (const line of lines) {
+    for (const glyph of line.glyphs) {
+      includeGradientBounds(
+        glyph.color,
+        glyph.x,
+        glyph.y - glyph.ascent,
+        glyph.x + glyph.advance,
+        glyph.y + glyph.descent,
+      );
+    }
+    for (const deco of line.decorations ?? []) {
+      includeGradientBounds(
+        deco.color,
+        deco.x,
+        deco.y,
+        deco.x + deco.width,
+        deco.y + deco.height,
+      );
+    }
+  }
+  const gradientIds = new Map<string, string>();
+  for (const [key, { gradient, x1, y1, x2, y2 }] of gradientBounds) {
+    const id = `${idPrefix}-text-fill-${gradientIds.size}`;
+    gradientIds.set(key, id);
+    defs.push(
+      gradientDefSvg(id, resolveGradientSpec(theme, gradient, undefined), {
+        x: x1,
+        y: y1,
+        width: Math.max(1, x2 - x1),
+        height: Math.max(1, y2 - y1),
+      }),
+    );
+  }
+  const gradientPaint: GradientPaint = (gradient) =>
+    gradientIds.get(JSON.stringify(gradient))!;
   const shadowFilterIds = new Map<string, string>();
   let shadowIndex = 0;
 
@@ -4068,10 +4210,16 @@ export function renderTextOutlinesSvg(options: {
 
   for (const line of lines) {
     for (const glyph of line.glyphs) {
-      pushElement(renderGlyphPathSvg(glyph, theme), glyph.textShadow);
+      pushElement(
+        renderGlyphPathSvg(glyph, theme, gradientPaint),
+        glyph.textShadow,
+      );
     }
     for (const deco of line.decorations ?? []) {
-      pushElement(renderDecorationRectSvg(deco, theme), deco.textShadow);
+      pushElement(
+        renderDecorationRectSvg(deco, theme, gradientPaint),
+        deco.textShadow,
+      );
     }
   }
   flushGroup();
@@ -4687,6 +4835,7 @@ export function writeChartTextProperties(
     textTransform: style.textTransform,
     textDecoration: style.textDecoration,
     textShadow: style.textShadow,
+    textStroke: style.textStroke,
     lang: style.lang,
   };
   validateRunStyle(runStyle);
@@ -4742,6 +4891,7 @@ export function writeChartTitle(
     textTransform: style.textTransform,
     textDecoration: style.textDecoration,
     textShadow: style.textShadow,
+    textStroke: style.textStroke,
     lang: style.lang,
   };
   validateRunStyle(runStyle);

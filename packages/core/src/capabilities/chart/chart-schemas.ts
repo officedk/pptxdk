@@ -20,6 +20,7 @@ import {
   type LayoutStyle,
   type LinkTarget,
   type TextStyle,
+  type TextFillValue,
 } from "#/kernel/capability.ts";
 import { pxToEmu, xmlEscape } from "#/kernel/pptx-write/xml.ts";
 
@@ -571,7 +572,7 @@ const ChartPointRawSchema = z
       errorCode: "invalid-chart-option",
       label: "explosion",
     }).optional(),
-    labelColor: colorValueSchema.optional(),
+    labelColor: textStyleShape.color,
     dataLabels: z
       .union([z.literal(false), rawChartDataLabelOverrideSchema])
       .optional(),
@@ -582,7 +583,7 @@ export type ChartPoint = {
   readonly color?: ColorValue | undefined;
   readonly line?: ChartLine | undefined;
   readonly explosion?: number | undefined;
-  readonly labelColor?: ColorValue | undefined;
+  readonly labelColor?: TextFillValue | undefined;
   readonly marker?: boolean | ChartMarker | undefined;
   readonly dataLabels?: false | ChartDataLabelOverride | undefined;
 };
@@ -600,7 +601,7 @@ export type ScatterChartPoint = {
   readonly color?: ColorValue | undefined;
   readonly line?: ChartLine | undefined;
   readonly marker?: boolean | ChartMarker | undefined;
-  readonly labelColor?: ColorValue | undefined;
+  readonly labelColor?: TextFillValue | undefined;
   readonly dataLabels?: false | ScatterDataLabelOverride | undefined;
 };
 const rawScatterChartPointSchema = z
@@ -608,7 +609,7 @@ const rawScatterChartPointSchema = z
     color: colorValueSchema.optional(),
     line: rawChartLineSchema.optional(),
     marker: rawChartMarkerOptionSchema.optional(),
-    labelColor: colorValueSchema.optional(),
+    labelColor: textStyleShape.color,
     dataLabels: z
       .union([z.literal(false), rawScatterDataLabelOverrideSchema])
       .optional(),
@@ -2473,6 +2474,7 @@ export type ChartProps = MotionProps & {
   readonly title?: ChartTitle | undefined;
   readonly displayBlanksAs?: ChartDisplayBlanksAs | undefined;
   readonly legend?: ChartLegend | undefined;
+  readonly legendStyle?: ChartTextStyle | undefined;
   /**
    * Explicit plot-area rectangle `{ left, top, width, height }` in pixels (`px`) relative to the
    * chart box's top-left corner (not `0..1` fractions). When omitted, automatic margins are computed.
@@ -2493,6 +2495,7 @@ const chartPropsObjectSchema = z.strictObject({
   title: rawChartTitleSchema.optional(),
   displayBlanksAs: rawChartDisplayBlanksAsSchema.optional(),
   legend: rawChartLegendSchema.optional(),
+  legendStyle: rawChartTextStyleSchema.optional(),
   plotArea: rawChartPlotAreaSchema.optional(),
   style: rawChartStyleSchema.optional(),
   ...motionPropsShape,

@@ -9,6 +9,17 @@ import type {
 } from "@pptxdk/core/capabilities/text";
 import {
   deck,
+  box,
+  cell,
+  chart,
+  notes,
+  row,
+  shape,
+  table,
+  linearGradient,
+  radialGradient,
+  type ChartProps,
+  type TextStyle,
   defineSlideLayout,
   font,
   paragraph,
@@ -26,7 +37,21 @@ import { strFromU8, unzipSync } from "fflate";
 import { createElement } from "react";
 
 import type { CapabilityScenario } from "../../../acceptance-runner.ts";
-import { P, SlideNumber, Span, Sub, Sup, Text } from "../../../adapters.ts";
+import {
+  Box,
+  Cell,
+  Chart,
+  Notes,
+  P,
+  Row,
+  Shape,
+  SlideNumber,
+  Span,
+  Sub,
+  Sup,
+  Table,
+  Text,
+} from "../../../adapters.ts";
 import { Deck, Slide, SlideLayout, SlideMaster } from "../../../adapters.ts";
 import type {
   ExhaustiveMechanismVerificationMap,
@@ -48,21 +73,148 @@ const jostFont = font("Jost*", [
   },
 ]);
 
+const linear = linearGradient(90, "#CC0000", "#0044EE");
+const radial = radialGradient("#DDFBFF", "#194974");
+const stroke = { color: "#392745", width: 2, style: "dashed" } as const;
+const effects = {
+  color: linear,
+  fontFamily: jostFont,
+  fontSize: 22,
+  textStroke: stroke,
+} satisfies TextStyle;
+const effectsLayout = defineSlideLayout({
+  id: "text-effects-layout",
+  name: "Effects Layout",
+  preserve: true,
+  placeholders: {
+    title: {
+      type: "title",
+      style: {
+        position: "absolute",
+        left: 32,
+        top: 8,
+        width: 500,
+        height: 36,
+        ...effects,
+      },
+    },
+  },
+});
+const shapeEffects = {
+  id: "effect-shape",
+  style: {
+    ...effects,
+    position: "absolute",
+    left: 32,
+    top: 49,
+    width: 240,
+    height: 38,
+    color: radial,
+    background: "#E5EFFF",
+  },
+} as const;
+const boxEffects = {
+  id: "effect-box",
+  style: {
+    ...effects,
+    position: "absolute",
+    left: 32,
+    top: 94,
+    width: 240,
+    height: 38,
+    background: "#F6F4E3",
+  },
+} as const;
+const tableEffects = {
+  id: "effect-table",
+  columns: [224],
+  style: {
+    position: "absolute",
+    left: 32,
+    top: 136,
+    width: 224,
+  },
+} as const;
+const chartEffects = {
+  id: "effect-chart",
+  legend: "bottom",
+  legendStyle: { color: radial, textStroke: "none" },
+  title: {
+    text: "Chart Heading",
+    style: { color: radial, textStroke: stroke },
+  },
+  style: {
+    ...effects,
+    fontSize: 12,
+    position: "absolute",
+    left: 288,
+    top: 52,
+    width: 300,
+    height: 270,
+  },
+  axes: {
+    x: { kind: "category", style: { color: radial }, title: "Category" },
+    y: {
+      kind: "value",
+      title: {
+        text: "Amount",
+        style: { color: "#202020", textStroke: "none" },
+      },
+    },
+  },
+  groups: [
+    {
+      kind: "column",
+      axes: { category: "x", value: "y" },
+      data: { kind: "shared-categories", categories: ["One", "Two"] },
+      series: [{ name: "Values", values: [2, 3] }],
+      dataLabels: {
+        value: true,
+        style: {
+          color: radial,
+          textStroke: { color: "#625199", width: 1, style: "dotted" },
+        },
+      },
+    },
+  ],
+} satisfies ChartProps;
+
+const secondChartEffects = {
+  ...chartEffects,
+  id: "effect-chart-two",
+  legend: false,
+  title: "Second Chart",
+  style: {
+    ...chartEffects.style,
+    left: 32,
+    top: 190,
+    width: 240,
+    height: 160,
+    color: radial,
+  },
+} satisfies ChartProps;
+
 export const textBoxRoundtripScenario: CapabilityScenario = {
   id: "mechanism-text-box-roundtrip",
   capability: "text",
   description:
-    "Minimal single-slide Transitional text-box scenario proving dual-author equivalence and import/edit/re-emit roundtrip.",
+    "Text boxes and shared glyph gradients and outlines across shape, layout, table, chart, placeholder, and speaker notes.",
   visualCheckpoints: [
-    "Single-slide white canvas with left-aligned headline text box and centered body text box.",
+    "Slide 1 shows aligned text boxes; slide 2 shows outlines and gradients spanning character shapes.",
   ],
   nativeCheckpoints: [
-    "Both initial and roundtrip PPTX retain editable <p:sp txBox='1'> objects with matching geometry and text.",
+    "Initial and roundtrip PPTX retain editable text boxes, text gradients and outlines, and placeholder outline clearing.",
   ],
+  emitOptions: { embedFonts: "full" },
   jsx() {
     return createElement(
       Deck,
       { width: 640, height: 360 },
+      createElement(
+        SlideMaster,
+        { id: "text-effects-master", name: "Effects Master", preserve: true },
+        createElement(SlideLayout, { layout: effectsLayout }),
+      ),
       createElement(
         Slide,
         { id: "text-roundtrip" },
@@ -108,10 +260,59 @@ export const textBoxRoundtripScenario: CapabilityScenario = {
           "Roundtrip Body Text",
         ),
       ),
+      createElement(
+        Slide,
+        {
+          id: "text-effects",
+          layout: effectsLayout,
+          placeholders: {
+            title: createElement(
+              Text,
+              { style: { textStroke: "none" } },
+              "Inherited Gradient",
+            ),
+          },
+        },
+        createElement(Shape, shapeEffects, "Radial Shape"),
+        createElement(
+          Box,
+          boxEffects,
+          createElement(
+            Text,
+            { id: "box-label", style: { width: 200, height: 33 } },
+            "Inherited Box",
+          ),
+        ),
+        createElement(
+          Table,
+          tableEffects,
+          createElement(
+            Row,
+            null,
+            createElement(
+              Cell,
+              { style: { ...effects, color: radial } },
+              "Single Run Cell",
+            ),
+          ),
+        ),
+        createElement(Chart, chartEffects),
+        createElement(Chart, secondChartEffects),
+        createElement(
+          Notes,
+          { style: { ...effects, color: radial } },
+          "Styled Notes",
+        ),
+      ),
     );
   },
   document() {
     return deck({ width: 640, height: 360 }).append(
+      slideMaster({
+        id: "text-effects-master",
+        name: "Effects Master",
+        preserve: true,
+      }).append(slideLayout(effectsLayout)),
       slide({ id: "text-roundtrip" }).append(
         text("Imported Headline", {
           id: "headline",
@@ -147,10 +348,33 @@ export const textBoxRoundtripScenario: CapabilityScenario = {
           },
         }),
       ),
+      slide({
+        id: "text-effects",
+        layout: effectsLayout,
+        placeholders: {
+          title: text("Inherited Gradient", { style: { textStroke: "none" } }),
+        },
+      }).append(
+        shape("Radial Shape", shapeEffects),
+        box(boxEffects).append(
+          text("Inherited Box", {
+            id: "box-label",
+            style: { width: 200, height: 33 },
+          }),
+        ),
+        table(tableEffects).append(
+          row().append(
+            cell("Single Run Cell", { style: { ...effects, color: radial } }),
+          ),
+        ),
+        chart(chartEffects),
+        chart(secondChartEffects),
+        notes("Styled Notes", { style: { ...effects, color: radial } }),
+      ),
     );
   },
   assert({ validation }) {
-    assert.equal(validation.slides.length, 1);
+    assert.equal(validation.slides.length, 2);
     assert.equal(validation.slides[0]?.objects.length, 2);
   },
 };
@@ -499,11 +723,11 @@ export const textPlaceholderRoundtripScenario: CapabilityScenario = {
 export const textMechanismVerifications = {
   "text-box": {
     scenario: textBoxRoundtripScenario,
-    assertNative({ stage, validation }) {
+    assertNative({ stage, validation, pptx }) {
       assert.equal(validation.errors.length, 0, `${stage} validation errors`);
       assert.equal(validation.presentation.widthEmu, 640 * 9525);
       assert.equal(validation.presentation.heightEmu, 360 * 9525);
-      assert.equal(validation.slides.length, 1);
+      assert.equal(validation.slides.length, 2);
       const s = validation.slides[0]!;
       assert.equal(s.id, "text-roundtrip");
       assert.equal(s.objects.length, 2);
@@ -531,21 +755,71 @@ export const textMechanismVerifications = {
       assert.equal(caption.text?.text, "Roundtrip Body Text");
       assert.equal(caption.text?.paragraphs[0]?.alignment, "ctr");
       assert.equal(caption.text?.paragraphs[0]?.runs[0]?.fontSizePt, 14);
+
+      const archive = unzipSync(pptx);
+      const slideXml = strFromU8(archive["ppt/slides/slide2.xml"]!);
+      const notesPart = Object.keys(archive).find((name) =>
+        /^ppt\/notesSlides\/notesSlide\d+\.xml$/u.test(name),
+      );
+      assert.ok(notesPart, JSON.stringify(Object.keys(archive)));
+      const notesXml = strFromU8(archive[notesPart]!);
+      const chartXml = strFromU8(archive["ppt/charts/chart1.xml"]!);
+      assert.match(
+        slideXml,
+        /<a:rPr[^>]*><a:ln><a:noFill\/><\/a:ln><\/a:rPr><a:t[^>]*>Inherited Gradient<\/a:t>/u,
+      );
+      assert.match(
+        slideXml,
+        /<a:rPr[^>]*><a:ln w="19050">.*?<\/a:ln><a:gradFill.*?<a:t[^>]*>Radial Shape<\/a:t>/u,
+      );
+      assert.match(
+        slideXml,
+        /<a:rPr[^>]*><a:ln w="19050">.*?<\/a:ln><a:gradFill.*?<a:t[^>]*>Inherited Box<\/a:t>/u,
+      );
+      assert.match(
+        slideXml,
+        /<a:tc><a:txBody>.*?<a:rPr[^>]*><a:ln w="19050">.*?<\/a:ln><a:gradFill.*?<a:t[^>]*>Single Run Cell<\/a:t>/u,
+      );
+      assert.match(
+        notesXml,
+        /<a:rPr[^>]*><a:ln w="19050">.*?<\/a:ln><a:gradFill.*?<a:t[^>]*>Styled Notes<\/a:t>/u,
+      );
+      assert.match(
+        chartXml,
+        /<c:legend>.*?<c:txPr>.*?<a:defRPr[^>]*><a:ln><a:noFill\/><\/a:ln><a:gradFill/u,
+      );
+      assert.match(
+        chartXml,
+        /<c:dLbls>.*?<a:defRPr[^>]*><a:ln w="9525">.*?<a:prstDash val="sysDot"\/>.*?<\/a:ln><a:gradFill/u,
+      );
     },
     assertPaint({ initial, roundtrip }) {
-      assert.deepEqual(initial.pages[0]?.errors, []);
-      assert.ok(initial.pages[0]?.png instanceof Uint8Array);
-      assert.equal(roundtrip.pages.length, 1);
-      // This scenario does not embed fonts, so pure-file roundtrip expects preview-missing-font.
-      assert.equal(roundtrip.pages[0]?.svg, undefined);
-      assert.equal(roundtrip.pages[0]?.png, undefined);
-      assert.ok(
-        roundtrip.pages[0]?.errors.some(
-          (err) =>
-            err.code === "preview-missing-font" &&
-            /explicit monochrome outline font file/u.test(err.message),
-        ),
-      );
+      for (const preview of [initial, roundtrip]) {
+        assert.equal(preview.pages.length, 2);
+        const page = preview.pages[1]!;
+        assert.deepEqual(page.errors, []);
+        assert.ok(page.png instanceof Uint8Array);
+        assert.ok(page.svg !== undefined);
+        assert.match(
+          page.svg,
+          /<linearGradient [^>]*gradientUnits="userSpaceOnUse"/u,
+        );
+        assert.match(
+          page.svg,
+          /<radialGradient [^>]*gradientUnits="userSpaceOnUse"/u,
+        );
+        assert.match(page.svg, /stroke-width="2" stroke-dasharray="8 6"/u);
+        const definitions = [
+          ...page.svg.matchAll(/<(?:linear|radial)Gradient id="([^"]+)"/gu),
+        ].map((match) => match[1]!);
+        assert.equal(new Set(definitions).size, definitions.length);
+        const chartsWithGradient = new Set(
+          definitions.flatMap(
+            (id) => /^rp-chart-clip-2-([0-9]+)-/u.exec(id)?.[1] ?? [],
+          ),
+        );
+        assert.equal(chartsWithGradient.size, 2);
+      }
     },
   } satisfies MechanismVerificationEntry<typeof textBoxMechanism>,
   "text-field-slidenum": {

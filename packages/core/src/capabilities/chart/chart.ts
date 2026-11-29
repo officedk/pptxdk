@@ -30,6 +30,7 @@ import {
   type CapabilityLayoutMeasurement,
   type CapabilityLayoutRequest,
   type CapabilityParseContext,
+  validateTextStyle,
   type ColorValue,
   type EmitContext,
   type EmitOutput,
@@ -67,6 +68,7 @@ import {
 } from "./chart-model.ts";
 import {
   chartAllowedPropKeys,
+  chartTextStyleSchema,
   chartStyleKeys,
   parseChartAxisBySchema,
   parseChartCoordinateBySchema,
@@ -107,6 +109,7 @@ import {
   type ChartTextStyleXml,
 } from "./chart-xml.ts";
 import { drawChartPreview } from "./preview/index.ts";
+import { collectLegendEntries } from "./preview/legend.ts";
 
 const chartRelationship =
   "http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart";
@@ -1285,6 +1288,15 @@ export const chartCapability: ObjectCapabilityModule<
       rawY !== undefined ? parseChartCoordinateBySchema(rawY, "y") : undefined;
 
     const legend = parseChartLegendBySchema(input.props["legend"]);
+    const legendStyle = chartTextStyleSchema
+      .optional()
+      .safeParse(input.props["legendStyle"]);
+    if (!legendStyle.success) {
+      throw new CapabilityError(
+        "invalid-style",
+        legendStyle.error.issues[0]?.message ?? "Invalid Chart.legendStyle",
+      );
+    }
     const checkedPlotArea = parseChartPlotAreaBySchema(input.props["plotArea"]);
     const title = parseChartTitleBySchema(input.props["title"], "Chart.title");
     const blanks = displayBlanksAs(input.props["displayBlanksAs"], drafts);
@@ -1306,7 +1318,10 @@ export const chartCapability: ObjectCapabilityModule<
       ...(declaredY === undefined ? {} : { declaredY }),
       ...(declaredWidth === undefined ? {} : { declaredWidth }),
       ...(declaredHeight === undefined ? {} : { declaredHeight }),
-      ...(legend === undefined ? {} : { legend: legend }),
+      ...(legend === undefined ? {} : { legend }),
+      ...(legendStyle.data === undefined
+        ? {}
+        : { legendStyle: legendStyle.data }),
       ...(checkedPlotArea === undefined ? {} : { plotArea: checkedPlotArea }),
       ...(input.props["style"] === undefined
         ? {}
@@ -1796,7 +1811,7 @@ function validateChartColors(parsed: ParsedChart, theme: ThemeContext): void {
       checkColor(point.color);
       checkLine(point.line);
       checkMarker(point.marker);
-      checkColor(point.labelColor);
+      validateTextStyle({ color: point.labelColor }, theme);
     }
     for (const trendline of series.trendlines ?? []) {
       checkLine(trendline.line);
@@ -1904,11 +1919,29 @@ function chartResourceClaims(
   const textStyles: {
     chart: string;
     title?: string;
+    legend?: string;
     axisTitles?: Map<string, string>;
     axisStyles?: Map<string, string>;
     groupDataLabels?: Map<number, string>;
     pointLabels?: Map<string, string>;
   } = { chart: chart.xml };
+  if (parsed.legendStyle !== undefined) {
+    const output = writeChartTextProperties(
+      mergeTextStyle(chartStyle, parsed.legendStyle),
+      parsed.legend === false || parsed.legend === undefined
+        ? []
+        : collectLegendEntries(parsed, theme).map(({ label }) => label),
+      "Chart.legendStyle",
+      theme,
+    );
+    textStyles.legend = output.xml;
+    resourceClaims.push(...output.resourceClaims);
+    fontUses.push(
+      ...output.fontUses.map((use) => ({ ...use, path: "Chart.legendStyle" })),
+    );
+    fontUsages.push(...output.fontUsages);
+    missingGlyphErrors.push(...output.missingGlyphErrors);
+  }
   const chartTitle = titleParts(parsed.title);
   if (chartTitle !== undefined) {
     const output = writeChartTitle(

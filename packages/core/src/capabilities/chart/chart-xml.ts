@@ -648,6 +648,7 @@ type CategoryLabelRange = {
 export type ChartTextStyleXml = {
   readonly chart: string;
   readonly title?: string;
+  readonly legend?: string;
   readonly axisTitles?: ReadonlyMap<string, string>;
   readonly axisStyles?: ReadonlyMap<string, string>;
   readonly groupDataLabels?: ReadonlyMap<number, string>;
@@ -1745,6 +1746,7 @@ export function chartPartXml(
               el("c:legendPos", { val: chartLegendPositions[parsed.legend] }),
               independentLegendEntries(parsed),
               el("c:overlay", { val: false }),
+              raw(textStyles.legend),
             ),
         el("c:plotVisOnly", { val: true }),
         parsed.displayBlanksAs === undefined

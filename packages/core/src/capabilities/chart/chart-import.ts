@@ -16,6 +16,7 @@ import {
   bcp47LangSchema,
   schemeColorNameSchema,
   type ColorValue,
+  type TextFillValue,
   type HexColor,
   type NativePlaceholderRef,
   type SchemeColorName,
@@ -33,6 +34,8 @@ import {
   ooxmlWritableExtentEmuSchema,
   P_NS,
   readRunFontSlots,
+  readGradientFill,
+  readTextStroke,
   REL_CHART,
   R_NS,
   XmlElementCursor,
@@ -525,8 +528,15 @@ function readChartRunProperties(rPrCursor: XmlElementCursor): ChartTextStyle {
       : undefined;
 
   const solidFill = rPrCursor.child(A_NS, "solidFill");
+  const gradient = rPrCursor.child(A_NS, "gradFill");
+  const location = { part: rPrCursor.part };
   const color =
-    solidFill === undefined ? undefined : readSolidFillColor(solidFill);
+    gradient === undefined
+      ? solidFill === undefined
+        ? undefined
+        : readSolidFillColor(solidFill)
+      : readGradientFill(gradient, location, []);
+  const textStroke = readTextStroke(rPrCursor, location, []);
   if (solidFill !== undefined) consumeSubtree(solidFill);
   const textShadow = readChartOuterShadow(rPrCursor);
 
@@ -544,6 +554,7 @@ function readChartRunProperties(rPrCursor: XmlElementCursor): ChartTextStyle {
     ...(textTransform === undefined ? {} : { textTransform }),
     ...(textDecoration === undefined ? {} : { textDecoration }),
     ...(textShadow === undefined ? {} : { textShadow }),
+    ...(textStroke === undefined ? {} : { textStroke }),
     ...(lang === undefined ? {} : { lang }),
   };
 }
@@ -1131,7 +1142,7 @@ type ImportedDataLabelsResult = {
   readonly dataLabels?: false | ChartDataLabelSettings;
   readonly dataLabelsStyle?: ChartTextStyle;
   readonly pointLabels: ReadonlyMap<number, false | ChartDataLabelSettings>;
-  readonly pointLabelColors: ReadonlyMap<number, ColorValue>;
+  readonly pointLabelColors: ReadonlyMap<number, TextFillValue>;
   readonly showDataLabelsRange?: boolean;
 };
 
@@ -1315,7 +1326,7 @@ function readDataLabelsElement(
   inheritedChartStyle: ChartTextStyle | undefined,
 ): ImportedDataLabelsResult {
   const pointLabels = new Map<number, false | ChartDataLabelSettings>();
-  const pointRawColors = new Map<number, ColorValue>();
+  const pointRawColors = new Map<number, TextFillValue>();
   for (const dLbl of dLblsCursor.children(C_NS, "dLbl")) {
     const idx = readIntVal(dLbl.child(C_NS, "idx"));
     const del = readBoolVal(dLbl.child(C_NS, "delete"));
@@ -1357,7 +1368,7 @@ function readDataLabelsElement(
   // Resolve point labelColor relative to the series/group label color (or chart color).
   const inheritedLabelColor =
     rawStyle?.color ?? inheritedChartStyle?.color ?? "dk1";
-  const pointLabelColors = new Map<number, ColorValue>();
+  const pointLabelColors = new Map<number, TextFillValue>();
   for (const [idx, color] of pointRawColors.entries()) {
     if (!stableJsonEqual(color, inheritedLabelColor)) {
       pointLabelColors.set(idx, color);
@@ -3515,6 +3526,7 @@ export function readChartGraphicFrame(
   if (pivotFmts !== undefined) consumeSubtree(pivotFmts);
 
   let legend: ChartProps["legend"];
+  let legendStyle: ChartProps["legendStyle"];
   const legendEl = chartEl.child(C_NS, "legend");
   if (legendEl !== undefined) {
     const posVal = legendEl.child(C_NS, "legendPos")?.attrsObject(["val"])[
@@ -3531,7 +3543,10 @@ export function readChartGraphicFrame(
     }
     const legendTxPr = legendEl.child(C_NS, "txPr");
     if (legendTxPr !== undefined) {
-      readChartTextProperties(legendTxPr);
+      legendStyle = diffChartTextStyle(
+        readChartTextProperties(legendTxPr),
+        rawChartStyle,
+      );
     }
     for (const legendEntry of legendEl.children(C_NS, "legendEntry")) {
       legendEntry.child(C_NS, "idx")?.attr("val");
@@ -3755,6 +3770,7 @@ export function readChartGraphicFrame(
     },
     ...(displayBlanksAs === undefined ? {} : { displayBlanksAs }),
     ...(legend === undefined ? {} : { legend }),
+    ...(legendStyle === undefined ? {} : { legendStyle }),
     ...(plotArea === undefined ? {} : { plotArea }),
   };
 

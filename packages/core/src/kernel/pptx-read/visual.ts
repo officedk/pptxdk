@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import type {
+  BorderValue,
   ColorValue,
   Geometry,
   GradientStop,
@@ -571,6 +572,23 @@ export type ImportedLineBorder = {
 };
 
 /** Reads DrawingML `<a:ln>` stroke width, fill, dash preset, join, and line end arrows. */
+export function readTextStroke(
+  properties: XmlElementCursor,
+  location: ImportLocation,
+  diagnostics: ImportDiagnostic[],
+): BorderValue | undefined {
+  const line = properties.child(A_NS, "ln");
+  if (line === undefined) return undefined;
+  const border = readLineBorder(line, location, diagnostics);
+  if (border.noFill === true || border.borderWidth === 0) return "none";
+  if (border.borderColor === undefined) return undefined;
+  return {
+    color: border.borderColor,
+    width: border.borderWidth,
+    style: border.borderStyle,
+  };
+}
+
 export function readLineBorder(
   lnCursor: XmlElementCursor,
   location: ImportLocation,

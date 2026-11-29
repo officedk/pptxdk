@@ -80,6 +80,7 @@ export const sharedStyleRules: ExhaustiveStyleRuleMap = Object.freeze({
   letterSpacing: levelRule<TextStyle["letterSpacing"]>(),
   textTransform: levelRule<TextStyle["textTransform"]>(),
   textDecoration: levelRule<TextStyle["textDecoration"]>(),
+  textStroke: levelRule<TextStyle["textStroke"]>(),
   textShadow: {
     freeContainer: "inherit",
     placeholderLayer: "levelStyle",

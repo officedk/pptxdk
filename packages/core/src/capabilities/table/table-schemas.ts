@@ -112,6 +112,7 @@ export type TableTextStyle = Pick<
   | "textTransform"
   | "textDecoration"
   | "textShadow"
+  | "textStroke"
   | "lang"
 >;
 
@@ -129,6 +130,7 @@ const tableTextStyleObjectSchema = z.strictObject({
   textTransform: textStyleShape.textTransform,
   textDecoration: textStyleShape.textDecoration,
   textShadow: textStyleShape.textShadow,
+  textStroke: textStyleShape.textStroke,
   lang: textStyleShape.lang,
 });
 

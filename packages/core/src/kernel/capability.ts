@@ -298,6 +298,7 @@ export type {
   CapabilityModule,
   CapabilityPackagePart,
   CapabilityParseContext,
+  CapabilityPlacementContext,
   CapabilityPartRelationship,
   CapabilityPartRelationshipTarget,
   CapabilitySharedPackagePart,
@@ -383,3 +384,9 @@ export type {
   TransparentCapabilityModule,
   UnmeasuredFontIssue,
 } from "#/kernel/types.ts";
+
+export type {
+  TimingBranches,
+  TimingContribution,
+  TimingIds,
+} from "#/kernel/pptx-write/timing.ts";

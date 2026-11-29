@@ -19,6 +19,8 @@ const packageRelationshipNamespace =
   "http://schemas.openxmlformats.org/package/2006/relationships";
 const contentTypeNamespace =
   "http://schemas.openxmlformats.org/package/2006/content-types";
+const mediaRelationshipType =
+  "http://schemas.microsoft.com/office/2007/relationships/media";
 const p14Namespace = "http://schemas.microsoft.com/office/powerpoint/2010/main";
 const p159Namespace =
   "http://schemas.microsoft.com/office/powerpoint/2015/09/main";
@@ -69,7 +71,15 @@ export type FileConnectorEndpoint = {
 export type FileObject = {
   readonly id: number;
   readonly name: string;
-  readonly kind: "shape" | "line" | "image" | "chart" | "group" | "table";
+  readonly kind:
+    | "shape"
+    | "line"
+    | "image"
+    | "chart"
+    | "group"
+    | "table"
+    | "video"
+    | "audio";
   readonly placeholder?: {
     readonly type: string;
     readonly idx?: number;
@@ -89,6 +99,12 @@ export type FileObject = {
   /** Actual a:xfrm@rot; indicates original angle of 0° when absent. */
   readonly rotationDegrees?: number;
   readonly image?: {
+    readonly relationshipId: string;
+    readonly part?: string;
+    readonly contentType?: string;
+    readonly externalTarget?: string;
+  };
+  readonly media?: {
     readonly relationshipId: string;
     readonly part?: string;
     readonly contentType?: string;
@@ -4072,6 +4088,115 @@ function transformBox(
   return { x, y, width, height };
 }
 
+function readPictureMedia(
+  picture: XmlElement,
+  part: string,
+  relationships: ReadonlyMap<string, XmlElement> | undefined,
+  files: XmlFiles,
+  contentTypes: Parameters<typeof contentTypeForPart>[1],
+  errors: ValidationIssue[],
+):
+  | {
+      readonly kind: "audio" | "video";
+      readonly media?: NonNullable<FileObject["media"]>;
+    }
+  | undefined {
+  const video = descendantsByName(picture, drawingNamespace, "videoFile")[0];
+  const audio = descendantsByName(picture, drawingNamespace, "audioFile")[0];
+  const extension = descendantsByName(picture, p14Namespace, "media")[0];
+  if (video === undefined && audio === undefined && extension === undefined)
+    return undefined;
+
+  const legacyId =
+    (video ?? audio)?.getAttributeNS(relationshipNamespace, "link") ?? "";
+  const legacy = relationships?.get(legacyId);
+  const embed = extension?.getAttributeNS(relationshipNamespace, "embed") ?? "";
+  const link = extension?.getAttributeNS(relationshipNamespace, "link") ?? "";
+  const extensionId = embed || link;
+  const relationshipId = extension === undefined ? legacyId : extensionId;
+  const relationship = relationships?.get(relationshipId);
+  const target =
+    relationship === undefined ? "" : attribute(relationship, "Target");
+  const external =
+    relationship !== undefined &&
+    attribute(relationship, "TargetMode") === "External";
+  const mediaPart =
+    external || target === ""
+      ? undefined
+      : relationshipTargetPath(part, target);
+  const contentType =
+    mediaPart === undefined
+      ? undefined
+      : contentTypeForPart(mediaPart, contentTypes);
+  const kind =
+    audio !== undefined ||
+    (video === undefined && contentType?.startsWith("audio/") === true)
+      ? "audio"
+      : "video";
+  const validType =
+    kind === "video"
+      ? contentType === "video/mp4"
+      : contentType === "audio/mpeg" ||
+        contentType === "audio/wav" ||
+        contentType === "audio/mp4";
+
+  if (video !== undefined && audio !== undefined) {
+    issue(
+      errors,
+      part,
+      "ambiguous-media-picture",
+      "A media picture cannot carry both a video and an audio marker",
+    );
+  }
+  if (
+    (video !== undefined || audio !== undefined) &&
+    (legacy === undefined ||
+      attribute(legacy, "Type") !== `${relationshipNamespace}/${kind}`)
+  ) {
+    issue(
+      errors,
+      part,
+      "invalid-media-relationship",
+      `Invalid ${kind} relationship ${legacyId}`,
+    );
+  }
+  if (
+    relationship === undefined ||
+    target.trim() === "" ||
+    (extension !== undefined &&
+      (attribute(relationship, "Type") !== mediaRelationshipType ||
+        (embed === "") === (link === "") ||
+        external !== (link !== "")))
+  ) {
+    issue(
+      errors,
+      part,
+      "invalid-media-relationship",
+      `Invalid media relationship ${relationshipId}`,
+    );
+    return { kind };
+  }
+  if (external)
+    return { kind, media: { relationshipId, externalTarget: target } };
+  if (
+    mediaPart === undefined ||
+    (files[mediaPart]?.byteLength ?? 0) === 0 ||
+    !validType
+  ) {
+    issue(
+      errors,
+      part,
+      "invalid-media-part",
+      `Missing or invalid ${kind} media part ${mediaPart ?? target}`,
+    );
+    return { kind };
+  }
+  return {
+    kind,
+    media: { relationshipId, part: mediaPart, contentType: contentType! },
+  };
+}
+
 function validatePicture(
   picture: XmlElement,
   part: string,
@@ -4088,6 +4213,14 @@ function validatePicture(
   },
 ): FileObject | undefined {
   const identity = objectIdentity(picture, "nvPicPr", part, "picture", errors);
+  const media = readPictureMedia(
+    picture,
+    part,
+    relationships.get(part),
+    files,
+    contentTypes,
+    errors,
+  );
   if (identity === undefined) return undefined;
   const placeholderRef = readPlaceholderRef(picture, "nvPicPr");
   const properties = first(picture, presentationNamespace, "spPr");
@@ -4239,7 +4372,8 @@ function validatePicture(
   return {
     id: identity.id,
     name: identity.name,
-    kind: "image",
+    kind: media?.kind ?? "image",
+    ...(media?.media === undefined ? {} : { media: media.media }),
     ...(placeholderRef === undefined
       ? {}
       : { placeholder: placeholderRef, hasLocalTransform }),
@@ -9031,6 +9165,38 @@ function readSlideAnimations(
     }
   }
 
+  const nativeMediaNodes = ["video", "audio"].flatMap((kind) =>
+    descendantsByName(timing, presentationNamespace, kind),
+  );
+  for (const wrapper of nativeMediaNodes) {
+    const mediaNode = first(wrapper, presentationNamespace, "cMediaNode");
+    const timeNode =
+      mediaNode === undefined
+        ? undefined
+        : first(mediaNode, presentationNamespace, "cTn");
+    const target =
+      mediaNode === undefined
+        ? undefined
+        : descendantsByName(mediaNode, presentationNamespace, "spTgt")[0];
+    const targetId =
+      target === undefined
+        ? undefined
+        : positiveIntegerValue(attribute(target, "spid"));
+    if (
+      timeNode === undefined ||
+      positiveIntegerValue(attribute(timeNode, "id")) === undefined ||
+      targetId === undefined ||
+      findObjectById(objects, targetId)?.kind !== wrapper.localName
+    ) {
+      issue(
+        errors,
+        part,
+        "invalid-media-timing",
+        `Invalid ${wrapper.localName} timing node or target`,
+      );
+    }
+  }
+
   const knownObjects = collectObjectIds(objects);
   const timingTreeNodes = new Map<number, TimingTreeNode>();
   const structuralWrappers = (parent: XmlNode): XmlElement[] => {
@@ -9503,6 +9669,18 @@ function readSlideAnimations(
       ? undefined
       : first(mainSequence, presentationNamespace, "childTnLst");
   if (sequenceChildren === undefined) {
+    if (
+      mainSequence === undefined &&
+      nativeMediaNodes.length > 0 &&
+      [...effectTimeIds].every((id) => {
+        const target = effectTargets.get(id);
+        const object =
+          target === undefined ? undefined : findObjectById(objects, target);
+        return object?.kind === "audio" || object?.kind === "video";
+      })
+    ) {
+      return undefined;
+    }
     issue(
       errors,
       part,
@@ -11342,7 +11520,7 @@ function readPresentation(
 
 /**
  * Executes SDK structural validation on the same PPTX bytes and independently reads slide objects, geometry, and native text,
- * without reading build reports. allowedExtensions constrains all transition compatibility branches discovered by the local reader;
+ * without reading build reports. allowedExtensions constrains extension markers discovered by the local reader;
  * SDK MC branch selection and extension coverage are limited; validation results do not represent application evidence.
  */
 export async function validatePptx(
@@ -11408,6 +11586,18 @@ export async function validatePptx(
     mastersRead,
     errors,
   );
+  if (!extensions.includes("p14")) {
+    for (const document of documents.values()) {
+      const root = document.documentElement;
+      if (
+        root !== null &&
+        descendantsByName(root, p14Namespace, "media").length > 0
+      ) {
+        extensions.push("p14");
+        break;
+      }
+    }
+  }
   for (const extension of extensions) {
     if (
       options.allowedExtensions !== undefined &&

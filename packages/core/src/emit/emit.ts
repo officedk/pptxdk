@@ -47,6 +47,10 @@ import {
   type SlideEmitContext,
   type Target,
 } from "#/kernel/capability.ts";
+import {
+  writeTiming,
+  type TimingContribution,
+} from "#/kernel/pptx-write/timing.ts";
 import { createBuildQuery, type SlideLocatorIndex } from "#/kernel/query.ts";
 import {
   getInternalResolution,
@@ -137,7 +141,13 @@ type DocumentEmitState = DocumentPackageState & {
   >;
 };
 
+type PartTimingContribution = {
+  readonly path: string;
+  readonly timing: TimingContribution;
+};
+
 type SlideEmitState = PartPackageState & {
+  readonly objectTiming: PartTimingContribution[];
   readonly diagnostics: BuildDiagnostic[];
 };
 
@@ -1432,6 +1442,9 @@ function emitLayer(
     };
     const output: EmitOutput = layer.emit(emitContext);
     ownXml = output.xml;
+    if (output.timing !== undefined) {
+      slideEmit.objectTiming.push({ path: layer.path, timing: output.timing });
+    }
     if (layer.morphKey !== undefined && layer.emitsObject && ownXml === "") {
       slideEmit.diagnostics.push(
         diagnostic(
@@ -1488,6 +1501,27 @@ export function emittedBuildQuery(
   return emittedQueries.get(report) ?? fallbackQuery;
 }
 
+function emitPartTiming(
+  contributions: readonly PartTimingContribution[],
+  diagnostics: BuildDiagnostic[],
+): string {
+  return writeTiming(
+    contributions.map((entry) => entry.timing),
+    (index, error) => {
+      const { path } = contributions[index]!;
+      diagnostics.push(
+        error instanceof CapabilityError
+          ? capabilityErrorToDiagnostic(error, path)
+          : diagnostic(
+              path,
+              "capability-failure",
+              error instanceof Error ? error.message : String(error),
+            ),
+      );
+    },
+  );
+}
+
 function emitMasterOrLayoutCapabilities(
   capabilities: readonly ResolvedSlideCapabilityRecord[] | undefined,
   internal: InternalResolution,
@@ -1502,6 +1536,7 @@ function emitMasterOrLayoutCapabilities(
   const packageCtx: PackageContext = { document: docEmit, slide: partEmit };
   const transitionParts: string[] = [];
   const timingParts: string[] = [];
+  const timing: PartTimingContribution[] = [];
 
   for (const cap of capabilities) {
     checkExtensions(
@@ -1524,6 +1559,9 @@ function emitMasterOrLayoutCapabilities(
         registerSharedPart: (key, part) =>
           addSharedPackagePart(key, part, packageCtx),
       });
+      if (output.timing !== undefined) {
+        timing.push({ path: cap.path, timing: output.timing });
+      }
       if (cap.slot === "transition" && output.xml !== "") {
         transitionParts.push(output.xml);
       } else if (cap.slot === "timing" && output.xml !== "") {
@@ -1543,7 +1581,8 @@ function emitMasterOrLayoutCapabilities(
   }
   return {
     transitionXml: transitionParts.join(""),
-    timingXml: timingParts.join(""),
+    timingXml:
+      timingParts.join("") + emitPartTiming(timing, partEmit.diagnostics),
   };
 }
 
@@ -1633,6 +1672,7 @@ export async function emit(
         relationships: [],
         relationshipIds: new Map(),
         resourceObservations: [],
+        objectTiming: [],
       };
       const masterCtx: PackageContext = {
         document: docEmit,
@@ -1737,6 +1777,7 @@ export async function emit(
           relationships: [],
           relationshipIds: new Map(),
           resourceObservations: [],
+          objectTiming: [],
         };
         const layoutCtx: PackageContext = {
           document: docEmit,
@@ -1932,6 +1973,7 @@ export async function emit(
       relationships: [],
       relationshipIds: new Map(),
       resourceObservations: [],
+      objectTiming: [],
     };
     const packageCtx: PackageContext = { document: docEmit, slide: slideEmit };
 
@@ -1942,6 +1984,7 @@ export async function emit(
       )
       .join("");
 
+    const slideTiming: PartTimingContribution[] = [];
     let backgroundXml = "";
     const slideXmlParts: {
       readonly slot: SlideCapabilitySlot;
@@ -1971,6 +2014,9 @@ export async function emit(
             addSharedPackagePart(key, part, packageCtx),
         };
         const output = slideCap.emit(slideEmitContext);
+        if (output.timing !== undefined) {
+          slideTiming.push({ path: slideCap.path, timing: output.timing });
+        }
         if (slideCap.slot === "background") backgroundXml += output.xml;
         else if (slideCap.slot === "shape-tree") shapeXml += output.xml;
         else slideXmlParts.push({ slot: slideCap.slot, xml: output.xml });
@@ -1994,6 +2040,12 @@ export async function emit(
       }
     }
 
+    const timingXml = emitPartTiming(
+      [...slideTiming, ...slideEmit.objectTiming],
+      slideEmit.diagnostics,
+    );
+    if (timingXml !== "")
+      slideXmlParts.push({ slot: "timing", xml: timingXml });
     if (slideEmit.diagnostics.length > 0) {
       throw new BuildError(slideEmit.diagnostics);
     }

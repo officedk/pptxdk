@@ -247,6 +247,7 @@ type SlideResolveState = {
 };
 
 type BoundCapabilityRegistry = {
+  readonly hasPlacementValidators: boolean;
   readonly declarations: ReadonlyMap<
     string,
     ObjectCapabilityModule | TransparentCapabilityModule
@@ -3044,6 +3045,48 @@ function isCustomColorMap(colorMap: ColorMap): boolean {
   );
 }
 
+function validateObjectPlacements(
+  children: readonly CapabilityChild[],
+  modules: BoundCapabilityRegistry,
+  parentPath: string,
+  diagnostics: BuildDiagnostic[],
+  insideSlide: boolean,
+  ancestors: readonly CapabilityElement[] = [],
+): void {
+  if (!modules.hasPlacementValidators) return;
+
+  children.forEach((child, index) => {
+    if (!("props" in child)) return;
+    const path = `${parentPath}/${capabilityLabel(child, index)}`;
+    const module = modules.declarations.get(child.type);
+    if (module !== undefined && "bind" in module) {
+      try {
+        module.validatePlacement?.(child, { insideSlide, ancestors });
+      } catch (error) {
+        diagnostics.push(
+          error instanceof CapabilityError
+            ? capabilityErrorToDiagnostic(error, path)
+            : diagnostic(
+                path,
+                "capability-failure",
+                error instanceof Error ? error.message : String(error),
+              ),
+        );
+      }
+    }
+    if (child.children.length > 0) {
+      validateObjectPlacements(
+        child.children,
+        modules,
+        path,
+        diagnostics,
+        insideSlide,
+        [...ancestors, child],
+      );
+    }
+  });
+}
+
 function* resolveSlideDeclaration(
   parsed: ParsedSlideNode,
   modules: BoundCapabilityRegistry,
@@ -3092,6 +3135,7 @@ function* resolveSlideDeclaration(
     );
   }
   const children = node.children.map(capabilityChild);
+  validateObjectPlacements(children, modules, path, slide.diagnostics, true);
   const layoutSpec =
     layoutKey === undefined ? undefined : layoutByKey.get(layoutKey);
   const masterSpec =
@@ -3394,6 +3438,9 @@ function* resolveSharedCanvasLayers(args: {
     document,
     initialNextId = 2,
   } = args;
+  const diagnostics: BuildDiagnostic[] = [];
+  validateObjectPlacements(children, modules, path, diagnostics, false);
+  if (diagnostics.length > 0) throw new BuildError(diagnostics);
   if (children.length === 0) {
     if (style !== undefined) {
       yield* new LayoutPass(modules.declarations, dimensions, 1, options).run(
@@ -4592,6 +4639,9 @@ function bindCapabilityModules(
   }
   return {
     declarations,
+    hasPlacementValidators: Array.from(declarations.values()).some(
+      (module) => "bind" in module && module.validatePlacement !== undefined,
+    ),
     slideModules,
     containerSlots: createContainerSlotRegistry(slideModules.values(), catalog),
   };

@@ -23,6 +23,7 @@ import type {
   ImportDiagnostic,
   ImportLocation,
 } from "#/kernel/pptx-read/diagnostics.ts";
+import type { ImportedMediaTiming } from "#/kernel/pptx-read/media.ts";
 import type {
   ParsedRelationshipEntry,
   PptxPackage,
@@ -120,6 +121,10 @@ export type SlideImportContext = {
   readonly slideIndex?: number;
   readonly package: PptxPackage;
   readonly objectBySpid?: ReadonlyMap<number, CommonNode>;
+  /** Supported standalone playback recovered from the shared page timing tree. */
+  readonly mediaTiming?: ReadonlyMap<number, ImportedMediaTiming>;
+  readonly mediaSpids?: ReadonlySet<number>;
+  readonly mediaTimingBranches?: ReadonlySet<XmlElementCursor["element"]>;
   readonly omittedSpids?: ReadonlyMap<number, OmittedSlideObjectInfo>;
   readonly placeholderKeyBySpid?: ReadonlyMap<number, string>;
 };
@@ -130,6 +135,7 @@ export type SlideImportOutcome = {
 
 export type SlideImportHandler = {
   readonly target: "slide";
+  readonly readsGraphicMotion?: true;
   readonly slot:
     | "background"
     | "header-footer"

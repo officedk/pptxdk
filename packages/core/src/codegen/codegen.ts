@@ -626,6 +626,7 @@ export function createCodegen(
         target,
         path,
         useImport,
+        registerMediaAsset: (bytes, ext) => assets.registerMedia(bytes, ext),
         registerImageAsset: (bytes, ext) => assets.registerImage(bytes, ext),
         registerFontAsset: (bytes, family, ext, knownSha256) => {
           useImport("readFileSync", "node:fs");
@@ -1303,7 +1304,7 @@ export function createCodegen(
 
     const assetDeclarations = assets.entries.map((asset) => {
       const urlExpr = `new URL(${JSON.stringify(`./${asset.relPath}`)}, import.meta.url)`;
-      if (asset.kind === "image") {
+      if (asset.kind !== "font") {
         return `const ${asset.varName} = ${urlExpr};`;
       }
       return `const ${asset.varName} = new Uint8Array(\n  readFileSync(${urlExpr}),\n);`;

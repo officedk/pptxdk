@@ -64,6 +64,7 @@ import type {
   ShapeTreeImportHandler,
   SlideImportHandler,
 } from "#/kernel/pptx-read/mechanism.ts";
+import { mediaPictureKind } from "#/kernel/pptx-read/media.ts";
 import {
   A_NS,
   P_NS,
@@ -1138,7 +1139,11 @@ function readSingleShapeTreeItem(
   claimedPlaceholderKeys?: Set<string>,
 ): CommonNode | undefined {
   const identity = peekShapeTreeObjectIdentity(itemCursor.element);
-  const match = matchShapeTreeHandler(itemCursor, shapeTreeHandlers);
+  const mediaKind = mediaPictureKind(itemCursor.element);
+  const match =
+    mediaKind !== undefined && slideIndex === undefined
+      ? undefined
+      : matchShapeTreeHandler(itemCursor, shapeTreeHandlers);
   if (match === undefined) {
     if (omittedSpids !== undefined && identity.objectId !== undefined) {
       omittedSpids.set(identity.objectId, {
@@ -1170,9 +1175,11 @@ function readSingleShapeTreeItem(
       },
       namespaceUri: itemCursor.namespaceUri,
       localName: itemCursor.localName,
-      ...(frameInfo?.mechanismHint === undefined
-        ? {}
-        : { mechanismHint: frameInfo.mechanismHint }),
+      ...(mediaKind !== undefined
+        ? { mechanismHint: mediaKind }
+        : frameInfo?.mechanismHint === undefined
+          ? {}
+          : { mechanismHint: frameInfo.mechanismHint }),
       ...(frameInfo === undefined || frameInfo.cascaded.length === 0
         ? {}
         : { cascaded: frameInfo.cascaded }),

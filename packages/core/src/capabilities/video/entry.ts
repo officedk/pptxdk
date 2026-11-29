@@ -9,7 +9,11 @@ import {
 } from "#/capabilities/shared/media.ts";
 import { paintImageModel } from "#/capabilities/shared/picture.ts";
 import { isPlaceholderPicElement } from "#/capabilities/shared/placeholder-import.ts";
-import type { ObjectCapabilityModule } from "#/kernel/capability.ts";
+import type {
+  BoundObjectCapability,
+  ObjectCapabilityModule,
+  SealedCanvasMechanism,
+} from "#/kernel/capability.ts";
 import {
   defineCanvasMechanism,
   type ShapeTreeImportHandler,
@@ -53,14 +57,14 @@ function paintVideo(
   return paintImageModel(model.picture, context);
 }
 
-export const videoMechanism = defineCanvasMechanism({
+const videoMechanism = defineCanvasMechanism({
   key: "video",
   role: "canvas",
   emit: emitMediaPicture,
   paint: paintVideo,
   import: videoImportHandler(false),
 });
-export const videoPlaceholderMechanism = defineCanvasMechanism({
+const videoPlaceholderMechanism = defineCanvasMechanism({
   key: "video-placeholder",
   role: "canvas",
   emit: emitMediaPicture,
@@ -68,7 +72,13 @@ export const videoPlaceholderMechanism = defineCanvasMechanism({
   import: videoImportHandler(true),
 });
 
-export const videoCapability = {
+export const videoCapability: ObjectCapabilityModule<
+  BoundObjectCapability,
+  readonly [
+    SealedCanvasMechanism<"video">,
+    SealedCanvasMechanism<"video-placeholder">,
+  ]
+> = {
   declaration: "video",
   codegen: defineMediaCodegen("video", detectVideo),
   mechanisms: [videoMechanism, videoPlaceholderMechanism] as const,
@@ -100,4 +110,4 @@ export const videoCapability = {
       },
     });
   },
-} satisfies ObjectCapabilityModule;
+};

@@ -169,6 +169,7 @@ it("reports typed errors for unsupported video data, hosts, motion, and targets"
     group,
     step,
     motionScope,
+    createMotionScopeHandle,
     slideMaster,
     slideLayout,
     defineSlideLayout,
@@ -194,7 +195,7 @@ it("reports typed errors for unsupported video data, hosts, motion, and targets"
   for (const host of [
     group({}),
     step({}),
-    motionScope({}),
+    motionScope(createMotionScopeHandle()),
     box({ enter: fade() }),
   ]) {
     host.append(video({ src }));

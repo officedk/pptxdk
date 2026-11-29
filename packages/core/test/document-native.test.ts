@@ -15,9 +15,9 @@ import {
   slide,
   span,
 } from "#/document/document.ts";
-import type { LinearGradient } from "#/document/index.ts";
 import { createResolver } from "#/document/stages.ts";
 import { emit } from "#/emit/index.ts";
+import type { LinearGradient } from "#/kernel/index.ts";
 import { BuildError, createMorphScope } from "#/kernel/index.ts";
 
 import { Group as ReactGroup } from "./adapters.ts";

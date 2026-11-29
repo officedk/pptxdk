@@ -1,7 +1,6 @@
 import { z } from "zod";
 
-/** Native DrawingML date and time field formats. */
-export const dateTimeFormatSchema = z.enum([
+const dateTimeFormats = [
   "datetimeFigureOut",
   "datetime1",
   "datetime2",
@@ -16,8 +15,13 @@ export const dateTimeFormatSchema = z.enum([
   "datetime11",
   "datetime12",
   "datetime13",
-]);
-export type DateTimeFormat = z.infer<typeof dateTimeFormatSchema>;
+] as const;
+
+/** Native DrawingML date and time field formats. */
+export type DateTimeFormat = (typeof dateTimeFormats)[number];
+
+export const dateTimeFormatSchema: z.ZodType<DateTimeFormat> =
+  z.enum(dateTimeFormats);
 
 /** A date slot can hold fixed text or a native date field. A style-only override inherits content. */
 export type DateTimeContent =

@@ -615,14 +615,15 @@ it("emits timed media commands for linked trim ends without consuming motion ste
   const { validatePptx } = await import("@pptxdk/validation");
   const { strFromU8, unzipSync } = await import("fflate");
   const trim = { start: 1000, end: 2500 };
+  const tailTrim = { start: 1000, end: { fromEnd: 1500 } };
   const videoSrc = { externalUrl: "https://example.com/test.mp4" };
   const audioSrc = { externalUrl: "https://example.com/test.wav" };
   const document = deck().append(
     slide({ id: "page" }).append(
       video({ src: videoSrc, trim, autoPlay: true }),
       audio({ src: audioSrc, trim }),
-      audio({ src: audioSrc, trim, autoPlay: true, loop: true }),
-      video({ src: videoSrc, trim, loop: true }),
+      audio({ src: audioSrc, trim: tailTrim, autoPlay: true, loop: true }),
+      video({ src: videoSrc, trim: tailTrim, loop: true }),
       shape({ enter: fade(), style: { width: 20, height: 20 } }),
     ),
   );
@@ -638,13 +639,10 @@ it("emits timed media commands for linked trim ends without consuming motion ste
       2,
     );
     assert.equal(
-      [
-        ...xml.matchAll(
-          /presetID="1" presetClass="mediacall"[^>]*dur="1500" repeatCount="indefinite"[^>]*><p:stCondLst><p:cond delay="0"\/><\/p:stCondLst><p:childTnLst><p:cmd type="call" cmd="playFrom\(0\.0\)"/gu,
-        ),
-      ].length,
+      [...xml.matchAll(/<p14:trim st="1000" end="1500"\/>/gu)].length,
       2,
     );
+    assert.doesNotMatch(xml, /presetClass="mediacall"[^>]*repeatCount=/u);
     const validated = await validatePptx(pptx);
     assert.deepEqual(validated.errors, []);
   };
@@ -660,14 +658,14 @@ it("emits timed media commands for linked trim ends without consuming motion ste
     [
       [true, false, trim],
       [false, false, trim],
-      [true, true, trim],
-      [false, true, trim],
+      [true, true, tailTrim],
+      [false, true, tailTrim],
     ],
   );
   await inspect((await build(imported.document)).pptx);
 });
 
-it("reports a relative linked trim endpoint as a compatibility fallback", async () => {
+it("imports an unknown-duration native tail trim and preserves looping", async () => {
   const { build, importPptx } = await import("@officedk/pptxdk");
   const { strFromU8, strToU8, unzipSync, zipSync } = await import("fflate");
   const trim = { start: 250 };
@@ -677,6 +675,7 @@ it("reports a relative linked trim endpoint as a compatibility fallback", async 
         audio({
           name: "External sound",
           src: { externalUrl: "https://example.com/wav" },
+          loop: true,
           trim,
         }),
       ),
@@ -687,18 +686,113 @@ it("reports a relative linked trim endpoint as a compatibility fallback", async 
   const xml = strFromU8(entries[part]!);
   assert.match(xml, /<p14:trim st="250"\/>/u);
   entries[part] = strToU8(
-    xml.replace('<p14:trim st="250"/>', '<p14:trim st="250" end="1000"/>'),
+    xml.replace('<p14:trim st="250"/>', '<p14:trim st="250" end="1s"/>'),
   );
   const imported = await importPptx(zipSync(entries));
+  assert.deepEqual(imported.report.diagnostics, []);
+  const observed = await resolve(imported.document);
+  const media = observed.report.slides[0]?.objects[0]?.audio;
+  assert.equal(media?.loop, true);
+  assert.deepEqual(media?.trim, { ...trim, end: { fromEnd: 1000 } });
+
+  entries[part] = strToU8(
+    xml.replace(
+      '<p14:trim st="250"/>',
+      '<p14:trim st="250" end="0.00000000001"/>',
+    ),
+  );
+  const fractional = await importPptx(zipSync(entries));
+  assert.deepEqual(fractional.report.diagnostics, []);
+  const rebuilt = await build(fractional.document);
+  assert.match(
+    strFromU8(unzipSync(rebuilt.pptx)[part]!),
+    /<p14:trim st="250" end="0\.00000000001"\/>/u,
+  );
+});
+
+it("recovers a legacy absolute loop endpoint using a native tail when present", async () => {
+  const { build, importPptx } = await import("@officedk/pptxdk");
+  const { strFromU8, strToU8, unzipSync, zipSync } = await import("fflate");
+  const src = { externalUrl: "https://example.com/legacy.wav" };
+  const { pptx } = await build(
+    deck().append(
+      slide({ id: "page" }).append(
+        audio({
+          name: "Legacy sound",
+          src,
+          autoPlay: true,
+          loop: true,
+          muted: true,
+          volume: 0.42,
+          hideDuringShow: false,
+          trim: { start: 1000 },
+        }),
+      ),
+    ),
+  );
+  const part = "ppt/slides/slide1.xml";
+  const entries = unzipSync(pptx);
+  // Older SDK versions wrote the duration on the media node itself.
+  const legacy = strFromU8(entries[part]!).replace(
+    'repeatCount="indefinite" fill="hold" display="0"',
+    'dur="1500" repeatCount="indefinite" fill="hold" display="0"',
+  );
+  const expected = {
+    kind: "external",
+    url: src.externalUrl,
+    contentType: "audio/wav",
+    autoPlay: true,
+    loop: true,
+    muted: true,
+    volume: 0.42,
+    hideDuringShow: false,
+    trim: { start: 1000 },
+  };
+  entries[part] = strToU8(legacy);
+  const recovered = await importPptx(zipSync(entries));
   assert.deepEqual(
-    imported.report.diagnostics.map((issue) => [
+    recovered.report.diagnostics.map((issue) => [
       issue.code,
       issue.location.part,
       issue.location.objectName,
-      issue.location.xpath?.endsWith("/p14:trim/@end"),
+      issue.location.xpath?.endsWith("/p:audio/p:cMediaNode/p:cTn/@dur"),
+      issue.code === "compatibility-fallback"
+        ? issue.preferredMechanism
+        : undefined,
     ]),
-    [["compatibility-fallback", part, "External sound", true]],
+    [
+      [
+        "compatibility-fallback",
+        part,
+        "Legacy sound",
+        true,
+        "absolute-media-trim-end-with-unknown-duration-and-loop",
+      ],
+    ],
   );
-  const observed = await resolve(imported.document);
-  assert.deepEqual(observed.report.slides[0]?.objects[0]?.audio?.trim, trim);
+  assert.deepEqual(
+    (await resolve(recovered.document)).report.slides[0]?.objects[0]?.audio,
+    expected,
+  );
+  await build(recovered.document);
+
+  entries[part] = strToU8(
+    legacy.replace('dur="1500" repeatCount="indefinite"', 'dur="1500"'),
+  );
+  const singlePlay = await importPptx(zipSync(entries));
+  assert.deepEqual(singlePlay.report.diagnostics, []);
+  assert.deepEqual(
+    (await resolve(singlePlay.document)).report.slides[0]?.objects[0]?.audio,
+    { ...expected, loop: false, trim: { start: 1000, end: 2500 } },
+  );
+
+  entries[part] = strToU8(
+    legacy.replace('<p14:trim st="1000"/>', '<p14:trim st="1000" end="1200"/>'),
+  );
+  const native = await importPptx(zipSync(entries));
+  assert.deepEqual(native.report.diagnostics, []);
+  assert.deepEqual(
+    (await resolve(native.document)).report.slides[0]?.objects[0]?.audio,
+    { ...expected, trim: { start: 1000, end: { fromEnd: 1200 } } },
+  );
 });

@@ -16,7 +16,12 @@ import {
 import { REL_MEDIA } from "#/kernel/pptx-read/namespaces.ts";
 
 import type { ImageDeclarationProps, ImageSource } from "./image-schemas.ts";
-import { mediaTrimSchema, type MediaPlaybackProps } from "./media-schemas.ts";
+import {
+  isMediaTrimWithinDuration,
+  mediaTrimSchema,
+  type MediaPlaybackProps,
+  type MediaTrim,
+} from "./media-schemas.ts";
 import { mediaExtensionUri, type MediaPictureOptions } from "./media.ts";
 import { readPicture } from "./picture-import.ts";
 
@@ -44,6 +49,24 @@ function hasPosterModifications({
         key !== "height",
     )
   );
+}
+
+const trimTimeUnits: Readonly<Record<string, number>> = {
+  h: 3_600_000,
+  min: 60_000,
+  s: 1000,
+  ms: 1,
+  µs: 0.001,
+  ns: 0.000001,
+};
+
+/** Reads the native universal time offset as milliseconds. */
+function parseTrimTime(raw: string | undefined): number | undefined {
+  const match = /^(\d+(?:\.\d+)?)(h|min|s|ms|µs|ns)?$/u.exec(raw?.trim() ?? "");
+  if (match === null) return undefined;
+  const milliseconds =
+    Number(match[1]) * (trimTimeUnits[match[2] ?? "ms"] ?? 1);
+  return Number.isFinite(milliseconds) ? milliseconds : undefined;
 }
 
 /** Reads an embedded or linked media resource and its authorable picture surface. */
@@ -137,43 +160,44 @@ export function readMediaPicture(
   const nativeTrim = nativeMedia?.child(P14_NS, "trim");
   const rawStart = nativeTrim?.attr("st");
   const rawEnd = nativeTrim?.attr("end");
-  const start = rawStart === undefined ? undefined : Number(rawStart);
-  const removed = rawEnd === undefined ? undefined : Number(rawEnd);
+  const start = parseTrimTime(rawStart);
+  const removed = parseTrimTime(rawEnd);
   const selectedTiming =
     identity.objectId === undefined
       ? undefined
       : context.mediaTiming?.get(identity.objectId);
   const timing = selectedTiming?.kind === kind ? selectedTiming : undefined;
-  const validRemoved =
-    rawEnd !== undefined &&
-    rawEnd.trim() !== "" &&
-    removed !== undefined &&
-    Number.isFinite(removed) &&
-    removed >= 0;
   const validStart =
     rawStart === undefined ||
-    (rawStart.trim() !== "" &&
-      start !== undefined &&
-      Number.isFinite(start) &&
-      start >= 0 &&
-      (duration === undefined || start <= duration));
-  const end =
-    validRemoved && duration !== undefined
-      ? Math.min(duration, Math.round((duration - removed) * 100000) / 100000)
-      : duration === undefined &&
-          nativeTrim !== undefined &&
-          rawEnd === undefined &&
-          timing?.duration !== undefined
-        ? (start ?? 0) + timing.duration
-        : undefined;
-  const checkedTrim = mediaTrimSchema.safeParse({
-    ...(start === undefined ? {} : { start }),
-    ...(end === undefined ? {} : { end }),
-  });
+    (start !== undefined && (duration === undefined || start < duration));
+  // Older SDK files pair a trim marker with a media duration for absolute endpoints.
+  const legacyEndpoint =
+    duration === undefined && nativeTrim !== undefined && rawEnd === undefined
+      ? timing?.duration
+      : undefined;
+
+  const startTrim = validStart && start !== undefined ? { start } : {};
+  let end: MediaTrim["end"];
+  if (removed !== undefined) {
+    const absolute = duration === undefined ? undefined : duration - removed;
+    // Keep a positive native tail if subtraction rounds to the full duration.
+    end =
+      absolute === undefined || (removed > 0 && absolute === duration)
+        ? { fromEnd: removed }
+        : absolute;
+  } else if (legacyEndpoint !== undefined && !timing?.loop) {
+    end = (startTrim.start ?? 0) + legacyEndpoint.milliseconds;
+  }
+
+  const checkedTrim = mediaTrimSchema.safeParse({ ...startTrim, end });
+  const validTrim =
+    checkedTrim.success &&
+    (duration === undefined ||
+      isMediaTrimWithinDuration(checkedTrim.data, duration));
   if (
-    !checkedTrim.success ||
+    !validTrim ||
     !validStart ||
-    (rawEnd !== undefined && !validRemoved)
+    (rawEnd !== undefined && removed === undefined)
   ) {
     diagnostics.push({
       code: "invalid-xml-value",
@@ -184,29 +208,20 @@ export function readMediaPicture(
       rawValue: JSON.stringify({ st: rawStart, end: rawEnd }),
     });
   }
-  if (
-    nativeTrim !== undefined &&
-    validRemoved &&
-    removed > 0 &&
-    duration === undefined
-  ) {
+  if (legacyEndpoint !== undefined && timing?.loop) {
     diagnostics.push({
       code: "compatibility-fallback",
       category: "unsupported",
       disposition: "fallback",
-      location: { ...location, xpath: `${nativeTrim.xpath}/@end` },
-      preferredMechanism: "end-relative-media-trim",
-      selectedFallback: "media-without-trim-end",
+      location: { ...location, xpath: legacyEndpoint.xpath },
+      preferredMechanism:
+        "absolute-media-trim-end-with-unknown-duration-and-loop",
+      selectedFallback: "looping-media-without-trim-end",
       loss: { lost: "native-mechanism", retainedAs: kind },
     });
   }
-  const trim = !validStart
-    ? undefined
-    : checkedTrim.success && Object.keys(checkedTrim.data).length > 0
-      ? checkedTrim.data
-      : start === undefined
-        ? undefined
-        : { start };
+  const trim =
+    validTrim && end !== undefined ? { ...startTrim, end } : startTrim;
   const picture = readPicture(context, {
     objectKind: kind,
     createNode(props) {
@@ -222,7 +237,7 @@ export function readMediaPicture(
           ...surface,
           src,
           ...(poster === undefined ? {} : { poster }),
-          ...(trim === undefined ? {} : { trim }),
+          ...(Object.keys(trim).length === 0 ? {} : { trim }),
           ...(timing === undefined
             ? {}
             : {

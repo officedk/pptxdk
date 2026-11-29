@@ -54,7 +54,8 @@ const clips = [
     style: { position: "absolute", left: 140, top: 20 },
     autoPlay: true,
     hideDuringShow: false,
-    trim: { start: 80, end: 500 },
+    loop: true,
+    trim: { start: 80, end: { fromEnd: 500 } },
   },
 ] as const satisfies readonly AudioDeclarationProps[];
 
@@ -122,6 +123,7 @@ const audioScenario: CapabilityScenario = {
     });
     assert.equal(page.get("custom").box?.height, 40);
     assert.equal(page.get("linked").audio?.contentType, "audio/mpeg");
+    assert.deepEqual(page.get("linked").audio?.trim, clips[2].trim);
     assert.deepEqual(
       preview.pages[0]?.nodes.map((item) => item.authorId),
       ["custom", "linked", "card"],
@@ -131,7 +133,9 @@ const audioScenario: CapabilityScenario = {
       ["https://example.com/poster.png"],
     );
   },
-  assertRelocatedRebuild(validation) {
+  assertRelocatedRebuild(validation, pptx) {
+    const xml = strFromU8(unzipSync(pptx)["ppt/slides/slide1.xml"]!);
+    assert.match(xml, /<p14:trim st="80" end="500"\/>/u);
     assert.deepEqual(
       validation.slides[0]?.objects.map(({ kind }) => kind),
       ["audio", "audio", "audio", "shape"],
@@ -163,6 +167,7 @@ export const audioMechanismVerifications = {
         /<p:cMediaNode vol="42000" mute="1" showWhenStopped="0"><p:cTn [^>]*repeatCount="indefinite"/u,
       );
       assert.match(xml, /<p14:trim st="250" end="1200"\/>/u);
+      assert.match(xml, /<p14:trim st="80" end="500"\/>/u);
       assert.equal(
         Object.keys(files).filter((path) => path.endsWith(".wav")).length,
         1,
@@ -188,12 +193,9 @@ export const audioMechanismVerifications = {
         assert.ok(custom && "props" in custom);
         assert.deepEqual(custom.props["poster"], clips[1].poster);
         assert.ok(linked && "props" in linked);
-        const trim = linked.props["trim"] as {
-          readonly start: number;
-          readonly end: number;
-        };
-        assert.equal(trim.start, 80);
-        assert.equal(trim.end, 500);
+        const trim = linked.props["trim"] as (typeof clips)[2]["trim"];
+        assert.equal(trim.start, clips[2].trim.start);
+        assert.equal(trim.end.fromEnd, clips[2].trim.end.fromEnd);
       }
     },
     assertPaint({ initial, roundtrip }) {

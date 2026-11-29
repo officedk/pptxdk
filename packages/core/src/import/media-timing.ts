@@ -417,7 +417,14 @@ export function readMediaTiming(
           (starts.length === 0 ||
             starts.some((cond) => cond.getAttribute("delay") === "0"))),
       loop: timeNode?.getAttribute("repeatCount") === "indefinite",
-      ...(Number.isFinite(duration) && duration >= 0 ? { duration } : {}),
+      ...(timeNode !== undefined && Number.isFinite(duration) && duration > 0
+        ? {
+            duration: {
+              milliseconds: duration,
+              xpath: `${timing.descendantXpath(timeNode)}/@dur`,
+            },
+          }
+        : {}),
       volume,
       ...(muted === undefined ? {} : { muted }),
       ...(showWhenStopped === undefined ? {} : { showWhenStopped }),

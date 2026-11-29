@@ -49,6 +49,8 @@ const clips = [
     src: { externalUrl: "https://example.com/video.mp4" },
     poster: { externalUrl: "https://example.com/poster.png" },
     style: { position: "absolute", left: 300, top: 20, height: 90 },
+    loop: true,
+    trim: { start: 1000, end: { fromEnd: 1500 } },
   },
 ] as const satisfies readonly VideoDeclarationProps[];
 
@@ -85,6 +87,7 @@ const videoScenario: CapabilityScenario = {
     const page = resolution.slide("clips");
     assert.equal(page.get("movie").box?.height, 135);
     assert.equal(page.get("linked").box?.width, 160);
+    assert.deepEqual(page.get("linked").video?.trim, clips[2].trim);
     assert.equal(page.get("custom").video?.contentType, "video/mp4");
     assert.deepEqual(
       preview.pages[0]?.placeholders.map((item) => item.url),
@@ -198,6 +201,7 @@ export const videoMechanismVerifications = {
       assert.equal((xml.match(/<p:timing>/gu) ?? []).length, 1);
       assert.equal((xml.match(/nodeType="interactiveSeq"/gu) ?? []).length, 3);
       assert.match(xml, /<p:cMediaNode vol="65000" mute="1"/u);
+      assert.match(xml, /<p14:trim st="1000" end="1500"\/>/u);
       assert.equal(
         Object.keys(files).filter((path) => path.endsWith(".mp4")).length,
         1,

@@ -200,6 +200,8 @@ const structureErrorCodes = new Set([
   "nested-section",
   "unexpected-declaration",
   "unsupported-children",
+  "unsupported-media-host",
+  "unsupported-motion-host",
   "invalid-text-child",
   "unsupported-text-child",
   "conflicting-text-content",
@@ -552,8 +554,11 @@ export function toBuildDiagnostic(
     code === "capability-failure"
   ) {
     const rawKind = details?.["resourceKind"];
-    const resourceKind: "image" | "part" | "capability" =
-      rawKind === "image" || rawKind === "part" || rawKind === "capability"
+    const resourceKind: "image" | "media" | "part" | "capability" =
+      rawKind === "image" ||
+      rawKind === "media" ||
+      rawKind === "part" ||
+      rawKind === "capability"
         ? rawKind
         : code === "invalid-image-source" ||
             code === "unsupported-image-format" ||

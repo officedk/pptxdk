@@ -225,6 +225,26 @@ export type ObjectTransform = {
   readonly flipV: boolean;
 };
 
+/** Media playback interval in milliseconds from the beginning of the source. */
+export type MediaTrim = {
+  readonly start?: number | undefined;
+  readonly end?: number | undefined;
+};
+
+export type ResolvedVideo = Readonly<
+  {
+    readonly contentType: "video/mp4";
+    readonly autoPlay: boolean;
+    readonly loop: boolean;
+    readonly muted: boolean;
+    readonly volume: number;
+    readonly trim?: MediaTrim;
+  } & (
+    | { readonly kind: "embedded" }
+    | { readonly kind: "external"; readonly url: string }
+  )
+>;
+
 export type ResolvedImage =
   | {
       readonly kind: "embedded";
@@ -262,6 +282,7 @@ export type ResolvedObject = {
   readonly text?: string;
   readonly textMetrics?: TextMetrics;
   readonly image?: ResolvedImage;
+  readonly video?: ResolvedVideo;
   readonly link?: string;
   readonly table?: ResolvedTable;
   readonly members?: readonly ResolvedObject[];
@@ -410,6 +431,7 @@ export type Locator = {
   readonly text?: string;
   readonly textMetrics?: TextMetrics;
   readonly image?: ResolvedImage;
+  readonly video?: ResolvedVideo;
   readonly gridArea?: Rect;
   readonly objects: readonly ResolvedObject[];
   readonly resources?: readonly LocatorResource[];

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 
 import { documentCapabilities } from "@pptxdk/core";
+import { imageCapability } from "@pptxdk/core/capabilities/image";
 import { fade } from "@pptxdk/core/capabilities/motion";
 import { deck, image, shape, slide, text } from "@pptxdk/core/document";
 import { CommonNode } from "@pptxdk/core/kernel";
@@ -144,7 +145,8 @@ describe("Image roundtrip, external links, and partial loss recovery", () => {
         '<p:nvPr><a:videoFile r:link="rId99"/></p:nvPr></p:nvPicPr>',
       ),
     );
-    const imported = await importDocument(zipSync(files));
+    const importWithoutMedia = createImporter([imageCapability]);
+    const imported = await importWithoutMedia(zipSync(files));
     assert.equal(firstSlideNode(imported.document).children.length, 0);
     assert.ok(
       imported.report.diagnostics.some(

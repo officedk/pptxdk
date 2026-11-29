@@ -61,6 +61,7 @@ import type {
   OmittedSlideObjectInfo,
   PlaceholderVisualReader,
   ScopeConnectorResolutionContext,
+  ShapeTreeImportContext,
   ShapeTreeImportHandler,
   SlideImportHandler,
 } from "#/kernel/pptx-read/mechanism.ts";
@@ -1149,6 +1150,7 @@ function readSingleShapeTreeItem(
   masterTextStyles?: MasterTextStyles,
   slideDimensions?: { readonly width: number; readonly height: number },
   claimedPlaceholderKeys?: Set<string>,
+  mediaTiming?: ShapeTreeImportContext["mediaTiming"],
 ): CommonNode | undefined {
   const identity = peekShapeTreeObjectIdentity(itemCursor.element);
   const mediaKind = mediaPictureKind(itemCursor.element);
@@ -1209,6 +1211,7 @@ function readSingleShapeTreeItem(
     slideIndex: slideIndex ?? 0,
     package: pkg,
     ...(containerNode === undefined ? {} : { containerNode }),
+    ...(mediaTiming === undefined ? {} : { mediaTiming }),
     relationships: relIndex.byId,
     relationshipEntries: relIndex.entries,
     registerDeferredSlideLink,
@@ -1276,6 +1279,7 @@ export function readShapeTreeItems(args: {
   readonly clrMap?: Readonly<Record<string, NativeColorSlot>>;
   readonly registerImportedObject?: (spid: number, node: CommonNode) => void;
   readonly omittedSpids?: Map<number, OmittedSlideObjectInfo>;
+  readonly mediaTiming?: ShapeTreeImportContext["mediaTiming"];
 }): void {
   const {
     spTree,
@@ -1296,6 +1300,7 @@ export function readShapeTreeItems(args: {
     clrMap,
     registerImportedObject,
     omittedSpids,
+    mediaTiming,
   } = args;
   consumeIdentityShapeTreeBoilerplate(spTree);
   const scopeObjectsBySpid = new Map<number, CommonNode>();
@@ -1339,6 +1344,7 @@ export function readShapeTreeItems(args: {
             masterTextStyles,
             slideDimensions,
             claimedPlaceholderKeys,
+            mediaTiming,
           );
           if (node !== undefined) appendNode(node);
         }
@@ -1367,6 +1373,7 @@ export function readShapeTreeItems(args: {
             masterTextStyles,
             slideDimensions,
             claimedPlaceholderKeys,
+            mediaTiming,
           );
           if (node !== undefined) {
             adoptedFallback = true;
@@ -1433,6 +1440,7 @@ export function readShapeTreeItems(args: {
       masterTextStyles,
       slideDimensions,
       claimedPlaceholderKeys,
+      mediaTiming,
     );
     if (node !== undefined) appendNode(node);
   }

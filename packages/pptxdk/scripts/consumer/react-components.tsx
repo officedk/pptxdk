@@ -16,6 +16,7 @@ import {
   SlideMaster,
   Table,
   Text,
+  Video,
   darker,
   defaultColorMap,
   defineSlideLayout,
@@ -158,10 +159,15 @@ const verifyUnpopulatedSlots = () => (
       <Placeholder placeholder="media" />
     </Slide>
     <Slide
+      id="video-slot"
+      layout={emptyOnlyLayout}
+      placeholders={{ media: <Video src="clip.mp4" /> }}
+    />
+    <Slide
       id="invalid-media"
       layout={emptyOnlyLayout}
-      // @ts-expect-error JSX Image cannot fill the unpopulated media slot
-      placeholders={{ media: <Image src="image.png" /> }}
+      // @ts-expect-error A branded Image element cannot fill a media slot
+      placeholders={{ media: Image({ src: "image.png" }) }}
     />
     <Slide
       id="invalid-diagram"

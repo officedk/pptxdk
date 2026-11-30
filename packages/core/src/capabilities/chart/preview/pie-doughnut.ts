@@ -1,5 +1,4 @@
 import type { Rect, ThemeContext } from "#/kernel/capability.ts";
-import { hasVisibleDataLabels, mergeDataLabels } from "#chart/chart-labels.ts";
 import type {
   ParsedDoughnutGroup,
   ParsedPieGroup,
@@ -14,34 +13,6 @@ import type { PlottedSliceAnchor } from "./types.ts";
 
 function toScreenRadians(degreesClockwiseFromTop: number): number {
   return ((degreesClockwiseFromTop - 90) * Math.PI) / 180;
-}
-
-function hasOuterSliceLabels(
-  group: ParsedPieGroup | ParsedDoughnutGroup,
-): boolean {
-  if (group.kind === "doughnut") return false;
-  const series = group.series[0];
-  for (let i = 0; i < series.values.length; i += 1) {
-    const val = series.values[i];
-    if (
-      val === null ||
-      val === undefined ||
-      !Number.isFinite(val) ||
-      val <= 0
-    ) {
-      continue;
-    }
-    const eff = mergeDataLabels(
-      mergeDataLabels(group.dataLabels, series.dataLabels),
-      series.points?.[i]?.dataLabels,
-    );
-    if (!hasVisibleDataLabels(eff)) continue;
-    const pos = eff.position ?? "bestFit";
-    if (pos === "outsideEnd" || pos === "bestFit") {
-      return true;
-    }
-  }
-  return false;
 }
 
 function buildSlicePath(options: {
@@ -101,27 +72,19 @@ function buildSlicePath(options: {
   };
 }
 
-/**
- * Renders pie and single/multi-ring doughnut chart groups with explosion, holeSize,
- * custom starting angle, and slice anchors for data labels and leader lines.
- */
-export function renderPieOrDoughnutGroup(options: {
+type SliceGeometry = PlottedSliceAnchor & {
+  readonly needsSeparator: boolean;
+};
+
+/** Places pie and doughnut slices, including their explosion offsets and label anchors. */
+export function layoutPieOrDoughnutGroup(options: {
   readonly group: ParsedPieGroup | ParsedDoughnutGroup;
   readonly groupIndex: number;
   readonly plotRect: Rect;
-  readonly theme: ThemeContext;
-}): {
-  readonly svg: string;
-  readonly anchors: readonly PlottedSliceAnchor[];
-} {
-  const { group, groupIndex, plotRect, theme } = options;
-  if (
-    group.series.length === 0 ||
-    plotRect.width <= 0 ||
-    plotRect.height <= 0
-  ) {
-    return { svg: "", anchors: [] };
-  }
+  readonly radiusScale: number;
+}): readonly SliceGeometry[] {
+  const { group, groupIndex, plotRect, radiusScale } = options;
+  if (plotRect.width <= 0 || plotRect.height <= 0) return [];
 
   let maxExpRatio = 0;
   for (const series of group.series) {
@@ -145,10 +108,8 @@ export function renderPieOrDoughnutGroup(options: {
     }
   }
 
-  const outerLabels = hasOuterSliceLabels(group);
-  const radiusScale = outerLabels ? 0.68 : 0.88;
   const rAvail = (Math.min(plotRect.width, plotRect.height) / 2) * radiusScale;
-  const rOuterTotal = Math.max(2, rAvail / (1 + maxExpRatio));
+  const rOuterTotal = rAvail / (1 + maxExpRatio);
   const cx = plotRect.x + plotRect.width / 2;
   const cy = plotRect.y + plotRect.height / 2;
 
@@ -160,8 +121,7 @@ export function renderPieOrDoughnutGroup(options: {
   const rHole = rOuterTotal * holeRatio;
   const ringThickness = (rOuterTotal - rHole) / Math.max(1, ringCount);
 
-  const parts: string[] = [];
-  const anchors: PlottedSliceAnchor[] = [];
+  const anchors: SliceGeometry[] = [];
 
   for (let s = 0; s < group.series.length; s += 1) {
     const series = group.series[s]!;
@@ -207,32 +167,6 @@ export function renderPieOrDoughnutGroup(options: {
       const ox = cx + expOffset * Math.cos(midRad);
       const oy = cy + expOffset * Math.sin(midRad);
 
-      const { d, fullCircle } = buildSlicePath({
-        ox,
-        oy,
-        innerR: rIn,
-        outerR: rOut,
-        startRad,
-        endRad,
-        spanDeg,
-      });
-
-      const fill = resolveSeriesColor(point?.color ?? series.color, j, theme);
-      const lineSpec = point?.line ?? series.line;
-      const stroke =
-        lineSpec !== undefined
-          ? resolveChartLineStroke(lineSpec, theme, { color: "dk1", width: 1 })
-          : positiveCount > 1 || ringCount > 1
-            ? { hex: "FFFFFF", alpha: 0.9, width: 1 }
-            : undefined;
-      const strokeAttr = stroke === undefined ? "" : ` ${strokeAttrs(stroke)}`;
-      const fillRuleAttr =
-        fullCircle && rIn > 0.001 ? ' fill-rule="evenodd"' : "";
-
-      parts.push(
-        `<path d="${d}" fill="#${fill.hex}" fill-opacity="${fill.alpha ?? 1}"${fillRuleAttr}${strokeAttr}/>`,
-      );
-
       anchors.push({
         kind: "slice",
         groupIndex,
@@ -252,9 +186,48 @@ export function renderPieOrDoughnutGroup(options: {
         sliceSum: ringTotal,
         percent: val / ringTotal,
         spanDeg,
+        needsSeparator: positiveCount > 1 || ringCount > 1,
       });
     }
   }
 
-  return { svg: parts.join(""), anchors };
+  return anchors;
+}
+
+export function renderPieOrDoughnutGroup(
+  group: ParsedPieGroup | ParsedDoughnutGroup,
+  anchors: readonly SliceGeometry[],
+  theme: ThemeContext,
+): string {
+  return anchors
+    .map((anchor) => {
+      const series = group.series[anchor.groupSeriesIndex]!;
+      const point = series.points?.[anchor.pointIndex];
+      const { d, fullCircle } = buildSlicePath({
+        ox: anchor.cx,
+        oy: anchor.cy,
+        innerR: anchor.innerR,
+        outerR: anchor.outerR,
+        startRad: anchor.startAngleRad,
+        endRad: anchor.endAngleRad,
+        spanDeg: anchor.spanDeg,
+      });
+      const fill = resolveSeriesColor(
+        point?.color ?? series.color,
+        anchor.pointIndex,
+        theme,
+      );
+      const lineSpec = point?.line ?? series.line;
+      const stroke =
+        lineSpec !== undefined
+          ? resolveChartLineStroke(lineSpec, theme, { color: "dk1", width: 1 })
+          : anchor.needsSeparator
+            ? { hex: "FFFFFF", alpha: 0.9, width: 1 }
+            : undefined;
+      const strokeAttr = stroke === undefined ? "" : ` ${strokeAttrs(stroke)}`;
+      const fillRuleAttr =
+        fullCircle && anchor.innerR > 0.001 ? ' fill-rule="evenodd"' : "";
+      return `<path d="${d}" fill="#${fill.hex}" fill-opacity="${fill.alpha ?? 1}"${fillRuleAttr}${strokeAttr}/>`;
+    })
+    .join("");
 }

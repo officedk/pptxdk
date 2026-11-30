@@ -1,9 +1,10 @@
 import {
-  measureTextLayoutFromParagraphs,
+  measureParagraphs,
   parseTextContent,
   renderTextOutlinesSvg,
   withPreviewFontBoundary,
   type FontSize,
+  type MeasuredTextLayout,
   type Paragraph,
   type ResolvedTextStyle,
   type TextStyle,
@@ -58,7 +59,7 @@ export type MeasuredChartText = {
   readonly resolvedStyle: ResolvedTextStyle;
   readonly width: number;
   readonly height: number;
-  readonly minContentWidth: number;
+  readonly layout: MeasuredTextLayout;
 };
 
 /** Measures text using the shared text-service without mutating or inventing glyphs. */
@@ -77,19 +78,28 @@ export function measureChartText(options: {
     { slideNumber: options.slideNumber },
     options.labelPath,
   );
-  const measured = withPreviewFontBoundary(() =>
-    measureTextLayoutFromParagraphs(
+  return reflowChartText(
+    {
       paragraphs,
       resolvedStyle,
-      options.availableWidth,
-    ),
+    },
+    options.availableWidth,
+  );
+}
+
+export function reflowChartText(
+  text: Pick<MeasuredChartText, "paragraphs" | "resolvedStyle">,
+  width?: number,
+): MeasuredChartText {
+  const layout = withPreviewFontBoundary(() =>
+    measureParagraphs(text.paragraphs, width),
   );
   return {
-    paragraphs,
-    resolvedStyle,
-    width: measured.width,
-    height: measured.height,
-    minContentWidth: measured.minContentWidth,
+    paragraphs: text.paragraphs,
+    resolvedStyle: text.resolvedStyle,
+    width: layout.width,
+    height: layout.height,
+    layout,
   };
 }
 
@@ -110,26 +120,13 @@ export function renderChartTextSvg(options: {
   readonly clipBox?: Rect;
   readonly clipAllocator?: ChartTextClipAllocator;
   readonly rotationDegrees?: -90 | 90;
+  readonly measured?: MeasuredChartText;
 }): string {
   if (options.text === "") return "";
 
   const align = options.align ?? options.style?.align ?? "center";
   const verticalAlign =
     options.verticalAlign ?? options.style?.verticalAlign ?? "middle";
-  const effectiveStyle: TextStyle = {
-    ...options.style,
-    align,
-    verticalAlign,
-  };
-
-  const { paragraphs, style: resolvedStyle } = parseTextContent(
-    [{ type: "#text", text: options.text }],
-    effectiveStyle,
-    options.theme,
-    { slideNumber: options.slideNumber },
-    options.labelPath,
-  );
-
   const rawWidth = Math.max(1, options.box.width);
   const rawHeight = Math.max(1, options.box.height);
 
@@ -152,14 +149,22 @@ export function renderChartTextSvg(options: {
     };
   }
 
-  const singleLineMeasure = withPreviewFontBoundary(() =>
-    measureTextLayoutFromParagraphs(paragraphs, resolvedStyle),
-  );
   const allowWrap = options.wrap ?? false;
+  const measured =
+    options.measured ??
+    measureChartText({
+      ...options,
+      ...(allowWrap ? { availableWidth: layoutBox.width } : {}),
+    });
+  const { resolvedStyle, layout } = measured;
+  const paragraphs = measured.paragraphs.map((paragraph) => ({
+    ...paragraph,
+    style: { ...paragraph.style, align },
+  }));
   let effectiveLayoutBox = layoutBox;
 
-  if (!allowWrap && singleLineMeasure.width > layoutBox.width) {
-    const neededWidth = singleLineMeasure.width + 1;
+  if (!allowWrap && measured.width > layoutBox.width) {
+    const neededWidth = measured.width + 1;
     const delta = neededWidth - layoutBox.width;
     const shiftedX =
       align === "right"
@@ -174,16 +179,6 @@ export function renderChartTextSvg(options: {
     };
   }
 
-  const wrappedMeasure = allowWrap
-    ? withPreviewFontBoundary(() =>
-        measureTextLayoutFromParagraphs(
-          paragraphs,
-          resolvedStyle,
-          effectiveLayoutBox.width,
-        ),
-      )
-    : singleLineMeasure;
-
   const idPrefix =
     options.clipAllocator !== undefined &&
     (resolvedStyle.textShadow !== undefined ||
@@ -193,6 +188,7 @@ export function renderChartTextSvg(options: {
   let content = withPreviewFontBoundary(() =>
     renderTextOutlinesSvg({
       paragraphs,
+      measuredLayout: layout,
       box: effectiveLayoutBox,
       verticalAlign,
       theme: options.theme,
@@ -210,10 +206,10 @@ export function renderChartTextSvg(options: {
   const clipTarget = options.clipBox ?? options.box;
   const overflowsBounds =
     options.rotationDegrees === undefined
-      ? wrappedMeasure.width > clipTarget.width + 0.5 ||
-        wrappedMeasure.height > clipTarget.height + 0.5
-      : wrappedMeasure.width > clipTarget.height + 0.5 ||
-        wrappedMeasure.height > clipTarget.width + 0.5;
+      ? layout.width > clipTarget.width + 0.5 ||
+        layout.height > clipTarget.height + 0.5
+      : layout.width > clipTarget.height + 0.5 ||
+        layout.height > clipTarget.width + 0.5;
 
   if (
     overflowsBounds &&

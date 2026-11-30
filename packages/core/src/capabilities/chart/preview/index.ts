@@ -4,12 +4,15 @@ import { textOnlyChartStyle, type ParsedChart } from "#chart/chart-model.ts";
 
 import { renderAxesSvg, renderGridlinesSvg } from "./axes-and-grid.ts";
 import { renderColumnOrBarGroup } from "./bar-column.ts";
-import { renderDataLabelsSvg } from "./data-labels.ts";
+import { layoutSliceDataLabels, renderDataLabelsSvg } from "./data-labels.ts";
 import { renderErrorBarsSvg } from "./error-bars.ts";
 import { computeChartLayout } from "./layout.ts";
 import { renderLegendSvg } from "./legend.ts";
 import { renderLineOrAreaGroup } from "./line-area.ts";
-import { renderPieOrDoughnutGroup } from "./pie-doughnut.ts";
+import {
+  layoutPieOrDoughnutGroup,
+  renderPieOrDoughnutGroup,
+} from "./pie-doughnut.ts";
 import { buildAxisScales } from "./scales.ts";
 import { renderScatterGroup } from "./scatter.ts";
 import { resolveChartLineStroke, strokeAttrs } from "./style.ts";
@@ -91,6 +94,12 @@ export function drawChartPreview(
   // 2. Plotted series clipped to plotRect
   const anchors: PlottedPointAnchor[] = [];
   const plotParts: string[] = [];
+  const sliceLabels: ReturnType<typeof layoutSliceDataLabels>[number][] = [];
+  const labelContext = {
+    baseChartTextStyle,
+    theme: context.theme,
+    slideNumber: context.slideNumber,
+  };
   for (let groupIndex = 0; groupIndex < parsed.groups.length; groupIndex += 1) {
     const group = parsed.groups[groupIndex]!;
     switch (group.kind) {
@@ -136,14 +145,30 @@ export function drawChartPreview(
       }
       case "pie":
       case "doughnut": {
-        const rendered = renderPieOrDoughnutGroup({
-          group,
-          groupIndex,
-          plotRect: layout.plotRect,
-          theme: context.theme,
+        const plotOptions = { group, groupIndex, plotRect: layout.plotRect };
+        let slices = layoutPieOrDoughnutGroup({
+          ...plotOptions,
+          radiusScale: parsed.plotArea === undefined ? 0.88 : 1,
         });
-        if (rendered.svg !== "") plotParts.push(rendered.svg);
-        anchors.push(...rendered.anchors);
+        let labels = layoutSliceDataLabels(group, slices, labelContext);
+        // Reserve the external label margin only after placing labels at the normal radius.
+        if (
+          parsed.plotArea === undefined &&
+          labels.some((label) => label.outside)
+        ) {
+          slices = layoutPieOrDoughnutGroup({
+            ...plotOptions,
+            radiusScale: 0.68,
+          });
+          labels = layoutSliceDataLabels(group, slices, labelContext);
+        }
+        sliceLabels.push(...labels);
+        if (slices.length > 0) {
+          plotParts.push(
+            renderPieOrDoughnutGroup(group, slices, context.theme),
+          );
+        }
+        anchors.push(...slices);
         break;
       }
       default:
@@ -222,6 +247,7 @@ export function drawChartPreview(
     renderDataLabelsSvg({
       parsed,
       anchors,
+      sliceLabels,
       chartBox: box,
       baseChartTextStyle,
       theme: context.theme,

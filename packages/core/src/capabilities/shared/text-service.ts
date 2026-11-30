@@ -28,7 +28,6 @@ import {
 import {
   parseStepDeclarationProps,
   pickMotionProps,
-  validateMotionFlag,
   type StepDeclaration,
 } from "#/capabilities/shared/motion-api.ts";
 import { motionPropKeySet } from "#/capabilities/shared/motion-schemas.ts";
@@ -390,13 +389,15 @@ function record(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function escapedXml(value: string): string {
+function escapedXml(value: string, field?: string): string {
   try {
     return xmlEscape(value);
   } catch {
     throw new CapabilityError(
       "invalid-xml-character",
       "Text content or font name contains characters not allowed in XML 1.0",
+      undefined,
+      { field },
     );
   }
 }
@@ -1415,6 +1416,8 @@ function collectRuns(
         `${child.type} cannot be used as text paragraph or run`,
       );
     }
+    const label = componentLabel(child, firstIndex + index);
+    const path = parentPath === "" ? label : `${parentPath}/${label}`;
     const allowedInlineKeys =
       child.type === "date-time"
         ? dateTimeAllowedPropKeySet
@@ -1426,10 +1429,10 @@ function collectRuns(
       throw new CapabilityError(
         "unknown-parameter",
         `Span contains unimplemented parameter ${unknown}`,
+        path,
+        { prop: unknown, field: unknown },
       );
     }
-    const label = componentLabel(child, firstIndex + index);
-    const path = parentPath === "" ? label : `${parentPath}/${label}`;
     const parsedSpanStyle = parseRunStyle(child.props["style"], path, theme);
     let spanStyle: RunStyle = parsedSpanStyle;
     if (child.type === "sup" || child.type === "sub") {
@@ -1489,6 +1492,7 @@ function collectRuns(
         throw new CapabilityError(
           isDateTime ? "invalid-date-time" : "invalid-slide-number",
           `${isDateTime ? "DateTime" : "SlideNumber"} cannot contain children`,
+          path,
         );
       }
       const format = isDateTime
@@ -1500,7 +1504,7 @@ function collectRuns(
         throw new CapabilityError(
           "invalid-date-time",
           "DateTime.format must be a supported date/time format",
-          undefined,
+          path,
           { field: "format" },
         );
       }
@@ -1689,8 +1693,8 @@ function runFontSlotsXml(style: RunStyle, differential = false): string {
         : style.themeFont === "minor"
           ? "+mn-cs"
           : latinFont.family;
-    latinXml = `<a:latin typeface="${escapedXml(latinTypeface)}"${latinClsAttrs}/>`;
-    csXml = `<a:cs typeface="${escapedXml(csTypeface)}"/>`;
+    latinXml = `<a:latin typeface="${escapedXml(latinTypeface, "style.fontFamily")}"${latinClsAttrs}/>`;
+    csXml = `<a:cs typeface="${escapedXml(csTypeface, "style.fontFamily")}"/>`;
   }
 
   let eaXml = "";
@@ -1714,7 +1718,7 @@ function runFontSlotsXml(style: RunStyle, differential = false): string {
         : eaTheme === "minor"
           ? "+mn-ea"
           : eaFont.family;
-    eaXml = `<a:ea typeface="${escapedXml(eaTypeface)}"${eaClsAttrs}/>`;
+    eaXml = `<a:ea typeface="${escapedXml(eaTypeface, "style.eastAsianFontFamily")}"${eaClsAttrs}/>`;
   }
 
   return `${latinXml}${eaXml}${csXml}`;
@@ -1725,7 +1729,7 @@ function resolveRunColor(
   fill: TextFillValue,
 ): TextFillValue | ResolvedColor {
   if (!isTextGradient(fill)) return theme.resolveColor(fill);
-  resolveGradientSpec(theme, fill, undefined);
+  resolveGradientSpec(theme, fill, undefined, "style.color");
   return fill;
 }
 
@@ -1743,7 +1747,7 @@ function runPropertiesXml(
   if (mode === "differential") {
     const attributes: string[] = [];
     if (style.lang !== undefined) {
-      attributes.push(`lang="${escapedXml(style.lang)}"`);
+      attributes.push(`lang="${escapedXml(style.lang, "style.lang")}"`);
     }
     if (style.fontSize !== undefined) {
       attributes.push(`sz="${centipoints(fontSizePoints(style.fontSize))}"`);
@@ -1809,7 +1813,9 @@ function runPropertiesXml(
   // Label defaults inherit from more general chart text runs in OOXML.
   const chartDefault = mode === "chart-default";
   const attributes = [
-    ...(style.lang !== undefined ? [`lang="${escapedXml(style.lang)}"`] : []),
+    ...(style.lang !== undefined
+      ? [`lang="${escapedXml(style.lang, "style.lang")}"`]
+      : []),
     `sz="${centipoints(points)}"`,
     `b="${bold ? 1 : 0}"`,
     `i="${font.style === "italic" ? 1 : 0}"`,
@@ -2178,6 +2184,7 @@ function paragraphXml(
 }
 
 export type ParsedParagraphMotion = {
+  readonly path: string;
   readonly paragraphIndex: number;
   readonly props: Readonly<Record<string, unknown>>;
   readonly step?: StepDeclaration;
@@ -2305,14 +2312,16 @@ function normalizeParagraphs(
       throw new CapabilityError(
         "unknown-parameter",
         `P contains unimplemented parameter ${unknown}`,
+        path,
+        { prop: unknown, field: unknown },
       );
     }
     if (allowParagraphMotion) {
       const motionProps = pickMotionProps(node.props);
-      validateMotionFlag(motionProps["motion"]);
       if (Object.keys(motionProps).length > 0) {
         paragraphMotions.push({
           paragraphIndex: paragraphs.length,
+          path,
           props: motionProps,
           ...(currentStep === undefined ? {} : { step: currentStep }),
         });
@@ -4228,12 +4237,16 @@ export function renderTextOutlinesSvg(options: {
     const id = `${idPrefix}-text-fill-${gradientIds.size}`;
     gradientIds.set(key, id);
     defs.push(
-      gradientDefSvg(id, resolveGradientSpec(theme, gradient, undefined), {
-        x: x1,
-        y: y1,
-        width: Math.max(1, x2 - x1),
-        height: Math.max(1, y2 - y1),
-      }),
+      gradientDefSvg(
+        id,
+        resolveGradientSpec(theme, gradient, undefined, "style.color"),
+        {
+          x: x1,
+          y: y1,
+          width: Math.max(1, x2 - x1),
+          height: Math.max(1, y2 - y1),
+        },
+      ),
     );
   }
   const gradientPaint: GradientPaint = (gradient) =>
@@ -4554,11 +4567,11 @@ function validateEmittableParagraphs(
 ): void {
   for (const paragraph of paragraphs) {
     if (paragraph.style.list?.type === "bullet") {
-      escapedXml(paragraph.style.list.character ?? "•");
+      escapedXml(paragraph.style.list.character ?? "•", "style.list.character");
     }
     if (paragraph.runs.length === 0) {
       for (const font of normalizedFonts(paragraph.endStyle)) {
-        escapedXml(font.family);
+        escapedXml(font.family, "style.fontFamily");
       }
       if (paragraph.endStyle.eastAsianFontFamily !== undefined) {
         for (const eaFont of normalizedFontsForReference(
@@ -4566,11 +4579,11 @@ function validateEmittableParagraphs(
           paragraph.endStyle.fontWeight,
           paragraph.endStyle.fontStyle,
         )) {
-          escapedXml(eaFont.family);
+          escapedXml(eaFont.family, "style.eastAsianFontFamily");
         }
       }
       if (paragraph.endStyle.lang !== undefined) {
-        escapedXml(paragraph.endStyle.lang);
+        escapedXml(paragraph.endStyle.lang, "style.lang");
       }
       if (
         paragraph.endStyle.textShadow !== undefined &&
@@ -4584,7 +4597,7 @@ function validateEmittableParagraphs(
     for (const run of paragraph.runs) {
       escapedXml(run.text);
       for (const font of normalizedFonts(run.style)) {
-        escapedXml(font.family);
+        escapedXml(font.family, "style.fontFamily");
       }
       if (run.style.eastAsianFontFamily !== undefined) {
         for (const eaFont of normalizedFontsForReference(
@@ -4592,11 +4605,11 @@ function validateEmittableParagraphs(
           run.style.fontWeight,
           run.style.fontStyle,
         )) {
-          escapedXml(eaFont.family);
+          escapedXml(eaFont.family, "style.eastAsianFontFamily");
         }
       }
       if (run.style.lang !== undefined) {
-        escapedXml(run.style.lang);
+        escapedXml(run.style.lang, "style.lang");
       }
       if (
         run.style.textShadow !== undefined &&
@@ -4961,7 +4974,9 @@ export function writeChartTextProperties(
       ? ""
       : `<a:spcAft><a:spcPts val="${spacingCentipoints(style.spacingAfter, "spacingAfter")}"/></a:spcAft>`;
   const endParaLang =
-    runStyle.lang !== undefined ? ` lang="${escapedXml(runStyle.lang)}"` : "";
+    runStyle.lang !== undefined
+      ? ` lang="${escapedXml(runStyle.lang, "style.lang")}"`
+      : "";
   const body = `<a:bodyPr anchor="${bodyAnchor(style.verticalAlign)}"/><a:lstStyle/>`;
   const paragraphProperties = `<a:pPr${paragraphAlignment}>${lineSpacing}${spacingAfter}${defaultProperties}</a:pPr>`;
   const endParagraph = `<a:endParaRPr${endParaLang}/>`;
@@ -5037,7 +5052,9 @@ export function writeChartTitle(
       ? ""
       : `<a:spcAft><a:spcPts val="${spacingCentipoints(style.spacingAfter, "spacingAfter")}"/></a:spcAft>`;
   const endParaLang =
-    runStyle.lang !== undefined ? ` lang="${escapedXml(runStyle.lang)}"` : "";
+    runStyle.lang !== undefined
+      ? ` lang="${escapedXml(runStyle.lang, "style.lang")}"`
+      : "";
   const rotationAttr =
     rotationDegrees !== undefined && rotationDegrees !== 0
       ? ` rot="${Math.round(rotationDegrees * 60000)}"`

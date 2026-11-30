@@ -1541,7 +1541,9 @@ describe("public layout entry", () => {
       (error: unknown) =>
         error instanceof BuildError &&
         error.diagnostics[0]?.code === "invalid-style" &&
-        error.diagnostics[0]?.message.includes("fit-content"),
+        error.diagnostics[0].path ===
+          "deck/slide[unsupported-grid-auto-row]/box[1]" &&
+        error.diagnostics[0].field === "style.gridAutoRows",
     );
     await assert.rejects(
       build(

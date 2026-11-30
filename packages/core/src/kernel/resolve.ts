@@ -758,11 +758,15 @@ function resolveSlides(
           masterPath,
           "invalid-xml-character",
           "SlideMaster.name contains characters not allowed in XML 1.0",
+          { field: "name" },
         ),
       ]);
     }
-    for (const phSpec of Object.values(parsedMaster.data.placeholders ?? {})) {
-      for (const phText of [phSpec.name, phSpec.promptText]) {
+    for (const [key, phSpec] of Object.entries(
+      parsedMaster.data.placeholders ?? {},
+    )) {
+      for (const field of ["name", "promptText"] as const) {
+        const phText = phSpec[field];
         if (phText === undefined) continue;
         if (!xml10StringSchema.safeParse(phText).success) {
           throw new BuildError([
@@ -770,6 +774,7 @@ function resolveSlides(
               masterPath,
               "invalid-xml-character",
               "SlideMaster placeholder text contains characters not allowed in XML 1.0",
+              { field: `placeholders.${key}.${field}` },
             ),
           ]);
         }
@@ -819,6 +824,7 @@ function resolveSlides(
               rawLayoutPath,
               "invalid-slide-layout",
               "SlideLayout.layout must be created by defineSlideLayout()",
+              { field: "layout" },
             ),
           ]);
         }
@@ -883,11 +889,8 @@ function resolveSlides(
         }
         masterLayoutIds.add(layoutAuthorId);
       }
-      for (const textField of [
-        parsedLayout.data.id,
-        parsedLayout.data.name,
-        parsedLayout.data.matchingName,
-      ]) {
+      for (const field of ["id", "name", "matchingName"] as const) {
+        const textField = parsedLayout.data[field];
         if (textField === undefined) continue;
         if (!xml10StringSchema.safeParse(textField).success) {
           throw new BuildError([
@@ -895,14 +898,16 @@ function resolveSlides(
               layoutPath,
               "invalid-xml-character",
               "SlideLayout text property contains characters not allowed in XML 1.0",
+              { field: field },
             ),
           ]);
         }
       }
-      for (const phSpec of Object.values(
+      for (const [key, phSpec] of Object.entries(
         parsedLayout.data.placeholders ?? {},
       )) {
-        for (const phText of [phSpec.name, phSpec.promptText]) {
+        for (const field of ["name", "promptText"] as const) {
+          const phText = phSpec[field];
           if (phText === undefined) continue;
           if (!xml10StringSchema.safeParse(phText).success) {
             throw new BuildError([
@@ -910,6 +915,7 @@ function resolveSlides(
                 layoutPath,
                 "invalid-xml-character",
                 "SlideLayout placeholder text contains characters not allowed in XML 1.0",
+                { field: `placeholders.${key}.${field}` },
               ),
             ]);
           }
@@ -1347,9 +1353,7 @@ function validateLink(
     parsed = parseLinkTarget(value, path);
   } catch (error) {
     if (error instanceof CapabilityError) {
-      context.slide.diagnostics.push(
-        diagnostic(path, error.code, error.message),
-      );
+      context.slide.diagnostics.push(capabilityErrorToDiagnostic(error, path));
       return undefined;
     }
     throw error;
@@ -1378,7 +1382,9 @@ function validateLink(
       url = new URL(parsed.url);
     } catch {
       context.slide.diagnostics.push(
-        diagnostic(path, "invalid-link", "link.url must be an absolute URL"),
+        diagnostic(path, "invalid-link", "link.url must be an absolute URL", {
+          field: "link.url",
+        }),
       );
       return undefined;
     }
@@ -1833,11 +1839,7 @@ function resolveChildrenPass(
       } catch (error) {
         context.slide.diagnostics.push(
           error instanceof CapabilityError
-            ? diagnostic(
-                error.path === undefined ? path : `${path}/${error.path}`,
-                error.code,
-                error.message,
-              )
+            ? capabilityErrorToDiagnostic(error, path, true)
             : diagnostic(
                 path,
                 "capability-failure",
@@ -2084,11 +2086,7 @@ function resolveChildrenPass(
           } catch (error) {
             context.slide.diagnostics.push(
               error instanceof CapabilityError
-                ? diagnostic(
-                    error.path === undefined ? path : `${path}/${error.path}`,
-                    error.code,
-                    error.message,
-                  )
+                ? capabilityErrorToDiagnostic(error, path, true)
                 : diagnostic(
                     path,
                     "capability-failure",
@@ -2140,11 +2138,7 @@ function resolveChildrenPass(
     } catch (error) {
       context.slide.diagnostics.push(
         error instanceof CapabilityError
-          ? diagnostic(
-              error.path === undefined ? path : `${path}/${error.path}`,
-              error.code,
-              error.message,
-            )
+          ? capabilityErrorToDiagnostic(error, path, true)
           : diagnostic(
               path,
               "capability-failure",
@@ -2410,11 +2404,7 @@ function resolveBoundContainer(args: {
   } catch (error) {
     context.slide.diagnostics.push(
       error instanceof CapabilityError
-        ? diagnostic(
-            error.path === undefined ? path : `${path}/${error.path}`,
-            error.code,
-            error.message,
-          )
+        ? capabilityErrorToDiagnostic(error, path, true)
         : diagnostic(
             path,
             "capability-failure",
@@ -2864,6 +2854,7 @@ function buildSlidePlaceholderContexts(args: {
             childPath,
             "invalid-slide-placeholder",
             "placeholder key must be a non-empty string",
+            { field: "placeholder" },
           ),
         );
         return;
@@ -3025,7 +3016,7 @@ function* resolveOwnerSlideCapabilities(args: {
     } catch (error) {
       diagnostics.push(
         error instanceof CapabilityError
-          ? diagnostic(error.path ?? path, error.code, error.message)
+          ? capabilityErrorToDiagnostic(error, path)
           : diagnostic(
               path,
               "capability-failure",
@@ -3184,7 +3175,7 @@ function* resolveSlideDeclaration(
     theme = documentTheme.with(textStyleFrom(coreSlideStyle));
   } catch (error) {
     if (!(error instanceof CapabilityError)) throw error;
-    throw new BuildError([diagnostic(path, error.code, error.message)]);
+    throw new BuildError([capabilityErrorToDiagnostic(error, path)]);
   }
   const layout = yield* new LayoutPass(
     modules.declarations,
@@ -3227,7 +3218,7 @@ function* resolveSlideDeclaration(
   } catch (error) {
     slide.diagnostics.push(
       error instanceof CapabilityError
-        ? diagnostic(error.path ?? path, error.code, error.message)
+        ? capabilityErrorToDiagnostic(error, path)
         : diagnostic(
             path,
             "capability-failure",
@@ -3322,7 +3313,7 @@ function* resolveSlideDeclaration(
     } catch (error) {
       slide.diagnostics.push(
         error instanceof CapabilityError
-          ? diagnostic(error.path ?? path, error.code, error.message)
+          ? capabilityErrorToDiagnostic(error, path)
           : diagnostic(
               path,
               "capability-failure",
@@ -3632,7 +3623,7 @@ function* resolveMasterOrLayoutSlideCapability(args: {
     if (error instanceof BuildError) throw error;
     throw new BuildError([
       error instanceof CapabilityError
-        ? diagnostic(error.path ?? path, error.code, error.message)
+        ? capabilityErrorToDiagnostic(error, path)
         : diagnostic(
             path,
             "capability-failure",
@@ -3963,7 +3954,7 @@ function* resolveDocument(
     } catch (error) {
       if (!(error instanceof CapabilityError)) throw error;
       throw new BuildError([
-        diagnostic(parsedMaster.path, error.code, error.message),
+        capabilityErrorToDiagnostic(error, parsedMaster.path),
       ]);
     }
     const masterCapResult = yield* resolveOwnerSlideCapabilities({
@@ -4085,7 +4076,7 @@ function* resolveDocument(
         } catch (error) {
           if (!(error instanceof CapabilityError)) throw error;
           throw new BuildError([
-            diagnostic(parsedLayout.path, error.code, error.message),
+            capabilityErrorToDiagnostic(error, parsedLayout.path),
           ]);
         }
       }

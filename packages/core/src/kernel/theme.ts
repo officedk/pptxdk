@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { CapabilityError } from "#/kernel/diagnostics.ts";
+import { zodIssueField, CapabilityError } from "#/kernel/diagnostics.ts";
 import { isSealedFont } from "#/kernel/font-seal.ts";
 import { snapshotValue } from "#/kernel/input-values.ts";
 import {
@@ -1538,12 +1538,16 @@ export function textStyleErrorForIssue(
       return new CapabilityError(
         "invalid-font-face",
         "Font.faces contains invalid weight, style, or resource",
+        undefined,
+        { field: zodIssueField(issue, "style") },
       );
     }
     return new CapabilityError(
       "invalid-font-family",
       issue?.message ??
         `${field} must be a font value or non-empty family string`,
+      undefined,
+      { field: zodIssueField(issue, "style") },
     );
   }
   if (field === "fontSize") {
@@ -1562,12 +1566,16 @@ export function textStyleErrorForIssue(
     return new CapabilityError(
       "invalid-font-weight",
       "fontWeight must be normal, bold, or an integer between 1 and 1000",
+      undefined,
+      { field: "style.fontWeight" },
     );
   }
   if (field === "fontStyle") {
     return new CapabilityError(
       "invalid-font-style",
       "fontStyle must be normal or italic",
+      undefined,
+      { field: "style.fontStyle" },
     );
   }
   if (field === "color") {
@@ -1838,10 +1846,7 @@ class NativeThemeRecord implements Theme {
     const parsed = themeInputSchema.safeParse(patch);
     if (!parsed.success) {
       const issue = parsed.error.issues[0];
-      const field =
-        issue !== undefined && issue.path.length > 0
-          ? `theme.${issue.path.join(".")}`
-          : "theme";
+      const field = zodIssueField(issue, "theme");
       throw new CapabilityError(
         "invalid-theme",
         issue?.message ?? "Invalid theme declaration",
@@ -1888,10 +1893,7 @@ function parseThemeInputData(input: ThemeInput = {}): ThemeData {
   const parsed = themeInputSchema.safeParse(input);
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
-    const field =
-      issue !== undefined && issue.path.length > 0
-        ? `theme.${issue.path.join(".")}`
-        : "theme";
+    const field = zodIssueField(issue, "theme");
     throw new CapabilityError(
       "invalid-theme",
       issue?.message ?? "Invalid theme declaration",
@@ -2281,6 +2283,8 @@ function createContext(
         throw new CapabilityError(
           "invalid-font-family",
           "fontFamily cannot be empty",
+          undefined,
+          { field: "style.fontFamily" },
         );
       }
       if (isThemeFontSlot(value)) {
@@ -2307,6 +2311,8 @@ function createContext(
         throw new CapabilityError(
           "invalid-font-family",
           "eastAsianFontFamily cannot be empty",
+          undefined,
+          { field: "style.eastAsianFontFamily" },
         );
       }
       if (isThemeFontSlot(value)) {

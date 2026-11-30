@@ -2017,14 +2017,19 @@ it("rejects empty or invalid XML point text and rejects group and series text", 
   const series = { name: "Series", values: [1, 7] };
   const scatter = { name: "Series", x: [1, 7], y: [1, 3] };
   const textAtWrongLevel = { value: true, text: "Only at points" };
-  const cases: readonly (readonly [ChartProps["groups"][number], string])[] = [
+  const cases: readonly (readonly [
+    ChartProps["groups"][number],
+    string,
+    string,
+  ])[] = [
     [
       {
         kind: "column",
         data,
         series: [{ ...series, points: { 0: { dataLabels: { text: "" } } } }],
       },
-      "invalid-data-labels",
+      "invalid-prop",
+      "groups.0.series.0.points.0.dataLabels.text",
     ],
     [
       {
@@ -2034,11 +2039,22 @@ it("rejects empty or invalid XML point text and rejects group and series text", 
           { ...series, points: { 0: { dataLabels: { text: "Label\u0001" } } } },
         ],
       },
-      "invalid-xml-character",
+      "invalid-prop",
+      "groups.0.series.0.points.0.dataLabels.text",
+    ],
+    [
+      {
+        kind: "column",
+        data,
+        series: [{ ...series, dataLabels: { separator: "\u0001" } }],
+      },
+      "invalid-prop",
+      "groups.0.series.0.dataLabels.separator",
     ],
     [
       { kind: "column", data, dataLabels: textAtWrongLevel, series: [series] },
       "unknown-prop",
+      "groups.0.dataLabels.text",
     ],
     [
       {
@@ -2047,6 +2063,7 @@ it("rejects empty or invalid XML point text and rejects group and series text", 
         series: [{ ...series, dataLabels: textAtWrongLevel }],
       },
       "unknown-prop",
+      "groups.0.series.0.dataLabels.text",
     ],
     [
       {
@@ -2055,31 +2072,25 @@ it("rejects empty or invalid XML point text and rejects group and series text", 
         series: [{ ...scatter, dataLabels: textAtWrongLevel }],
       },
       "unknown-prop",
+      "groups.0.series.0.dataLabels.text",
     ],
   ];
-  for (const [group, expectedCode] of cases) {
+  for (const [group, code, field] of cases) {
     await assert.rejects(
-      buildChartDeck({ style: { width: 600, height: 320 }, groups: [group] }),
+      buildChartDeck({
+        id: "bad-label",
+        style: { width: 600, height: 320 },
+        groups: [group],
+      }),
       (error: unknown) => {
         assert.ok(error instanceof BuildError);
-        assert.ok(
-          error.diagnostics.some((diagnostic) => {
-            if (expectedCode === "invalid-data-labels") {
-              return (
-                diagnostic.code === "invalid-prop" &&
-                diagnostic.reason === expectedCode
-              );
-            }
-            if (expectedCode === "invalid-xml-character") {
-              return (
-                diagnostic.code === "invalid-prop" &&
-                diagnostic.message.includes("not allowed in XML 1.0")
-              );
-            }
-            return diagnostic.code === expectedCode;
-          }),
-          error.message,
+        const diag = error.diagnostics[0];
+        assert.ok(diag && "field" in diag);
+        assert.deepEqual(
+          [diag.code, diag.path, diag.field],
+          [code, "deck/slide[s1]/chart[bad-label]", field],
         );
+        assert.ok(!("reason" in diag));
         return true;
       },
     );

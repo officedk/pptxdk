@@ -156,6 +156,8 @@ export const boxCapability: ObjectCapabilityModule = {
           throw new CapabilityError(
             "invalid-xml-character",
             "Box.name contains characters not allowed in XML 1.0",
+            undefined,
+            { field: "name" },
           );
         }
         const visual = resolveVisualModel(

@@ -136,7 +136,8 @@ describe("video capability schema and codegen", () => {
         ),
       (error: unknown) =>
         error instanceof CodegenError &&
-        error.diagnostics[0]?.message.includes("Video.poster") === true,
+        error.diagnostics[0]?.code === "unexpressible-value" &&
+        error.diagnostics[0].field === "poster",
     );
 
     const withChildren = new CommonContainer("video", "video", {

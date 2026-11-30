@@ -31,7 +31,7 @@ function labelSettings(
 async function rejectsWithCode(
   props: ChartProps,
   code: string,
-  message?: string,
+  field?: string,
 ): Promise<void> {
   const id = String(props.id ?? "invalid-pie-doughnut-chart");
   await assert.rejects(
@@ -43,10 +43,13 @@ async function rejectsWithCode(
     (error: unknown) => {
       assert.ok(error instanceof BuildError);
       assert.equal(error.diagnostics[0]?.code, code, id);
-      if (message !== undefined) {
-        assert.equal(error.diagnostics[0]?.message, message);
+      if (field !== undefined) {
+        assert.equal(error.diagnostics[0]?.field, field);
       }
-      assert.match(error.diagnostics[0]?.path ?? "", new RegExp(id, "u"));
+      assert.equal(
+        error.diagnostics[0]?.path,
+        `deck/slide[${id}]/chart[${id}]`,
+      );
       return true;
     },
   );
@@ -595,7 +598,7 @@ describe("pie and doughnut depth", () => {
     const cases: {
       readonly id: string;
       readonly code: string;
-      readonly message?: string;
+      readonly field?: string;
       readonly props: ChartProps;
     }[] = [
       {
@@ -628,8 +631,7 @@ describe("pie and doughnut depth", () => {
       {
         id: "pie-series-marker",
         code: "invalid-prop",
-        message:
-          'Series "S".marker is only applicable to line and scatter chart series and points',
+        field: "groups.0.series.0.marker",
         props: {
           ...base,
           groups: [
@@ -650,7 +652,7 @@ describe("pie and doughnut depth", () => {
       {
         id: "pie-series-smooth",
         code: "invalid-prop",
-        message: 'Series "S".smooth is only applicable to line chart series',
+        field: "groups.0.series.0.smooth",
         props: {
           ...base,
           groups: [
@@ -671,8 +673,7 @@ describe("pie and doughnut depth", () => {
       {
         id: "doughnut-label-position",
         code: "invalid-prop",
-        message:
-          "Office does not allow dLblPos for doughnutChart series data labels",
+        field: "groups.0.dataLabels.position",
         props: {
           ...base,
           groups: [
@@ -688,8 +689,7 @@ describe("pie and doughnut depth", () => {
       {
         id: "pie-line-position",
         code: "invalid-prop",
-        message:
-          'Office does not allow dLblPos="l" for pieChart series data labels',
+        field: "groups.0.dataLabels.position",
         props: {
           ...base,
           groups: [
@@ -705,8 +705,7 @@ describe("pie and doughnut depth", () => {
       {
         id: "pie-inside-base",
         code: "invalid-prop",
-        message:
-          'Office does not allow dLblPos="inBase" for pieChart series data labels',
+        field: "groups.0.dataLabels.position",
         props: {
           ...base,
           groups: [
@@ -722,7 +721,7 @@ describe("pie and doughnut depth", () => {
       {
         id: "column-leader-lines",
         code: "invalid-prop",
-        message: "leaderLines is only supported for pie and doughnut charts",
+        field: "groups.0.series.0.dataLabels.leaderLines",
         props: {
           ...base,
           groups: [
@@ -770,8 +769,7 @@ describe("pie and doughnut depth", () => {
       {
         id: "column-series-explosion",
         code: "invalid-prop",
-        message:
-          'Series "S" explosion is only supported for pie and doughnut charts',
+        field: "groups.0.series.0.explosion",
         props: {
           ...base,
           groups: [
@@ -792,8 +790,7 @@ describe("pie and doughnut depth", () => {
       {
         id: "column-point-explosion",
         code: "invalid-prop",
-        message:
-          'Series "S" data point 0 explosion is only supported for pie and doughnut charts',
+        field: "groups.0.series.0.points.0.explosion",
         props: {
           ...base,
           groups: [
@@ -814,7 +811,7 @@ describe("pie and doughnut depth", () => {
       {
         id: "pie-leader-lines-without-labels",
         code: "invalid-prop",
-        message: "leaderLines requires at least one visible data label",
+        field: "groups.0.dataLabels.leaderLines",
         props: {
           ...base,
           groups: [
@@ -830,7 +827,7 @@ describe("pie and doughnut depth", () => {
       {
         id: "pie-leader-lines-series-hides-value",
         code: "invalid-prop",
-        message: "leaderLines requires at least one visible data label",
+        field: "groups.0.dataLabels.leaderLines",
         props: {
           ...base,
           groups: [
@@ -851,8 +848,8 @@ describe("pie and doughnut depth", () => {
       },
     ];
 
-    for (const { id, code, message, props } of cases) {
-      await rejectsWithCode({ ...props, id }, code, message);
+    for (const { id, code, field, props } of cases) {
+      await rejectsWithCode({ ...props, id }, code, field);
     }
   });
 

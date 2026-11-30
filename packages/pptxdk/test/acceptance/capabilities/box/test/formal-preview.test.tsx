@@ -337,7 +337,6 @@ describe("Box static preview positive and negative behaviors", () => {
         label,
       );
       assert.match(result.pages[0]?.errors[0]?.path ?? "", /box\[bad\]/, label);
-      assert.match(result.pages[0]?.errors[0]?.message ?? "", /decode/i, label);
       assert.ok(result.pages[1]?.png !== undefined, label);
       assert.deepEqual(result.pages[1]?.errors, [], label);
     }

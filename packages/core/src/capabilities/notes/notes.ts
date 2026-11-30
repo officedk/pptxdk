@@ -91,7 +91,12 @@ function parseNotes(
       );
     }
     if (issue?.path[0] === "id") {
-      throw new CapabilityError("invalid-notes", "Notes.id must be a string");
+      throw new CapabilityError(
+        "invalid-notes",
+        "Notes.id must be a string",
+        undefined,
+        { field: "id" },
+      );
     }
   }
   const theme = pageTheme.withTextStyle(notesDefaultTextStyle);

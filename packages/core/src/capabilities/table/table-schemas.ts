@@ -17,6 +17,7 @@ import {
 } from "#/capabilities/shared/text-schemas.ts";
 import {
   CapabilityError,
+  zodIssueField,
   backgroundValueSchema,
   borderValueSchema,
   layoutStyleShape,
@@ -445,6 +446,7 @@ export function parseOptionalTableId(
       "invalid-parameter",
       "id must be a non-empty string",
       path,
+      { field: "id" },
     );
   }
   return parsed.data;
@@ -458,6 +460,8 @@ export function parseTableCoordinate(value: unknown, label: "x" | "y"): number {
     throw new CapabilityError(
       "invalid-table-geometry",
       `${label} must be a finite pixel number between -1000000 and 1000000`,
+      undefined,
+      { field: label === "x" ? "style.left" : "style.top" },
     );
   }
   return parsed.data;
@@ -475,6 +479,7 @@ export function parseTablePositiveSize(
         "invalid-table-geometry",
         `Computed ${label} is 0px; ${label} must be greater than 0px`,
         path,
+        { field: label },
       );
     }
     if (value < 0 || pxToEmu(value) < 1) {
@@ -482,6 +487,7 @@ export function parseTablePositiveSize(
         "invalid-table-geometry",
         `Computed ${label} is ${value}px; ${label} must be greater than 0px`,
         path,
+        { field: label },
       );
     }
   } else {
@@ -489,6 +495,7 @@ export function parseTablePositiveSize(
       "invalid-table-geometry",
       `${label} must be a finite positive pixel number`,
       path,
+      { field: label },
     );
   }
   const parsed = textPositiveSizeSchema.safeParse(value);
@@ -497,6 +504,7 @@ export function parseTablePositiveSize(
       "invalid-table-geometry",
       `${label} exceeds writable table dimension range after conversion`,
       path,
+      { field: label },
     );
   }
   return parsed.data;
@@ -514,6 +522,7 @@ export function assertTableEmuExtent(
       "invalid-table-geometry",
       `Computed ${label} is 0px; ${label} must be greater than 0px`,
       path,
+      { field: label },
     );
   }
   if (Number.isFinite(value) && (value < 0 || emu < 1)) {
@@ -521,6 +530,7 @@ export function assertTableEmuExtent(
       "invalid-table-geometry",
       `Computed ${label} is ${value}px; ${label} must be greater than 0px`,
       path,
+      { field: label },
     );
   }
   if (!Number.isSafeInteger(emu) || emu > maximumExtentEmu) {
@@ -528,6 +538,7 @@ export function assertTableEmuExtent(
       "invalid-table-geometry",
       `${label} exceeds writable table dimension range after conversion`,
       path,
+      { field: label },
     );
   }
   return emu;
@@ -556,6 +567,8 @@ export function parseTableColumns(value: unknown): TableTrack[] {
     throw new CapabilityError(
       "invalid-table-column",
       "Table.columns must be a non-empty array",
+      undefined,
+      { field: "columns" },
     );
   }
   return value.map((column, index) => {
@@ -572,11 +585,15 @@ export function parseTableColumns(value: unknown): TableTrack[] {
         throw new CapabilityError(
           "invalid-table-column",
           `column ${index + 1} ${kindLabel} must be greater than 0`,
+          undefined,
+          { field: `columns.${index}` },
         );
       }
       throw new CapabilityError(
         "invalid-table-column",
         `Invalid width for column ${index + 1}; use positive px number, positive "Nfr", or "auto"`,
+        undefined,
+        { field: `columns.${index}` },
       );
     }
     if (typeof parsed.data === "number") {
@@ -602,6 +619,7 @@ export function parseTableMergeSpan(
       "invalid-table-merge",
       `${label} must be a positive integer`,
       path,
+      { field: label },
     );
   }
   return parsed.data;
@@ -619,7 +637,12 @@ export function parseTableCellPadding(
       error instanceof CapabilityError &&
       error.code === "invalid-text-insets"
     ) {
-      throw new CapabilityError("invalid-table-padding", error.message, path);
+      throw new CapabilityError(
+        "invalid-table-padding",
+        error.message,
+        path,
+        error.details,
+      );
     }
     throw error;
   }
@@ -640,6 +663,7 @@ export function parseTableBorderValue(
       "invalid-table-border",
       issue?.message ?? `${label} must be "none" or { color, width?, style? }`,
       path,
+      { field: zodIssueField(issue, label) },
     );
   }
   const width = parsed.data.width ?? 1;
@@ -654,6 +678,7 @@ export function parseTableBorderValue(
         error.code,
         `${label}.color: ${error.message}`,
         path,
+        { field: `${label}.color` },
       );
     }
     throw error;
@@ -679,7 +704,7 @@ export function assertTableTextAlignment(align: unknown, path?: string): void {
     validateTextStyle({ align });
   } catch (error) {
     if (error instanceof CapabilityError) {
-      throw new CapabilityError(error.code, error.message, path);
+      throw new CapabilityError(error.code, error.message, path, error.details);
     }
     throw error;
   }
@@ -699,7 +724,6 @@ const tableBorderSideEntries = [
 export function resolveTableLayerBorders(
   style: Readonly<Record<string, unknown>>,
   inherited: TableCellBorders,
-  label: "Table" | "Row" | "Cell",
   theme: ThemeContext,
   path?: string,
 ): TableCellBorders {
@@ -711,7 +735,7 @@ export function resolveTableLayerBorders(
   if (Object.hasOwn(style, "border") && style["border"] !== undefined) {
     const baseBorder = parseTableBorderValue(
       style["border"],
-      `${label}.style.border`,
+      "style.border",
       theme,
       path,
     );
@@ -727,7 +751,7 @@ export function resolveTableLayerBorders(
     }
     const sideValue = parseTableBorderValue(
       style[sideKey],
-      `${label}.style.${sideKey}`,
+      `style.${sideKey}`,
       theme,
       path,
     );
@@ -752,5 +776,5 @@ export function resolveTableCellBorders(
   theme: ThemeContext,
   path: string,
 ): TableCellBorders {
-  return resolveTableLayerBorders(style, inheritedBorders, "Cell", theme, path);
+  return resolveTableLayerBorders(style, inheritedBorders, theme, path);
 }

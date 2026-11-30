@@ -140,7 +140,12 @@ export function validateMediaTrimBounds(
   trim: MediaTrim | undefined,
   duration: number | undefined,
   loop: boolean,
-): { readonly field?: "trim.end"; readonly message: string } | undefined {
+):
+  | {
+      readonly field: "trim.end" | "trim.start" | "trim.end.fromEnd";
+      readonly message: string;
+    }
+  | undefined {
   if (typeof trim?.end === "number" && duration === undefined) {
     if (loop) {
       return {
@@ -162,6 +167,12 @@ export function validateMediaTrimBounds(
     !isMediaTrimWithinDuration(trim, duration)
   ) {
     return {
+      field:
+        (trim.start ?? 0) >= duration
+          ? "trim.start"
+          : typeof trim.end === "object"
+            ? "trim.end.fromEnd"
+            : "trim.end",
       message:
         "Media trim must describe a nonempty range within the clip duration",
     };

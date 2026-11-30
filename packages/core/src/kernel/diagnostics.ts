@@ -1,3 +1,5 @@
+import type { z } from "zod";
+
 import type {
   BuildDiagnostic,
   BuildDiagnosticFontUnavailableReason,
@@ -661,7 +663,6 @@ export function toBuildDiagnostic(
     code: "invalid-prop",
     path,
     message,
-    ...(code === "invalid-data-labels" ? { reason: code } : {}),
     ...(resolvedField === undefined ? {} : { field: resolvedField }),
     ...(expected === undefined ? {} : { expected }),
   };
@@ -681,19 +682,42 @@ export function capabilityErrorToDiagnostic(
   return toBuildDiagnostic(path, error.code, error.message, error.details);
 }
 
+/** Locates an author property, including a rejected strict-object key or a nested union member. */
+export function zodIssueField(
+  issue: z.core.$ZodIssue | undefined,
+  prefix?: string,
+): string {
+  const segments = prefix === undefined ? [] : [prefix];
+  if (issue !== undefined) {
+    segments.push(...issue.path.map(String));
+    if (issue.code === "unrecognized_keys" && issue.keys[0] !== undefined) {
+      segments.push(issue.keys[0]);
+    } else if (issue.code === "invalid_union") {
+      // A literal alternative (e.g. false | Settings) fails at the union root.
+      // Report a nested member when the candidate branches agree on its location.
+      const matching = issue.errors.filter(
+        (branch) =>
+          !branch.some(
+            (error) =>
+              error.code === "unrecognized_keys" && error.path.length === 0,
+          ),
+      );
+      const candidates = matching.length === 0 ? issue.errors : matching;
+      const nested = new Set(
+        candidates.map((branch) => zodIssueField(branch[0])).filter(Boolean),
+      );
+      if (nested.size === 1) segments.push(...nested);
+    }
+  }
+  return segments.join(".");
+}
+
 /** Converts a Zod validation issue into a structured `BuildDiagnostic`, mapping unrecognized keys to `unknown-prop`. */
 export function zodIssueToBuildDiagnostic(
   path: string,
   fallbackCode: string,
   fallbackMessage: string,
-  issue:
-    | {
-        readonly code: string;
-        readonly message: string;
-        readonly path: readonly PropertyKey[];
-        readonly keys?: readonly string[];
-      }
-    | undefined,
+  issue: z.core.$ZodIssue | undefined,
   pathPrefix?: string,
 ): BuildDiagnostic {
   const pathSegments = [
@@ -719,7 +743,7 @@ export function zodIssueToBuildDiagnostic(
       },
     );
   }
-  const field = pathSegments.length > 0 ? pathSegments.join(".") : undefined;
+  const field = zodIssueField(issue, pathPrefix) || undefined;
   return toBuildDiagnostic(
     path,
     field?.startsWith("style") ? "invalid-style" : fallbackCode,

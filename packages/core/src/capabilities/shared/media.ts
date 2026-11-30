@@ -1,4 +1,5 @@
 import {
+  zodIssueField,
   CapabilityError,
   type BoundObjectCapability,
   type CapabilityInput,
@@ -128,6 +129,8 @@ export function* bindMediaPicture(
     throw new CapabilityError(
       "invalid-parameter",
       parsed.error.issues[0]?.message ?? "Invalid media playback",
+      undefined,
+      { field: zodIssueField(parsed.error.issues[0]) },
     );
   }
   const {
@@ -145,6 +148,8 @@ export function* bindMediaPicture(
     throw new CapabilityError(
       "invalid-parameter",
       "hideDuringShow must be a boolean",
+      undefined,
+      { field: "hideDuringShow" },
     );
   }
   const hideDuringShow = !isVideo && (parsedHide.data ?? autoPlay);
@@ -156,8 +161,8 @@ export function* bindMediaPicture(
     throw new CapabilityError(
       "invalid-parameter",
       trimIssue.message,
-      trimIssue.field,
-      trimIssue.field === undefined ? undefined : { field: trimIssue.field },
+      undefined,
+      { field: trimIssue.field },
     );
   }
   if (typeof trim?.end === "object") Object.freeze(trim.end);

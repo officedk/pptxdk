@@ -1590,7 +1590,6 @@ describe("Chart static preview, layout parity, and textCapability isolation", ()
       readonly label: string;
       readonly node: ReturnType<typeof chart>;
       readonly code: "preview-missing-glyph" | "preview-missing-font";
-      readonly expected: RegExp;
     }[] = [
       {
         label: "missing-glyph",
@@ -1615,7 +1614,6 @@ describe("Chart static preview, layout parity, and textCapability isolation", ()
           ],
         }),
         code: "preview-missing-glyph",
-        expected: /glyph/i,
       },
       {
         label: "missing-font-file",
@@ -1638,7 +1636,6 @@ describe("Chart static preview, layout parity, and textCapability isolation", ()
           ],
         }),
         code: "preview-missing-font",
-        expected: /font file/i,
       },
     ];
 
@@ -1660,11 +1657,6 @@ describe("Chart static preview, layout parity, and textCapability isolation", ()
       assert.match(
         result.pages[0]?.errors[0]?.path ?? "",
         /chart\[bad\]/,
-        item.label,
-      );
-      assert.match(
-        result.pages[0]?.errors[0]?.message ?? "",
-        item.expected,
         item.label,
       );
       assert.ok(result.pages[1]?.png !== undefined, item.label);

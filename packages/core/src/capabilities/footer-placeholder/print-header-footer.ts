@@ -8,6 +8,7 @@ import {
 import { registerPrintMaster } from "#/capabilities/shared/print-xml.ts";
 import { xml10StringSchema } from "#/kernel/author-schemas.ts";
 import {
+  zodIssueField,
   bcp47LangSchema,
   CapabilityError,
   type DeckCapabilityBinding,
@@ -161,7 +162,7 @@ export const bindPrintHeaderFooter: NonNullable<
         "invalid-prop",
         `Deck.${slot} ${parsed.error.issues[0]?.message ?? "is invalid"}`,
         undefined,
-        { field: slot },
+        { field: zodIssueField(parsed.error.issues[0], slot) },
       );
     }
     return [{ kind, configuration: parsed.data }];

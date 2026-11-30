@@ -106,7 +106,8 @@ describe("slide capabilities resolved contract", () => {
         error.diagnostics.some(
           (diag) =>
             diag.code === "invalid-prop" &&
-            diag.path === "deck/slide[bad-bg]/background",
+            diag.path === "deck/slide[bad-bg]" &&
+            diag.field === "background.extra",
         ),
     );
   });

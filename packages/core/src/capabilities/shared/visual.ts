@@ -7,6 +7,7 @@ import {
 } from "#/capabilities/shared/image-decode.ts";
 import {
   CapabilityError,
+  zodIssueField,
   borderObjectShape,
   borderValueSchema,
   imageBackgroundSchema,
@@ -287,8 +288,8 @@ export type ShapePropertiesResult = {
   readonly geometry: ResolvedGeometry;
 };
 
-function invalid(code: string, message: string): never {
-  throw new CapabilityError(code, message);
+function invalid(code: string, message: string, field?: string): never {
+  throw new CapabilityError(code, message, undefined, { field });
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -297,7 +298,11 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function finite(value: unknown, label: string): number {
   if (typeof value !== "number" || !Number.isFinite(value)) {
-    invalid("invalid-visual-style", `${label} must be a finite number`);
+    invalid(
+      "invalid-visual-style",
+      `${label} must be a finite number`,
+      `style.${label}`,
+    );
   }
   return value;
 }
@@ -314,12 +319,14 @@ function emu(
       invalid(
         "invalid-visual-style",
         `Computed ${label} is 0px; ${label} must be greater than 0px`,
+        `style.${label}`,
       );
     }
     if (value < 0 || converted < 1) {
       invalid(
         "invalid-visual-style",
         `Computed ${label} is ${value}px; ${label} must be greater than 0px`,
+        `style.${label}`,
       );
     }
   }
@@ -331,6 +338,7 @@ function emu(
     invalid(
       "invalid-visual-style",
       `${label} must be within writable DrawingML range after conversion`,
+      `style.${label}`,
     );
   }
   return converted;
@@ -449,6 +457,7 @@ export function resolveGradientSpec(
   theme: ThemeContext,
   image: unknown,
   opacity: number | undefined,
+  field = "style.background",
 ): ResolvedGradientSpec {
   const parsed = gradientSchema.safeParse(image);
   if (!parsed.success) {
@@ -486,6 +495,7 @@ export function resolveGradientSpec(
     invalid(
       "invalid-gradient",
       "backgroundImage must be a linear or radial gradient with at least two color stops",
+      zodIssueField(issue, field),
     );
   }
   const stops: ResolvedGradientStop[] = parsed.data.stops.map((stop, index) => {
@@ -493,6 +503,7 @@ export function resolveGradientSpec(
       invalid(
         "invalid-gradient",
         `position for gradient stop ${index + 1} must be between 0 and 1`,
+        `${field}.stops.${index}.position`,
       );
     }
     const color = withOpacity(theme.resolveColor(stop.color), opacity);
@@ -796,6 +807,7 @@ function resolveStrokeValue(
       invalid(
         "invalid-visual-style",
         `${label} contains unsupported property ${issue.keys[0]}`,
+        zodIssueField(issue, `style.${label}`),
       );
     }
     if (

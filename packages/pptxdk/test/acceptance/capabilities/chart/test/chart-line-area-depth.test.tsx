@@ -351,13 +351,13 @@ describe("line and area depth", () => {
       (error: unknown) => {
         assert.ok(error instanceof BuildError);
         assert.equal(error.diagnostics[0]?.code, "invalid-prop");
-        assert.match(
-          error.diagnostics[0]?.path ?? "",
-          /Chart\.groups\[0\]\.series\[0\]\.points\[2\]\.color/u,
+        assert.equal(
+          error.diagnostics[0]?.path,
+          "deck/slide[area-point-fill]/chart[area-point-fill]",
         );
         assert.equal(
-          error.diagnostics[0]?.message,
-          "Area chart data points do not support individual fill colors; set the series color instead.",
+          error.diagnostics[0]?.field,
+          "groups.0.series.0.points.2.color",
         );
         return true;
       },

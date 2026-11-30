@@ -1230,8 +1230,10 @@ describe("typed text placeholders and style inheritance", () => {
       ),
       (error) =>
         error instanceof BuildError &&
-        error.diagnostics.some((item) =>
-          item.message.includes("Image cannot be bound to dgm placeholder"),
+        error.diagnostics.some(
+          (item) =>
+            item.code === "invalid-structure" &&
+            item.path === "deck/slide[invalid-diagram]/image[1]",
         ),
     );
 

@@ -62,7 +62,7 @@ function validateChartStructure(
   }
   for (const [index, rawGroup] of rawGroups.entries()) {
     try {
-      parseChartGroupBySchema(rawGroup, `Chart.groups[${index}]`);
+      parseChartGroupBySchema(rawGroup, `groups.${index}`);
     } catch (error) {
       const message =
         error instanceof CapabilityError

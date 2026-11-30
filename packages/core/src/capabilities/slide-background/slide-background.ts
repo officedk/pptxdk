@@ -9,6 +9,7 @@ import {
   type ResolvedImageFill,
 } from "#/capabilities/shared/visual.ts";
 import {
+  zodIssueField,
   CapabilityError,
   applyFormatColorTransforms,
   slideBackgroundSchema,
@@ -120,6 +121,7 @@ function resolveBgRefFill(
 function* resolveSlideBackground(
   theme: ThemeContext,
   background: unknown,
+  field: string,
 ): ResolveWork<ResolvedSlideBackground> {
   if (background === undefined) {
     return { kind: "default" };
@@ -147,7 +149,7 @@ function* resolveSlideBackground(
         candidate["type"] === "linear-gradient" ||
         candidate["type"] === "radial-gradient"
       ) {
-        return resolveGradientSpec(theme, background, undefined);
+        return resolveGradientSpec(theme, background, undefined, field);
       }
       if (
         Object.keys(candidate).length === 1 &&
@@ -166,6 +168,8 @@ function* resolveSlideBackground(
       "invalid-slide-background",
       parsed.error.issues[0]?.message ??
         "Slide.background declaration is invalid",
+      undefined,
+      { field: zodIssueField(parsed.error.issues[0], field) },
     );
   }
 
@@ -187,7 +191,7 @@ function* resolveSlideBackground(
       };
     }
     if ("type" in value) {
-      return resolveGradientSpec(theme, value, undefined);
+      return resolveGradientSpec(theme, value, undefined, field);
     }
   }
 
@@ -421,13 +425,21 @@ export const slideBackgroundCapability: SlideCapabilityModule<
     let initial: ResolvedSlideBackground;
     try {
       // Validate background declaration eagerly at bind time so invalid tokens/resources surface early.
-      initial = yield* resolveSlideBackground(context.theme, background);
+      initial = yield* resolveSlideBackground(
+        context.theme,
+        background,
+        backgroundField,
+      );
     } catch (error) {
       if (error instanceof CapabilityError) {
         throw new CapabilityError(
           error.code,
           error.message,
-          `${context.path}/background`,
+          error.code === "invalid-slide-background" ||
+            error.code === "invalid-gradient"
+            ? context.path
+            : `${context.path}/background`,
+          error.details,
         );
       }
       throw error;
@@ -439,7 +451,11 @@ export const slideBackgroundCapability: SlideCapabilityModule<
           initial.kind === "image"
             ? initial
             : finishResolveWork(
-                resolveSlideBackground(resolveContext.theme, background),
+                resolveSlideBackground(
+                  resolveContext.theme,
+                  background,
+                  backgroundField,
+                ),
               );
         return {
           extensions: [],

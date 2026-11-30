@@ -146,7 +146,7 @@ describe("Shared slide timing", () => {
           error.diagnostics.some(
             (entry) =>
               entry.code === "invalid-structure" &&
-              entry.message.includes("cannot participate in graphic animation"),
+              entry.path.endsWith("/video[1]"),
           ),
       );
     }

@@ -1007,7 +1007,7 @@ describe("bound object capability contract", () => {
         assert(error instanceof BuildError);
         assert.ok(
           error.diagnostics.some(
-            (d) => d.code === "invalid-prop" && d.field === "link",
+            (d) => d.code === "invalid-prop" && d.field === "link.url",
           ),
         );
         return true;
@@ -2403,7 +2403,7 @@ describe("bound object capability contract", () => {
       noPaintPainted.pages[0]?.errors.some(
         (d) =>
           d.code === "preview-unsupported-capability" &&
-          d.message.includes("Preview does not support no-paint-tile"),
+          d.capability === "no-paint-tile",
       ),
     );
     const noPaintEmitted = await emit(noPaintResolution);
@@ -2470,7 +2470,7 @@ describe("bound object capability contract", () => {
       bgBadPainted.pages[0]?.errors.some(
         (d) =>
           d.code === "preview-unsupported-capability" &&
-          d.message.includes("Preview does not support new-bg-nopaint"),
+          d.capability === "new-bg-nopaint",
       ),
     );
   });
@@ -2660,7 +2660,7 @@ describe("bound object capability contract", () => {
       page.errors.some(
         (d) =>
           d.code === "preview-corrupt-image" &&
-          /decode PNG/i.test(d.message) &&
+          d.format === "png" &&
           d.path.includes("image[corrupt-member]"),
       ),
     );
@@ -2730,7 +2730,7 @@ describe("bound object capability contract", () => {
       textPainted.pages[0]?.errors.some(
         (d) =>
           d.code === "preview-corrupt-image" &&
-          /decode PNG/i.test(d.message) &&
+          d.format === "png" &&
           d.path.includes("image[corrupt-blocker]"),
       ),
     );

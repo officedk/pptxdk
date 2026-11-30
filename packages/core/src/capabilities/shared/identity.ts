@@ -107,6 +107,7 @@ export function parseOptionalName(
       "invalid-parameter",
       "name must be a non-empty string",
       path,
+      { field: "name" },
     );
   }
   return parsed.data;

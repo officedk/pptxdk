@@ -14,6 +14,7 @@ import {
   motionStepAnnotation,
 } from "#/capabilities/shared/motion-api.ts";
 import {
+  zodIssueField,
   CapabilityError,
   resolvePlaceholderBoxFromLayers,
   type BoundSlideCapability,
@@ -3147,6 +3148,7 @@ function buildOwnerMotionSteps(
       parsed.error.issues[0]?.message ??
         `${ownerPath} motion declaration is invalid`,
       ownerPath,
+      { field: zodIssueField(parsed.error.issues[0], "motion") },
     );
   }
   const placeholderEntries =

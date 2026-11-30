@@ -10,7 +10,7 @@ import {
   type Geometry,
 } from "@pptxdk/core/capabilities/shape";
 import { font } from "@pptxdk/core/document";
-import { BuildError } from "@pptxdk/core/kernel";
+import { BuildError, CapabilityError } from "@pptxdk/core/kernel";
 import { validatePptx } from "@pptxdk/validation";
 import { strFromU8, unzipSync } from "fflate";
 import { createElement } from "react";
@@ -275,7 +275,7 @@ describe("geometry, object visuals, and text visuals", () => {
             (item) =>
               item.code === "invalid-style" &&
               item.path.includes("badrotate") &&
-              item.message.includes("rotate"),
+              item.field === "style.rotate",
           ),
       );
     }
@@ -655,7 +655,7 @@ describe("geometry, object visuals, and text visuals", () => {
     assert.throws(
       () => path("M 0 0 L 2 ?", { viewBox: [10, 10] }),
       (error: unknown) =>
-        error instanceof Error && error.message.includes("SVG path"),
+        error instanceof CapabilityError && error.code === "invalid-geometry",
     );
     const invalidCases: readonly [ReturnType<typeof createElement>, string][] =
       [
@@ -780,7 +780,7 @@ describe("geometry, object visuals, and text visuals", () => {
         error.diagnostics.some(
           (diag) =>
             diag.code === "invalid-style" &&
-            diag.message.includes("startArrow"),
+            diag.field === "style.border.startArrow",
         ),
     );
 
@@ -804,7 +804,8 @@ describe("geometry, object visuals, and text visuals", () => {
         error instanceof BuildError &&
         error.diagnostics.some(
           (diag) =>
-            diag.code === "invalid-style" && diag.message.includes("endArrow"),
+            diag.code === "invalid-style" &&
+            diag.field === "style.border.endArrow",
         ),
     );
 
@@ -831,7 +832,7 @@ describe("geometry, object visuals, and text visuals", () => {
         error.diagnostics.some(
           (diag) =>
             diag.code === "invalid-style" &&
-            diag.message.includes("startArrow"),
+            diag.field === "style.border.startArrow",
         ),
     );
 
@@ -857,7 +858,8 @@ describe("geometry, object visuals, and text visuals", () => {
         error instanceof BuildError &&
         error.diagnostics.some(
           (diag) =>
-            diag.code === "invalid-style" && diag.message.includes("endArrow"),
+            diag.code === "invalid-style" &&
+            diag.field === "style.border.endArrow",
         ),
     );
   });

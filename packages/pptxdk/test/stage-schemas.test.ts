@@ -123,6 +123,23 @@ describe("stage option schemas (core + emit)", () => {
       }).success,
       true,
     );
+    const invalidProperty = {
+      code: "invalid-prop",
+      path: "deck/slide[1]/comment[1]",
+      field: "author",
+      message: "Invalid author",
+    };
+    assert.equal(
+      buildDiagnosticSchema.safeParse(invalidProperty).success,
+      true,
+    );
+    assert.equal(
+      buildDiagnosticSchema.safeParse({
+        ...invalidProperty,
+        reason: "invalid-data-labels",
+      }).success,
+      false,
+    );
     assert.equal(
       buildDiagnosticSchema.safeParse({
         severity: "warning",

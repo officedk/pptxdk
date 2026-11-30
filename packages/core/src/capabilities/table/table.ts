@@ -165,7 +165,9 @@ function record(
   path?: string,
 ): Record<string, unknown> {
   if (!isRecord(value))
-    fail("invalid-parameter", `${label} must be an object`, path);
+    fail("invalid-parameter", `${label} must be an object`, path, {
+      field: "style",
+    });
   return value;
 }
 
@@ -194,7 +196,7 @@ function textStyle(
       assertValidLang(style["lang"]);
     } catch (error) {
       if (error instanceof CapabilityError) {
-        fail(error.code, error.message, path);
+        fail(error.code, error.message, path, error.details);
       }
       throw error;
     }
@@ -348,7 +350,7 @@ function* prepareRows(
     const height =
       heightValue === undefined
         ? undefined
-        : parseTablePositiveSize(heightValue, "Row.style.height", rowPath);
+        : parseTablePositiveSize(heightValue, "style.height", rowPath);
     const rowBgParsed = yield* parseLayerBackground(
       rowStyle.style,
       "Row",
@@ -361,7 +363,6 @@ function* prepareRows(
     const rowBorders = resolveTableLayerBorders(
       rowStyle.style,
       tableBorders,
-      "Row",
       theme,
       rowPath,
     );
@@ -429,6 +430,9 @@ function* prepareRows(
           "invalid-table-merge",
           `Cells in row ${rowIndex + 1} exceed ${columns.length} column count`,
           cellPath,
+          cellChild.props["colSpan"] === undefined
+            ? undefined
+            : { field: "colSpan" },
         );
       }
       if (
@@ -440,6 +444,7 @@ function* prepareRows(
           "invalid-table-merge",
           `rowSpan ${rowSpan} extends past the last row of the table`,
           cellPath,
+          { field: "rowSpan" },
         );
       }
       for (let row = rowIndex; row < rowIndex + rowSpan; row += 1) {
@@ -1016,12 +1021,14 @@ function tableLayoutModel(
     }
   }
   const widthsEmu = widths.map((width, index) =>
-    assertTableEmuExtent(width, `column ${index + 1} width`),
+    assertTableEmuExtent(width, `columns.${index}`),
   );
   if (widthsEmu.reduce((sum, value) => sum + value, 0) > maximumExtentEmu) {
     fail(
       "invalid-table-geometry",
       "Total table column width exceeds writable range",
+      undefined,
+      { field: "columns" },
     );
   }
   const heights = rows.map((row) => row.height ?? 0);
@@ -1098,7 +1105,7 @@ function tableLayoutModel(
     if (height <= 0) heights[index] = 1;
   });
   const heightsEmu = heights.map((height, index) =>
-    assertTableEmuExtent(height, `row ${index + 1} height`, rows[index]?.path),
+    assertTableEmuExtent(height, "style.height", rows[index]?.path),
   );
   if (heightsEmu.reduce((sum, value) => sum + value, 0) > maximumExtentEmu) {
     fail(
@@ -1190,7 +1197,6 @@ export const tableCapability: ObjectCapabilityModule<
     const tableBorders = resolveTableLayerBorders(
       tableStyle.style,
       {},
-      "Table",
       context.theme,
       context.path,
     );
@@ -1252,11 +1258,11 @@ export const tableCapability: ObjectCapabilityModule<
       ): CapabilityLayoutMeasurement {
         const declaredSize =
           typeof parsed.declaredWidth === "number"
-            ? parseTablePositiveSize(parsed.declaredWidth, "Table.width")
+            ? parseTablePositiveSize(parsed.declaredWidth, "style.width")
             : undefined;
         const declaredHeight =
           typeof parsed.declaredHeight === "number"
-            ? parseTablePositiveSize(parsed.declaredHeight, "Table.height")
+            ? parseTablePositiveSize(parsed.declaredHeight, "style.height")
             : undefined;
         const availableWidth =
           request.availableWidth !== undefined && request.availableWidth > 0
@@ -1307,7 +1313,7 @@ export const tableCapability: ObjectCapabilityModule<
       resolve(resolveContext: ObjectResolveContext): ObjectResolution {
         const declaredRequestedWidth =
           typeof parsed.declaredWidth === "number"
-            ? parseTablePositiveSize(parsed.declaredWidth, "Table.width")
+            ? parseTablePositiveSize(parsed.declaredWidth, "style.width")
             : undefined;
         const requestedWidth =
           declaredRequestedWidth ?? resolveContext.layoutBox?.width;
@@ -1326,7 +1332,7 @@ export const tableCapability: ObjectCapabilityModule<
         };
         const declaredTargetHeight =
           typeof parsed.declaredHeight === "number"
-            ? parseTablePositiveSize(parsed.declaredHeight, "Table.height")
+            ? parseTablePositiveSize(parsed.declaredHeight, "style.height")
             : undefined;
         const targetHeight =
           declaredTargetHeight ?? resolveContext.layoutBox?.height;
@@ -1353,11 +1359,11 @@ export const tableCapability: ObjectCapabilityModule<
         );
         const width = parseTablePositiveSize(
           widths.reduce((sum, value) => sum + value, 0),
-          "Table.width",
+          "style.width",
         );
         const height = parseTablePositiveSize(
           heights.reduce((sum, value) => sum + value, 0),
-          "Table.height",
+          "style.height",
         );
         const box: Rect = { x, y, width, height };
         const columnOffsets: number[] = [];
@@ -1493,6 +1499,8 @@ export const tableCapability: ObjectCapabilityModule<
           fail(
             "invalid-xml-character",
             "Table.name contains characters not allowed in XML 1.0",
+            undefined,
+            { field: "name" },
           );
         }
         const resolvedRowObservations: ResolvedTableRow[] = rows.map(

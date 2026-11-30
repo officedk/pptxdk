@@ -448,12 +448,16 @@ export const groupCapability: ObjectCapabilityModule<
           throw new CapabilityError(
             "invalid-group-geometry",
             "Computed Group width is 0px; width must be greater than 0px",
+            undefined,
+            { field: "style.width" },
           );
         }
         if (outputGeometry.width < 0 || pxToEmu(outputGeometry.width) < 1) {
           throw new CapabilityError(
             "invalid-group-geometry",
             `Computed Group width is ${outputGeometry.width}px; width must be greater than 0px`,
+            undefined,
+            { field: "style.width" },
           );
         }
         if (
@@ -463,12 +467,16 @@ export const groupCapability: ObjectCapabilityModule<
           throw new CapabilityError(
             "invalid-group-geometry",
             "Computed Group height is 0px; height must be greater than 0px",
+            undefined,
+            { field: "style.height" },
           );
         }
         if (outputGeometry.height < 0 || pxToEmu(outputGeometry.height) < 1) {
           throw new CapabilityError(
             "invalid-group-geometry",
             `Computed Group height is ${outputGeometry.height}px; height must be greater than 0px`,
+            undefined,
+            { field: "style.height" },
           );
         }
         const outputEmu = {
@@ -497,6 +505,8 @@ export const groupCapability: ObjectCapabilityModule<
           throw new CapabilityError(
             "invalid-xml-character",
             "Group.name contains characters not allowed in XML 1.0",
+            undefined,
+            { field: "name" },
           );
         }
         const members = motionMembers(resolvedChildren.objects);

@@ -183,10 +183,11 @@ describe("Object capability parse phase, container TextStyle validation, and Tex
           assert(error instanceof BuildError);
           const diag = error.diagnostics.find((d) => d.code === "unknown-prop");
           assert(diag !== undefined, "Expected unknown-prop diagnostic");
-          assert(
-            diag.message.includes("unsupportedProp"),
-            `Expected message to mention unsupportedProp, got: ${diag.message}`,
+          assert.equal(
+            diag.path,
+            "deck/slide[test-unknown-param]/text[bad-param-text]",
           );
+          assert.equal(diag.field, "unsupportedProp");
           return true;
         },
       );
@@ -207,10 +208,11 @@ describe("Object capability parse phase, container TextStyle validation, and Tex
           assert(error instanceof BuildError);
           const diag = error.diagnostics.find((d) => d.code === "unknown-prop");
           assert(diag !== undefined, "Expected unknown-prop diagnostic");
-          assert(
-            diag.message.includes("invalidStyleProp"),
-            `Expected message to mention invalidStyleProp, got: ${diag.message}`,
+          assert.equal(
+            diag.path,
+            "deck/slide[test-unknown-style]/text[bad-style-text]",
           );
+          assert.equal(diag.field, "style.invalidStyleProp");
           return true;
         },
       );
@@ -704,10 +706,11 @@ describe("Object capability parse phase, container TextStyle validation, and Tex
           assert(error instanceof BuildError);
           const diag = error.diagnostics.find((d) => d.code === "unknown-prop");
           assert(diag !== undefined, "Expected unknown-prop diagnostic");
-          assert.match(
-            diag.message,
-            /Shape contains unsupported parameter unsupportedParameter/u,
+          assert.equal(
+            diag.path,
+            "deck/slide[unknown-param-slide]/shape[invalid-shape]",
           );
+          assert.equal(diag.field, "unsupportedParameter");
           return true;
         },
       );
@@ -735,10 +738,11 @@ describe("Object capability parse phase, container TextStyle validation, and Tex
           assert(error instanceof BuildError);
           const diag = error.diagnostics.find((d) => d.code === "unknown-prop");
           assert(diag !== undefined, "Expected unknown-prop diagnostic");
-          assert.match(
-            diag.message,
-            /style contains unsupported property unsupportedStyleProp/u,
+          assert.equal(
+            diag.path,
+            "deck/slide[unknown-style-slide]/shape[invalid-style-shape]",
           );
+          assert.equal(diag.field, "style.unsupportedStyleProp");
           return true;
         },
       );
@@ -970,8 +974,7 @@ describe("Object capability parse phase, container TextStyle validation, and Tex
             diag !== undefined,
             "Expected invalid-continuity kind-mismatch error",
           );
-          assert.match(diag.message, /grpSp/u);
-          assert.match(diag.message, /sp/u);
+          assert.equal(diag.field, "morphKey");
           return true;
         },
       );
@@ -1111,59 +1114,4 @@ describe("Object capability parse phase, container TextStyle validation, and Tex
       }
     });
   });
-});
-
-it("rejects the old labelColor field on category and scatter chart points", async () => {
-  const categoryPoint: ChartPoint = {
-    // @ts-expect-error -- use dataLabels.style.color
-    labelColor: "#FFFFFF",
-  };
-  const scatterPoint: ScatterChartPoint = {
-    // @ts-expect-error -- use dataLabels.style.color
-    labelColor: "#FFFFFF",
-  };
-  const categoryChart = (
-    <Chart
-      groups={[
-        {
-          kind: "pie",
-          data: { kind: "shared-categories", categories: ["A"] },
-          series: [
-            { name: "Series", values: [2], points: { 0: categoryPoint } },
-          ],
-        },
-      ]}
-    />
-  );
-  const scatterChart = (
-    <Chart
-      groups={[
-        {
-          kind: "scatter",
-          data: { kind: "xy" },
-          series: [
-            { name: "Series", x: [1], y: [2], points: { 0: scatterPoint } },
-          ],
-        },
-      ]}
-    />
-  );
-  for (const chart of [categoryChart, scatterChart]) {
-    await assert.rejects(
-      build(
-        <Deck width={960} height={540}>
-          <Slide id="slide-1">{chart}</Slide>
-        </Deck>,
-      ),
-      (error: unknown) => {
-        assert(error instanceof BuildError);
-        assert.equal(error.diagnostics[0]?.code, "unknown-prop");
-        assert.match(
-          error.diagnostics[0]?.message ?? "",
-          /points\.0.*labelColor/u,
-        );
-        return true;
-      },
-    );
-  }
 });

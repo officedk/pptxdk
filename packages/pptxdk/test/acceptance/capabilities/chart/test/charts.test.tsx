@@ -1175,7 +1175,7 @@ describe("native Cartesian charts", () => {
     const invalidCases: {
       readonly id: string;
       readonly code: string;
-      readonly message?: string;
+      readonly field?: string;
       readonly props: ChartProps;
     }[] = [
       {
@@ -1273,8 +1273,7 @@ describe("native Cartesian charts", () => {
       {
         id: "doughnut-label-position",
         code: "invalid-prop",
-        message:
-          "Office does not allow dLblPos for doughnutChart series data labels",
+        field: "groups.0.dataLabels.position",
         props: {
           ...base,
           groups: [
@@ -1290,8 +1289,7 @@ describe("native Cartesian charts", () => {
       {
         id: "pie-inside-base-label-position",
         code: "invalid-prop",
-        message:
-          'Office does not allow dLblPos="inBase" for pieChart series data labels',
+        field: "groups.0.dataLabels.position",
         props: {
           ...base,
           groups: [
@@ -1307,8 +1305,7 @@ describe("native Cartesian charts", () => {
       {
         id: "column-best-fit-label-position",
         code: "invalid-prop",
-        message:
-          'Office does not allow dLblPos="bestFit" for barChart series data labels',
+        field: "groups.0.dataLabels.position",
         props: {
           ...base,
           groups: [
@@ -1324,8 +1321,7 @@ describe("native Cartesian charts", () => {
       {
         id: "stacked-column-outside-end-label-position",
         code: "invalid-prop",
-        message:
-          'Office does not allow dLblPos="outEnd" for stacked barChart series data labels',
+        field: "groups.0.dataLabels.position",
         props: {
           ...base,
           groups: [
@@ -1342,8 +1338,7 @@ describe("native Cartesian charts", () => {
       {
         id: "line-invalid-data-label-position",
         code: "invalid-prop",
-        message:
-          'Office does not allow dLblPos="bestFit" for lineChart series data labels',
+        field: "groups.0.dataLabels.position",
         props: {
           ...base,
           groups: [
@@ -1358,7 +1353,7 @@ describe("native Cartesian charts", () => {
       },
     ];
 
-    for (const { id, code, message, props } of invalidCases) {
+    for (const { id, code, field, props } of invalidCases) {
       await assert.rejects(
         build(
           <Deck>
@@ -1370,8 +1365,8 @@ describe("native Cartesian charts", () => {
         (error: unknown) => {
           assert.ok(error instanceof BuildError);
           assert.equal(error.diagnostics[0]?.code, code);
-          if (message !== undefined) {
-            assert.equal(error.diagnostics[0]?.message, message);
+          if (field !== undefined) {
+            assert.equal(error.diagnostics[0]?.field, field);
           }
           assert.match(
             error.diagnostics[0]?.path ?? "",

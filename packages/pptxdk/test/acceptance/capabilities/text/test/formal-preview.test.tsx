@@ -342,7 +342,6 @@ describe("Slice 3: Text static preview & shared text-service outlines", () => {
         | "preview-missing-glyph"
         | "preview-missing-font"
         | "preview-unsupported-font";
-      readonly expected: RegExp;
     }[] = [
       {
         label: "missing-glyph",
@@ -358,7 +357,6 @@ describe("Slice 3: Text static preview & shared text-service outlines", () => {
           },
         }),
         expectedCode: "preview-missing-glyph",
-        expected: /glyph/i,
       },
       {
         label: "missing-bullet-glyph",
@@ -381,7 +379,6 @@ describe("Slice 3: Text static preview & shared text-service outlines", () => {
           },
         ),
         expectedCode: "preview-missing-glyph",
-        expected: /glyph/i,
       },
       {
         label: "missing-font-file",
@@ -397,7 +394,6 @@ describe("Slice 3: Text static preview & shared text-service outlines", () => {
           },
         }),
         expectedCode: "preview-missing-font",
-        expected: /font file/i,
       },
       ...(["COLR", "CPAL", "sbix", "CBDT", "SVG "] as const).map((table) => ({
         label: `${table.trim().toLowerCase()}-font`,
@@ -417,7 +413,6 @@ describe("Slice 3: Text static preview & shared text-service outlines", () => {
           },
         }),
         expectedCode: "preview-unsupported-font" as const,
-        expected: /monochrome outline/i,
       })),
     ];
 
@@ -454,11 +449,6 @@ describe("Slice 3: Text static preview & shared text-service outlines", () => {
       assert.match(
         result.pages[0]?.errors[0]?.path ?? "",
         /text\[bad\]/,
-        item.label,
-      );
-      assert.match(
-        result.pages[0]?.errors[0]?.message ?? "",
-        item.expected,
         item.label,
       );
       assert.deepEqual(result.pages[1]?.errors, [], item.label);

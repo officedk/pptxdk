@@ -9,7 +9,11 @@ import {
   dateTimeFormatSchema,
   type DateTimeContent,
 } from "#/kernel/date-time-format.ts";
-import { BuildError, CapabilityError } from "#/kernel/diagnostics.ts";
+import {
+  zodIssueField,
+  BuildError,
+  CapabilityError,
+} from "#/kernel/diagnostics.ts";
 import type { SlideLayoutContainer } from "#/kernel/document.ts";
 import { isSlideLayoutDefinition } from "#/kernel/layout-definition.ts";
 import {
@@ -372,6 +376,7 @@ export function parseLinkTarget(
       "invalid-link",
       "link must specify id, url, or home action",
       path,
+      { field: "link" },
     );
   }
   const definedEntries = Object.entries(value).filter(
@@ -382,6 +387,7 @@ export function parseLinkTarget(
       "invalid-link",
       "link must specify exactly one target",
       path,
+      { field: "link" },
     );
   }
   const parsed = linkTargetSchema.safeParse(Object.fromEntries(definedEntries));
@@ -390,6 +396,7 @@ export function parseLinkTarget(
       "invalid-link",
       "link supports { id }, { url }, or { action: 'home' }",
       path,
+      { field: `link.${definedEntries[0]![0]}` },
     );
   }
   return parsed.data;
@@ -617,7 +624,7 @@ export function parseSlideCoreProps(
         {
           code: "invalid-prop",
           path: `deck/slide[${authorId}]`,
-          field: "colorMapOverride",
+          field: zodIssueField(parsedMap.error.issues[0], "colorMapOverride"),
           message:
             parsedMap.error.issues[0]?.message ??
             "Slide.colorMapOverride must be 'master' or a 12-slot color map",
@@ -635,7 +642,7 @@ export function parseSlideCoreProps(
         {
           code: "invalid-prop",
           path: `deck/slide[${authorId}]`,
-          field: "themeOverride",
+          field: zodIssueField(parsedOverride.error.issues[0], "themeOverride"),
           message:
             parsedOverride.error.issues[0]?.message ??
             "Slide.themeOverride is invalid",

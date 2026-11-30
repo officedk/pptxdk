@@ -141,21 +141,30 @@ it("rejects non-string content, invalid author props, and nesting outside the sl
   }
   const badProps = [
     // @ts-expect-error -- JavaScript callers can pass a rich-text element.
-    <Comment author="Ada">
-      <Span>Rich</Span>
-    </Comment>,
+    [
+      <Comment author="Ada">
+        <Span>Rich</Span>
+      </Comment>,
+      "text",
+    ],
     // @ts-expect-error -- React would otherwise coerce a number to host text.
-    <Comment author="Ada">{42}</Comment>,
+    [<Comment author="Ada">{42}</Comment>, "text"],
     // @ts-expect-error -- A comment position must be atomic.
-    <Comment author="Ada" position={{ x: 24 }}>
-      Missing y
-    </Comment>,
-    <Comment author=" ">Missing author</Comment>,
-    <Comment author="Ada" createdAt="yesterday">
-      Invalid date
-    </Comment>,
-  ];
-  for (const invalid of badProps) {
+    [
+      <Comment author="Ada" position={{ x: 24 }}>
+        Missing y
+      </Comment>,
+      "position.y",
+    ],
+    [<Comment author=" ">Missing author</Comment>, "author"],
+    [
+      <Comment author="Ada" createdAt="yesterday">
+        Invalid date
+      </Comment>,
+      "createdAt",
+    ],
+  ] as const;
+  for (const [invalid, field] of badProps) {
     await assert.rejects(
       () =>
         build(
@@ -165,7 +174,9 @@ it("rejects non-string content, invalid author props, and nesting outside the sl
         ),
       (error: unknown) =>
         error instanceof BuildError &&
-        error.diagnostics[0]?.code === "invalid-prop",
+        error.diagnostics[0]?.code === "invalid-prop" &&
+        error.diagnostics[0].path === "deck/slide[review-slide]/comment[1]" &&
+        error.diagnostics[0].field === field,
     );
   }
   await assert.rejects(

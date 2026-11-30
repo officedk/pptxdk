@@ -183,8 +183,8 @@ it("rejects conflicting fixed text and format on slide, master, and layout date 
         error instanceof BuildError &&
         error.diagnostics.some(
           (diagnostic) =>
-            diagnostic.message.includes("dateTime") ||
-            ("field" in diagnostic && diagnostic.field?.includes("dateTime")),
+            diagnostic.code === "invalid-prop" &&
+            diagnostic.field?.includes("dateTime"),
         ),
     );
   }

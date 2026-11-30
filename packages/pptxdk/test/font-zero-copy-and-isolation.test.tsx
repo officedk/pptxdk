@@ -388,8 +388,8 @@ describe("sealed font zero-copy sharing and digest memoization", () => {
       (error: unknown) =>
         error instanceof BuildError &&
         error.diagnostics[0]?.code === "invalid-prop" &&
-        error.diagnostics[0]?.message ===
-          "Font.faces contains invalid weight, style, or resource",
+        error.diagnostics[0].path === "deck/slide[bad]/text[1]" &&
+        error.diagnostics[0].field === "style.fontFamily.faces.0.weight",
     );
 
     // Sealed font with reserved slot name must still be rejected by defineTheme.

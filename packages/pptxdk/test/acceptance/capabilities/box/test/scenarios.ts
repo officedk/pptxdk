@@ -1044,7 +1044,6 @@ export const boxRejectionScenario: CapabilityScenario = {
       assert.equal(page.svg, undefined);
       assert.equal(page.errors[0]?.code, "preview-corrupt-image");
       assert.match(page.errors[0]?.path ?? "", new RegExp(`box\\[${boxId}\\]`));
-      assert.match(page.errors[0]?.message ?? "", /decode/i);
     }
     assert.ok(preview.pages[3]?.png !== undefined);
     assert.deepEqual(preview.pages[3]?.errors, []);

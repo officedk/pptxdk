@@ -40,6 +40,7 @@ import {
   type ResolvedVisualModel,
 } from "#/capabilities/shared/visual.ts";
 import {
+  zodIssueField,
   CapabilityError,
   layoutStyleKeys,
   parseCapabilityLayoutContract,
@@ -524,17 +525,23 @@ function dimension(
 ): number {
   const actual = value === undefined ? fallback : value;
   const isExtent = name === "width" || name === "height";
+  const field =
+    name === "x" ? "style.left" : name === "y" ? "style.top" : `style.${name}`;
   if (isExtent && typeof actual === "number" && Number.isFinite(actual)) {
     if (actual === 0 || pxToEmu(actual) === 0) {
       throw new CapabilityError(
         "invalid-coordinate",
         `Computed ${name} is 0px; ${name} must be greater than 0px`,
+        undefined,
+        { field },
       );
     }
     if (actual < 0 || pxToEmu(actual) < 1) {
       throw new CapabilityError(
         "invalid-coordinate",
         `Computed ${name} is ${actual}px; ${name} must be greater than 0px`,
+        undefined,
+        { field },
       );
     }
   }
@@ -545,6 +552,8 @@ function dimension(
     throw new CapabilityError(
       "invalid-coordinate",
       `${name} must be a finite pixel number, width and height must be greater than 0, and coordinates must be between -1000000 and 1000000`,
+      undefined,
+      { field },
     );
   }
   if (isExtent) {
@@ -553,6 +562,8 @@ function dimension(
       throw new CapabilityError(
         "invalid-coordinate",
         `${name} must convert to an EMU value between 1 and ${maximumShapeExtentEmu} inclusive`,
+        undefined,
+        { field },
       );
     }
   }
@@ -578,6 +589,7 @@ function parseCropValues(
       "invalid-crop",
       issue?.message ?? "crop must be a four-sided fraction object",
       path,
+      { field: zodIssueField(issue, "crop") },
     );
   }
   const { left, top, right, bottom } = parsed.data;
@@ -632,7 +644,12 @@ export function* bindPicture(
 
   const altParsed = imageAltSchema.safeParse(input.props["alt"]);
   if (!altParsed.success) {
-    throw new CapabilityError("invalid-parameter", "alt must be a string");
+    throw new CapabilityError(
+      "invalid-parameter",
+      "alt must be a string",
+      undefined,
+      { field: "alt" },
+    );
   }
   const altValue = altParsed.data;
 
@@ -667,6 +684,8 @@ export function* bindPicture(
       throw new CapabilityError(
         "unsupported-fit",
         "fit must be fill, cover, or contain",
+        undefined,
+        { field: "fit" },
       );
     }
     fit = parsedFit.data;
@@ -833,14 +852,21 @@ export function* bindPicture(
         requestedName ??
         placeholder?.layoutPlaceholder?.name ??
         `${options.label} ${resolveContext.id - 1}`;
-      try {
-        assertXml10Characters(name);
-        if (altValue !== undefined) assertXml10Characters(altValue);
-      } catch {
-        throw new CapabilityError(
-          "invalid-xml-character",
-          "Image.name or alt contains characters not allowed in XML 1.0",
-        );
+      for (const [field, value] of [
+        ["name", name],
+        ["alt", altValue],
+      ] as const) {
+        if (value === undefined) continue;
+        try {
+          assertXml10Characters(value);
+        } catch {
+          throw new CapabilityError(
+            "invalid-xml-character",
+            `${options.label}.${field} contains characters not allowed in XML 1.0`,
+            undefined,
+            { field },
+          );
+        }
       }
       const angle = resolvedVisual.rotate;
       const annotations =

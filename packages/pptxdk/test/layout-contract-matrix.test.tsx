@@ -417,7 +417,8 @@ describe("Ticket 01: layout contract and min-content propagation", () => {
               box({ style: { width: 200, background: "#E2E8F0" } }),
             ),
           ),
-        expectedText: /0px/u,
+        code: "invalid-style",
+        field: "style.height",
       },
       {
         label: "Shape",
@@ -427,7 +428,8 @@ describe("Ticket 01: layout contract and min-content propagation", () => {
               shape({ style: { width: 0, height: 40, background: "#2563EB" } }),
             ),
           ),
-        expectedText: /width.*0px/iu,
+        code: "invalid-prop",
+        field: "style.width",
       },
       {
         label: "Text",
@@ -439,7 +441,8 @@ describe("Ticket 01: layout contract and min-content propagation", () => {
           }).append(
             slide({ id: "s1" }).append(text("Hello", { style: { width: 0 } })),
           ),
-        expectedText: /width.*0px/iu,
+        code: "invalid-prop",
+        field: "style.width",
       },
       {
         label: "Image",
@@ -449,7 +452,8 @@ describe("Ticket 01: layout contract and min-content propagation", () => {
               image({ src: freePng120x80, style: { width: 0, height: 40 } }),
             ),
           ),
-        expectedText: /width.*0px/iu,
+        code: "invalid-prop",
+        field: "style.width",
       },
       {
         label: "Group",
@@ -469,7 +473,8 @@ describe("Ticket 01: layout contract and min-content propagation", () => {
               ),
             ),
           ),
-        expectedText: /width.*0px/iu,
+        code: "invalid-prop",
+        field: "style.width",
       },
       {
         label: "Table",
@@ -486,7 +491,8 @@ describe("Ticket 01: layout contract and min-content propagation", () => {
               }).append(row().append(cell("Cell"))),
             ),
           ),
-        expectedText: /0px/iu,
+        code: "invalid-prop",
+        field: "style.width",
       },
       {
         label: "Chart",
@@ -509,7 +515,8 @@ describe("Ticket 01: layout contract and min-content propagation", () => {
               }),
             ),
           ),
-        expectedText: /width.*0px/iu,
+        code: "invalid-prop",
+        field: "style.width",
       },
     ];
 
@@ -521,10 +528,12 @@ describe("Ticket 01: layout contract and min-content propagation", () => {
             error instanceof BuildError,
             `${item.label} should throw BuildError`,
           );
-          assert.match(
-            error.message,
-            item.expectedText,
-            `${item.label} message should mention 0px, got: ${error.message}`,
+          const diag = error.diagnostics[0];
+          const kind =
+            item.label === "visible Box" ? "box" : item.label.toLowerCase();
+          assert.deepEqual(
+            [diag?.code, diag?.path, diag?.field],
+            [item.code, `deck/slide[s1]/${kind}[1]`, item.field],
           );
           return true;
         },
@@ -543,8 +552,11 @@ describe("Ticket 01: layout contract and min-content propagation", () => {
         ),
       (error: unknown) => {
         assert(error instanceof BuildError);
-        assert.doesNotMatch(error.message, /0px/u);
-        assert.match(error.message, /EMU|range/iu);
+        const diag = error.diagnostics[0];
+        assert.deepEqual(
+          [diag?.code, diag?.path, diag?.field],
+          ["invalid-prop", "deck/slide[s1]/shape[1]", "style.width"],
+        );
         return true;
       },
     );

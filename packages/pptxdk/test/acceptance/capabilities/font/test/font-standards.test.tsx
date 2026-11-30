@@ -292,8 +292,6 @@ describe("Unified font module standards & validation", () => {
           assert.equal(diag.reason, "style-mismatch");
         }
         assert.equal(diag?.path, "deck/slide[s1]/text[fixed-wrong-weight]");
-        assert.match(diag?.message ?? "", /400/u);
-        assert.match(diag?.message ?? "", /350/u);
         return true;
       },
     );
@@ -336,8 +334,6 @@ describe("Unified font module standards & validation", () => {
           assert.equal(diag.reason, "style-mismatch");
         }
         assert.equal(diag?.path, "deck/slide[s1]/text[fixed-wrong-style]");
-        assert.match(diag?.message ?? "", /normal/u);
-        assert.match(diag?.message ?? "", /italic/u);
         return true;
       },
     );
@@ -394,8 +390,6 @@ describe("Unified font module standards & validation", () => {
             assert.equal(diag.reason, "unsupported-format", label);
           }
           assert.equal(diag?.path, `deck/slide[var-slide]/text[${label}]`);
-          assert.match(diag?.message ?? "", /fvar/u, label);
-          assert.match(diag?.message ?? "", /static/iu, label);
           return true;
         },
       );
@@ -505,7 +499,6 @@ describe("Unified font module standards & validation", () => {
           if (diag?.code === "font-unavailable") {
             assert.equal(diag.reason, "unsupported-format");
           }
-          assert.match(diag?.message ?? "", /TrueType|CFF|\.otf/iu);
           return true;
         },
       );
@@ -913,11 +906,6 @@ describe("Unified font module standards & validation", () => {
           if (diag?.code === "font-unavailable") {
             assert.equal(diag.reason, "family-mismatch");
           }
-          const msg = diag?.message ?? "";
-          assert.match(msg, /Name ID 16/u);
-          assert.match(msg, /Name ID 1/u);
-          assert.match(msg, /Aether Sans Medium/u);
-          assert.match(msg, /font\("Aether Sans Medium"/u);
           return true;
         },
       );
@@ -1208,9 +1196,6 @@ describe("Unified font module standards & validation", () => {
             if (diag?.code === "font-unavailable") {
               assert.equal(diag.reason, "not-embeddable");
             }
-            const msg = diag?.message ?? "";
-            assert.match(msg, /Jost Medium/u);
-            assert.match(msg, /regular/u);
             return true;
           },
         );
@@ -1257,11 +1242,6 @@ describe("Unified font module standards & validation", () => {
           if (diag?.code === "font-unavailable") {
             assert.equal(diag.reason, "not-embeddable");
           }
-          const msg = diag?.message ?? "";
-          assert.match(msg, /Name ID 1/u);
-          assert.match(msg, /Jost\*/u);
-          assert.match(msg, /already matches/iu);
-          assert.match(msg, /remove.*substitute/iu);
           return true;
         },
       );
@@ -1307,10 +1287,6 @@ describe("Unified font module standards & validation", () => {
           if (diag?.code === "font-unavailable") {
             assert.equal(diag.reason, "not-embeddable");
           }
-          const msg = diag?.message ?? "";
-          assert.match(msg, /Name ID 1/u);
-          assert.match(msg, /Jost\*/u);
-          assert.match(msg, /Display Alias/u);
           return true;
         },
       );

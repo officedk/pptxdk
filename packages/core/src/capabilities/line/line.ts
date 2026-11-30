@@ -24,6 +24,7 @@ import {
   type ResolvedVisualModel,
 } from "#/capabilities/shared/visual.ts";
 import {
+  zodIssueField,
   CapabilityError,
   parseCapabilityLayoutContract,
   type BoundObjectCapability,
@@ -101,7 +102,11 @@ function record(input: unknown): Record<string, unknown> {
     : {};
 }
 
-function validateCoordinate(value: unknown, name: "x" | "y"): number {
+function validateCoordinate(
+  value: unknown,
+  name: "x" | "y",
+  field = name === "x" ? "style.left" : "style.top",
+): number {
   if (
     typeof value !== "number" ||
     !Number.isFinite(value) ||
@@ -111,6 +116,8 @@ function validateCoordinate(value: unknown, name: "x" | "y"): number {
     throw new CapabilityError(
       "invalid-coordinate",
       `${name} must be a finite pixel number between -1000000 and 1000000`,
+      undefined,
+      { field },
     );
   }
   return value;
@@ -124,6 +131,8 @@ function validateNonNegativeSize(
     throw new CapabilityError(
       "invalid-coordinate",
       `${name} must be a non-negative finite pixel number`,
+      undefined,
+      { field: `style.${name}` },
     );
   }
   const extentEmu = pxToEmu(value);
@@ -135,6 +144,8 @@ function validateNonNegativeSize(
     throw new CapabilityError(
       "invalid-coordinate",
       `${name} must convert to an EMU value between 0 and 2147483647 inclusive`,
+      undefined,
+      { field: `style.${name}` },
     );
   }
   return value;
@@ -157,6 +168,8 @@ function resolveConnectorGeometry(
     throw new CapabilityError(
       "invalid-geometry",
       `Unsupported line routing ${String(rawRouting)}`,
+      undefined,
+      { field: "routing" },
     );
   }
   const routing = routingResult.data;
@@ -170,7 +183,9 @@ function resolveConnectorGeometry(
         issue?.code === "unrecognized_keys" && issue.keys[0] !== undefined
           ? `Line adjust contains unsupported key ${issue.keys[0]} (only adj1, adj2, adj3 are supported)`
           : (issue?.message ?? "Invalid line adjust parameters");
-      throw new CapabilityError("invalid-geometry", msg);
+      throw new CapabilityError("invalid-geometry", msg, undefined, {
+        field: zodIssueField(issue, "adjust"),
+      });
     }
     parsedAdjust = adjustResult.data;
   }
@@ -180,6 +195,8 @@ function resolveConnectorGeometry(
       throw new CapabilityError(
         "invalid-geometry",
         "Straight line routing does not support adjust parameters",
+        undefined,
+        { field: "adjust" },
       );
     }
     return { routing, geometry: "straightConnector1" };
@@ -244,6 +261,7 @@ function computeTargetConnectionSites(
 
 function resolveEndpointPosition(
   endpoint: LineEndpoint,
+  field: "from" | "to",
   resolveTargetObject: ObjectResolveContext["resolveTargetObject"],
 ): {
   readonly point: ScreenPoint;
@@ -267,6 +285,8 @@ function resolveEndpointPosition(
       sites.length === 0
         ? `Connection port ${String(endpoint.port)} is invalid because target "${endpoint.id}" has no connection sites`
         : `Connection port ${String(endpoint.port)} is out of bounds for target "${endpoint.id}" (valid indices: 0..${sites.length - 1})`,
+      undefined,
+      { field: `${field}.port` },
     );
   }
   const site = sites[idx]!;
@@ -381,6 +401,8 @@ export const lineCapability: ObjectCapabilityModule<
       throw new CapabilityError(
         "invalid-line-endpoints",
         "Line requires both from and to when declaring anchored endpoints",
+        undefined,
+        { field: hasFrom ? "to" : "from" },
       );
     }
     const hasEndpoints = hasFrom && hasTo;
@@ -393,6 +415,8 @@ export const lineCapability: ObjectCapabilityModule<
         throw new CapabilityError(
           "invalid-line-endpoints",
           parsedFrom.error.issues[0]?.message ?? "Invalid Line.from endpoint",
+          undefined,
+          { field: zodIssueField(parsedFrom.error.issues[0], "from") },
         );
       }
       const parsedTo = lineEndpointSchema.safeParse(rawTo);
@@ -400,6 +424,8 @@ export const lineCapability: ObjectCapabilityModule<
         throw new CapabilityError(
           "invalid-line-endpoints",
           parsedTo.error.issues[0]?.message ?? "Invalid Line.to endpoint",
+          undefined,
+          { field: zodIssueField(parsedTo.error.issues[0], "to") },
         );
       }
       fromEndpoint = parsedFrom.data;
@@ -505,13 +531,18 @@ export const lineCapability: ObjectCapabilityModule<
           ) => resolveContext.resolveTargetObject?.(id);
           const fromResolved = resolveEndpointPosition(
             fromEndpoint,
+            "from",
             resolveTarget,
           );
-          const toResolved = resolveEndpointPosition(toEndpoint, resolveTarget);
-          const x1 = validateCoordinate(fromResolved.point.x, "x");
-          const y1 = validateCoordinate(fromResolved.point.y, "y");
-          const x2 = validateCoordinate(toResolved.point.x, "x");
-          const y2 = validateCoordinate(toResolved.point.y, "y");
+          const toResolved = resolveEndpointPosition(
+            toEndpoint,
+            "to",
+            resolveTarget,
+          );
+          const x1 = validateCoordinate(fromResolved.point.x, "x", "from.x");
+          const y1 = validateCoordinate(fromResolved.point.y, "y", "from.y");
+          const x2 = validateCoordinate(toResolved.point.x, "x", "to.x");
+          const y2 = validateCoordinate(toResolved.point.y, "y", "to.y");
           box = {
             x: Math.min(x1, x2),
             y: Math.min(y1, y2),
@@ -606,6 +637,8 @@ export const lineCapability: ObjectCapabilityModule<
           throw new CapabilityError(
             "invalid-xml-character",
             "Line.name contains characters not allowed in XML 1.0",
+            undefined,
+            { field: "name" },
           );
         }
         const resolvedModel: ResolvedLineModel = {

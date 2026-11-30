@@ -1,4 +1,5 @@
 import {
+  zodIssueField,
   CapabilityError,
   type CapabilityAnnotation,
   type CapabilityChild,
@@ -560,15 +561,17 @@ type MotionNativeMember = {
   readonly members?: readonly MotionNativeMember[];
 };
 
+export type LocatedEffect = NormalizedEffect & { readonly authorField: string };
+
 type MotionValue = {
   readonly target: MotionTarget;
   readonly step?: StepDeclaration;
   readonly scopes: readonly MotionScopeDeclaration[];
-  readonly effects: readonly NormalizedEffect[];
+  readonly effects: readonly LocatedEffect[];
 };
 
 type LocalEffectEntry = {
-  readonly effect: NormalizedEffect;
+  readonly effect: LocatedEffect;
   readonly step?: StepDeclaration;
 };
 
@@ -682,14 +685,14 @@ export type ResolvedMotion = {
   readonly nativeProjections?: readonly MotionNativeProjection[];
 };
 
-function fail(code: string, message: string): never {
-  throw new CapabilityError(code, message);
+function fail(code: string, message: string, field?: string): never {
+  throw new CapabilityError(code, message, undefined, { field });
 }
 
 /** Validates the local motion enable flag during capability parsing. */
 export function validateMotionFlag(value: unknown): void {
   if (value !== undefined && typeof value !== "boolean") {
-    fail("invalid-motion", "motion must be a boolean");
+    fail("invalid-motion", "motion must be a boolean", "motion");
   }
 }
 
@@ -747,7 +750,7 @@ function normalizeColor(
 ): string {
   const parsed = motionHexColorSchema.safeParse(value);
   if (!parsed.success) {
-    return fail(code, `${name} must be a #RRGGBB color`);
+    return fail(code, `${name} must be a #RRGGBB color`, name);
   }
   return parsed.data;
 }
@@ -770,7 +773,8 @@ export function relativeLuminance(color: string): number {
 function validatedEffect(
   value: unknown,
   expected: Effect["kind"],
-): NormalizedEffect {
+  field: string,
+): LocatedEffect {
   let repeatCount: RepeatCount | undefined;
   let repeatDeclared = false;
   let effectValue = value;
@@ -783,17 +787,20 @@ function validatedEffect(
       return fail(
         "unknown-parameter",
         `repeat declaration contains unimplemented parameter ${unknownRepeatField}`,
+        `${field}.${unknownRepeatField}`,
       );
     }
     if (!isRecord(value["effect"]) || value["effect"]["type"] !== "effect") {
       return fail(
         "invalid-repeat",
         "repeat must directly wrap a single effect declaration",
+        `${field}.effect`,
       );
     }
     repeatCount = value["count"] as RepeatCount;
     effectValue = value["effect"];
   }
+  const effectField = repeatDeclared ? `${field}.effect` : field;
   if (!isRecord(effectValue) || effectValue["type"] !== "effect") {
     const invalidEffectKindMessages = {
       entrance:
@@ -802,7 +809,11 @@ function validatedEffect(
         "emphasis must be an emphasis effect declaration such as spin()",
       exit: "exit must be an exit effect declaration such as fadeOut() or disappear()",
     } as const satisfies Readonly<Record<Effect["kind"], string>>;
-    return fail("invalid-motion", invalidEffectKindMessages[expected]);
+    return fail(
+      "invalid-motion",
+      invalidEffectKindMessages[expected],
+      effectField,
+    );
   }
   const unsupportedBreatheParameters = (
     effectValue as {
@@ -813,6 +824,7 @@ function validatedEffect(
     return fail(
       "unknown-parameter",
       `breathe declaration contains unimplemented parameter ${unsupportedBreatheParameters[0]}`,
+      `${effectField}.${unsupportedBreatheParameters[0]}`,
     );
   }
   const unknown = Object.keys(effectValue).find(
@@ -822,6 +834,7 @@ function validatedEffect(
     return fail(
       "unknown-parameter",
       `Animation effect contains unimplemented parameter ${unknown}`,
+      `${effectField}.${unknown}`,
     );
   }
   if (effectValue["kind"] !== expected) {
@@ -830,6 +843,7 @@ function validatedEffect(
     return fail(
       "invalid-motion",
       `${String(effectValue["preset"])}() is an ${String(actualKind)} effect and should be passed to ${targetSlot}`,
+      `${effectField}.kind`,
     );
   }
   const parsedPreset = effectPresetSchema.safeParse(effectValue["preset"]);
@@ -837,6 +851,7 @@ function validatedEffect(
     return fail(
       "unsupported-effect",
       `Unsupported animation effect ${String(effectValue["preset"])}`,
+      `${effectField}.preset`,
     );
   }
   const preset = parsedPreset.data;
@@ -845,15 +860,21 @@ function validatedEffect(
     return fail(
       "invalid-motion",
       `${preset}() is an ${actualKind} effect and should be passed to ${slotPropByKind[actualKind]}`,
+      `${effectField}.preset`,
     );
   }
   const parsedDuration = effectDurationSchema.safeParse(
     effectValue["duration"],
   );
-  if (!parsedDuration.success) {
+  if (
+    !parsedDuration.success ||
+    (preset !== "breathe" &&
+      Math.round(parsedDuration.data) > maximumTimeNodeValue)
+  ) {
     return fail(
       "invalid-duration",
       "Animation duration must be writable as a finite positive integer in milliseconds",
+      `${effectField}.duration`,
     );
   }
   const duration = parsedDuration.data;
@@ -864,6 +885,7 @@ function validatedEffect(
     return fail(
       "invalid-motion",
       `${preset}() is an instant effect and does not accept duration or easing`,
+      `${effectField}.${duration !== 1 ? "duration" : "easing"}`,
     );
   }
   const parsedDelay = effectDelaySchema.safeParse(effectValue["delay"]);
@@ -874,6 +896,7 @@ function validatedEffect(
     return fail(
       "invalid-delay",
       "Animation delay must be writable as a finite non-negative integer in milliseconds",
+      `${effectField}.delay`,
     );
   }
   const delay = parsedDelay.data;
@@ -881,6 +904,7 @@ function validatedEffect(
     return fail(
       "invalid-delay",
       "breathe delay exceeds native timing value range",
+      `${effectField}.delay`,
     );
   }
   const by = effectValue["by"];
@@ -890,12 +914,14 @@ function validatedEffect(
       return fail(
         "invalid-rotation",
         "spin by converted value must fall within signed 32-bit angle range",
+        `${effectField}.by`,
       );
     }
     if (effectValue["from"] !== undefined || effectValue["to"] !== undefined) {
       return fail(
         "invalid-motion",
         "spin from/to and by cannot be declared simultaneously",
+        `${effectField}.by`,
       );
     }
   } else if (
@@ -905,16 +931,19 @@ function validatedEffect(
     return fail(
       "invalid-motion",
       "by must be a supported text or chart granularity",
+      `${effectField}.by`,
     );
   }
   if (
     interval !== undefined &&
     ((by !== "word" && by !== "letter") ||
-      !intervalMsSchema.safeParse(interval).success)
+      !intervalMsSchema.safeParse(interval).success ||
+      Number(interval) > maximumTimeNodeValue)
   ) {
     return fail(
       "invalid-motion-interval",
       "intervalMs applies only to per-word or per-letter effects, and must be a positive integer in milliseconds",
+      `${effectField}.intervalMs`,
     );
   }
   if (
@@ -927,6 +956,7 @@ function validatedEffect(
     return fail(
       "invalid-direction",
       `${preset} from must be a valid direction`,
+      `${effectField}.from`,
     );
   }
   if (preset === "spin") {
@@ -936,6 +966,7 @@ function validatedEffect(
       return fail(
         "invalid-rotation",
         "spin from converted value must fall within signed 32-bit angle range",
+        `${effectField}.from`,
       );
     }
     if (
@@ -946,6 +977,7 @@ function validatedEffect(
       return fail(
         "invalid-rotation",
         "spin to converted value must fall within signed 32-bit angle range",
+        `${effectField}.to`,
       );
     }
   }
@@ -957,15 +989,27 @@ function validatedEffect(
     preset !== "spin" &&
     effectValue["from"] !== undefined
   ) {
-    return fail("invalid-motion", `${preset} does not accept from parameter`);
+    return fail(
+      "invalid-motion",
+      `${preset} does not accept from parameter`,
+      `${effectField}.from`,
+    );
   }
   if (preset !== "spin" && effectValue["to"] !== undefined) {
-    return fail("invalid-motion", `${preset} does not accept to parameter`);
+    return fail(
+      "invalid-motion",
+      `${preset} does not accept to parameter`,
+      `${effectField}.to`,
+    );
   }
   const easing = effectValue["easing"];
   if (easing !== undefined) {
     if (!isRecord(easing)) {
-      return fail("invalid-easing", "easing must be an object");
+      return fail(
+        "invalid-easing",
+        "easing must be an object",
+        `${effectField}.easing`,
+      );
     }
     const parsedEasing = easingSchema.safeParse(easing);
     if (!parsedEasing.success) {
@@ -974,11 +1018,13 @@ function validatedEffect(
         return fail(
           "unknown-parameter",
           `easing contains unimplemented parameter ${issue.keys[0]}`,
+          `${effectField}.easing.${issue.keys[0]}`,
         );
       }
       return fail(
         "invalid-easing",
         "easing accelerate and decelerate proportions must be non-negative and sum to at most 1",
+        zodIssueField(issue, `${effectField}.easing`),
       );
     }
   }
@@ -986,7 +1032,11 @@ function validatedEffect(
   let toColor: string | undefined;
   if (preset === "breathe") {
     if (expected !== "emphasis") {
-      return fail("invalid-motion", "breathe() must be passed to emphasis");
+      return fail(
+        "invalid-motion",
+        "breathe() must be passed to emphasis",
+        effectField,
+      );
     }
     if (
       typeof duration !== "number" ||
@@ -998,31 +1048,37 @@ function validatedEffect(
       return fail(
         "invalid-breathe-period",
         "breathe period must be an even integer in milliseconds greater than 1, and half-period must be writable to native duration",
+        `${effectField}.duration`,
       );
     }
-    fromColor = normalizeColor(effectValue["fromColor"], "breathe.from");
-    toColor = normalizeColor(effectValue["toColor"], "breathe.to");
+    fromColor = normalizeColor(
+      effectValue["fromColor"],
+      `${effectField}.fromColor`,
+    );
+    toColor = normalizeColor(effectValue["toColor"], `${effectField}.toColor`);
     if (relativeLuminance(toColor) <= relativeLuminance(fromColor)) {
       return fail(
         "invalid-breathe-colors",
         "breathe.to must be brighter than breathe.from",
+        `${effectField}.toColor`,
       );
     }
   } else if (preset === "fillColor") {
     fromColor = normalizeColor(
       effectValue["fromColor"],
-      "fillColor.from",
+      `${effectField}.fromColor`,
       "invalid-fill-color",
     );
     toColor = normalizeColor(
       effectValue["toColor"],
-      "fillColor.to",
+      `${effectField}.toColor`,
       "invalid-fill-color",
     );
     if (by !== undefined || interval !== undefined) {
       return fail(
         "invalid-motion",
         "fillColor does not support text or chart granularity",
+        `${effectField}.${by === undefined ? "intervalMs" : "by"}`,
       );
     }
   } else if (
@@ -1032,6 +1088,7 @@ function validatedEffect(
     return fail(
       "invalid-motion",
       `${String(preset)} does not accept breathe color parameters`,
+      `${effectField}.${effectValue["fromColor"] === undefined ? "toColor" : "fromColor"}`,
     );
   }
 
@@ -1040,6 +1097,7 @@ function validatedEffect(
       return fail(
         "unsupported-repeat",
         `${String(preset)} does not support repetition yet; currently only spin and breathe are supported`,
+        field,
       );
     }
     if (repeatCount === "forever") {
@@ -1047,12 +1105,14 @@ function validatedEffect(
         return fail(
           "unsupported-repeat",
           "forever currently only supports complete breathe cycles",
+          `${field}.count`,
         );
       }
     } else if (!repeatCountSchema.safeParse(repeatCount).success) {
       return fail(
         "invalid-repeat-count",
         `repeat count must be total rounds between 1 and ${maxRepeatCount}`,
+        `${field}.count`,
       );
     }
     if (
@@ -1068,24 +1128,28 @@ function validatedEffect(
       return fail(
         "invalid-repeat-duration",
         "Repeated total duration must remain an exact integer in milliseconds and single round must not exceed native timing range",
+        field,
       );
     }
     if (by !== undefined && typeof by !== "number") {
       return fail(
         "unsupported-repeat-combination",
         "Repeated effects cannot currently be combined with per-paragraph, per-word, per-letter, or chart granularity",
+        `${effectField}.by`,
       );
     }
     if (!repeatCountSchema.safeParse(repeatCount).success) {
       return fail(
         "invalid-repeat-count",
         `repeat count must be total rounds between 1 and ${maxRepeatCount}`,
+        `${field}.count`,
       );
     }
   }
 
   return {
     ...(effectValue as unknown as Effect),
+    authorField: effectField,
     ...(repeatCount === undefined ? {} : { repeatCount }),
     ...(fromColor === undefined ? {} : { fromColor }),
     ...(toColor === undefined ? {} : { toColor }),
@@ -1111,28 +1175,39 @@ function stepDeclarationFromProps(
     return fail(
       "invalid-step",
       "Explicit click step number must be a positive integer",
+      "n",
     );
   }
   return Object.freeze({ mode: "explicit" as const, number: parsed.data.n });
 }
 
-function listed(value: unknown, many: boolean): readonly unknown[] {
+function effectEntries(
+  value: unknown,
+  kind: Effect["kind"],
+): readonly LocalEffectEntry[] {
+  const field = slotPropByKind[kind];
   if (value === undefined) return [];
-  return many && Array.isArray(value) ? value : [value];
+  if (Array.isArray(value))
+    return value.map((entry, index) =>
+      validatedDeclaration(entry, kind, `${field}.${index}`),
+    );
+  return [validatedDeclaration(value, kind, field)];
 }
 
-function validatedMoment(value: unknown): MotionMoment {
+function validatedMoment(value: unknown, field: string): MotionMoment {
   const parsed = motionMomentSchema.safeParse(value);
   if (!parsed.success) {
     if (!isRecord(value) || value["type"] !== "motion-moment") {
       return fail(
         "invalid-moment",
         "Moment handle must come from a motion scope handle.",
+        field,
       );
     }
     return fail(
       "invalid-moment",
       "Moment handle scope, type, or name is invalid",
+      zodIssueField(parsed.error.issues[0], field),
     );
   }
   return parsed.data;
@@ -1140,7 +1215,7 @@ function validatedMoment(value: unknown): MotionMoment {
 
 function validatedTiming(value: unknown): MotionTiming {
   if (isRecord(value) && value["type"] === "motion-offset") {
-    const moment = validatedMoment(value["moment"]);
+    const moment = validatedMoment(value["moment"], "startAt.moment");
     const parsed = motionMomentOffsetSchema.safeParse({
       type: "motion-offset",
       moment,
@@ -1150,20 +1225,25 @@ function validatedTiming(value: unknown): MotionTiming {
       return fail(
         "invalid-delay",
         "Moment offset must be a finite non-negative integer in milliseconds",
+        "startAt.offsetMs",
       );
     }
     return Object.freeze(parsed.data);
   }
-  return validatedMoment(value);
+  return validatedMoment(value, "startAt");
 }
 
-function validatedPublisher(value: unknown): MotionMoment | undefined {
+function validatedPublisher(
+  value: unknown,
+  field: "publishStart" | "publishEnd",
+): MotionMoment | undefined {
   if (value === undefined) return undefined;
-  const momentValue = validatedMoment(value);
+  const momentValue = validatedMoment(value, field);
   if (momentValue.point !== "named") {
     return fail(
       "invalid-moment",
       "publishStart and publishEnd require named moment handles",
+      field,
     );
   }
   return momentValue;
@@ -1194,6 +1274,7 @@ function localScopeDeclaration(
     return fail(
       "invalid-scope",
       "MotionScope requires a handle created by createMotionScopeHandle() or useMotionScope()",
+      zodIssueField(parsedHandle.error.issues[0], "scope"),
     );
   }
   const handle = parsedHandle.data;
@@ -1204,6 +1285,7 @@ function localScopeDeclaration(
     return fail(
       "invalid-scope",
       "MotionScope mode must be parallel, sequence, or stagger",
+      "mode",
     );
   }
   const mode = parsedMode.data;
@@ -1212,6 +1294,7 @@ function localScopeDeclaration(
     return fail(
       "invalid-delay",
       "MotionScope delay must be a finite non-negative integer in milliseconds",
+      "delay",
     );
   }
   const delay = parsedDelay.data;
@@ -1227,14 +1310,18 @@ function localScopeDeclaration(
     return fail(
       "invalid-scope",
       "stagger requires non-negative integer each; other modes do not accept each",
+      "each",
     );
   }
   const startAt =
     props["startAt"] === undefined
       ? undefined
       : validatedTiming(props["startAt"]);
-  const publishStart = validatedPublisher(props["publishStart"]);
-  const publishEnd = validatedPublisher(props["publishEnd"]);
+  const publishStart = validatedPublisher(
+    props["publishStart"],
+    "publishStart",
+  );
+  const publishEnd = validatedPublisher(props["publishEnd"], "publishEnd");
   return Object.freeze({
     identity: handle.identity,
     mode,
@@ -1296,6 +1383,7 @@ export function motionStepAnnotation(
 function validatedDeclaration(
   value: unknown,
   expected: Effect["kind"],
+  field: string,
 ): LocalEffectEntry {
   if (isRecord(value) && value["type"] === "stepped-effect") {
     const unknownStepField = Object.keys(value).find(
@@ -1305,6 +1393,7 @@ function validatedDeclaration(
       return fail(
         "unknown-parameter",
         `onStep declaration contains unimplemented parameter ${unknownStepField}`,
+        `${field}.${unknownStepField}`,
       );
     }
     const parsedStep = motionStepAuthorPropsSchema.safeParse({
@@ -1314,23 +1403,28 @@ function validatedDeclaration(
       return fail(
         "invalid-step",
         "onStep click step number must be a positive integer",
+        `${field}.step`,
       );
     }
     if (
       isRecord(value["effect"]) &&
       value["effect"]["type"] === "stepped-effect"
     ) {
-      return fail("invalid-motion", "onStep cannot be nested");
+      return fail(
+        "invalid-motion",
+        "onStep cannot be nested",
+        `${field}.effect`,
+      );
     }
     return Object.freeze({
-      effect: validatedEffect(value["effect"], expected),
+      effect: validatedEffect(value["effect"], expected, `${field}.effect`),
       step: Object.freeze({
         mode: "explicit" as const,
         number: parsedStep.data.n,
       }),
     });
   }
-  return Object.freeze({ effect: validatedEffect(value, expected) });
+  return Object.freeze({ effect: validatedEffect(value, expected, field) });
 }
 
 function localMotionValue(
@@ -1340,50 +1434,43 @@ function localMotionValue(
 ): LocalMotionValue {
   const enter = props["enter"];
   const entries = [
-    ...listed(enter, true).map((value) =>
-      validatedDeclaration(value, "entrance"),
-    ),
-    ...listed(props["emphasis"], true).map((value) =>
-      validatedDeclaration(value, "emphasis"),
-    ),
-    ...listed(props["exit"], true).map((value) =>
-      validatedDeclaration(value, "exit"),
-    ),
+    ...effectEntries(enter, "entrance"),
+    ...effectEntries(props["emphasis"], "emphasis"),
+    ...effectEntries(props["exit"], "exit"),
   ];
+  const breathe = entries.find(({ effect }) => effect.preset === "breathe");
   if (
-    entries.some(
-      ({ effect: { preset } }) =>
-        preset === "breathe" &&
-        (target.kind !== "shape" ||
-          target.range !== undefined ||
-          !target.filled),
-    )
+    breathe &&
+    (target.kind !== "shape" || target.range !== undefined || !target.filled)
   ) {
     return fail(
       "invalid-breathe-target",
       "breathe() requires native Shape with solid fill; Group requires effects declared on real members separately",
+      breathe.effect.authorField,
     );
   }
+  const fillColor = entries.find(({ effect }) => effect.preset === "fillColor");
   if (
-    entries.some(
-      ({ effect: { preset } }) =>
-        preset === "fillColor" &&
-        (target.kind !== "shape" ||
-          target.range !== undefined ||
-          !target.solidFilled),
-    )
+    fillColor &&
+    (target.kind !== "shape" ||
+      target.range !== undefined ||
+      !target.solidFilled)
   ) {
     return fail(
       "invalid-fill-color-target",
       "fillColor() requires native Shape with solid fill",
+      fillColor.effect.authorField,
     );
   }
   const startAt =
     props["startAt"] === undefined
       ? undefined
       : validatedTiming(props["startAt"]);
-  const publishStart = validatedPublisher(props["publishStart"]);
-  const publishEnd = validatedPublisher(props["publishEnd"]);
+  const publishStart = validatedPublisher(
+    props["publishStart"],
+    "publishStart",
+  );
+  const publishEnd = validatedPublisher(props["publishEnd"], "publishEnd");
   return Object.freeze({
     target: Object.freeze({ ...target }),
     enterDeclared: enter !== undefined,
@@ -1423,6 +1510,7 @@ export function motionAnnotations(
 export function motionParagraphAnnotations(
   paragraphMotions: readonly {
     readonly paragraphIndex: number;
+    readonly path: string;
     readonly props: Readonly<Record<string, unknown>>;
     readonly step?: StepDeclaration;
   }[],
@@ -1435,20 +1523,33 @@ export function motionParagraphAnnotations(
   }
   const annotations: CapabilityAnnotation[] = [];
   for (const item of paragraphMotions) {
-    validateMotionFlag(item.props["motion"]);
-    if (item.props["motion"] === false) continue;
-    const value = localMotionValue(
-      item.props,
-      {
-        ...baseTarget,
-        range: {
-          type: "paragraph",
-          start: item.paragraphIndex,
-          end: item.paragraphIndex,
+    let value: ReturnType<typeof localMotionValue>;
+    try {
+      validateMotionFlag(item.props["motion"]);
+      if (item.props["motion"] === false) continue;
+      value = localMotionValue(
+        item.props,
+        {
+          ...baseTarget,
+          range: {
+            type: "paragraph",
+            start: item.paragraphIndex,
+            end: item.paragraphIndex,
+          },
         },
-      },
-      item.step,
-    );
+        item.step,
+      );
+    } catch (error) {
+      if (error instanceof CapabilityError) {
+        throw new CapabilityError(
+          error.code,
+          error.message,
+          item.path,
+          error.details,
+        );
+      }
+      throw error;
+    }
     const hasTimingProps =
       value.startAt !== undefined ||
       value.publishStart !== undefined ||
@@ -1484,10 +1585,10 @@ export function motionContainerAnnotations(
       ? validatedTiming(props["startAt"])
       : undefined;
   const publishStart = enabled
-    ? validatedPublisher(props["publishStart"])
+    ? validatedPublisher(props["publishStart"], "publishStart")
     : undefined;
   const publishEnd = enabled
-    ? validatedPublisher(props["publishEnd"])
+    ? validatedPublisher(props["publishEnd"], "publishEnd")
     : undefined;
   const hasTimingProps =
     startAt !== undefined ||
@@ -1504,11 +1605,7 @@ export function motionContainerAnnotations(
     options.groupsAsParallelUnit === true && hasExplicitMotion;
   let defaultEnter: readonly LocalEffectEntry[] | undefined;
   if (enabled && propagatesDefaultEnter && props["enter"] !== undefined) {
-    defaultEnter = Object.freeze(
-      listed(props["enter"], true).map((effect) =>
-        validatedDeclaration(effect, "entrance"),
-      ),
-    );
+    defaultEnter = Object.freeze(effectEntries(props["enter"], "entrance"));
   }
   const annotations: CapabilityAnnotation[] = [];
   if (
@@ -1763,7 +1860,7 @@ export function resolveMotionContributions(
               string,
               {
                 readonly step?: StepDeclaration;
-                readonly effects: NormalizedEffect[];
+                readonly effects: LocatedEffect[];
               }
             >();
             for (const entry of entries) {

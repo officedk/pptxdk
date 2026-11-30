@@ -32,6 +32,7 @@ export {
   BuildError,
   CapabilityError,
   capabilityErrorToDiagnostic,
+  zodIssueField,
   toBuildDiagnostic,
 } from "#/kernel/diagnostics.ts";
 export {

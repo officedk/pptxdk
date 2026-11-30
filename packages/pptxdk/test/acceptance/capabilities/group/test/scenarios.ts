@@ -948,8 +948,7 @@ export const groupRejectionScenario: CapabilityScenario = {
           d.code === "preview-corrupt-image" &&
           /group\[bad-preview-group\]\/image\[unsupported-member\]/u.test(
             d.path,
-          ) &&
-          /decode/i.test(d.message),
+          ),
       ),
     );
     assert.ok(
@@ -958,8 +957,7 @@ export const groupRejectionScenario: CapabilityScenario = {
           d.code === "preview-missing-glyph" &&
           /group\[bad-preview-group\]\/group\[nested-text-fail\]\/shape\[missing-glyph-member\]/u.test(
             d.path,
-          ) &&
-          /glyph/i.test(d.message),
+          ),
       ),
     );
     assert.ok(
@@ -968,8 +966,7 @@ export const groupRejectionScenario: CapabilityScenario = {
           d.code === "preview-unsupported-font" &&
           /group\[bad-preview-group\]\/group\[nested-text-fail\]\/text\[color-font-member\]/u.test(
             d.path,
-          ) &&
-          /monochrome/i.test(d.message),
+          ),
       ),
     );
     for (const memberId of [

@@ -568,6 +568,8 @@ export const placeholderCapability: ObjectCapabilityModule<
           throw new CapabilityError(
             "invalid-xml-character",
             "Placeholder.name contains characters not allowed in XML 1.0",
+            undefined,
+            { field: "name" },
           );
         }
         const hasBox = placeholderGeometry.hasLocalBoxOverride;

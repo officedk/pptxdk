@@ -2,6 +2,7 @@ import type { z } from "zod";
 
 import { transitionSlots } from "#/capabilities/shared/container-slots.ts";
 import {
+  zodIssueField,
   CapabilityError,
   type BoundSlideCapability,
   type CapabilityInput,
@@ -84,8 +85,8 @@ type TransitionEmitInput<T extends Transition = Transition> = {
   readonly advanceAfter?: number;
 };
 
-function fail(code: string, message: string): never {
-  throw new CapabilityError(code, message);
+function fail(code: string, message: string, field?: string): never {
+  throw new CapabilityError(code, message, undefined, { field });
 }
 
 function mapTransitionIssue(
@@ -106,31 +107,40 @@ function mapTransitionIssue(
 
   const issue = issues[0];
   if (issue === undefined) {
-    return fail("invalid-transition", "Invalid transition declaration");
+    return fail(
+      "invalid-transition",
+      "Invalid transition declaration",
+      "transition",
+    );
   }
 
+  const field = zodIssueField(issue, "transition");
   if (issue.path[0] === "fallback") {
     if (!Object.hasOwn(raw, "fallback")) {
       return fail(
         "missing-transition-fallback",
         `${String(raw["kind"])} transition must explicitly declare a Transitional fallback`,
+        field,
       );
     }
     if (issue.path[1] === "duration") {
       return fail(
         "invalid-transition-duration",
         "Transition duration must be a finite millisecond value between 0 and Number.MAX_SAFE_INTEGER",
+        field,
       );
     }
     if (issue.path[1] === "direction" || issue.path[1] === "from") {
       return fail(
         "invalid-transition-direction",
         "Transition fallback direction is invalid",
+        field,
       );
     }
     return fail(
       "invalid-transition-fallback",
       "fallback must be fade, strips, or push",
+      field,
     );
   }
 
@@ -138,21 +148,24 @@ function mapTransitionIssue(
     return fail(
       "invalid-transition-duration",
       "Transition duration must be a finite millisecond value between 0 and Number.MAX_SAFE_INTEGER",
+      field,
     );
   }
   if (issue.path[0] === "direction" || issue.path[0] === "from") {
     return fail(
       "invalid-transition-direction",
       `${String(raw["kind"])}.${String(issue.path[0])} is invalid`,
+      field,
     );
   }
   if (issue.path[0] === "by") {
     return fail(
       "invalid-morph-option",
       "morph.by must be object, word, or character",
+      field,
     );
   }
-  return fail("invalid-transition", issue.message);
+  return fail("invalid-transition", issue.message, field);
 }
 
 function parseTransitionValue(value: unknown): Transition {
@@ -160,6 +173,7 @@ function parseTransitionValue(value: unknown): Transition {
     return fail(
       "invalid-transition",
       "Slide.transition must be a declaration value returned by transition helpers",
+      "transition",
     );
   }
   const raw = value as Readonly<Record<string, unknown>>;
@@ -167,12 +181,14 @@ function parseTransitionValue(value: unknown): Transition {
     return fail(
       "invalid-transition",
       "Slide.transition is missing a valid transition declaration tag",
+      "transition.type",
     );
   }
   if (!transitionKindSchema.safeParse(raw["kind"]).success) {
     return fail(
       "unsupported-transition",
       `Unsupported transition kind ${String(raw["kind"])}`,
+      "transition.kind",
     );
   }
   const parsed = transitionSchema.safeParse(raw);
@@ -498,6 +514,7 @@ export const transitionCapability: SlideCapabilityModule<
         return fail(
           "invalid-advance-after",
           "Slide.advanceAfter must be a finite millisecond value between 0 and 4294967295",
+          "advanceAfter",
         );
       }
       advanceAfter = parsedAdvance.data;

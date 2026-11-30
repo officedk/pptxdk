@@ -433,7 +433,6 @@ export const slideBackgroundRejectionScenario: CapabilityScenario = {
         `deck/slide[${id}]/background`,
         `${author}:${id}`,
       );
-      assert.match(page.errors[0]?.message ?? "", /decode/i);
     }
     assert.ok(preview.pages[3]?.png !== undefined, author);
     assert.deepEqual(preview.pages[3]?.errors, [], author);

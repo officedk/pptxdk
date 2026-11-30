@@ -141,6 +141,7 @@ function validateCoordinate(
       "invalid-coordinate",
       `${name} must be a finite pixel number, width and height must be greater than 0, and coordinates must be between -1000000 and 1000000`,
       path,
+      { field: name === "x" ? "style.left" : "style.top" },
     );
   }
   return parsed.data;
@@ -157,6 +158,7 @@ function validateSize(
         "invalid-coordinate",
         `Computed ${name} is 0px; ${name} must be greater than 0px`,
         path,
+        { field: `style.${name}` },
       );
     }
     if (value < 0 || pxToEmu(value) < 1) {
@@ -164,6 +166,7 @@ function validateSize(
         "invalid-coordinate",
         `Computed ${name} is ${value}px; ${name} must be greater than 0px`,
         path,
+        { field: `style.${name}` },
       );
     }
   } else {
@@ -171,6 +174,7 @@ function validateSize(
       "invalid-coordinate",
       `${name} must be a finite pixel number greater than 0px`,
       path,
+      { field: `style.${name}` },
     );
   }
   const parsed = shapeSizeSchema.safeParse(value);
@@ -179,6 +183,7 @@ function validateSize(
       "invalid-coordinate",
       `${name} must convert to an EMU value between 1 and 2147483647 inclusive`,
       path,
+      { field: `style.${name}` },
     );
   }
   return parsed.data;
@@ -617,6 +622,8 @@ export const shapeCapability: Omit<
           throw new CapabilityError(
             "invalid-xml-character",
             "Shape.name contains characters not allowed in XML 1.0",
+            undefined,
+            { field: "name" },
           );
         }
         const resolvedModel: ResolvedShapeModel = {

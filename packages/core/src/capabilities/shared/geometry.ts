@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import {
+  zodIssueField,
   CapabilityError,
   customGeometrySchema,
   geometryAdjustKeySchema,
@@ -167,8 +168,8 @@ export const presetGeometryNames: ReadonlySet<string> = new Set(
   presetGeometryTuple,
 );
 
-function invalidGeometry(message: string): never {
-  throw new CapabilityError("invalid-geometry", message);
+function invalidGeometry(message: string, field = "geometry"): never {
+  throw new CapabilityError("invalid-geometry", message, undefined, { field });
 }
 
 export function preset(
@@ -728,6 +729,8 @@ function finiteGeometryNumber(value: unknown, label: string): number {
     throw new CapabilityError(
       "invalid-visual-style",
       `${label} must be a finite number`,
+      undefined,
+      { field: label },
     );
   }
   return value;
@@ -789,31 +792,32 @@ function pointUnit(value: number, label: string): string {
   ) {
     invalidGeometry(
       `${label} exceeds DrawingML path coordinate range after conversion`,
+      label,
     );
   }
   return String(coordinate);
 }
 
-function validatePathCommand(command: PathCommand): void {
+function validatePathCommand(command: PathCommand, field: string): void {
   switch (command.op) {
     case "M":
     case "L":
-      pointUnit(command.x, "path.x");
-      pointUnit(command.y, "path.y");
+      pointUnit(command.x, `${field}.x`);
+      pointUnit(command.y, `${field}.y`);
       return;
     case "C":
-      pointUnit(command.x1, "path.x1");
-      pointUnit(command.y1, "path.y1");
-      pointUnit(command.x2, "path.x2");
-      pointUnit(command.y2, "path.y2");
-      pointUnit(command.x, "path.x");
-      pointUnit(command.y, "path.y");
+      pointUnit(command.x1, `${field}.x1`);
+      pointUnit(command.y1, `${field}.y1`);
+      pointUnit(command.x2, `${field}.x2`);
+      pointUnit(command.y2, `${field}.y2`);
+      pointUnit(command.x, `${field}.x`);
+      pointUnit(command.y, `${field}.y`);
       return;
     case "Q":
-      pointUnit(command.x1, "path.x1");
-      pointUnit(command.y1, "path.y1");
-      pointUnit(command.x, "path.x");
-      pointUnit(command.y, "path.y");
+      pointUnit(command.x1, `${field}.x1`);
+      pointUnit(command.y1, `${field}.y1`);
+      pointUnit(command.x, `${field}.x`);
+      pointUnit(command.y, `${field}.y`);
       return;
     case "Z":
       return;
@@ -846,23 +850,13 @@ export function resolveGeometry(options: {
     const parsedCustom = customGeometrySchema.safeParse(value);
     if (!parsedCustom.success) {
       const issue = parsedCustom.error.issues[0];
-      if (issue?.path[0] === "width" || issue?.path[0] === "height") {
-        if (
-          typeof value[issue.path[0]] !== "number" ||
-          !Number.isFinite(value[issue.path[0]])
-        ) {
-          finiteGeometryNumber(
-            value[issue.path[0]],
-            `geometry.${issue.path[0]}`,
-          );
-        }
-        invalidGeometry(
-          "Custom geometry must have a positive viewBox and at least one path",
-        );
+      const dimension = issue?.path[0];
+      if (dimension === "width" || dimension === "height") {
+        finiteGeometryNumber(value[dimension], `geometry.${dimension}`);
       }
       invalidGeometry(
-        issue?.message ??
-          "Custom geometry must have a positive viewBox and at least one path",
+        issue?.message ?? "Invalid custom geometry",
+        zodIssueField(issue, "geometry"),
       );
     }
     const custom = parsedCustom.data;
@@ -871,11 +865,15 @@ export function resolveGeometry(options: {
     if (Number(widthUnits) === 0 || Number(heightUnits) === 0) {
       invalidGeometry(
         "Custom geometry viewBox must retain positive width and height in path coordinate space after conversion",
+        Number(widthUnits) === 0 ? "geometry.width" : "geometry.height",
       );
     }
-    const resolvedPaths = custom.paths.map((item) => {
-      for (const command of item.commands) {
-        validatePathCommand(command);
+    const resolvedPaths = custom.paths.map((item, pathIndex) => {
+      for (const [commandIndex, command] of item.commands.entries()) {
+        validatePathCommand(
+          command,
+          `geometry.paths.${pathIndex}.commands.${commandIndex}`,
+        );
       }
       return {
         commands: item.commands,
@@ -883,9 +881,9 @@ export function resolveGeometry(options: {
         stroke: item.stroke ?? true,
       };
     });
-    const resolvedSites = custom.connectionSites?.map((site) => {
-      pointUnit(site.x, "connectionSite.x");
-      pointUnit(site.y, "connectionSite.y");
+    const resolvedSites = custom.connectionSites?.map((site, index) => {
+      pointUnit(site.x, `geometry.connectionSites.${index}.x`);
+      pointUnit(site.y, `geometry.connectionSites.${index}.y`);
       return { x: site.x, y: site.y };
     });
     return {
@@ -916,12 +914,15 @@ export function resolveGeometry(options: {
     rawName = value["name"];
     if (value["adjust"] !== undefined) {
       if (!isRecord(value["adjust"])) {
-        invalidGeometry("preset.adjust must be an object");
+        invalidGeometry("preset.adjust must be an object", "geometry.adjust");
       }
       const parsedAdjust = geometryAdjustSchema.safeParse(value["adjust"]);
       if (!parsedAdjust.success) {
         const key = String(parsedAdjust.error.issues[0]?.path[0] ?? "adjust");
-        invalidGeometry(`preset.adjust.${key} must be a finite integer`);
+        invalidGeometry(
+          `preset.adjust.${key} must be a finite integer`,
+          zodIssueField(parsedAdjust.error.issues[0], "geometry.adjust"),
+        );
       }
       Object.assign(adjust, parsedAdjust.data);
     }
@@ -936,6 +937,8 @@ export function resolveGeometry(options: {
     throw new CapabilityError(
       "unsupported-geometry",
       `Unsupported preset geometry ${rawName}`,
+      undefined,
+      { field: typeof value === "string" ? "geometry" : "geometry.name" },
     );
   }
   let name = parsedPresetName.data;
@@ -1031,8 +1034,14 @@ export function resolvedGeometryXml(geometry: ResolvedGeometry): string {
           ? "<a:gdLst/>"
           : `<a:gdLst>${sites
               .map((site, index) => {
-                const xUnits = pointUnit(site.x, "connectionSite.x");
-                const yUnits = pointUnit(site.y, "connectionSite.y");
+                const xUnits = pointUnit(
+                  site.x,
+                  `geometry.connectionSites.${index}.x`,
+                );
+                const yUnits = pointUnit(
+                  site.y,
+                  `geometry.connectionSites.${index}.y`,
+                );
                 return `<a:gd name="cxnX${index}" fmla="*/ ${xUnits} w ${widthUnits}"/><a:gd name="cxnY${index}" fmla="*/ ${yUnits} h ${heightUnits}"/>`;
               })
               .join("")}</a:gdLst>`;

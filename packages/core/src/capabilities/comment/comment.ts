@@ -1,5 +1,6 @@
 import {
   CapabilityError,
+  zodIssueField,
   type BoundSlideCapability,
   type ResolvedComment,
   type ResolvedSlide,
@@ -163,11 +164,15 @@ export const commentCapability: SlideCapabilityModule<
             throw new CapabilityError(
               "unknown-parameter",
               `Comment contains unsupported parameter ${issue.keys[0]}`,
+              undefined,
+              { prop: issue.keys[0], field: zodIssueField(issue) },
             );
           }
           throw new CapabilityError(
             "invalid-prop",
             `Invalid Comment.${issue.path.join(".")}: ${issue.message}`,
+            undefined,
+            { field: zodIssueField(issue) },
           );
         }
         if (input.children.length !== 0) {

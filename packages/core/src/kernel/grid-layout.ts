@@ -64,7 +64,7 @@ function fail(
   throw new BuildError([toBuildDiagnostic(path, code, message, details)]);
 }
 
-function gridTokens(input: string, path: string): string[] {
+function gridTokens(input: string, path: string, field: string): string[] {
   const tokens: string[] = [];
   let depth = 0;
   let current = "";
@@ -76,6 +76,7 @@ function gridTokens(input: string, path: string): string[] {
         path,
         "invalid-grid-tracks",
         "Mismatched parentheses in grid tracks",
+        { field },
       );
     }
     if (/\s/u.test(character) && depth === 0) {
@@ -86,21 +87,29 @@ function gridTokens(input: string, path: string): string[] {
     }
   }
   if (depth !== 0) {
-    fail(path, "invalid-grid-tracks", "Mismatched parentheses in grid tracks");
+    fail(path, "invalid-grid-tracks", "Mismatched parentheses in grid tracks", {
+      field,
+    });
   }
   if (current !== "") tokens.push(current);
   return tokens;
 }
 
-function parseGridPixels(token: string, path: string): number {
+function parseGridPixels(token: string, path: string, field: string): number {
   const match = /^(\d+(?:\.\d+)?)(?:px)?$/u.exec(token);
   if (match === null) {
-    fail(path, "invalid-grid-tracks", `Unsupported grid track ${token}`);
+    fail(path, "invalid-grid-tracks", `Unsupported grid track ${token}`, {
+      field,
+    });
   }
   return Number(match[1]);
 }
 
-function parseGridBasicTrack(token: string, path: string): GridTrack {
+function parseGridBasicTrack(
+  token: string,
+  path: string,
+  field: string,
+): GridTrack {
   if (token === "auto") return { kind: "auto", min: 0 };
   const fraction = /^(\d+(?:\.\d+)?)fr$/u.exec(token);
   if (fraction !== null) {
@@ -110,17 +119,19 @@ function parseGridBasicTrack(token: string, path: string): GridTrack {
         path,
         "invalid-grid-tracks",
         "fr track fraction must be greater than 0",
+        { field },
       );
     }
     return { kind: "fr", value, min: 0 };
   }
-  return { kind: "px", value: parseGridPixels(token, path) };
+  return { kind: "px", value: parseGridPixels(token, path, field) };
 }
 
 function gridTracks(
   input: string | undefined,
   path: string,
   defaultFr: boolean,
+  field: string,
 ): GridTrack[] {
   if (input === undefined || input.trim() === "") {
     return defaultFr ? [{ kind: "fr", value: 1, min: 0 }] : [];
@@ -134,14 +145,16 @@ function gridTracks(
           path,
           "invalid-grid-tracks",
           "repeat count must be an integer between 1 and 128",
+          { field },
         );
       }
-      const repeated = gridTokens(repeat[2]!, path).flatMap(parseOne);
+      const repeated = gridTokens(repeat[2]!, path, field).flatMap(parseOne);
       if (repeated.length * count > 128) {
         fail(
           path,
           "invalid-grid-tracks",
           "Expanded grid tracks cannot exceed 128 tracks",
+          { field },
         );
       }
       return Array.from({ length: count }, () => repeated).flat();
@@ -149,8 +162,9 @@ function gridTracks(
     const minmax = /^minmax\(\s*([^,]+?)\s*,\s*([^)]+?)\s*\)$/u.exec(token);
     if (minmax !== null) {
       const lower = minmax[1]!.trim();
-      const minValue = lower === "auto" ? 0 : parseGridPixels(lower, path);
-      const maximum = parseGridBasicTrack(minmax[2]!.trim(), path);
+      const minValue =
+        lower === "auto" ? 0 : parseGridPixels(lower, path, field);
+      const maximum = parseGridBasicTrack(minmax[2]!.trim(), path, field);
       switch (maximum.kind) {
         case "fr":
           return [
@@ -170,14 +184,15 @@ function gridTracks(
         }
       }
     }
-    return [parseGridBasicTrack(token, path)];
+    return [parseGridBasicTrack(token, path, field)];
   };
-  const tracks = gridTokens(input, path).flatMap(parseOne);
+  const tracks = gridTokens(input, path, field).flatMap(parseOne);
   if (tracks.length === 0 || tracks.length > 128) {
     fail(
       path,
       "invalid-grid-tracks",
       "Grid tracks must contain between 1 and 128 tracks",
+      { field },
     );
   }
   return tracks;
@@ -188,12 +203,13 @@ function gridAutoRowTracks(
   path: string,
 ): readonly GridTrack[] {
   if (input === undefined) return [{ kind: "auto", min: 0 }];
-  const tracks = gridTracks(input, path, false);
+  const tracks = gridTracks(input, path, false, "style.gridAutoRows");
   if (tracks.length === 0) {
     fail(
       path,
       "invalid-grid-tracks",
       "gridAutoRows must contain at least 1 track",
+      { field: "style.gridAutoRows" },
     );
   }
   return tracks;
@@ -537,8 +553,14 @@ function buildGridModel(
     node.style.gridTemplateColumns,
     node.path,
     true,
+    "style.gridTemplateColumns",
   );
-  const rowTracks = gridTracks(node.style.gridTemplateRows, node.path, false);
+  const rowTracks = gridTracks(
+    node.style.gridTemplateRows,
+    node.path,
+    false,
+    "style.gridTemplateRows",
+  );
   const autoRowTracks = gridAutoRowTracks(node.style.gridAutoRows, node.path);
   const { placements, columns } = computeGridPlacements(node, columnTracks);
   const columnGap = node.style.columnGap ?? node.style.gap ?? 0;

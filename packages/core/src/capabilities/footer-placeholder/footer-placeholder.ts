@@ -13,6 +13,7 @@ import {
   type ResolvedTextBody,
 } from "#/capabilities/shared/text-service.ts";
 import {
+  zodIssueField,
   CapabilityError,
   type BoundSlideCapability,
   type CapabilityInput,
@@ -417,7 +418,7 @@ function resolveSlideFooterModel(args: {
       "invalid-date-time",
       "Slide.dateTime must declare at most one of text and format and use a supported format",
       undefined,
-      { field: "dateTime" },
+      { field: zodIssueField(dateTimeResult.error.issues[0], "dateTime") },
     );
   }
   const parsedDateTime = dateTimeResult.data;

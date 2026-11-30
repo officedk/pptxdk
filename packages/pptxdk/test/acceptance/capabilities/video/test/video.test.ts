@@ -129,8 +129,7 @@ it("rejects absolute loop endpoints when the media duration is unknown", async (
           (diagnostic) =>
             diagnostic.code === "invalid-prop" &&
             diagnostic.field === "trim.end" &&
-            diagnostic.path.endsWith("/trim.end") &&
-            /trim\.end.*fromEnd/u.test(diagnostic.message),
+            diagnostic.path === "deck/slide[page]/video[1]",
         ),
     );
   }
@@ -350,11 +349,10 @@ it("limits offline absolute playback to a native unsigned millisecond delay", as
     (error: unknown) =>
       error instanceof BuildError &&
       error.diagnostics.some(
-        ({ code, field, path, message }) =>
+        ({ code, field, path }) =>
           code === "invalid-prop" &&
           field === "trim.end" &&
-          path.endsWith("/trim.end") &&
-          /4294967295.*fromEnd/u.test(message),
+          path === "deck/slide[page]/video[1]",
       ),
   );
   for (const [start, end, nativeDelay] of [

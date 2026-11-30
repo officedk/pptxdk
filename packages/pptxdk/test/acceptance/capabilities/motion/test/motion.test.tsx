@@ -7498,17 +7498,30 @@ describe("object motion", () => {
   });
 
   it("rejects invalid effect parameters, missing motion capabilities, and non-existent file targets", async () => {
-    for (const [effect, code] of [
-      [fade({ duration: 0 }), "invalid-prop"],
-      [fade({ duration: null } as never), "invalid-prop"],
-      [fade({ delay: -1 }), "invalid-prop"],
-      [fade({ unexpected: true } as never), "unknown-prop"],
-      [fade({ easing: null } as never), "invalid-prop"],
-      [fade({ by: "letter", intervalMs: 0 }), "invalid-prop"],
-      [fade({ easing: { accelerate: 0.8, decelerate: 0.4 } }), "invalid-prop"],
-      [wipe({ from: null } as never), "invalid-prop"],
-      [floatDown({ from: "top" } as never), "invalid-prop"],
-      [fade({ by: "paragraph" }), "invalid-prop"],
+    for (const [effect, code, field] of [
+      [fade({ duration: 0 }), "invalid-prop", "enter.duration"],
+      [
+        [fade(), fade({ duration: 4_294_967_296 })],
+        "invalid-prop",
+        "enter.1.duration",
+      ],
+      [fade({ duration: null } as never), "invalid-prop", "enter.duration"],
+      [fade({ delay: -1 }), "invalid-prop", "enter.delay"],
+      [fade({ unexpected: true } as never), "unknown-prop", "enter.unexpected"],
+      [fade({ easing: null } as never), "invalid-prop", "enter.easing"],
+      [
+        fade({ by: "letter", intervalMs: 0 }),
+        "invalid-prop",
+        "enter.intervalMs",
+      ],
+      [
+        fade({ easing: { accelerate: 0.8, decelerate: 0.4 } }),
+        "invalid-prop",
+        "enter.easing",
+      ],
+      [wipe({ from: null } as never), "invalid-prop", "enter.from"],
+      [floatDown({ from: "top" } as never), "invalid-prop", "enter.from"],
+      [fade({ by: "paragraph" }), "invalid-prop", "enter.by"],
     ] as const) {
       await assert.rejects(
         build(
@@ -7535,10 +7548,11 @@ describe("object motion", () => {
         (error: unknown) => {
           assert.ok(error instanceof BuildError);
           assert.equal(error.diagnostics[0]?.code, code);
-          assert.match(
-            error.diagnostics[0]?.path ?? "",
-            /shape\[invalid-effect\]/u,
+          assert.equal(
+            error.diagnostics[0]?.path,
+            "deck/slide[invalid]/shape[invalid-effect]",
           );
+          assert.equal(error.diagnostics[0]?.field, field);
           return true;
         },
       );
@@ -7578,7 +7592,7 @@ describe("object motion", () => {
           error.diagnostics[0]?.path ?? "",
           /shape\[needs-motion\]/u,
         );
-        assert.match(error.diagnostics[0]?.message ?? "", /motion/u);
+        assert.equal(error.diagnostics[0]?.capability, "motion");
         return true;
       },
     );
@@ -8452,9 +8466,8 @@ describe("object motion", () => {
       ),
       (error: unknown) =>
         error instanceof BuildError &&
-        /Named moment dependencies cannot cross different click steps/u.test(
-          error.message,
-        ),
+        error.diagnostics[0]?.code === "invalid-structure" &&
+        error.diagnostics[0].path.includes("s2-leaf"),
     );
 
     // Leaf spanning steps via onStep cannot declare startAt or publishEnd
@@ -8489,9 +8502,8 @@ describe("object motion", () => {
       ),
       (error: unknown) =>
         error instanceof BuildError &&
-        /Scope spanning multiple click steps cannot publish a single moment/u.test(
-          error.message,
-        ),
+        error.diagnostics[0]?.code === "invalid-structure" &&
+        error.diagnostics[0].path.includes("spanning-leaf"),
     );
 
     // Non-named moment in publishStart / publishEnd is rejected
@@ -8520,9 +8532,10 @@ describe("object motion", () => {
       ),
       (error: unknown) =>
         error instanceof BuildError &&
-        /publishStart and publishEnd require named moment handles/u.test(
-          error.message,
-        ),
+        error.diagnostics[0]?.code === "invalid-prop" &&
+        error.diagnostics[0].path ===
+          "deck/slide[bad-publisher]/shape[bad-pub]" &&
+        error.diagnostics[0].field === "publishEnd",
     );
   });
 

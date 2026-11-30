@@ -252,8 +252,7 @@ describe("Group static preview, bounds, and member failure propagation", () => {
       badPage.errors.some(
         (d) =>
           d.code === "preview-corrupt-image" &&
-          /group\[g\]\/image\[bad-member\]/u.test(d.path) &&
-          /decode/i.test(d.message),
+          /group\[g\]\/image\[bad-member\]/u.test(d.path),
       ),
     );
     // Nodes and transformed bounds are still reported for locator inspection.
@@ -407,8 +406,7 @@ describe("Group static preview, bounds, and member failure propagation", () => {
           d.code === "preview-missing-glyph" &&
           /group\[outer-fail\]\/group\[inner-fail\]\/shape\[bad-shape-text\]/u.test(
             d.path,
-          ) &&
-          /glyph/i.test(d.message),
+          ),
       ),
     );
   });

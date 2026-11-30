@@ -175,7 +175,7 @@ export function defineMediaCodegen(kind: MediaKind, detectMedia: DetectMedia) {
       ctx.fail(
         "unexpressible-value",
         trimIssue.message,
-        `@${trimIssue.field ?? "trim"}`,
+        loadedDuration === undefined ? `@${trimIssue.field}` : "@trim",
       );
     }
 

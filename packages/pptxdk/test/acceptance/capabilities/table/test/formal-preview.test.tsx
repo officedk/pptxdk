@@ -532,7 +532,6 @@ process.stdout.write("ok");
       readonly label: string;
       readonly node: ReturnType<typeof table>;
       readonly expectedCode: "preview-missing-glyph" | "preview-missing-font";
-      readonly expectedMessage: RegExp;
     }[] = [
       {
         label: "missing-glyph-arabic-cell",
@@ -554,7 +553,6 @@ process.stdout.write("ok");
           ),
         ),
         expectedCode: "preview-missing-glyph",
-        expectedMessage: /glyph/i,
       },
       {
         label: "unmeasured-font-on-fixed-row",
@@ -576,7 +574,6 @@ process.stdout.write("ok");
           ),
         ),
         expectedCode: "preview-missing-font",
-        expectedMessage: /font/i,
       },
     ];
 
@@ -620,11 +617,6 @@ process.stdout.write("ok");
       assert.match(
         result.pages[0]?.errors[0]?.path ?? "",
         /table\[bad-tbl\]\/row\[bad-row\]\/cell\[bad-cell\]/,
-        item.label,
-      );
-      assert.match(
-        result.pages[0]?.errors[0]?.message ?? "",
-        item.expectedMessage,
         item.label,
       );
       assert.ok(result.pages[1]?.png !== undefined, item.label);

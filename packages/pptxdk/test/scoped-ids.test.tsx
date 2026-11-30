@@ -324,8 +324,8 @@ describe("scoped author ids", () => {
 
   it("keeps unknown rich text parameter diagnostics", async () => {
     for (const [label, node] of [
-      ["P", paragraph("Body").set({ mystery: true } as never)],
-      ["Span", span("Body").set({ mystery: true } as never)],
+      ["paragraph", paragraph("Body").set({ mystery: true } as never)],
+      ["span", span("Body").set({ mystery: true } as never)],
     ] as const) {
       const document = deck({ width: 320, height: 180 }).append(
         slide({ id: "unknown-rich" }).append(
@@ -340,12 +340,14 @@ describe("scoped author ids", () => {
       );
       await assert.rejects(build(document), (error: unknown) => {
         assert.ok(error instanceof BuildError);
-        const message =
-          error.diagnostics.find(({ code }) => code === "unknown-prop")
-            ?.message ?? "";
-        assert.match(
-          message,
-          new RegExp(`${label} contains unimplemented parameter mystery`, "u"),
+        const diag = error.diagnostics.find(
+          ({ code }) => code === "unknown-prop",
+        );
+        assert.equal(diag?.field, "mystery", label);
+        assert.equal(
+          diag?.path,
+          `deck/slide[unknown-rich]/text[1]/${label}[1]`,
+          label,
         );
         return true;
       });

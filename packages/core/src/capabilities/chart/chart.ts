@@ -22,6 +22,7 @@ import {
 } from "#/capabilities/shared/text-service.ts";
 import type { TextStyle } from "#/capabilities/shared/text-service.ts";
 import {
+  zodIssueField,
   CapabilityError,
   colorMapSchema,
   themeOverrideSchema,
@@ -137,8 +138,8 @@ const horizontalAxisPositions = ["bottom", "top"] as const;
 const verticalAxisPositions = ["left", "right"] as const;
 const nativeAxisIds = [111111, 222222, 333333, 444444] as const;
 
-function fail(code: string, message: string, path?: string): never {
-  throw new CapabilityError(code, message, path);
+function fail(code: string, message: string, field?: string): never {
+  throw new CapabilityError(code, message, undefined, { field });
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -149,13 +150,13 @@ type ParsedDraftSeries = ChartSeries & {
   readonly categories: readonly string[];
 };
 
-function hasLeaderLinesWithoutVisibleLabels(
+function invalidLeaderLinesSeries(
   groupLabels: false | ChartDataLabelSettings | undefined,
   series: readonly ChartSeries[],
-): boolean {
+): number {
   // Only the effective labels written to each series dLbls matter. A group declaration that
   // every series overrides is not written and must not create an extra validation target.
-  return series.some((item) => {
+  return series.findIndex((item) => {
     const labels = mergeDataLabels(groupLabels, item.dataLabels);
     return (
       labels !== undefined &&
@@ -199,10 +200,11 @@ function chartGroupDrafts(value: unknown): ParsedGroupDraft[] {
     fail(
       "invalid-chart-groups",
       "Chart.groups must contain at least one group",
+      "groups",
     );
   }
   return value.map((rawItem, groupIndex) => {
-    const label = `Chart.groups[${groupIndex}]`;
+    const label = `groups.${groupIndex}`;
     const group: ChartGroup = parseChartGroupBySchema(rawItem, label);
     if (group.kind === "scatter") {
       return {
@@ -230,14 +232,20 @@ function chartGroupDrafts(value: unknown): ParsedGroupDraft[] {
       categories: categoriesForSeries(item),
     }));
 
-    if (
-      (group.kind === "pie" || group.kind === "doughnut") &&
-      hasLeaderLinesWithoutVisibleLabels(group.dataLabels, series)
-    ) {
-      fail(
-        "invalid-data-labels",
-        "leaderLines requires at least one visible data label",
-      );
+    if (group.kind === "pie" || group.kind === "doughnut") {
+      const index = invalidLeaderLinesSeries(group.dataLabels, series);
+      if (index !== -1) {
+        const overrides = series[index]!.dataLabels;
+        const owner =
+          overrides && overrides.leaderLines !== undefined
+            ? `${label}.series.${index}`
+            : label;
+        fail(
+          "invalid-data-labels",
+          "leaderLines requires at least one visible data label",
+          `${owner}.dataLabels.leaderLines`,
+        );
+      }
     }
 
     if (group.kind === "column" || group.kind === "bar") {
@@ -344,12 +352,14 @@ function axisEntries(
       fail(
         "unsupported-chart-group-combination",
         "Pie and doughnut charts support one chart group",
+        "groups",
       );
     }
     if (value !== undefined) {
       fail(
         "invalid-chart-axes",
         "Pie and doughnut charts do not use category or value axes",
+        "axes",
       );
     }
     return { entries: [], axisless: true };
@@ -360,6 +370,7 @@ function axisEntries(
     fail(
       "unsupported-chart-group-combination",
       "Pie and doughnut charts support one chart group",
+      "groups",
     );
   }
   if (
@@ -370,6 +381,7 @@ function axisEntries(
     fail(
       "invalid-chart-axes",
       "Charts that combine different group kinds must declare chart-level axes and explicit group references",
+      "axes",
     );
   }
   let entries: { name: string; spec: ChartAxis }[];
@@ -384,34 +396,45 @@ function axisEntries(
           { name: "value", spec: { kind: "value" } },
         ];
   } else {
-    if (!isRecord(value)) fail("invalid-axis", "Chart.axes must be an object");
+    if (!isRecord(value))
+      fail("invalid-axis", "Chart.axes must be an object", "axes");
     entries = Object.entries(value).map(([name, spec]) => {
       if (name.trim() === "") {
-        fail("invalid-axis", "Chart.axes names must be non-empty strings");
+        fail(
+          "invalid-axis",
+          "Chart.axes names must be non-empty strings",
+          "axes",
+        );
       }
       if (!isRecord(spec)) {
-        fail("invalid-axis", `Chart.axes.${name} must be an object`);
+        fail(
+          "invalid-axis",
+          `Chart.axes.${name} must be an object`,
+          `axes.${name}`,
+        );
       }
       const kind = spec["kind"];
       if (kind !== "category" && kind !== "value") {
         fail(
           "invalid-chart-axis-role",
           `Chart.axes.${name}.kind must be "category" or "value"`,
+          `axes.${name}.kind`,
         );
       }
       return {
         name,
-        spec: parseChartAxisBySchema(spec, `Chart.axes.${name}`, kind),
+        spec: parseChartAxisBySchema(spec, `axes.${name}`, kind),
       };
     });
   }
   if (entries.length === 0) {
-    fail("invalid-axis", "Chart.axes must define at least one axis");
+    fail("invalid-axis", "Chart.axes must define at least one axis", "axes");
   }
   if (entries.length > nativeAxisIdLimit) {
     fail(
       "unsupported-chart-axis",
       "Office supports at most four chart axes per chart",
+      "axes",
     );
   }
   return { entries, axisless: false };
@@ -452,6 +475,7 @@ function parsedAxes(
       fail(
         "invalid-chart-axis-role",
         `${label} references "${name}", which is not a ${expected} axis`,
+        label,
       );
     }
     let draft = draftByName.get(name);
@@ -471,6 +495,7 @@ function parsedAxes(
       fail(
         "invalid-chart-axes",
         `Chart axis "${axis.name}" cannot be both horizontal and vertical`,
+        `axes.${axis.name}`,
       );
     }
     axis.direction = direction;
@@ -486,7 +511,7 @@ function parsedAxes(
     entryByName.get(second)?.spec.kind === "value";
 
   for (const [groupIndex, group] of groups.entries()) {
-    const label = `Chart.groups[${groupIndex}]`;
+    const label = `groups.${groupIndex}`;
     if (group.kind === "scatter") {
       let references = group.axes;
       if (references === undefined) {
@@ -494,16 +519,18 @@ function parsedAxes(
           fail(
             "invalid-chart-axes",
             `${label} must reference chart-level X and Y axes`,
+            `${label}.axes`,
           );
         }
         references = { x: "x", y: "y" };
       }
-      const x = resolve(references.x, "value", `${label} X`);
-      const y = resolve(references.y, "value", `${label} Y`);
+      const x = resolve(references.x, "value", `${label}.axes.x`);
+      const y = resolve(references.y, "value", `${label}.axes.y`);
       if (x === y) {
         fail(
           "invalid-chart-axes",
           `${label} must reference distinct X and Y value axes`,
+          `${label}.axes`,
         );
       }
       assignDirection(x, "horizontal");
@@ -518,6 +545,7 @@ function parsedAxes(
         fail(
           "invalid-chart-axes",
           `${label} must reference chart-level category and value axes`,
+          `${label}.axes`,
         );
       }
       references = { category: "category", value: "value" };
@@ -525,13 +553,14 @@ function parsedAxes(
     const category = resolve(
       references.category,
       "category",
-      `${label} category axis`,
+      `${label}.axes.category`,
     );
-    const valueAxis = resolve(references.value, "value", `${label} value axis`);
+    const valueAxis = resolve(references.value, "value", `${label}.axes.value`);
     if (category === valueAxis) {
       fail(
         "invalid-chart-axes",
         `${label} must reference distinct category and value axes`,
+        `${label}.axes`,
       );
     }
     if (group.kind === "bar") {
@@ -549,6 +578,7 @@ function parsedAxes(
       fail(
         "invalid-chart-axes",
         `Chart axis "${entry.name}" is not referenced by any chart group`,
+        `axes.${entry.name}`,
       );
     }
   }
@@ -603,6 +633,7 @@ function parsedAxes(
       fail(
         "invalid-chart-axes",
         `Chart axis "${axis.name}" position "${position}" does not match its ${axis.direction} direction`,
+        `axes.${axis.name}.position`,
       );
     }
     claimPosition(axis, position);
@@ -631,6 +662,7 @@ function parsedAxes(
       fail(
         "unsupported-chart-axis",
         `Office supports at most two independent ${axis.direction} axes per chart`,
+        "axes",
       );
     }
     claimPosition(axis, position);
@@ -748,6 +780,7 @@ function parsedAxes(
           fail(
             "invalid-chart-axes",
             `Chart axis "${axis.name}" position "${axis.spec.position}" conflicts with the known interior crossing on "${partner.name}"`,
+            `axes.${axis.name}.position`,
           );
         }
         const endpoint = knownValueEndpoint(crossing, partner);
@@ -761,6 +794,7 @@ function parsedAxes(
             fail(
               "invalid-chart-axes",
               `Chart axis "${axis.name}" position "${axis.spec.position}" conflicts with the known crossing endpoint on "${partner.name}"`,
+              `axes.${axis.name}.position`,
             );
           }
         }
@@ -776,6 +810,7 @@ function parsedAxes(
       fail(
         "invalid-chart-axes",
         `Explicit crossings on axes crossing "${axis.name}" disagree on its physical side`,
+        "axes",
       );
     }
     const wanted = [...desired][0];
@@ -784,6 +819,7 @@ function parsedAxes(
       fail(
         "invalid-chart-axes",
         `Chart axis "${axis.name}" position "${axis.spec.position}" conflicts with its explicit crossing controls`,
+        `axes.${axis.name}.position`,
       );
     }
     axis.position = wanted;
@@ -803,6 +839,7 @@ function parsedAxes(
         fail(
           "invalid-chart-axes",
           `Shared crossing controls for axis "${axis.name}" disagree; use an explicit position or separate axes`,
+          "axes",
         );
       }
     }
@@ -810,6 +847,7 @@ function parsedAxes(
       fail(
         "invalid-chart-axes",
         `Chart axis "${axis.name}" is not crossed by another axis`,
+        `axes.${axis.name}`,
       );
     }
     axis.crossing = crossing;
@@ -907,7 +945,7 @@ function displayBlanksAs(
       unsupported.kind === "scatter"
         ? `scatter chart group without a connecting line does not support displayBlanksAs "${requested}"`
         : `${unsupported.kind}${unsupported.stacking === undefined ? "" : ` ${unsupported.stacking}`} chart does not support displayBlanksAs "${requested}"`;
-    fail("invalid-chart-missing-values", detail);
+    fail("invalid-chart-missing-values", detail, "displayBlanksAs");
   }
   return requested;
 }
@@ -1148,7 +1186,7 @@ export const chartCapability: ObjectCapabilityModule<
 
     const requestedName = parseOptionalName(input.props["name"]);
     if (requestedName !== undefined) {
-      parseChartXmlTextBySchema(requestedName, "Chart.name");
+      parseChartXmlTextBySchema(requestedName, "name");
     }
     const morphKey = parseMorphKey(input.props["morphKey"]);
     const link = parseLinkTarget(input.props["link"]);
@@ -1174,6 +1212,7 @@ export const chartCapability: ObjectCapabilityModule<
         fail(
           "chart-category-domain-mismatch",
           `Chart groups sharing category axis "${resolved.category.name}" must have the same ordered category domain`,
+          `groups.${groupIndex}.data.categories`,
         );
       }
     }
@@ -1186,6 +1225,7 @@ export const chartCapability: ObjectCapabilityModule<
           fail(
             "invalid-chart-axes",
             `Chart.groups[${groupIndex}] is missing resolved X and Y axes`,
+            `groups.${groupIndex}.axes`,
           );
         }
         const series = draft.series.map((item, groupSeriesIndex) => ({
@@ -1218,6 +1258,7 @@ export const chartCapability: ObjectCapabilityModule<
           fail(
             "invalid-data",
             "pie chart currently only supports a single data series",
+            `groups.${groupIndex}.series`,
           );
         }
         return {
@@ -1252,6 +1293,7 @@ export const chartCapability: ObjectCapabilityModule<
         fail(
           "invalid-chart-axes",
           `Chart.groups[${groupIndex}] is missing resolved category and value axes`,
+          `groups.${groupIndex}.axes`,
         );
       }
       const cartesianAxes: ResolvedCartesianAxes = {
@@ -1329,7 +1371,7 @@ export const chartCapability: ObjectCapabilityModule<
       );
     }
     const checkedPlotArea = parseChartPlotAreaBySchema(input.props["plotArea"]);
-    const title = parseChartTitleBySchema(input.props["title"], "Chart.title");
+    const title = parseChartTitleBySchema(input.props["title"], "title");
     const blanks = displayBlanksAs(input.props["displayBlanksAs"], drafts);
 
     const colorMap = colorMapSchema
@@ -1339,7 +1381,7 @@ export const chartCapability: ObjectCapabilityModule<
       fail(
         "invalid-prop",
         "Chart.colorMapOverride must be a complete 12-slot color map",
-        "@colorMapOverride",
+        zodIssueField(colorMap.error.issues[0], "colorMapOverride"),
       );
     }
 
@@ -1350,7 +1392,7 @@ export const chartCapability: ObjectCapabilityModule<
       fail(
         "invalid-prop",
         themeOverride.error.issues[0]?.message ?? "Invalid Chart.themeOverride",
-        "@themeOverride",
+        zodIssueField(themeOverride.error.issues[0], "themeOverride"),
       );
     }
     const parsed: ParsedChart = {
@@ -1453,6 +1495,7 @@ export const chartCapability: ObjectCapabilityModule<
             fail(
               "invalid-plot-area",
               "Chart.plotArea must be inside chart box with positive width and height",
+              "plotArea",
             );
           }
         }
@@ -1462,7 +1505,7 @@ export const chartCapability: ObjectCapabilityModule<
           requestedName ??
           placeholder?.layoutPlaceholder?.name ??
           `Chart ${resolveContext.id - 1}`;
-        parseChartXmlTextBySchema(name, "Chart.name");
+        parseChartXmlTextBySchema(name, "name");
 
         const annotations = motionAnnotations(motionProps, {
           kind: "chart",

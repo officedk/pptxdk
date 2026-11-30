@@ -10,6 +10,7 @@ import {
 } from "#/capabilities/shared/motion-schemas.ts";
 import {
   CapabilityError,
+  zodIssueField,
   authorIdSchema,
   colorMapSchema,
   colorValueSchema,
@@ -56,16 +57,12 @@ function addChartIssue(
   errorCode: string,
   message: string,
   path: readonly (string | number)[] = [],
-  fieldPath?: string,
 ): void {
   ctx.addIssue({
     code: "custom",
     message,
     path: [...path],
-    params: {
-      errorCode,
-      ...(fieldPath === undefined ? {} : { fieldPath }),
-    },
+    params: { errorCode },
   });
 }
 
@@ -1915,7 +1912,6 @@ function validateCategoryGroupSeries(
             "invalid-data",
             "Area chart data points do not support individual fill colors; set the series color instead.",
             [...seriesPath, "points", rawIndex, "color"],
-            `series[${seriesIndex}].points[${rawIndex}].color`,
           );
         }
         if (point.marker !== undefined) {
@@ -2529,11 +2525,9 @@ export const chartAllowedPropKeys: readonly string[] = Object.keys(
 export function resolveChartZodError(
   issue: z.core.$ZodIssue,
   fallbackCode: string,
-  groupLabel?: string,
 ): {
   readonly code: string;
   readonly message: string;
-  readonly fieldPath?: string;
 } {
   if (
     issue.code === "custom" &&
@@ -2541,17 +2535,9 @@ export function resolveChartZodError(
     isPlainRecord(issue.params) &&
     typeof issue.params["errorCode"] === "string"
   ) {
-    const rawFieldPath = issue.params["fieldPath"];
-    const fieldPath =
-      typeof rawFieldPath === "string"
-        ? groupLabel !== undefined
-          ? `${groupLabel}.${rawFieldPath}`
-          : rawFieldPath
-        : undefined;
     return {
       code: issue.params["errorCode"],
       message: issue.message,
-      ...(fieldPath === undefined ? {} : { fieldPath }),
     };
   }
   const path = issue.path;
@@ -2676,14 +2662,17 @@ function throwChartZodError(
 ): never {
   const issue = error.issues[0];
   if (issue === undefined) {
-    throw new CapabilityError(fallbackCode, `${label} is invalid`);
+    throw new CapabilityError(fallbackCode, `${label} is invalid`, undefined, {
+      field: label,
+    });
   }
-  const resolved = resolveChartZodError(issue, fallbackCode, label);
-  throw new CapabilityError(
-    resolved.code,
-    resolved.message,
-    resolved.fieldPath,
-  );
+  const resolved = resolveChartZodError(issue, fallbackCode);
+  const prop = issue.code === "unrecognized_keys" ? issue.keys[0] : undefined;
+  const field = zodIssueField(issue, label);
+  throw new CapabilityError(resolved.code, resolved.message, undefined, {
+    field,
+    prop,
+  });
 }
 
 /** Validates and parses a chart axis entry using the local `ChartAxis` Zod schemas. */
@@ -2693,12 +2682,19 @@ export function parseChartAxisBySchema(
   expected: "category" | "value",
 ): ChartAxis {
   if (!isPlainRecord(value)) {
-    throw new CapabilityError("invalid-axis", `${label} must be an object`);
+    throw new CapabilityError(
+      "invalid-axis",
+      `${label} must be an object`,
+      undefined,
+      { field: label },
+    );
   }
   if (value["kind"] !== expected) {
     throw new CapabilityError(
       "invalid-chart-axis-role",
       `${label} must declare kind "${expected}" as referenced by its chart group`,
+      undefined,
+      { field: `${label}.kind` },
     );
   }
   const schema =
@@ -2723,6 +2719,8 @@ export function parseChartAxisBySchema(
       throw new CapabilityError(
         "invalid-axis",
         `${label}.${first.keys[0]} is only applicable to value axis`,
+        undefined,
+        { field: `${label}.${first.keys[0]}` },
       );
     }
     throwChartZodError(parsed.error, "invalid-axis", label);
@@ -2773,6 +2771,8 @@ export function parseChartGroupBySchema(
     throw new CapabilityError(
       "invalid-chart-groups",
       `${label} must be an object`,
+      undefined,
+      { field: label },
     );
   }
   const kindParsed = chartKindSchema.safeParse(value["kind"]);
@@ -2780,6 +2780,8 @@ export function parseChartGroupBySchema(
     throw new CapabilityError(
       "unsupported-chart-kind",
       `Unsupported chart kind ${String(value["kind"])}`,
+      undefined,
+      { field: `${label}.kind` },
     );
   }
   const kind = kindParsed.data;
@@ -2800,6 +2802,8 @@ export function parseChartGroupBySchema(
         isKnownOtherGroupOption
           ? `${kind} chart group does not support ${key}`
           : `${label} contains unimplemented parameter ${key}`,
+        undefined,
+        { field: `${label}.${key}` },
       );
     }
   }
@@ -2881,7 +2885,7 @@ export function parseChartPlotAreaBySchema(
   if (value === undefined) return undefined;
   const parsed = chartPlotAreaSchema.safeParse(value);
   if (!parsed.success) {
-    throwChartZodError(parsed.error, "invalid-plot-area", "Chart.plotArea");
+    throwChartZodError(parsed.error, "invalid-plot-area", "plotArea");
   }
   const result = parsed.data;
   if (
@@ -2892,6 +2896,8 @@ export function parseChartPlotAreaBySchema(
     throw new CapabilityError(
       "invalid-plot-area",
       "Chart.plotArea must be inside chart box with positive width and height",
+      undefined,
+      { field: "plotArea" },
     );
   }
   return result;
@@ -2907,6 +2913,8 @@ export function parseChartLegendBySchema(
     throw new CapabilityError(
       "invalid-legend",
       "Chart.legend must be false, top, bottom, left, right, or topRight",
+      undefined,
+      { field: "legend" },
     );
   }
   return parsed.data;
@@ -2923,6 +2931,8 @@ export function parseChartCoordinateBySchema(
     throw new CapabilityError(
       "invalid-coordinate",
       `${label} must be a finite pixel value between -1000000 and 1000000`,
+      undefined,
+      { field: label === "x" ? "style.left" : "style.top" },
     );
   }
   return parsed.data;
@@ -2938,23 +2948,29 @@ export function parseChartExtentBySchema(
       throw new CapabilityError(
         "invalid-coordinate",
         `Computed ${label} is 0px; ${label} must be greater than 0px`,
+        undefined,
+        { field: `style.${label}` },
       );
     }
     if (value < 0 || pxToEmu(value) < 1) {
       throw new CapabilityError(
         "invalid-coordinate",
         `Computed ${label} is ${value}px; ${label} must be greater than 0px`,
+        undefined,
+        { field: `style.${label}` },
       );
     }
   } else {
     throw new CapabilityError(
       "invalid-coordinate",
       `${label} must be a finite positive pixel value`,
+      undefined,
+      { field: `style.${label}` },
     );
   }
   const parsed = chartExtentSchema.safeParse(value);
   if (!parsed.success) {
-    throwChartZodError(parsed.error, "invalid-coordinate", `Chart.${label}`);
+    throwChartZodError(parsed.error, "invalid-coordinate", `style.${label}`);
   }
   return parsed.data;
 }
@@ -2969,6 +2985,8 @@ export function parseChartDisplayBlanksAsBySchema(
     throw new CapabilityError(
       "invalid-chart-missing-values",
       "Chart.displayBlanksAs must be gap, zero, or span",
+      undefined,
+      { field: "displayBlanksAs" },
     );
   }
   return parsed.data;

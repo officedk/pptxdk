@@ -192,20 +192,21 @@ describe("Slice 1: core author primitives & layout schemas", () => {
     });
     assert.equal(parseLinkTarget(undefined), undefined);
 
-    for (const invalid of [
-      "not-an-object",
-      null,
-      {},
-      { id: undefined },
-      { id: "a", url: "https://x.test" },
-      { action: "next" },
-      { unknown: "value" },
-    ]) {
+    for (const [invalid, field] of [
+      ["not-an-object", "link"],
+      [null, "link"],
+      [{}, "link"],
+      [{ id: undefined }, "link"],
+      [{ id: "a", url: "https://x.test" }, "link"],
+      [{ action: "next" }, "link.action"],
+      [{ unknown: "value" }, "link.unknown"],
+    ] as const) {
       assert.throws(
         () => parseLinkTarget(invalid, "box[cta]"),
         (error: unknown) => {
           assert(error instanceof CapabilityError);
           assert.equal(error.code, "invalid-link");
+          assert.equal(error.details?.["field"], field);
           assert.equal(error.path, "box[cta]");
           return true;
         },

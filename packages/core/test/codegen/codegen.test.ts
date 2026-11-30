@@ -134,9 +134,7 @@ describe("Codegen core contract", () => {
         error instanceof CodegenError &&
         error.diagnostics[0]?.code === "invalid-document" &&
         error.diagnostics[0]?.path === "deck/section[Overview]@unexpected" &&
-        error.diagnostics[0]?.field === "unexpected" &&
-        error.diagnostics[0]?.message ===
-          'Section does not support property "unexpected"',
+        error.diagnostics[0]?.field === "unexpected",
     );
 
     const validEmptyDeck = createDeckNode({ width: 960, height: 540 }).append(

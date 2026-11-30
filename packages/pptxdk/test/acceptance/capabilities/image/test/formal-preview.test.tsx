@@ -697,7 +697,7 @@ describe("Image static preview positive behaviors", () => {
     const cases: readonly {
       readonly label: string;
       readonly node: ReturnType<typeof image>;
-      readonly expected: RegExp;
+      readonly format: "png" | "jpeg" | "gif";
     }[] = [
       {
         label: "corrupt-png",
@@ -706,7 +706,7 @@ describe("Image static preview positive behaviors", () => {
           src: corruptPng,
           style: { position: "absolute", left: 10, top: 10 },
         }),
-        expected: /decode PNG/i,
+        format: "png",
       },
       {
         label: "corrupt-jpeg",
@@ -715,7 +715,7 @@ describe("Image static preview positive behaviors", () => {
           src: corruptJpeg,
           style: { position: "absolute", left: 10, top: 10 },
         }),
-        expected: /decode JPEG/i,
+        format: "jpeg",
       },
       {
         label: "corrupt-gif",
@@ -724,7 +724,7 @@ describe("Image static preview positive behaviors", () => {
           src: corruptGif,
           style: { position: "absolute", left: 10, top: 10 },
         }),
-        expected: /decode GIF|GIF/i,
+        format: "gif",
       },
     ];
 
@@ -762,11 +762,9 @@ describe("Image static preview positive behaviors", () => {
         /image\[bad\]/,
         item.label,
       );
-      assert.match(
-        result.pages[0]?.errors[0]?.message ?? "",
-        item.expected,
-        item.label,
-      );
+      const diag = result.pages[0]?.errors[0];
+      assert.ok(diag?.code === "preview-corrupt-image");
+      assert.equal(diag.format, item.format, item.label);
       assert.ok(result.pages[1]?.png !== undefined, item.label);
       assert.deepEqual(result.pages[1]?.errors, [], item.label);
     }

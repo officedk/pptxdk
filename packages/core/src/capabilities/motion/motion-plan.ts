@@ -8,6 +8,7 @@ import type {
   MotionStartDependency,
   MotionTargetRange,
   NormalizedEffect,
+  LocatedEffect,
   ResolvedMotion,
   ResolvedMotionEffect,
   ResolvedMotionScope,
@@ -62,7 +63,7 @@ type MotionValue = {
   readonly target: MotionTarget;
   readonly step?: StepDeclaration;
   readonly scopes: readonly MotionScopeDeclaration[];
-  readonly effects: readonly NormalizedEffect[];
+  readonly effects: readonly LocatedEffect[];
 };
 
 type ScopeValue = {
@@ -417,8 +418,13 @@ type EffectExpansion =
       readonly ranges: readonly MotionTargetRange[];
     };
 
-function fail(code: string, message: string, path?: string): never {
-  throw new CapabilityError(code, message, path);
+function fail(
+  code: string,
+  message: string,
+  path?: string,
+  field?: string,
+): never {
+  throw new CapabilityError(code, message, path, { field });
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -1008,7 +1014,7 @@ function completion(
 
 function expansionFor(
   target: MotionTarget,
-  effect: Effect,
+  effect: LocatedEffect,
   path: string,
 ): EffectExpansion {
   if (effect.by === undefined || typeof effect.by === "number") {
@@ -1020,6 +1026,7 @@ function expansionFor(
         "invalid-motion-granularity",
         `by: "${effect.by}" requires native object with text`,
         path,
+        `${effect.authorField}.by`,
       );
     }
     return {
@@ -1037,6 +1044,7 @@ function expansionFor(
         "invalid-motion-granularity",
         'by: "paragraph" requires native text object with paragraphs',
         path,
+        `${effect.authorField}.by`,
       );
     }
     return {
@@ -1055,6 +1063,7 @@ function expansionFor(
       "invalid-motion-granularity",
       `by: "${effect.by}" requires native chart`,
       path,
+      `${effect.authorField}.by`,
     );
   }
   const pointCount = Math.max(0, ...pointCounts);
@@ -1116,7 +1125,7 @@ function expansionFor(
 function effectTimingAt(
   startExpression: TimeExpression,
   target: TargetState,
-  effect: NormalizedEffect,
+  effect: LocatedEffect,
   effectIndex: number,
   partIndex: number | undefined,
   expansion: EffectExpansion,
@@ -1149,6 +1158,7 @@ function effectTimingAt(
       "invalid-motion-time",
       "Effect completion moment must be a safe integer in milliseconds",
       target.path,
+      `${effect.authorField}.duration`,
     );
   }
   const dependency: MotionStartDependency = {
@@ -1318,15 +1328,21 @@ function motionPlan(
         by === "seriesElements" ||
         by === "categoryElements",
     );
-    const incompatible =
+    const conflictingGranularity = (
       target.value.target.kind === "chart"
-        ? chartGranularities.length > 1
-        : textGranularities.length > 1;
-    if (incompatible) {
+        ? chartGranularities
+        : textGranularities
+    )[1];
+    const conflictingEffect =
+      conflictingGranularity === undefined
+        ? undefined
+        : target.value.effects.find(({ by }) => by === conflictingGranularity);
+    if (conflictingEffect !== undefined) {
       fail(
         "invalid-motion-granularity",
         "Parallel motions on the same native object cannot mix incompatible build granularities",
         target.path,
+        `${conflictingEffect.authorField}.by`,
       );
     }
   }
@@ -3029,6 +3045,7 @@ function motionPlan(
           "invalid-motion-time",
           "Single scope delay field exceeds ST_TLTime range",
           scope.path,
+          "delay",
         );
       }
       resolvingStarts.add(scope.declaration.identity);

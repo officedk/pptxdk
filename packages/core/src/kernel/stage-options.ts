@@ -234,7 +234,6 @@ export type BuildDiagnostic =
       code: "invalid-prop";
       path: string;
       message: string;
-      reason?: "invalid-data-labels" | undefined;
       field?: string | undefined;
       expected?: string | undefined;
     }
@@ -369,7 +368,6 @@ const rawBuildDiagnosticSchema = z.discriminatedUnion("code", [
     code: z.literal("invalid-prop"),
     path: z.string(),
     message: z.string(),
-    reason: z.literal("invalid-data-labels").optional(),
     field: z.string().optional(),
     expected: z.string().optional(),
   }),

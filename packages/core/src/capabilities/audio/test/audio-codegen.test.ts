@@ -145,7 +145,8 @@ describe("audio capability schema and codegen", () => {
         ),
       (error: unknown) =>
         error instanceof CodegenError &&
-        error.diagnostics[0]?.message.includes("Audio.poster") === true,
+        error.diagnostics[0]?.code === "unexpressible-value" &&
+        error.diagnostics[0].field === "poster",
     );
 
     const withChildren = new CommonContainer("audio", "audio", {

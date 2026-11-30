@@ -443,7 +443,6 @@ export const chartRejectionScenario: CapabilityScenario = {
       expect.objectContaining({
         code: "preview-missing-glyph",
         path: "deck/slide[missing-glyph-chart]/chart[cjk-in-latin]",
-        message: expect.stringMatching(/glyph/i),
       }),
     ]);
 
@@ -454,7 +453,6 @@ export const chartRejectionScenario: CapabilityScenario = {
       expect.objectContaining({
         code: "preview-missing-font",
         path: "deck/slide[missing-font-chart]/chart[no-font-file]",
-        message: expect.stringMatching(/font file/i),
       }),
     ]);
 

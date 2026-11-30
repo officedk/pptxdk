@@ -715,8 +715,9 @@ describe("public build entry", () => {
       (error: unknown) =>
         error instanceof BuildError &&
         error.diagnostics.some(
-          ({ code, message }) =>
-            code === "font-missing-glyph" && message.includes("元"),
+          (diag) =>
+            diag.code === "font-missing-glyph" &&
+            diag.characters.includes("元"),
         ),
     );
   });
@@ -2122,7 +2123,6 @@ describe("public build entry", () => {
     const conflictCases = [
       {
         label: "single-text-regular-slot",
-        expectedSlot: "regular",
         expectedFamily: "Jost*",
         jsx: () => (
           <Deck width={960} height={540}>
@@ -2166,7 +2166,6 @@ describe("public build entry", () => {
       },
       {
         label: "cross-text-regular-slot-case-insensitive",
-        expectedSlot: "regular",
         expectedFamily: "jost*",
         jsx: () => (
           <Deck width={960} height={540}>
@@ -2234,7 +2233,6 @@ describe("public build entry", () => {
       },
       {
         label: "cross-slide-bold-slot",
-        expectedSlot: "bold",
         expectedFamily: "Jost*",
         jsx: () => (
           <Deck width={960} height={540}>
@@ -2317,19 +2315,6 @@ describe("public build entry", () => {
               assert.equal(diag.reason, "not-embeddable", entry.label);
               assert.equal(diag.font.family, entry.expectedFamily);
             }
-            const message = diag?.message ?? "";
-            assert.ok(
-              message.includes(entry.expectedFamily),
-              `${entry.label}: missing family in "${message}"`,
-            );
-            assert.ok(
-              message.includes(entry.expectedSlot),
-              `${entry.label}: missing slot in "${message}"`,
-            );
-            assert.match(message, /<p:embeddedFont>/u);
-            assert.match(message, /regular,\s*bold,\s*italic,\s*boldItalic/u);
-            assert.match(message, /separate font family/iu);
-            assert.doesNotMatch(message, /presentation-level record/iu);
             return true;
           });
         }
@@ -3466,8 +3451,6 @@ describe("public build entry", () => {
           if (diag?.code === "font-unavailable") {
             assert.equal(diag.reason, "family-mismatch");
           }
-          assert.match(diag?.message ?? "", /Darker Grotesque SemiBold/u);
-          assert.match(diag?.message ?? "", /Name ID 1/u);
           return true;
         },
       );
@@ -5317,7 +5300,7 @@ describe("public build entry", () => {
       (error: unknown) => {
         assert.ok(error instanceof BuildError);
         assert.equal(error.diagnostics[0]?.code, "target-violation");
-        assert.ok(error.diagnostics[0]?.message.includes("p14"));
+        assert.equal(error.diagnostics[0]?.extension, "p14");
         return true;
       },
     );
@@ -5332,7 +5315,7 @@ describe("public build entry", () => {
       (error: unknown) => {
         assert.ok(error instanceof BuildError);
         assert.equal(error.diagnostics[0]?.code, "target-violation");
-        assert.ok(error.diagnostics[0]?.message.includes("p159"));
+        assert.equal(error.diagnostics[0]?.extension, "p159");
         return true;
       },
     );

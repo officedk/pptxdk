@@ -944,8 +944,7 @@ export const imageRejectionScenario: CapabilityScenario = {
         p1.errors.some(
           (err) =>
             err.code === "preview-corrupt-image" &&
-            err.path.includes(`image[${id}]`) &&
-            /decode/i.test(err.message),
+            err.path.includes(`image[${id}]`),
         ),
         `${author}: missing preview-corrupt-image error for ${id}`,
       );

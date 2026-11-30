@@ -140,7 +140,7 @@ describe("explicit SlideMaster and SlideLayout ownership", () => {
             d.code === "broken-reference" &&
             d.targetKind === "layout" &&
             d.path === "deck/slide[bad-slide]" &&
-            d.message.includes("other-layout"),
+            d.reference === "other-layout",
         ),
     );
 
@@ -160,7 +160,7 @@ describe("explicit SlideMaster and SlideLayout ownership", () => {
             d.code === "broken-reference" &&
             d.targetKind === "layout" &&
             d.path === "deck/slide[s1]" &&
-            d.message.includes("unmounted-def"),
+            d.reference === "unmounted-def",
         ),
     );
 

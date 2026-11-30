@@ -601,6 +601,8 @@ export const textCapability: ObjectCapabilityModule<
           throw new CapabilityError(
             "invalid-xml-character",
             "Text.name contains characters not allowed in XML 1.0",
+            undefined,
+            { field: "name" },
           );
         }
         const target = {

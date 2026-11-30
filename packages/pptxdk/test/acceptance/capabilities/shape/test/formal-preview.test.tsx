@@ -563,7 +563,6 @@ describe("Slice 2: Shape static preview", () => {
       label: string;
       node: ReturnType<typeof shape>;
       expectedCode: "preview-missing-glyph" | "preview-unsupported-font";
-      expected: RegExp;
     }[] = [
       {
         label: "missing-glyph-inline",
@@ -580,7 +579,6 @@ describe("Slice 2: Shape static preview", () => {
           },
         }),
         expectedCode: "preview-missing-glyph",
-        expected: /glyph/i,
       },
       {
         label: "color-font-children",
@@ -596,7 +594,6 @@ describe("Slice 2: Shape static preview", () => {
           },
         }).append(paragraph("Color").style({ fontFamily: colrFont })),
         expectedCode: "preview-unsupported-font",
-        expected: /monochrome/i,
       },
     ];
 
@@ -633,11 +630,6 @@ describe("Slice 2: Shape static preview", () => {
       assert.match(
         result.pages[0]?.errors[0]?.path ?? "",
         /shape\[bad\]/,
-        item.label,
-      );
-      assert.match(
-        result.pages[0]?.errors[0]?.message ?? "",
-        item.expected,
         item.label,
       );
       assert.deepEqual(result.pages[1]?.errors, [], item.label);

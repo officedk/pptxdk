@@ -9,6 +9,7 @@ import {
   type MotionProps,
 } from "#/capabilities/shared/motion-schemas.ts";
 import {
+  zodIssueField,
   CapabilityError,
   authorIdSchema,
   layoutStyleShape,
@@ -421,11 +422,7 @@ function parseRichTextStyle<T extends TextStyle>(
   }
   const issue = result.error.issues[0]!;
   const prop = issue.code === "unrecognized_keys" ? issue.keys[0] : undefined;
-  const field = [
-    "style",
-    ...issue.path.map(String),
-    ...(prop === undefined ? [] : [prop]),
-  ].join(".");
+  const field = zodIssueField(issue, "style");
   if (prop !== undefined) {
     throw new CapabilityError("unknown-style-property", issue.message, path, {
       field,
@@ -495,6 +492,8 @@ export function parseTextInsets(value: unknown): {
         isTupleOrNumber
           ? "padding inset must be a finite non-negative pixel number"
           : "padding must be a number, a 2-tuple, or a 4-tuple",
+        undefined,
+        { field: zodIssueField(issue, "style") },
       );
     }
     const edge = String(issue?.path[0] ?? "padding").replace("padding", "");
@@ -502,6 +501,8 @@ export function parseTextInsets(value: unknown): {
     throw new CapabilityError(
       "invalid-text-insets",
       `${label} inset must be a finite non-negative pixel number`,
+      undefined,
+      { field: zodIssueField(issue, "style") },
     );
   }
   const raw = parsed.data.padding;
@@ -534,6 +535,7 @@ export function parseTextCoordinate(
       "invalid-text-box",
       `${label} must be a finite pixel number between -1000000 and 1000000`,
       path,
+      { field: label === "x" ? "style.left" : "style.top" },
     );
   }
   return parsed.data;
@@ -551,6 +553,7 @@ export function parseTextExtent(
         "invalid-text-box",
         `Computed ${label} is 0px; ${label} must be greater than 0px`,
         path,
+        { field: `style.${label}` },
       );
     }
     if (value < 0 || pxToEmu(value) < 1) {
@@ -558,6 +561,7 @@ export function parseTextExtent(
         "invalid-text-box",
         `Computed ${label} is ${value}px; ${label} must be greater than 0px`,
         path,
+        { field: `style.${label}` },
       );
     }
   } else {
@@ -565,6 +569,7 @@ export function parseTextExtent(
       "invalid-text-box",
       `${label} must be a finite positive pixel number`,
       path,
+      { field: `style.${label}` },
     );
   }
   const parsed = textPositiveSizeSchema.safeParse(value);
@@ -573,6 +578,7 @@ export function parseTextExtent(
       "invalid-text-box",
       `${label} converted value exceeds shape dimension range`,
       path,
+      { field: `style.${label}` },
     );
   }
   return parsed.data;

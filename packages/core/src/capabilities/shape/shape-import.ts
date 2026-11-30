@@ -12,7 +12,8 @@ import {
 import { isLineNormalizedSpElement } from "#/capabilities/shared/line-match.ts";
 import { isPlaceholderSpElement } from "#/capabilities/shared/placeholder-import.ts";
 import {
-  readListTextEffects,
+  materializeDrawingParagraphStyle,
+  readRichTextListStyles,
   resolveParagraphTextEffects,
 } from "#/capabilities/shared/rich-text-import.ts";
 import {
@@ -29,24 +30,20 @@ import {
   type ParagraphDeclarationProps,
   type SpanDeclarationProps,
 } from "#/capabilities/shared/text-declaration.ts";
-import type {
-  ParagraphStyle,
-  TextList,
-} from "#/capabilities/shared/text-service.ts";
+import type { ParagraphStyle } from "#/capabilities/shared/text-service.ts";
 import {
   readEffectList,
   readSpPrVisuals,
 } from "#/capabilities/shared/visual.ts";
-import { type TextAlignment, type TextStyle } from "#/kernel/capability.ts";
+import { type TextStyle } from "#/kernel/capability.ts";
+import {
+  cascadeDrawingParagraphProperties,
+  readDrawingParagraphProperties,
+  type DrawingParagraphProperties,
+} from "#/kernel/pptx-read/drawing-list-import.ts";
 import {
   A_NS,
-  normalizeBulletCharacter,
-  ooxmlAutoNumStartAtSchema,
   ooxmlBoolSchema,
-  ooxmlLineSpacingPercentSchema,
-  ooxmlLineSpacingPointsSchema,
-  ooxmlListLevelSchema,
-  ooxmlParagraphSpacingPointsSchema,
   P_NS,
   readOoxmlBoxInsets,
   readOoxmlRunAttrStyles,
@@ -68,35 +65,12 @@ const BodyPrAttrSchema = z.object({
   anchor: z.enum(["t", "ctr", "b"]).optional(),
 });
 
-const ParagraphAlignAttrSchema = z.enum(["l", "ctr", "r", "just"]);
-
-const SpacingValAttrSchema = z.object({
-  val: ooxmlParagraphSpacingPointsSchema,
-});
-
-const LineSpacingPtsAttrSchema = z.object({
-  val: ooxmlLineSpacingPointsSchema,
-});
-
-const LineSpacingPctAttrSchema = z.object({
-  val: ooxmlLineSpacingPercentSchema,
-});
-
 const anchorToVerticalAlign: Readonly<
   Record<"t" | "ctr" | "b", NonNullable<TextStyle["verticalAlign"]>>
 > = {
   t: "top",
   ctr: "middle",
   b: "bottom",
-};
-
-const algnToTextAlign: Readonly<
-  Record<"l" | "ctr" | "r" | "just", TextAlignment>
-> = {
-  l: "left",
-  ctr: "center",
-  r: "right",
-  just: "justify",
 };
 
 type XmlElement = XmlElementCursor["element"];
@@ -165,13 +139,18 @@ function readShapeRunProperties(
   rPrCursor: XmlElementCursor,
   location: ImportLocation,
   diagnostics: ImportDiagnostic[],
-): { readonly style: ParsedRunStyle; readonly inlineKind?: "sup" | "sub" } {
+  allowStyleClears = false,
+): {
+  readonly style: ParsedRunStyle;
+  readonly inlineKind?: "sup" | "sub";
+  readonly sizePt?: number;
+} {
   const attrStyles = readOoxmlRunAttrStyles({
     rPrCursor,
     location,
     diagnostics,
     allowBaseline: true,
-    allowNoneTextDecoration: false,
+    allowNoneTextDecoration: allowStyleClears,
     diagnoseUnsupportedEnums: true,
   });
 
@@ -186,6 +165,12 @@ function readShapeRunProperties(
     effectLst === undefined
       ? {}
       : readEffectList(effectLst, location, diagnostics);
+
+  const textShadow =
+    effects.boxShadow ??
+    (allowStyleClears && effectLst?.element.children.length === 0
+      ? "none"
+      : undefined);
 
   const { fontFamily, eastAsianFontFamily } = readRunFontSlots(rPrCursor);
 
@@ -213,21 +198,20 @@ function readShapeRunProperties(
       ...(attrStyles.textDecoration === undefined
         ? {}
         : { textDecoration: attrStyles.textDecoration }),
-      ...(effects.boxShadow === undefined
-        ? {}
-        : { textShadow: effects.boxShadow }),
+      ...(textShadow === undefined ? {} : { textShadow }),
       ...(attrStyles.lang === undefined ? {} : { lang: attrStyles.lang }),
       ...(attrStyles.baselineShift === undefined
         ? {}
         : { baselineShift: attrStyles.baselineShift }),
     },
+    ...(attrStyles.sizePt === undefined ? {} : { sizePt: attrStyles.sizePt }),
     ...(attrStyles.inlineKind === undefined
       ? {}
       : { inlineKind: attrStyles.inlineKind }),
   };
 }
 
-type ImportedShapeRun =
+type ImportedShapeRun = { readonly sizePt?: number } & (
   | {
       readonly kind: "text" | "sup" | "sub";
       readonly text: string;
@@ -238,208 +222,62 @@ type ImportedShapeRun =
       readonly kind: "date-time";
       readonly format: DateTimeFormat;
       readonly style: ParsedRunStyle;
-    };
+    }
+);
 
 type ImportedShapeParagraph = {
   readonly runs: readonly ImportedShapeRun[];
   readonly style: ParagraphStyle;
-  readonly defRunStyle?: Omit<ParsedRunStyle, "baselineShift">;
+  readonly retainEmptyParagraph: boolean;
 };
-
-function readLineSpacing(
-  lnSpcCursor: XmlElementCursor,
-  location: ImportLocation,
-  diagnostics: ImportDiagnostic[],
-): ParagraphStyle["lineHeight"] | undefined {
-  const spcPts = lnSpcCursor.child(A_NS, "spcPts");
-  if (spcPts !== undefined) {
-    const raw = spcPts.attrsObject(["val"]);
-    const parsed = LineSpacingPtsAttrSchema.safeParse(raw);
-    if (!parsed.success) {
-      diagnostics.push({
-        code: "invalid-xml-value",
-        category: "corrupt-input",
-        disposition: "omitted",
-        location: { ...location, xpath: spcPts.xpath },
-        attributeOrElement: "a:spcPts/@val",
-        rawValue: raw["val"] ?? "",
-      });
-    } else {
-      return parsed.data.val / 75;
-    }
-  }
-  const spcPct = lnSpcCursor.child(A_NS, "spcPct");
-  if (spcPct !== undefined) {
-    const raw = spcPct.attrsObject(["val"]);
-    const parsed = LineSpacingPctAttrSchema.safeParse(raw);
-    if (!parsed.success) {
-      diagnostics.push({
-        code: "invalid-xml-value",
-        category: "corrupt-input",
-        disposition: "omitted",
-        location: { ...location, xpath: spcPct.xpath },
-        attributeOrElement: "a:spcPct/@val",
-        rawValue: raw["val"] ?? "",
-      });
-    } else {
-      return `${parsed.data.val / 1000}%`;
-    }
-  }
-  return undefined;
-}
 
 function readShapeParagraph(
   pCursor: XmlElementCursor,
   location: ImportLocation,
   diagnostics: ImportDiagnostic[],
-  listTextEffects: ReturnType<typeof readListTextEffects>,
+  listStyles: readonly DrawingParagraphProperties[] | undefined,
 ): ImportedShapeParagraph {
-  let align: TextAlignment | undefined;
-  let lineHeight: ParagraphStyle["lineHeight"] | undefined;
-  let spacingAfter: number | undefined;
-  let list: TextList | undefined;
-  let defRunStyle: Omit<ParsedRunStyle, "baselineShift"> | undefined;
-  let level = 0;
-
   const pPr = pCursor.child(A_NS, "pPr");
-  if (pPr !== undefined) {
-    const rawPPr = pPr.attrsObject(["algn", "rtl", "lvl", "marL", "indent"]);
-    if (rawPPr["algn"] !== undefined) {
-      const parsedAlgn = ParagraphAlignAttrSchema.safeParse(rawPPr["algn"]);
-      if (parsedAlgn.success) {
-        align = algnToTextAlign[parsedAlgn.data];
-      } else {
-        diagnostics.push({
-          code: "invalid-xml-value",
-          category: "corrupt-input",
-          disposition: "recovered",
-          location: { ...location, xpath: `${pPr.xpath}/@algn` },
-          attributeOrElement: "@algn",
-          rawValue: rawPPr["algn"],
+  let defaultRun: Omit<ParsedRunStyle, "baselineShift"> | undefined;
+  const local =
+    pPr === undefined
+      ? undefined
+      : readDrawingParagraphProperties(pPr, location, diagnostics, (cursor) => {
+          const { baselineShift: _baselineShift, ...style } =
+            readShapeRunProperties(
+              cursor,
+              location,
+              diagnostics,
+              listStyles !== undefined,
+            ).style;
+          defaultRun = style;
+          return style;
         });
-      }
-    }
-    if (rawPPr["lvl"] !== undefined) {
-      const parsedLvl = ooxmlListLevelSchema.safeParse(rawPPr["lvl"]);
-      if (parsedLvl.success) {
-        level = parsedLvl.data;
-      } else {
-        diagnostics.push({
-          code: "invalid-xml-value",
-          category: "corrupt-input",
-          disposition: "recovered",
-          location: { ...location, xpath: `${pPr.xpath}/@lvl` },
-          attributeOrElement: "@lvl",
-          rawValue: rawPPr["lvl"],
-        });
-      }
-    }
+  const level = local?.level ?? 0;
+  const inherited = listStyles?.[level];
+  const effective = cascadeDrawingParagraphProperties(inherited, local, level);
+  const materializeListStyle =
+    inherited !== undefined &&
+    (Object.keys(inherited.style).length > 0 ||
+      inherited.buNone ||
+      inherited.spacingAfterPercent !== undefined);
 
-    const lnSpc = pPr.child(A_NS, "lnSpc");
-    if (lnSpc !== undefined) {
-      lineHeight = readLineSpacing(lnSpc, location, diagnostics);
-    }
-
-    const spcAft = pPr.child(A_NS, "spcAft");
-    if (spcAft !== undefined) {
-      const spcPts = spcAft.child(A_NS, "spcPts");
-      if (spcPts !== undefined) {
-        const raw = spcPts.attrsObject(["val"]);
-        const parsed = SpacingValAttrSchema.safeParse(raw);
-        if (parsed.success) {
-          spacingAfter = parsed.data.val / 75;
-        } else {
-          diagnostics.push({
-            code: "invalid-xml-value",
-            category: "corrupt-input",
-            disposition: "omitted",
-            location: { ...location, xpath: spcPts.xpath },
-            attributeOrElement: "a:spcPts/@val",
-            rawValue: raw["val"] ?? "",
-          });
-        }
-      }
-    }
-
-    pPr.ignoreEmptyChild(A_NS, "buNone");
-    const buChar = pPr.child(A_NS, "buChar");
-    if (buChar !== undefined) {
-      const rawBu = buChar.attrsObject(["char"]);
-      const normalized = normalizeBulletCharacter(rawBu["char"]);
-      if (normalized.recovered) {
-        diagnostics.push({
-          code: "invalid-xml-value",
-          category: "corrupt-input",
-          disposition: "recovered",
-          location: { ...location, xpath: buChar.xpath },
-          attributeOrElement: "a:buChar/@char",
-          rawValue: rawBu["char"] ?? "",
-        });
-      }
-      list = {
-        type: "bullet",
-        character: normalized.character,
-        ...(level > 0 ? { level } : {}),
-      };
-    } else {
-      const buAutoNum = pPr.child(A_NS, "buAutoNum");
-      if (buAutoNum !== undefined) {
-        const rawAuto = buAutoNum.attrsObject(["type", "startAt"]);
-        const rawType = rawAuto["type"];
-        if (rawType === undefined || rawType.length === 0) {
-          diagnostics.push({
-            code: "invalid-xml-value",
-            category: "corrupt-input",
-            disposition: "omitted",
-            location: { ...location, xpath: buAutoNum.xpath },
-            attributeOrElement: "a:buAutoNum",
-            rawValue: JSON.stringify(rawAuto),
-          });
-        } else {
-          let startAt: number | undefined;
-          if (rawAuto["startAt"] !== undefined) {
-            const parsedStart = ooxmlAutoNumStartAtSchema.safeParse(
-              rawAuto["startAt"],
-            );
-            if (parsedStart.success) {
-              startAt = parsedStart.data;
-            } else {
-              diagnostics.push({
-                code: "invalid-xml-value",
-                category: "corrupt-input",
-                disposition: "omitted",
-                location: { ...location, xpath: `${buAutoNum.xpath}/@startAt` },
-                attributeOrElement: "a:buAutoNum/@startAt",
-                rawValue: rawAuto["startAt"],
-              });
-            }
-          }
-          list = {
-            type: "number",
-            style: "arabicPeriod",
-            ...(startAt === undefined ? {} : { startAt }),
-            ...(level > 0 ? { level } : {}),
-          };
-        }
-      }
-    }
-
-    const defRPr = pPr.child(A_NS, "defRPr");
-    if (defRPr !== undefined) {
-      const { baselineShift: _baselineShift, ...restDefRunStyle } =
-        readShapeRunProperties(defRPr, location, diagnostics).style;
-      defRunStyle = restDefRunStyle;
-    }
-  }
-
+  let endRun: ReturnType<typeof readShapeRunProperties> | undefined;
+  const readRun = (cursor: XmlElementCursor) => {
+    const rPr = cursor.child(A_NS, "rPr");
+    return rPr === undefined
+      ? { style: {} }
+      : readShapeRunProperties(
+          rPr,
+          location,
+          diagnostics,
+          materializeListStyle,
+        );
+  };
   const runs: ImportedShapeRun[] = [];
   for (const child of pCursor.remainingElementChildren()) {
     if (child.namespaceUri === A_NS && child.localName === "r") {
-      const rPr = child.child(A_NS, "rPr");
-      const parsedRPr =
-        rPr === undefined
-          ? { style: {} }
-          : readShapeRunProperties(rPr, location, diagnostics);
+      const parsedRPr = readRun(child);
       const t = child.child(A_NS, "t");
       if (t !== undefined) {
         t.consumeAttr("space", XML_NS);
@@ -447,6 +285,9 @@ function readShapeParagraph(
           kind: parsedRPr.inlineKind ?? "text",
           text: t.textContent,
           style: parsedRPr.style,
+          ...(parsedRPr.sizePt === undefined
+            ? {}
+            : { sizePt: parsedRPr.sizePt }),
         });
       }
       continue;
@@ -454,11 +295,7 @@ function readShapeParagraph(
     if (child.namespaceUri === A_NS && child.localName === "fld") {
       child.consumeAttr("id");
       const fieldType = child.attr("type");
-      const rPr = child.child(A_NS, "rPr");
-      const parsedRPr =
-        rPr === undefined
-          ? { style: {} }
-          : readShapeRunProperties(rPr, location, diagnostics);
+      const parsedRPr = readRun(child);
       const t = child.child(A_NS, "t");
       if (t !== undefined) {
         t.consumeAttr("space", XML_NS);
@@ -472,11 +309,15 @@ function readShapeParagraph(
                 ...parsedRPr.style,
                 baselineShift: parsedRPr.inlineKind === "sup" ? "30%" : "-25%",
               };
-        runs.push(
-          format.success
-            ? { kind: "date-time", format: format.data, style: fieldStyle }
-            : { kind: "slidenum", style: fieldStyle },
-        );
+        runs.push({
+          ...(format.success
+            ? { kind: "date-time" as const, format: format.data }
+            : { kind: "slidenum" as const }),
+          style: fieldStyle,
+          ...(parsedRPr.sizePt === undefined
+            ? {}
+            : { sizePt: parsedRPr.sizePt }),
+        });
       } else {
         diagnostics.push({
           code: "unsupported-mechanism",
@@ -492,26 +333,31 @@ function readShapeParagraph(
             kind: parsedRPr.inlineKind ?? "text",
             text: t.textContent,
             style: parsedRPr.style,
+            ...(parsedRPr.sizePt === undefined
+              ? {}
+              : { sizePt: parsedRPr.sizePt }),
           });
         }
       }
       continue;
     }
     if (child.namespaceUri === A_NS && child.localName === "br") {
-      const rPr = child.child(A_NS, "rPr");
-      const parsedRPr =
-        rPr === undefined
-          ? { style: {} }
-          : readShapeRunProperties(rPr, location, diagnostics);
+      const parsedRPr = readRun(child);
       runs.push({
         kind: parsedRPr.inlineKind ?? "text",
         text: "\n",
         style: parsedRPr.style,
+        ...(parsedRPr.sizePt === undefined ? {} : { sizePt: parsedRPr.sizePt }),
       });
       continue;
     }
     if (child.namespaceUri === A_NS && child.localName === "endParaRPr") {
-      readShapeRunProperties(child, location, diagnostics);
+      endRun = readShapeRunProperties(
+        child,
+        location,
+        diagnostics,
+        materializeListStyle,
+      );
       continue;
     }
     diagnostics.push({
@@ -525,18 +371,31 @@ function readShapeParagraph(
     });
   }
 
-  const pStyle: ParagraphStyle = {
-    ...resolveParagraphTextEffects(listTextEffects?.[level], defRunStyle, runs),
-    ...(align === undefined ? {} : { align }),
-    ...(lineHeight === undefined ? {} : { lineHeight }),
-    ...(spacingAfter === undefined ? {} : { spacingAfter }),
-    ...(list === undefined ? {} : { list }),
-  };
+  const effectiveStyle = materializeDrawingParagraphStyle(
+    effective,
+    location,
+    diagnostics,
+    runs.find((run) => run.sizePt !== undefined)?.sizePt ?? endRun?.sizePt,
+  );
+  const { align, lineHeight, spacingAfter, list } = effectiveStyle;
+  const { baselineShift: _endBaselineShift, ...endStyle } = endRun?.style ?? {};
+  const style: ParagraphStyle = materializeListStyle
+    ? { ...effectiveStyle, ...(runs.length === 0 ? endStyle : {}) }
+    : {
+        ...(runs.length === 0 && list === undefined
+          ? defaultRun
+          : resolveParagraphTextEffects(undefined, defaultRun, runs)),
+        ...(align === undefined ? {} : { align }),
+        ...(lineHeight === undefined ? {} : { lineHeight }),
+        ...(spacingAfter === undefined ? {} : { spacingAfter }),
+        ...(list === undefined ? {} : { list }),
+      };
 
   return {
     runs,
-    style: pStyle,
-    ...(defRunStyle === undefined ? {} : { defRunStyle }),
+    style,
+    // Office can attach paragraph layout to the empty text body of a decorative shape.
+    retainEmptyParagraph: materializeListStyle || defaultRun !== undefined,
   };
 }
 
@@ -609,7 +468,7 @@ function readShapeTxBody(
     bodyPr.ignoreEmptyChild(A_NS, "spAutoFit");
   }
 
-  const listTextEffects = readListTextEffects(
+  const listStyles = readRichTextListStyles(
     txBodyCursor,
     location,
     diagnostics,
@@ -618,7 +477,7 @@ function readShapeTxBody(
   const paragraphs = txBodyCursor
     .children(A_NS, "p")
     .map((pCursor) =>
-      readShapeParagraph(pCursor, location, diagnostics, listTextEffects),
+      readShapeParagraph(pCursor, location, diagnostics, listStyles),
     );
 
   return {
@@ -711,20 +570,23 @@ export function readShapeSp(
     importedText !== undefined && importedText.paragraphs.length === 1
       ? importedText.paragraphs[0]
       : undefined;
-  const isSingleEmptyParagraph =
-    singleParagraph !== undefined &&
-    singleParagraph.runs.length === 0 &&
-    singleParagraph.style.list === undefined;
-  const singlePlainRun =
+  // Shape styles cannot express paragraph-only list and indentation properties.
+  const canFlattenParagraph =
     singleParagraph !== undefined &&
     singleParagraph.style.list === undefined &&
+    singleParagraph.style.marginLeft === undefined &&
+    singleParagraph.style.indent === undefined;
+  const isSingleEmptyParagraph =
+    canFlattenParagraph && singleParagraph.runs.length === 0;
+  const singlePlainRun =
+    canFlattenParagraph &&
     singleParagraph.runs.length === 1 &&
     singleParagraph.runs[0]!.kind === "text" &&
     singleParagraph.runs[0]!.style.baselineShift === undefined
       ? singleParagraph.runs[0]!
       : undefined;
   const hasStyledEmptyParagraph =
-    isSingleEmptyParagraph && singleParagraph.defRunStyle !== undefined;
+    isSingleEmptyParagraph && singleParagraph.retainEmptyParagraph;
   const hasEffectiveText =
     (singlePlainRun !== undefined && singlePlainRun.text !== "") ||
     (importedText !== undefined &&
@@ -732,16 +594,9 @@ export function readShapeSp(
       !isSingleEmptyParagraph &&
       importedText.paragraphs.length > 0);
   const hasEffectiveTextBody = hasEffectiveText || hasStyledEmptyParagraph;
-  const emptyParagraphTextStyle =
-    hasStyledEmptyParagraph && singleParagraph !== undefined
-      ? (() => {
-          const { list: _list, ...restPStyle } = singleParagraph.style;
-          return {
-            ...restPStyle,
-            ...singleParagraph.defRunStyle,
-          };
-        })()
-      : undefined;
+  const emptyParagraphTextStyle = hasStyledEmptyParagraph
+    ? singleParagraph.style
+    : undefined;
 
   const { border: rawBorder, ...restVisualStyle } = visuals.style;
   if (visuals.borderArrows !== undefined) {

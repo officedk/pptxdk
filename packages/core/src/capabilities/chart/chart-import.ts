@@ -1356,6 +1356,28 @@ function readDataLabelFlag(
   return parsed.success ? parsed.data : undefined;
 }
 
+/** Drops point-label layout, which the editable chart model cannot represent. */
+function omitPointLabelLayout(
+  layout: XmlElementCursor | undefined,
+  ctx: ChartImportContext,
+): void {
+  if (layout === undefined) return;
+  const children = layout.allElementChildren();
+  if (children.length > 0) {
+    ctx.diagnostics.push({
+      code: "unsupported-mechanism",
+      category: "unsupported",
+      disposition: "omitted",
+      location: { ...ctx.location, xpath: layout.xpath },
+      namespaceUri: layout.namespaceUri,
+      localName: "manualLayout",
+      mechanismHint: "manualLayout",
+    });
+  }
+  for (const child of children) consumeSubtree(child);
+  consumeAllAttributes(layout);
+}
+
 function readDataLabelSettingsBody(
   cursor: XmlElementCursor,
   kind: ChartKind,
@@ -1435,6 +1457,9 @@ function readDataLabelSettingsBody(
   const extLst = cursor.child(C_NS, "extLst");
   if (extLst !== undefined) {
     for (const ext of extLst.children(C_NS, "ext")) {
+      if (isPointLevel) {
+        omitPointLabelLayout(ext.child(C15_NS, "layout"), ctx);
+      }
       const uri = ext.attr("uri");
       if (uri === C15_DLBL_RANGE_FLAG_EXT_URI) {
         const flag = ext.child(C15_NS, "showDataLabelsRange");
@@ -1523,6 +1548,8 @@ function readDataLabelsElement(
   const pointLabels = new Map<number, false | ChartDataLabelSettings>();
   const fieldText = new Map<number, XmlElementCursor>();
   for (const dLbl of dLblsCursor.children(C_NS, "dLbl")) {
+    const layout = dLbl.child(C_NS, "layout");
+    omitPointLabelLayout(layout?.child(C_NS, "manualLayout"), ctx);
     const idx = readIntVal(dLbl.child(C_NS, "idx"));
     const del = readBoolVal(dLbl.child(C_NS, "delete"));
     if (idx !== undefined) {

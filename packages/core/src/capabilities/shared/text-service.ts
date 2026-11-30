@@ -3129,9 +3129,10 @@ function assertParagraphsHaveVisibleGlyphs(
   }
 }
 
-function measureParagraphs(
+/** Measures shaped line ranges for reuse by static outline drawing. */
+export function measureParagraphs(
   paragraphs: readonly Paragraph[],
-  width: number,
+  width = Number.POSITIVE_INFINITY,
 ): MeasuredTextLayout {
   assertParagraphsHaveVisibleGlyphs(paragraphs);
   const measured = paragraphs.map((paragraph) =>

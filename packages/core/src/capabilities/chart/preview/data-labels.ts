@@ -1,7 +1,11 @@
 import type { TextStyle } from "#/capabilities/shared/text-service.ts";
 import type { Rect, ThemeContext } from "#/kernel/capability.ts";
 import { mergeDataLabels } from "#chart/chart-labels.ts";
-import type { ParsedChart } from "#chart/chart-model.ts";
+import type {
+  ParsedChart,
+  ParsedDoughnutGroup,
+  ParsedPieGroup,
+} from "#chart/chart-model.ts";
 import type {
   ChartDataLabelPosition,
   ChartDataLabelSettings,
@@ -14,9 +18,11 @@ import { resolveChartLineStroke, strokeAttrs } from "./style.ts";
 import {
   measureChartText,
   mergeChartTextStyle,
+  reflowChartText,
   renderChartTextSvg,
   resolveChartFontSizePixels,
   type ChartTextClipAllocator,
+  type MeasuredChartText,
 } from "./text-render.ts";
 import type {
   PlottedBarAnchor,
@@ -231,10 +237,90 @@ function pointLabelBox(
   }
 }
 
+function sliceLabelCenterRadius(anchor: PlottedSliceAnchor): number {
+  return (anchor.innerR + anchor.outerR) * 0.56;
+}
+
+function sliceLabelWidthAtHeight(
+  anchor: PlottedSliceAnchor,
+  radius: number,
+  height: number,
+  verticalOffset: number,
+): number {
+  const cosMid = Math.cos(anchor.midAngleRad);
+  const sinMid = Math.sin(anchor.midAngleRad);
+  const centerX = radius * cosMid;
+  const centerY = radius * sinMid + verticalOffset;
+  const farY = Math.abs(centerY) + height / 2;
+  const squaredRoom = anchor.outerR ** 2 - farY ** 2;
+  if (squaredRoom <= 0) return 0;
+  let halfWidth = Math.sqrt(squaredRoom) - Math.abs(centerX);
+
+  if (anchor.spanDeg < 359.999) {
+    // Fit the whole label rectangle inside the circle and the sector edges.
+    // For reflex sectors, the centered semicircle gives a conservative interior.
+    const halfSpan = (Math.min(anchor.spanDeg, 180) * Math.PI) / 360;
+    const sinHalf = Math.sin(halfSpan);
+    const cosHalf = Math.cos(halfSpan);
+    for (const side of [-1, 1]) {
+      const normalX = sinHalf * cosMid - side * cosHalf * sinMid;
+      const normalY = sinHalf * sinMid + side * cosHalf * cosMid;
+      const clearance =
+        centerX * normalX +
+        centerY * normalY -
+        (Math.abs(normalY) * height) / 2;
+      if (clearance < 0) return 0;
+      if (Math.abs(normalX) > 1e-6) {
+        halfWidth = Math.min(halfWidth, clearance / Math.abs(normalX));
+      }
+    }
+  }
+  return Math.max(0, 2 * halfWidth);
+}
+
+function fitSliceLabel(
+  anchor: PlottedSliceAnchor,
+  natural: MeasuredChartText,
+  radius: number,
+  fontSize: number,
+  verticalOffset: number,
+): MeasuredChartText | undefined {
+  let measured = natural;
+  while (true) {
+    // Each centered line has its own chord clearance. Exclude the leading above and
+    // below the line when testing the space needed by its letters.
+    let top = verticalOffset - measured.height / 2;
+    let availableWidth = Number.POSITIVE_INFINITY;
+    let fits = true;
+    for (const paragraph of measured.layout.paragraphs) {
+      for (const line of paragraph.lines) {
+        const room = sliceLabelWidthAtHeight(
+          anchor,
+          radius,
+          Math.min(fontSize, paragraph.lineHeight),
+          top + paragraph.lineHeight / 2,
+        );
+        if (line.width > room + 0.01) fits = false;
+        availableWidth = Math.min(availableWidth, room);
+        top += paragraph.lineHeight;
+      }
+      top += paragraph.spacingAfter;
+    }
+    if (fits) return measured;
+    if (availableWidth < 8) return undefined;
+
+    const wrapped = reflowChartText(measured, availableWidth);
+    if (wrapped.height <= measured.height) return undefined;
+    measured = wrapped;
+  }
+}
+
 function sliceLabelBox(options: {
   readonly anchor: PlottedSliceAnchor;
   readonly isDoughnut: boolean;
-  readonly requestedPosition: ChartDataLabelPosition | undefined;
+  readonly requestedPosition: ChartDataLabelPosition;
+  readonly centerRadius: number;
+  readonly centerVerticalOffset: number;
   readonly hasLeaderLines: boolean;
   readonly textWidth: number;
   readonly textHeight: number;
@@ -243,11 +329,14 @@ function sliceLabelBox(options: {
 }): {
   readonly placement: LabelPlacement;
   readonly leaderSvg: string;
+  readonly outside?: true;
 } {
   const {
     anchor,
     isDoughnut,
     requestedPosition,
+    centerRadius,
+    centerVerticalOffset,
     hasLeaderLines,
     textWidth,
     textHeight,
@@ -271,24 +360,13 @@ function sliceLabelBox(options: {
     };
   }
 
-  let resolvedPos =
-    requestedPosition ?? (hasLeaderLines ? "outsideEnd" : "bestFit");
-  if (resolvedPos === "bestFit") {
-    const midR = anchor.outerR * 0.62;
-    const spanRad = (anchor.spanDeg * Math.PI) / 180;
-    const chord = 2 * midR * Math.sin(Math.min(Math.PI / 2, spanRad / 2));
-    const radial = (anchor.outerR - anchor.innerR) * 0.7;
-    resolvedPos =
-      !hasLeaderLines && spanRad >= 0.45 && w <= chord && h <= radial
-        ? "center"
-        : "outsideEnd";
-  }
-
-  switch (resolvedPos) {
+  switch (requestedPosition) {
     case "center": {
-      const r = (anchor.innerR + anchor.outerR) * 0.56;
-      const lx = anchor.cx + r * Math.cos(anchor.midAngleRad);
-      const ly = anchor.cy + r * Math.sin(anchor.midAngleRad);
+      const lx = anchor.cx + centerRadius * Math.cos(anchor.midAngleRad);
+      const ly =
+        anchor.cy +
+        centerRadius * Math.sin(anchor.midAngleRad) +
+        centerVerticalOffset;
       return {
         placement: {
           box: { x: lx - w / 2, y: ly - h / 2, width: w, height: h },
@@ -320,9 +398,10 @@ function sliceLabelBox(options: {
     case "right":
     case "top":
     case "bottom":
+    case "bestFit":
       break;
     default: {
-      const exhaustive: never = resolvedPos;
+      const exhaustive: never = requestedPosition;
       throw new Error(
         `Unsupported slice label position: ${String(exhaustive)}`,
       );
@@ -361,6 +440,7 @@ function sliceLabelBox(options: {
       verticalAlign: "middle",
     },
     leaderSvg,
+    outside: true,
   };
 }
 
@@ -402,9 +482,109 @@ function getDataLabelText(
     : labelSegments.join(pointMerged.separator ?? ", ");
 }
 
+type PlacedDataLabel = {
+  readonly text: string;
+  readonly style: TextStyle | undefined;
+  readonly placement: LabelPlacement;
+  readonly measured: MeasuredChartText;
+  readonly groupIndex: number;
+  readonly leaderSvg?: string;
+  readonly outside?: true;
+};
+
+type DataLabelTextContext = {
+  readonly baseChartTextStyle: TextStyle | undefined;
+  readonly theme: ThemeContext;
+  readonly slideNumber: number;
+};
+
+export function layoutSliceDataLabels(
+  group: ParsedPieGroup | ParsedDoughnutGroup,
+  anchors: readonly PlottedSliceAnchor[],
+  context: DataLabelTextContext,
+): readonly PlacedDataLabel[] {
+  const { baseChartTextStyle, theme, slideNumber } = context;
+  const labels: PlacedDataLabel[] = [];
+  for (const anchor of anchors) {
+    const series = group.series[anchor.groupSeriesIndex]!;
+    const seriesMerged = mergeDataLabels(group.dataLabels, series.dataLabels);
+    const pointMerged = mergeDataLabels(
+      seriesMerged,
+      series.points?.[anchor.pointIndex]?.dataLabels,
+    );
+    if (pointMerged === undefined || pointMerged === false) continue;
+    const text = getDataLabelText(pointMerged, group.kind, anchor);
+    if (text === undefined || text.trim() === "") continue;
+
+    const style = mergeChartTextStyle(baseChartTextStyle, pointMerged.style);
+    const natural = measureChartText({
+      text,
+      style,
+      theme,
+      slideNumber,
+      labelPath: `Chart.groups[${anchor.groupIndex}].dataLabels`,
+    });
+    const leaderSpec =
+      seriesMerged !== undefined && seriesMerged !== false
+        ? seriesMerged.leaderLines
+        : pointMerged.leaderLines;
+    const hasLeaderLines = leaderSpec !== undefined && leaderSpec !== false;
+    const position =
+      pointMerged.position ?? (hasLeaderLines ? "outsideEnd" : "bestFit");
+    const fontSize = resolveChartFontSizePixels(natural.resolvedStyle.fontSize);
+    const minimumHeight = fontSize * 1.15;
+    let measured = natural;
+    let centerRadius = sliceLabelCenterRadius(anchor);
+    let centerVerticalOffset = 0;
+    let resolvedPosition = position;
+    if (group.kind === "pie" && position === "bestFit") {
+      // Narrow sectors can have more room near the rim. A small vertical adjustment
+      // can keep horizontal lines inside a sector even when its bisector is angled.
+      const inwardOffset =
+        (-Math.sign(Math.sin(anchor.midAngleRad)) * fontSize) / 3;
+      for (const [radius, offset] of [
+        [centerRadius, 0],
+        [anchor.outerR * 0.65, 0],
+        [anchor.outerR * 0.65, inwardOffset],
+        [anchor.outerR * 0.72, 0],
+        [anchor.outerR * 0.72, inwardOffset],
+      ] as const) {
+        const fitted = fitSliceLabel(anchor, natural, radius, fontSize, offset);
+        if (fitted === undefined) continue;
+        measured = fitted;
+        centerRadius = radius;
+        centerVerticalOffset = offset;
+        resolvedPosition = "center";
+        break;
+      }
+    }
+    const label = sliceLabelBox({
+      anchor,
+      isDoughnut: group.kind === "doughnut",
+      requestedPosition: resolvedPosition,
+      centerRadius,
+      centerVerticalOffset,
+      hasLeaderLines,
+      textWidth: measured.width,
+      textHeight: Math.max(measured.height, minimumHeight),
+      leaderSpec,
+      theme,
+    });
+    labels.push({
+      text,
+      style,
+      measured,
+      groupIndex: anchor.groupIndex,
+      ...label,
+    });
+  }
+  return labels;
+}
+
 export function renderDataLabelsSvg(options: {
   readonly parsed: ParsedChart;
   readonly anchors: readonly PlottedPointAnchor[];
+  readonly sliceLabels: readonly PlacedDataLabel[];
   readonly chartBox: Rect;
   readonly baseChartTextStyle: TextStyle | undefined;
   readonly theme: ThemeContext;
@@ -414,24 +594,23 @@ export function renderDataLabelsSvg(options: {
   const {
     parsed,
     anchors,
+    sliceLabels,
     chartBox,
     baseChartTextStyle,
     theme,
     slideNumber,
     clipAllocator,
   } = options;
-  const parts: string[] = [];
+  const labels = [...sliceLabels];
 
   for (const anchor of anchors) {
+    if (anchor.kind === "slice") continue;
     const group = parsed.groups[anchor.groupIndex];
     if (group === undefined) continue;
 
     let series;
     if (anchor.kind === "bar") {
       if (group.kind !== "column" && group.kind !== "bar") continue;
-      series = group.series[anchor.groupSeriesIndex];
-    } else if (anchor.kind === "slice") {
-      if (group.kind !== "pie" && group.kind !== "doughnut") continue;
       series = group.series[anchor.groupSeriesIndex];
     } else {
       if (
@@ -479,25 +658,6 @@ export function renderDataLabelsSvg(options: {
         measured.width,
         textH,
       );
-    } else if (anchor.kind === "slice") {
-      const leaderSpec =
-        seriesMerged !== undefined && seriesMerged !== false
-          ? seriesMerged.leaderLines
-          : pointMerged.leaderLines;
-      const slicePlacement = sliceLabelBox({
-        anchor,
-        isDoughnut: group.kind === "doughnut",
-        requestedPosition: pointMerged.position,
-        hasLeaderLines: leaderSpec !== undefined && leaderSpec !== false,
-        textWidth: measured.width,
-        textHeight: textH,
-        leaderSpec,
-        theme,
-      });
-      if (slicePlacement.leaderSvg !== "") {
-        parts.push(slicePlacement.leaderSvg);
-      }
-      placement = slicePlacement.placement;
     } else {
       placement = pointLabelBox(
         anchor,
@@ -512,22 +672,32 @@ export function renderDataLabelsSvg(options: {
       );
     }
 
-    parts.push(
-      renderChartTextSvg({
-        text,
-        box: placement.box,
-        style,
-        theme,
-        slideNumber,
-        labelPath: `Chart.groups[${anchor.groupIndex}].dataLabels`,
-        align: placement.align,
-        verticalAlign: placement.verticalAlign,
-        wrap: false,
-        clipBox: chartBox,
-        clipAllocator,
-      }),
-    );
+    labels.push({
+      text,
+      style,
+      measured,
+      groupIndex: anchor.groupIndex,
+      placement,
+    });
   }
 
-  return parts.join("");
+  return labels
+    .map(
+      ({ text, style, measured, placement, groupIndex, leaderSvg = "" }) =>
+        leaderSvg +
+        renderChartTextSvg({
+          text,
+          box: placement.box,
+          style,
+          measured,
+          theme,
+          slideNumber,
+          labelPath: `Chart.groups[${groupIndex}].dataLabels`,
+          align: placement.align,
+          verticalAlign: placement.verticalAlign,
+          clipBox: chartBox,
+          clipAllocator,
+        }),
+    )
+    .join("");
 }

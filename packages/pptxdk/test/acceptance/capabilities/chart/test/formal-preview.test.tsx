@@ -825,6 +825,191 @@ describe("Chart static preview, layout parity, and textCapability isolation", ()
     expect(chart2).toContain("<c:separator>&#xA;</c:separator>");
   });
 
+  it("uses the explicit non-square plot diameter for pie and doughnut slices", async () => {
+    const previewDoc = runDocPreview(documentCapabilities);
+    for (const [kind, explosion, outerRadius] of [
+      ["pie", 0, 60],
+      ["pie", 25, 48],
+      ["doughnut", 25, 48],
+    ] as const) {
+      const result = await previewDoc(
+        deck({ width: 300, height: 230 }).append(
+          slide({ id: "manual-slice-radius" }).append(
+            chart({
+              style: {
+                position: "absolute",
+                left: 0,
+                top: 0,
+                width: 300,
+                height: 230,
+              },
+              plotArea: { left: 40, top: 40, width: 200, height: 120 },
+              groups: [
+                {
+                  ...(kind === "pie" ? { kind } : { kind, holeSize: 50 }),
+                  data: { kind: "shared-categories", categories: ["A", "B"] },
+                  series: [
+                    {
+                      name: "Shares",
+                      values: [3, 1],
+                      points: { 0: { explosion, color: "#214365" } },
+                    },
+                  ],
+                },
+              ],
+            }),
+          ),
+        ),
+      );
+      const page = result.pages[0]!;
+      assert.deepEqual(page.errors, []);
+      const arc = /<path d="[^"]*?A([\d.]+) [^"]+" fill="#214365"/u.exec(
+        page.svg ?? "",
+      );
+      assert.equal(Number(arc?.[1]), outerRadius, kind);
+    }
+  });
+
+  it("reserves automatic pie space only for labels placed outside", async () => {
+    const previewDoc = runDocPreview(documentCapabilities);
+    for (const [dataLabels, outerRadius] of [
+      [{ position: "outsideEnd" }, 95.04],
+      [{ position: "bestFit", text: "Actual" }, 95.04],
+      [{ position: "outsideEnd", text: "Actual" }, 73.44],
+      [
+        { position: "bestFit", text: "Actual", style: { fontSize: 120 } },
+        73.44,
+      ],
+    ] as const) {
+      const result = await previewDoc(
+        deck({ width: 300, height: 240 }).append(
+          slide({ id: "automatic-slice-radius" }).append(
+            chart({
+              style: {
+                position: "absolute",
+                left: 0,
+                top: 0,
+                width: 300,
+                height: 240,
+                fontFamily: jostFont,
+                fontSize: 14,
+              },
+              groups: [
+                {
+                  kind: "pie",
+                  data: {
+                    kind: "shared-categories",
+                    categories: ["A", "B", "Absent"],
+                  },
+                  series: [
+                    {
+                      name: "Shares",
+                      values: [3, 1, 0],
+                      points: {
+                        0: { color: "#214365", dataLabels },
+                        1: { dataLabels: false },
+                        2: {
+                          dataLabels: {
+                            position: "outsideEnd",
+                            text: "Absent",
+                          },
+                        },
+                      },
+                    },
+                  ],
+                },
+              ],
+            }),
+          ),
+        ),
+      );
+      const page = result.pages[0]!;
+      assert.deepEqual(page.errors, []);
+      const arc = /<path d="[^"]*?A([\d.]+) [^"]+" fill="#214365"/u.exec(
+        page.svg ?? "",
+      );
+      assert.ok(
+        Math.abs(Number(arc?.[1]) - outerRadius) < 0.01,
+        `${JSON.stringify(dataLabels)} radius ${arc?.[1]} expected ${outerRadius}`,
+      );
+    }
+  });
+
+  it("keeps wrapped white pie labels inside a finite sector and preserves explicit lines outside", async () => {
+    const previewDoc = runDocPreview(documentCapabilities);
+    for (const [text, position, expectedLines] of [
+      ["North East", "bestFit", 2],
+      ["North\nEast", "bestFit", 2],
+      ["North\nEast", "outsideEnd", 2],
+      ["North\nEast\nNorth\nEast\nNorth\nEast", "bestFit", 6],
+    ] as const) {
+      const result = await previewDoc(
+        deck({ width: 320, height: 320 }).append(
+          slide({ id: "multiline-slice-label" }).append(
+            chart({
+              style: {
+                position: "absolute",
+                left: 0,
+                top: 0,
+                width: 320,
+                height: 320,
+                fontFamily: jostFont,
+                fontSize: 14,
+              },
+              plotArea: { left: 40, top: 50, width: 240, height: 220 },
+              groups: [
+                {
+                  kind: "pie",
+                  firstSliceAngle: 333,
+                  data: {
+                    kind: "shared-categories",
+                    categories: ["North", "Other"],
+                  },
+                  dataLabels: { leaderLines: false },
+                  series: [
+                    {
+                      name: "Shares",
+                      values: [15, 85],
+                      points: {
+                        0: {
+                          color: "#214365",
+                          dataLabels: {
+                            position,
+                            text,
+                            style: { color: "#FFFFFF" },
+                          },
+                        },
+                      },
+                    },
+                  ],
+                },
+              ],
+            }),
+          ),
+        ),
+      );
+      const page = result.pages[0]!;
+      assert.deepEqual(page.errors, []);
+      const baselines = new Set(
+        Array.from(
+          (page.svg ?? "").matchAll(
+            /fill="#FFFFFF"[^>]* transform="translate\([^ ]+ ([^ )]+)\)/gu,
+          ),
+          (glyph) => Number(glyph[1]),
+        ),
+      );
+      assert.equal(baselines.size, expectedLines, text);
+      const outside = position === "outsideEnd" || expectedLines === 6;
+      assert.ok(
+        outside
+          ? [...baselines].some((y) => y < 50)
+          : [...baselines].every((y) => y > 65 && y < 125),
+        `${position} ${JSON.stringify(text)} baselines: ${[...baselines].join(", ")}`,
+      );
+      assert.doesNotMatch(page.svg ?? "", /<polyline/u);
+    }
+  });
+
   it("renders pie and single/multi-ring doughnut charts with 360-degree slice, explosion, leaderLines, and 3-level data labels at zero diagnostics", async () => {
     const previewDoc = runDocPreview(documentCapabilities);
     const pieDoc = deck({ width: 640, height: 360 }).append(

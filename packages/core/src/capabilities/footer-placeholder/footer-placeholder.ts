@@ -762,7 +762,6 @@ function readFooterRunStyle(
     location,
     diagnostics,
     allowBaseline: false,
-    allowNoneTextDecoration: false,
     diagnoseUnsupportedEnums: false,
   });
   const { color, textStroke } = readRunFillAndStroke(

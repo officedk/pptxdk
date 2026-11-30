@@ -30,7 +30,6 @@ import {
   createMorphScope,
   type ColorMapOverride,
   type MorphKey,
-  type ThemeOverride,
 } from "#/kernel/index.ts";
 import {
   importOptionsSchema,
@@ -41,6 +40,7 @@ import {
 import type {
   DeckImportHandler,
   DeferredSlideLink,
+  PlaceholderDecorationReader,
   ImportMechanismHandler,
   OmittedSlideObjectInfo,
   ShapeTreeImportHandler,
@@ -50,7 +50,6 @@ import {
   P_NS,
   REL_SLIDE,
   REL_SLIDE_LAYOUT,
-  REL_THEME_OVERRIDE,
   R_NS,
   emuToPx,
 } from "#/kernel/pptx-read/namespaces.ts";
@@ -63,7 +62,7 @@ import {
 import { buildRelationshipIndex } from "#/kernel/pptx-read/resources.ts";
 import {
   readColorMapOverride,
-  readThemeOverridePart,
+  readPartThemeOverride,
 } from "#/kernel/pptx-read/themes.ts";
 import {
   extentEmuFragmentSchema,
@@ -257,6 +256,7 @@ function readSlidePart(
     string,
     Readonly<Record<string, NativeColorSlot>>
   >,
+  decorationsByLayout: ReadonlyMap<string, PlaceholderDecorationReader>,
   handlers: RegisteredImportHandlers,
   registerDeferredSlideLink: (link: DeferredSlideLink) => void,
   morphScope: ReturnType<typeof createMorphScope>,
@@ -414,6 +414,10 @@ function readSlidePart(
   const masterTextStyles = layoutNode?.parent?.props["textStyles"] as
     | MasterTextStyles
     | undefined;
+  const placeholderDecorations =
+    resolvedLayoutPath === undefined
+      ? undefined
+      : decorationsByLayout.get(resolvedLayoutPath);
   const layoutClrMap =
     resolvedLayoutPath === undefined
       ? undefined
@@ -433,38 +437,12 @@ function readSlidePart(
     }
   }
 
-  let themeOverride: ThemeOverride | undefined;
-  const themeOverrideRel = slideRels.entries.find(
-    (entry) =>
-      entry.Type === REL_THEME_OVERRIDE && entry.TargetMode !== "External",
+  const themeOverride = readPartThemeOverride(
+    pkg,
+    slideRels.entries,
+    { part: slidePartPath, slideIndex },
+    diagnostics,
   );
-  if (themeOverrideRel !== undefined) {
-    const overridePart = resolvePartPath(
-      slidePartPath,
-      themeOverrideRel.Target,
-    );
-    if (overridePart === undefined || !pkg.hasPart(overridePart)) {
-      diagnostics.push({
-        code: "missing-target-part",
-        category: "corrupt-input",
-        disposition: "omitted",
-        location: {
-          part: slidePartPath,
-          xpath: themeOverrideRel.xpath,
-          slideIndex,
-        },
-        relationshipId: themeOverrideRel.Id,
-        targetPart: overridePart ?? themeOverrideRel.Target,
-      });
-    } else {
-      themeOverride = readThemeOverridePart(
-        pkg,
-        overridePart,
-        slideIndex,
-        diagnostics,
-      );
-    }
-  }
 
   const rawSlideName = cSld.attr("name");
   const slideId = allocateScopedAuthorId(
@@ -542,6 +520,9 @@ function readSlidePart(
       mediaTiming: mediaTiming.bySpid,
       slideDimensions,
       claimedPlaceholderKeys,
+      ...(placeholderDecorations === undefined
+        ? {}
+        : { placeholderDecorations }),
       ...(layoutPlaceholders === undefined ? {} : { layoutPlaceholders }),
       ...(masterPlaceholders === undefined ? {} : { masterPlaceholders }),
       ...(masterTextStyles === undefined ? {} : { masterTextStyles }),
@@ -613,6 +594,7 @@ async function importPackage(
   }
 
   const usedDeckIds = new Set<string>();
+  const decorationsByLayout = new Map<string, PlaceholderDecorationReader>();
   const clrMapByLayoutPartPath = new Map<
     string,
     Readonly<Record<string, NativeColorSlot>>
@@ -658,6 +640,7 @@ async function importPackage(
             clrMapByLayoutPartPath,
             visualReader,
             handlers.readsFooterPlaceholders,
+            decorationsByLayout,
           );
           for (const [partPath, layout] of layouts) {
             layoutNodeByPartPath.set(partPath, layout);
@@ -772,6 +755,7 @@ async function importPackage(
         usedDeckIds,
         layoutNodeByPartPath,
         clrMapByLayoutPartPath,
+        decorationsByLayout,
         handlers,
         registerDeferredSlideLink,
         morphScope,

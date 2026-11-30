@@ -66,7 +66,7 @@ import {
   chartImportHandler,
   chartPlaceholderImportHandler,
 } from "./chart-import.ts";
-import { hasVisibleDataLabels, mergeDataLabels } from "./chart-labels.ts";
+import { hasVisibleSeriesDataLabels, mergeDataLabels } from "./chart-labels.ts";
 import {
   textOnlyChartStyle,
   type ParsedAxisCrossing,
@@ -151,6 +151,7 @@ type ParsedDraftSeries = ChartSeries & {
 };
 
 function invalidLeaderLinesSeries(
+  kind: ChartKind,
   groupLabels: false | ChartDataLabelSettings | undefined,
   series: readonly ChartSeries[],
 ): number {
@@ -163,10 +164,7 @@ function invalidLeaderLinesSeries(
       labels !== false &&
       labels.leaderLines !== undefined &&
       labels.leaderLines !== false &&
-      !hasVisibleDataLabels(labels) &&
-      !Object.values(item.points ?? {}).some(
-        ({ dataLabels }) => dataLabels && dataLabels.text !== undefined,
-      )
+      !hasVisibleSeriesDataLabels(kind, labels, item.points)
     );
   });
 }
@@ -233,7 +231,11 @@ function chartGroupDrafts(value: unknown): ParsedGroupDraft[] {
     }));
 
     if (group.kind === "pie" || group.kind === "doughnut") {
-      const index = invalidLeaderLinesSeries(group.dataLabels, series);
+      const index = invalidLeaderLinesSeries(
+        group.kind,
+        group.dataLabels,
+        series,
+      );
       if (index !== -1) {
         const overrides = series[index]!.dataLabels;
         const owner =

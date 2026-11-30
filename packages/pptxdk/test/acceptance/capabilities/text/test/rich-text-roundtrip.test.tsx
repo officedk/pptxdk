@@ -449,7 +449,10 @@ describe("Rich text, font size units, and theme font roundtrip", () => {
     assert.ok(notesPath !== undefined);
     const notesXml = strFromU8(entries[notesPath]!);
 
-    assert.match(slideXml, /<a:rPr sz="1200" b="1" i="1" u="sng" kern="100">/u);
+    assert.match(
+      slideXml,
+      /<a:rPr sz="1200" b="1" i="1" u="sng"[^>]* kern="100">/u,
+    );
     assert.match(slideXml, /<a:defRPr sz="1050" b="0" i="0" kern="100">/u);
     assert.doesNotMatch(slideXml, /<a:endParaRPr[^>]*kern="/u);
     assert.match(notesXml, /<a:rPr [^>]*kern="100">/u);
@@ -467,8 +470,8 @@ describe("Rich text, font size units, and theme font roundtrip", () => {
     corruptEntries["ppt/slides/slide1.xml"] = strToU8(
       slideXml
         .replace(
-          /<a:rPr sz="1200" b="1" i="1" u="sng" kern="100">/u,
-          '<a:rPr sz="1200" b="1" i="1" u="sng" kern="-10">',
+          /(<a:rPr sz="1200" b="1" i="1" u="sng"[^>]* )kern="100">/u,
+          '$1kern="-10">',
         )
         .replace(
           /<a:t xml:space="preserve">Shape text<\/a:t>/u,

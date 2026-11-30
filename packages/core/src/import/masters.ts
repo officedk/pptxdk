@@ -16,6 +16,9 @@ import {
   allocatePlaceholderAuthorKeys,
   geometrySchema,
   layoutPlaceholderSpecSchema,
+  masterTextStyleCategoryForRole,
+  matchLayoutPlaceholderKey,
+  matchMasterPlaceholderSpec,
   masterPlaceholderSpecSchema,
   masterTextStylesSchema,
   placeholderLevelStyleSchema,
@@ -46,7 +49,6 @@ import {
   type SlideMasterCoreProps,
   type Theme,
   type ThemeColor,
-  type ThemeOverride,
 } from "#/kernel/index.ts";
 import { readAlternateContent } from "#/kernel/pptx-read/alternate-content.ts";
 import type {
@@ -57,12 +59,15 @@ import {
   cascadeDrawingParagraphProperties,
   readDrawingListStyles,
   readDrawingParagraphProperties,
+  type DrawingParagraphProperties,
 } from "#/kernel/pptx-read/drawing-list-import.ts";
 import { readRunFontSlots } from "#/kernel/pptx-read/fonts.ts";
 import type {
   DeferredSlideLink,
   OmittedSlideObjectInfo,
   PlaceholderVisualReader,
+  PlaceholderDecorationReader,
+  PlaceholderDecorationLevels,
   ScopeConnectorResolutionContext,
   ShapeTreeImportContext,
   ShapeTreeImportHandler,
@@ -79,7 +84,6 @@ import {
   REL_SLIDE_LAYOUT,
   REL_SLIDE_MASTER,
   REL_THEME,
-  REL_THEME_OVERRIDE,
   R_NS,
   XML_NS,
   emuToPx,
@@ -103,7 +107,7 @@ import {
   isNonDefaultColorMap,
   readColorMapElement,
   readColorMapOverride,
-  readThemeOverridePart,
+  readPartThemeOverride,
   readThemePart,
 } from "#/kernel/pptx-read/themes.ts";
 import {
@@ -111,6 +115,9 @@ import {
   readRunFillAndStroke,
 } from "#/kernel/pptx-read/visual.ts";
 import {
+  cascadeOoxmlTextDecoration,
+  projectOoxmlTextDecoration,
+  reportOoxmlTextDecorationLoss,
   hexRgb6Schema,
   ooxmlBoolSchema,
   ooxmlIntSchema,
@@ -253,13 +260,12 @@ function readDefRPr(
   clrMap: Readonly<Record<string, NativeColorSlot>>,
   partPath: string,
   diagnostics: ImportDiagnostic[],
-): Partial<PlaceholderLevelStyle> {
+): DrawingParagraphProperties {
   const attrStyles = readOoxmlRunAttrStyles({
     rPrCursor: rPr,
     location: { part: partPath },
     diagnostics,
     allowBaseline: false,
-    allowNoneTextDecoration: true,
     diagnoseUnsupportedEnums: false,
   });
 
@@ -325,30 +331,32 @@ function readDefRPr(
 
   const { fontFamily, eastAsianFontFamily } = readRunFontSlots(rPr);
   return {
-    ...(fontFamily === undefined ? {} : { fontFamily }),
-    ...(eastAsianFontFamily === undefined ? {} : { eastAsianFontFamily }),
-    ...(attrStyles.fontSize === undefined
+    ...(attrStyles.decoration === undefined
       ? {}
-      : { fontSize: attrStyles.fontSize }),
-    ...(attrStyles.fontWeight === undefined
-      ? {}
-      : { fontWeight: attrStyles.fontWeight }),
-    ...(attrStyles.fontStyle === undefined
-      ? {}
-      : { fontStyle: attrStyles.fontStyle }),
-    ...(color === undefined ? {} : { color }),
-    ...(attrStyles.letterSpacing === undefined
-      ? {}
-      : { letterSpacing: attrStyles.letterSpacing }),
-    ...(attrStyles.textTransform === undefined
-      ? {}
-      : { textTransform: attrStyles.textTransform }),
-    ...(attrStyles.textDecoration === undefined
-      ? {}
-      : { textDecoration: attrStyles.textDecoration }),
-    ...(textShadow === undefined ? {} : { textShadow }),
-    ...(textStroke === undefined ? {} : { textStroke }),
-    ...(attrStyles.lang === undefined ? {} : { lang: attrStyles.lang }),
+      : { decoration: attrStyles.decoration }),
+    style: {
+      ...(fontFamily === undefined ? {} : { fontFamily }),
+      ...(eastAsianFontFamily === undefined ? {} : { eastAsianFontFamily }),
+      ...(attrStyles.fontSize === undefined
+        ? {}
+        : { fontSize: attrStyles.fontSize }),
+      ...(attrStyles.fontWeight === undefined
+        ? {}
+        : { fontWeight: attrStyles.fontWeight }),
+      ...(attrStyles.fontStyle === undefined
+        ? {}
+        : { fontStyle: attrStyles.fontStyle }),
+      ...(color === undefined ? {} : { color }),
+      ...(attrStyles.letterSpacing === undefined
+        ? {}
+        : { letterSpacing: attrStyles.letterSpacing }),
+      ...(attrStyles.textTransform === undefined
+        ? {}
+        : { textTransform: attrStyles.textTransform }),
+      ...(textShadow === undefined ? {} : { textShadow }),
+      ...(textStroke === undefined ? {} : { textStroke }),
+      ...(attrStyles.lang === undefined ? {} : { lang: attrStyles.lang }),
+    },
   };
 }
 
@@ -375,7 +383,11 @@ function readPlaceholderListStyles(
   clrMap: Readonly<Record<string, NativeColorSlot>>,
   partPath: string,
   diagnostics: ImportDiagnostic[],
-): PlaceholderListStyles | undefined {
+  inherited: PlaceholderDecorationLevels = [],
+): {
+  styles?: PlaceholderListStyles;
+  decorations: PlaceholderDecorationLevels;
+} {
   const parsed = readDrawingListStyles(
     container,
     { part: partPath },
@@ -383,12 +395,27 @@ function readPlaceholderListStyles(
     (cursor) => readDefRPr(cursor, clrMap, partPath, diagnostics),
     true,
   );
-  if (parsed === undefined) return undefined;
+  if (parsed === undefined) return { decorations: inherited };
   const levels: Record<number, PlaceholderLevelStyle> = {};
-  for (const [index, level] of parsed.entries()) {
-    if (Object.keys(level.style).length > 0) levels[index + 1] = level.style;
-  }
-  return Object.keys(levels).length === 0 ? undefined : levels;
+  const decorations = parsed.map((level, index) => {
+    if (level.decoration === undefined) {
+      if (Object.keys(level.style).length > 0) levels[index + 1] = level.style;
+      return inherited[index];
+    }
+    const state = cascadeOoxmlTextDecoration(
+      inherited[index],
+      level.decoration,
+    );
+    levels[index + 1] = {
+      ...level.style,
+      textDecoration: projectOoxmlTextDecoration(state),
+    };
+    return state;
+  });
+  return {
+    ...(Object.keys(levels).length === 0 ? {} : { styles: levels }),
+    decorations,
+  };
 }
 
 function readMasterTextStyles(
@@ -396,37 +423,39 @@ function readMasterTextStyles(
   clrMap: Readonly<Record<string, NativeColorSlot>>,
   partPath: string,
   diagnostics: ImportDiagnostic[],
-): MasterTextStyles | undefined {
-  if (txStyles === undefined) return undefined;
-  const titleStyleCursor = txStyles.child(P_NS, "titleStyle");
-  const bodyStyleCursor = txStyles.child(P_NS, "bodyStyle");
-  const otherStyleCursor = txStyles.child(P_NS, "otherStyle");
-  const titleStyle = readPlaceholderListStyles(
-    titleStyleCursor,
-    clrMap,
-    partPath,
-    diagnostics,
-  );
-  const bodyStyle = readPlaceholderListStyles(
-    bodyStyleCursor,
-    clrMap,
-    partPath,
-    diagnostics,
-  );
-  const otherStyle = readPlaceholderListStyles(
-    otherStyleCursor,
-    clrMap,
-    partPath,
-    diagnostics,
-  );
+): { styles?: MasterTextStyles; decorations: PlaceholderDecorationReader } {
+  const read = (category: keyof MasterTextStyles) =>
+    readPlaceholderListStyles(
+      txStyles?.child(P_NS, category),
+      clrMap,
+      partPath,
+      diagnostics,
+    );
+  const title = read("titleStyle");
+  const body = read("bodyStyle");
+  const other = read("otherStyle");
+  const titleStyle = title.styles;
+  const bodyStyle = body.styles;
+  const otherStyle = other.styles;
+  const categories = {
+    titleStyle: title.decorations,
+    bodyStyle: body.decorations,
+    otherStyle: other.decorations,
+  };
+  const decorations: PlaceholderDecorationReader = (ref) =>
+    categories[masterTextStyleCategoryForRole(ref.type)];
   const candidate: MasterTextStyles = {
     ...(titleStyle === undefined ? {} : { titleStyle }),
     ...(bodyStyle === undefined ? {} : { bodyStyle }),
     ...(otherStyle === undefined ? {} : { otherStyle }),
   };
-  if (Object.keys(candidate).length === 0) return undefined;
   const parsed = masterTextStylesSchema.safeParse(candidate);
-  return parsed.success ? parsed.data : undefined;
+  return {
+    decorations,
+    ...(parsed.success && Object.keys(candidate).length > 0
+      ? { styles: parsed.data }
+      : {}),
+  };
 }
 
 function directPlaceholderChild(el: XmlElementCursor["element"]): boolean {
@@ -469,16 +498,23 @@ function readPlaceholderSpList(
   pkg: PptxPackage,
   partPath: string,
   diagnostics: ImportDiagnostic[],
+  inheritedDecorations: PlaceholderDecorationReader,
   readPlaceholderVisuals?: PlaceholderVisualReader,
 ): {
+  readonly decorations: PlaceholderDecorationReader;
   readonly placeholders?: PlaceholderMap | MasterPlaceholderMap;
   readonly footerPlaceholders?: FooterPlaceholders;
   readonly placeholderKeyBySpid: ReadonlyMap<number, string>;
 } {
   const placeholderKeyBySpid = new Map<number, string>();
-  if (spTree === undefined) return { placeholderKeyBySpid };
+  if (spTree === undefined)
+    return { placeholderKeyBySpid, decorations: inheritedDecorations };
   const rawSpecs: LayoutPlaceholderSpec[] = [];
   let footerPlaceholders: FooterPlaceholders | undefined;
+  const decorationsBySpec = new Map<
+    LayoutPlaceholderSpec,
+    PlaceholderDecorationLevels
+  >();
   const rawSpids: (number | undefined)[] = [];
   for (const sp of spTree.matchingChildren(
     (el) =>
@@ -544,6 +580,10 @@ function readPlaceholderSpList(
         Object.assign(styleProps, importedSpPr.style);
       }
     }
+    let decorationLevels = inheritedDecorations({
+      type: phType,
+      ...(idx === undefined ? {} : { idx }),
+    });
     let listStyles: PlaceholderListStyles | undefined;
     let promptText: string | undefined;
     let dateTimeFormat: DateTimeFormat | undefined;
@@ -596,31 +636,34 @@ function readPlaceholderSpList(
       }
 
       const lstStyle = txBody.child(A_NS, "lstStyle");
-      listStyles = readPlaceholderListStyles(
+      const list = readPlaceholderListStyles(
         lstStyle,
         clrMap,
         partPath,
         diagnostics,
+        decorationLevels,
       );
+      listStyles = list.styles;
+      decorationLevels = list.decorations;
 
       const promptParagraphs: string[] = [];
-      let promptLvl1Fallback: Partial<PlaceholderLevelStyle> | undefined;
+      let promptLvl1Fallback: DrawingParagraphProperties | undefined;
       for (const p of txBody.children(A_NS, "p")) {
         const pPr = p.child(A_NS, "pPr");
         const pStyle =
           pPr === undefined
             ? undefined
-            : cascadeDrawingParagraphProperties(
-                undefined,
-                readDrawingParagraphProperties(
-                  pPr,
-                  { part: partPath },
-                  diagnostics,
-                  (cursor) => readDefRPr(cursor, clrMap, partPath, diagnostics),
-                  { placeholder: true },
-                ),
-                0,
-              ).style;
+            : readDrawingParagraphProperties(
+                pPr,
+                { part: partPath },
+                diagnostics,
+                (cursor) => readDefRPr(cursor, clrMap, partPath, diagnostics),
+                { placeholder: true },
+              );
+        const promptDecoration = cascadeOoxmlTextDecoration(
+          decorationLevels[pStyle?.level ?? 0],
+          pStyle?.decoration,
+        );
         const runTexts: string[] = [];
         for (const r of p.children(A_NS, "r")) {
           const rPr = r.child(A_NS, "rPr");
@@ -632,11 +675,24 @@ function readPlaceholderSpList(
             promptLvl1Fallback === undefined &&
             (pStyle !== undefined || rStyle !== undefined)
           ) {
-            promptLvl1Fallback = { ...pStyle, ...rStyle };
+            promptLvl1Fallback = cascadeDrawingParagraphProperties(
+              pStyle,
+              rStyle,
+              0,
+            );
           }
           const t = r.child(A_NS, "t");
           if (t !== undefined) {
             t.consumeAttr("space", XML_NS);
+            if (t.textContent.length > 0)
+              reportOoxmlTextDecorationLoss(
+                cascadeOoxmlTextDecoration(
+                  promptDecoration,
+                  rStyle?.decoration,
+                ),
+                { part: partPath, xpath: r.xpath },
+                diagnostics,
+              );
             runTexts.push(t.textContent);
           }
         }
@@ -670,11 +726,34 @@ function readPlaceholderSpList(
             promptLvl1Fallback === undefined &&
             (pStyle !== undefined || rStyle !== undefined)
           ) {
-            promptLvl1Fallback = { ...pStyle, ...rStyle };
+            promptLvl1Fallback = cascadeDrawingParagraphProperties(
+              pStyle,
+              rStyle,
+              0,
+            );
           }
+          if (isDateField || fieldType === "slidenum")
+            reportOoxmlTextDecorationLoss(
+              cascadeOoxmlTextDecoration(promptDecoration, rStyle?.decoration),
+              { part: partPath, xpath: fld.xpath },
+              diagnostics,
+            );
           if (isDateField) {
             dateTimeFormat = format.data;
-            dateFieldStyle = { ...pStyle, ...rStyle };
+            const field = cascadeDrawingParagraphProperties(pStyle, rStyle, 0);
+            dateFieldStyle = {
+              ...field.style,
+              ...(field.decoration === undefined
+                ? {}
+                : {
+                    textDecoration: projectOoxmlTextDecoration(
+                      cascadeOoxmlTextDecoration(
+                        decorationLevels[0],
+                        field.decoration,
+                      ),
+                    ),
+                  }),
+            };
           }
           fld.ignoreEmptyChild(A_NS, "pPr");
           const t = fld.child(A_NS, "t");
@@ -688,9 +767,15 @@ function readPlaceholderSpList(
           const endStyle = readDefRPr(endPara, clrMap, partPath, diagnostics);
           if (
             promptLvl1Fallback === undefined &&
-            (pStyle !== undefined || Object.keys(endStyle).length > 0)
+            (pStyle !== undefined ||
+              Object.keys(endStyle.style).length > 0 ||
+              endStyle.decoration !== undefined)
           ) {
-            promptLvl1Fallback = { ...pStyle, ...endStyle };
+            promptLvl1Fallback = cascadeDrawingParagraphProperties(
+              pStyle,
+              endStyle,
+              0,
+            );
           }
         }
         if (runTexts.length > 0) promptParagraphs.push(runTexts.join(""));
@@ -698,23 +783,28 @@ function readPlaceholderSpList(
       if (promptParagraphs.length > 0) {
         promptText = promptParagraphs.join("\n");
       }
-      const sanitizedPromptLvl1 =
-        listStyles === undefined &&
-        promptLvl1Fallback !== undefined &&
-        Object.keys(promptLvl1Fallback).length > 0
-          ? sanitizeObjectBySchema<PlaceholderLevelStyle>(
-              promptLvl1Fallback,
-              placeholderLevelStyleSchema,
-              (key, value) =>
-                placeholderLevelStyleSchema.safeParse({ [key]: value }).success,
-            )
-          : undefined;
-      if (
-        listStyles === undefined &&
-        sanitizedPromptLvl1 !== undefined &&
-        Object.keys(sanitizedPromptLvl1).length > 0
-      ) {
-        listStyles = { 1: sanitizedPromptLvl1 };
+      if (listStyles === undefined && promptLvl1Fallback !== undefined) {
+        const { style, decoration } = promptLvl1Fallback;
+        const effective = cascadeOoxmlTextDecoration(
+          decorationLevels[0],
+          decoration,
+        );
+        const level = sanitizeObjectBySchema<PlaceholderLevelStyle>(
+          {
+            ...style,
+            ...(decoration === undefined
+              ? {}
+              : { textDecoration: projectOoxmlTextDecoration(effective) }),
+          },
+          placeholderLevelStyleSchema,
+          (key, value) =>
+            placeholderLevelStyleSchema.safeParse({ [key]: value }).success,
+        );
+        if (level !== undefined && Object.keys(level).length > 0) {
+          listStyles = { 1: level };
+          if (decoration !== undefined)
+            decorationLevels = [effective, ...decorationLevels.slice(1)];
+        }
       }
     }
 
@@ -774,6 +864,7 @@ function readPlaceholderSpList(
       : layoutPlaceholderSpecSchema;
     const validated = schema.safeParse(candidate);
     if (validated.success) {
+      decorationsBySpec.set(validated.data, decorationLevels);
       rawSpecs.push(validated.data);
       rawSpids.push(spid);
       continue;
@@ -796,13 +887,19 @@ function readPlaceholderSpList(
       (key, value) => schema.safeParse({ type: phType, [key]: value }).success,
     );
     if (sanitizedSpec !== undefined) {
+      decorationsBySpec.set(sanitizedSpec, decorationLevels);
       rawSpecs.push(sanitizedSpec);
       rawSpids.push(spid);
     }
   }
   const footerSlots =
     footerPlaceholders === undefined ? {} : { footerPlaceholders };
-  if (rawSpecs.length === 0) return { placeholderKeyBySpid, ...footerSlots };
+  if (rawSpecs.length === 0)
+    return {
+      placeholderKeyBySpid,
+      decorations: inheritedDecorations,
+      ...footerSlots,
+    };
   const keys = allocatePlaceholderAuthorKeys(rawSpecs);
   const map: Record<string, LayoutPlaceholderSpec | MasterPlaceholderSpec> = {};
   for (let i = 0; i < rawSpecs.length; i += 1) {
@@ -814,6 +911,18 @@ function readPlaceholderSpList(
     }
   }
   return {
+    decorations: (ref) => {
+      const key = isMaster ? undefined : matchLayoutPlaceholderKey(map, ref);
+      const spec = isMaster
+        ? matchMasterPlaceholderSpec(map, ref.type)
+        : key === undefined
+          ? undefined
+          : map[key];
+      return (
+        (spec === undefined ? undefined : decorationsBySpec.get(spec)) ??
+        inheritedDecorations(ref)
+      );
+    },
     placeholders: Object.freeze(map),
     placeholderKeyBySpid,
     ...footerSlots,
@@ -959,6 +1068,7 @@ function readSingleShapeTreeItem(
   slideDimensions?: { readonly width: number; readonly height: number },
   claimedPlaceholderKeys?: Set<string>,
   mediaTiming?: ShapeTreeImportContext["mediaTiming"],
+  placeholderDecorations?: PlaceholderDecorationReader,
 ): CommonNode | undefined {
   const backgroundFillDiagnostic = readShapeUseBgFill(itemCursor, slideIndex);
   if (backgroundFillDiagnostic !== undefined)
@@ -1053,6 +1163,7 @@ function readSingleShapeTreeItem(
     package: pkg,
     ...(containerNode === undefined ? {} : { containerNode }),
     ...(mediaTiming === undefined ? {} : { mediaTiming }),
+    ...(placeholderDecorations === undefined ? {} : { placeholderDecorations }),
     relationships: relIndex.byId,
     relationshipEntries: relIndex.entries,
     registerDeferredSlideLink,
@@ -1121,6 +1232,7 @@ export function readShapeTreeItems(args: {
   readonly registerImportedObject?: (spid: number, node: CommonNode) => void;
   readonly omittedSpids?: Map<number, OmittedSlideObjectInfo>;
   readonly mediaTiming?: ShapeTreeImportContext["mediaTiming"];
+  readonly placeholderDecorations?: PlaceholderDecorationReader;
 }): void {
   const {
     spTree,
@@ -1142,6 +1254,7 @@ export function readShapeTreeItems(args: {
     registerImportedObject,
     omittedSpids,
     mediaTiming,
+    placeholderDecorations,
   } = args;
   consumeIdentityShapeTreeBoilerplate(spTree);
   const scopeObjectsBySpid = new Map<number, CommonNode>();
@@ -1186,6 +1299,7 @@ export function readShapeTreeItems(args: {
             slideDimensions,
             claimedPlaceholderKeys,
             mediaTiming,
+            placeholderDecorations,
           );
           if (node !== undefined) appendNode(node);
         }
@@ -1215,6 +1329,7 @@ export function readShapeTreeItems(args: {
             slideDimensions,
             claimedPlaceholderKeys,
             mediaTiming,
+            placeholderDecorations,
           );
           if (node !== undefined) {
             adoptedFallback = true;
@@ -1282,6 +1397,7 @@ export function readShapeTreeItems(args: {
       slideDimensions,
       claimedPlaceholderKeys,
       mediaTiming,
+      placeholderDecorations,
     );
     if (node !== undefined) appendNode(node);
   }
@@ -1313,6 +1429,8 @@ function readSlideLayoutPart(
   shapeTreeHandlers: readonly ShapeTreeImportHandler[],
   registerDeferredSlideLink: (link: DeferredSlideLink) => void,
   diagnostics: ImportDiagnostic[],
+  masterDecorations: PlaceholderDecorationReader,
+  decorationsByLayout: Map<string, PlaceholderDecorationReader>,
   readPlaceholderVisuals?: PlaceholderVisualReader,
 ): SlideLayoutContainer | undefined {
   const xmlText = pkg.readTextPart(layoutPartPath);
@@ -1423,6 +1541,7 @@ function readSlideLayoutPart(
   let placeholders: PlaceholderMap | undefined;
   let footerPlaceholders: FooterPlaceholders | undefined;
   let layoutPlaceholderKeyBySpid: ReadonlyMap<number, string> | undefined;
+  let layoutDecorations = masterDecorations;
   if (spTree !== undefined) {
     consumeIdentityShapeTreeBoilerplate(spTree);
     const placeholderRead = readPlaceholderSpList(
@@ -1433,8 +1552,10 @@ function readSlideLayoutPart(
       pkg,
       layoutPartPath,
       diagnostics,
+      masterDecorations,
       readPlaceholderVisuals,
     );
+    layoutDecorations = placeholderRead.decorations;
     placeholders = placeholderRead.placeholders;
     layoutPlaceholderKeyBySpid = placeholderRead.placeholderKeyBySpid;
     footerPlaceholders = placeholderRead.footerPlaceholders;
@@ -1480,34 +1601,12 @@ function readSlideLayoutPart(
     }
   }
 
-  let themeOverride: ThemeOverride | undefined;
-  const themeOverrideRel = layoutRels.entries.find(
-    (entry) =>
-      entry.Type === REL_THEME_OVERRIDE && entry.TargetMode !== "External",
+  const themeOverride = readPartThemeOverride(
+    pkg,
+    layoutRels.entries,
+    { part: layoutPartPath },
+    diagnostics,
   );
-  if (themeOverrideRel !== undefined) {
-    const overridePart = resolvePartPath(
-      layoutPartPath,
-      themeOverrideRel.Target,
-    );
-    if (overridePart === undefined || !pkg.hasPart(overridePart)) {
-      diagnostics.push({
-        code: "missing-target-part",
-        category: "corrupt-input",
-        disposition: "omitted",
-        location: { part: layoutPartPath, xpath: themeOverrideRel.xpath },
-        relationshipId: themeOverrideRel.Id,
-        targetPart: overridePart ?? themeOverrideRel.Target,
-      });
-    } else {
-      themeOverride = readThemeOverridePart(
-        pkg,
-        overridePart,
-        undefined,
-        diagnostics,
-      );
-    }
-  }
 
   const layoutId = allocateScopedAuthorId(
     layoutName,
@@ -1587,6 +1686,7 @@ function readSlideLayoutPart(
   }
 
   appendUnconsumedDiagnostics(layoutCursor, undefined, diagnostics);
+  decorationsByLayout.set(layoutPartPath, layoutDecorations);
   return layoutNode;
 }
 
@@ -1606,6 +1706,7 @@ function readSlideMasterPart(
   shapeTreeHandlers: readonly ShapeTreeImportHandler[],
   registerDeferredSlideLink: (link: DeferredSlideLink) => void,
   diagnostics: ImportDiagnostic[],
+  decorationsByLayout: Map<string, PlaceholderDecorationReader>,
   readPlaceholderVisuals?: PlaceholderVisualReader,
 ) {
   const xmlText = pkg.readTextPart(masterPartPath);
@@ -1690,6 +1791,14 @@ function readSlideMasterPart(
   }
 
   const spTree = cSld.child(P_NS, "spTree");
+  const masterText = readMasterTextStyles(
+    masterCursor.child(P_NS, "txStyles"),
+    masterClrMap,
+    masterPartPath,
+    diagnostics,
+  );
+  const textStyles = masterText.styles;
+  let masterDecorations = masterText.decorations;
   let masterPlaceholders: MasterPlaceholderMap | undefined;
   let footerPlaceholders: FooterPlaceholders | undefined;
   let masterPlaceholderKeyBySpid: ReadonlyMap<number, string> | undefined;
@@ -1703,26 +1812,15 @@ function readSlideMasterPart(
       pkg,
       masterPartPath,
       diagnostics,
+      masterDecorations,
       readPlaceholderVisuals,
     );
+    masterDecorations = placeholderRead.decorations;
     masterPlaceholders = placeholderRead.placeholders;
     masterPlaceholderKeyBySpid = placeholderRead.placeholderKeyBySpid;
     footerPlaceholders = placeholderRead.footerPlaceholders;
   }
 
-  const txStylesCursor = masterCursor.child(P_NS, "txStyles");
-  let textStyles: MasterTextStyles | undefined;
-  if (txStylesCursor !== undefined) {
-    txStylesCursor.ignoreEmptyChild(P_NS, "titleStyle");
-    txStylesCursor.ignoreEmptyChild(P_NS, "bodyStyle");
-    txStylesCursor.ignoreEmptyChild(P_NS, "otherStyle");
-    textStyles = readMasterTextStyles(
-      txStylesCursor,
-      masterClrMap,
-      masterPartPath,
-      diagnostics,
-    );
-  }
   const masterHeaderFooter = readHeaderFooterElement(
     masterCursor,
     masterPartPath,
@@ -1894,6 +1992,8 @@ function readSlideMasterPart(
         shapeTreeHandlers,
         registerDeferredSlideLink,
         diagnostics,
+        masterDecorations,
+        decorationsByLayout,
         readPlaceholderVisuals,
       );
       if (layoutNode !== undefined) {
@@ -1928,6 +2028,7 @@ export function importMastersAndLayouts(
   > = new Map(),
   readPlaceholderVisuals?: PlaceholderVisualReader,
   readsFooterPlaceholders = false,
+  decorationsByLayout = new Map<string, PlaceholderDecorationReader>(),
 ): ReadonlyMap<string, SlideLayoutContainer> {
   const masterLevelSlideHandlers = slideHandlers.filter(
     (handler) =>
@@ -2002,6 +2103,7 @@ export function importMastersAndLayouts(
       shapeTreeHandlers,
       registerDeferredSlideLink,
       diagnostics,
+      decorationsByLayout,
       readPlaceholderVisuals,
     );
     if (masterNode !== undefined) {

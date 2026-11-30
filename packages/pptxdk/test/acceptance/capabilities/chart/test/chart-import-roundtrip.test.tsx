@@ -1554,6 +1554,7 @@ it("roundtrips visible custom point text without automatic label flags", async (
                     style: { color: "#C01957", fontWeight: "bold" },
                   },
                 },
+                1: { dataLabels: { text: "<1%" } },
               },
             },
           ],
@@ -1567,6 +1568,10 @@ it("roundtrips visible custom point text without automatic label flags", async (
     xml,
     /<c:dLbl><c:idx[^>]*\/><c:tx><c:rich>[\s\S]*?<a:p>[\s\S]*?&lt;1%<\/a:t>[\s\S]*?<\/a:p><a:p>[\s\S]*?Measured<\/a:t>[\s\S]*?<\/c:tx><c:numFmt[\s\S]*?<c:showVal val="1"\/>/u,
   );
+  const plainPoint =
+    xml.match(/<c:dLbl><c:idx val="1"\/>([\s\S]*?)<\/c:dLbl>/u)?.[1] ?? "";
+  assert.match(plainPoint, /<a:t>&lt;1%<\/a:t>/u);
+  assert.match(plainPoint, /<c:showVal val="1"\/>/u);
   assert.match(xml, /<c:showLeaderLines val="1"\/>/u);
   assert.deepEqual((await validatePptx(pptx)).errors, []);
   const imported = await importPptx(pptx);
@@ -1574,10 +1579,14 @@ it("roundtrips visible custom point text without automatic label flags", async (
   const group = chartAt(imported.document, 0).props.groups[0]!;
   assert.equal(group.kind, "pie");
   const label = group.series[0]?.points?.[0]?.dataLabels;
-  assert.ok(label);
-  assert.equal(label.text, "<1%\nMeasured");
-  assert.equal(label.style?.color, "#C01957");
-  assert.equal(label.style?.fontWeight, "bold");
+  assert.deepEqual(structuredClone(label), {
+    text: "<1%\nMeasured",
+    numberFormat: "0%",
+    style: { color: "#C01957", fontWeight: "bold" },
+  });
+  assert.deepEqual(structuredClone(group.series[0]?.points?.[1]?.dataLabels), {
+    text: "<1%",
+  });
   const labels = group.series[0]?.dataLabels;
   assert.ok(labels);
   assert.equal(labels.leaderLines, true);
@@ -1595,7 +1604,12 @@ it("roundtrips visible custom point text without automatic label flags", async (
       scenarioId: "custom-point-label",
       originLabel: "roundtrip-imported",
       result: generate(imported.document, { target }),
-      assertRebuilt: (_validation, rebuiltPptx) => {
+      assertRebuilt: async (_validation, rebuiltPptx) => {
+        const reimported = await importPptx(rebuiltPptx);
+        assert.deepEqual(
+          chartAt(reimported.document, 0).props.groups[0]?.series[0]?.points,
+          group.series[0]?.points,
+        );
         const rebuilt = strFromU8(
           unzipSync(rebuiltPptx)["ppt/charts/chart1.xml"]!,
         );
@@ -1607,6 +1621,317 @@ it("roundtrips visible custom point text without automatic label flags", async (
     })),
     ["custom-point-label"],
     "roundtrip-imported",
+  );
+});
+
+it("preserves label inheritance when editing imported point text and series flags", async () => {
+  const format = {
+    position: "center",
+    numberFormat: "0.0",
+    separator: " | ",
+    style: { color: "#C01957" },
+  } as const;
+  const doc = deck({ width: 640, height: 360 }).append(
+    slide({ id: "s1" }).append(
+      chart({
+        style: { width: 600, height: 320 },
+        groups: [
+          {
+            kind: "pie",
+            data: {
+              kind: "shared-categories",
+              categories: ["A", "B", "C", "D"],
+            },
+            dataLabels: { category: true },
+            series: [
+              {
+                name: "Series",
+                values: [1, 2, 3, 4],
+                dataLabels: { percent: false },
+                points: {
+                  0: { dataLabels: { percent: false } },
+                  1: { color: "#109A76", dataLabels: { percent: false } },
+                  2: { dataLabels: { category: false } },
+                  3: {
+                    dataLabels: {
+                      ...format,
+                      text: "Manual",
+                      value: true,
+                      seriesName: true,
+                      category: false,
+                    },
+                  },
+                },
+              },
+            ],
+          },
+        ],
+      }),
+    ),
+  );
+  const generate = createCodegen(documentCapabilities);
+  for (const target of ["vanilla", "react"] as const) {
+    const generated = generate(doc, { target });
+    const source = generated.files[generated.entry];
+    assert.ok(typeof source === "string");
+    assert.match(source, /"0":\s*\{\s*dataLabels:\s*\{\s*percent:\s*false/u);
+  }
+
+  const imported = await importPptx(
+    (await emit(await resolveDocument(doc))).pptx,
+  );
+  assert.deepEqual(imported.report.diagnostics, []);
+  const { node, props } = chartAt(imported.document, 0);
+  const group = props.groups[0];
+  assert.equal(group?.kind, "pie");
+  const series = group.series[0]!;
+  assert.deepEqual(structuredClone(series.points), {
+    1: { color: "#109A76" },
+    2: { dataLabels: { category: false } },
+    3: { dataLabels: { text: "Manual", ...format } },
+  });
+
+  const point = series.points?.[3];
+  assert.ok(point?.dataLabels);
+  const { text, ...remainingFormat } = point.dataLabels;
+  assert.equal(text, "Manual");
+  node.set({
+    groups: [
+      {
+        ...group,
+        series: [
+          {
+            ...series,
+            dataLabels: { ...series.dataLabels, percent: true },
+            points: {
+              ...series.points,
+              3: { ...point, dataLabels: remainingFormat },
+            },
+          },
+        ],
+      },
+    ],
+  });
+  const edited = await emit(await resolveDocument(imported.document));
+  const file = await validatePptx(edited.pptx);
+  assert.deepEqual(file.errors, []);
+  const labels = file.slides[0]?.objects[0]?.chart?.seriesDataLabels?.[0];
+  assert.deepEqual(labels?.dataLabels, {
+    value: false,
+    category: true,
+    percent: true,
+  });
+  assert.deepEqual(labels?.pointDataLabels, {
+    2: { value: false, category: false, percent: true },
+    3: {
+      value: false,
+      category: true,
+      percent: true,
+      position: "center",
+      numberFormat: "0.0",
+    },
+  });
+  const editedXml = strFromU8(unzipSync(edited.pptx)["ppt/charts/chart1.xml"]!);
+  assert.doesNotMatch(editedXml, /<c:tx><c:rich>/u);
+});
+
+it("roundtrips leader lines enabled by one automatic point label", async () => {
+  for (const chartKind of [{ kind: "pie" }, { kind: "doughnut" }] as const) {
+    const { kind } = chartKind;
+    const pointLabel = kind === "pie" ? { percent: true } : { value: true };
+    const pptx = await buildChartDeck(
+      {
+        style: { width: 600, height: 320, fontFamily: jostFont },
+        legend: false,
+        groups: [
+          {
+            ...chartKind,
+            data: { kind: "shared-categories", categories: ["A", "B"] },
+            dataLabels: {
+              value: true,
+              leaderLines: true,
+              style: { color: "#C01957" },
+            },
+            series: [
+              {
+                name: "Series",
+                values: [3, 9],
+                dataLabels: { value: false },
+                points: { 0: { dataLabels: pointLabel } },
+              },
+            ],
+          },
+        ],
+      },
+      { embedFonts: "subset" },
+    );
+    const imported = await importPptx(pptx);
+    assert.deepEqual(imported.report.diagnostics, []);
+    const group = chartAt(imported.document, 0).props.groups[0];
+    assert.equal(group?.kind, kind);
+    const series = group.series[0];
+    assert.deepEqual(
+      structuredClone(series?.points?.[0]?.dataLabels),
+      pointLabel,
+    );
+    assert.equal(series?.dataLabels && series.dataLabels.leaderLines, true);
+    const resolution = await resolveDocument(imported.document);
+    const preview = await paint(resolution);
+    assert.deepEqual(preview.pages[0]?.errors, []);
+    const svg = preview.pages[0]?.svg ?? "";
+    assert.equal(
+      [...svg.matchAll(/<path [^>]+fill="#C01957"[^>]+translate\(/giu)].length,
+      kind === "pie" ? 3 : 1,
+    );
+    if (kind === "pie") assert.match(svg, /<polyline\b/u);
+    for (const file of [pptx, (await emit(resolution)).pptx]) {
+      const validation = await validatePptx(file);
+      assert.deepEqual(validation.errors, []);
+      const labels =
+        validation.slides[0]?.objects[0]?.chart?.seriesDataLabels?.[0];
+      assert.equal(labels?.dataLabels && labels.dataLabels.leaderLines, true);
+    }
+  }
+});
+
+it("keeps series leader lines available after all pie point labels are hidden", async () => {
+  const pptx = await buildChartDeck(
+    {
+      style: { width: 600, height: 320, fontFamily: jostFont },
+      legend: false,
+      groups: [
+        {
+          kind: "pie",
+          data: { kind: "shared-categories", categories: ["A", "B"] },
+          series: [
+            {
+              name: "Series",
+              values: [3, 9],
+              dataLabels: {
+                value: true,
+                position: "outsideEnd",
+                leaderLines: true,
+              },
+              points: { 0: { dataLabels: false }, 1: { dataLabels: false } },
+            },
+          ],
+        },
+      ],
+    },
+    { embedFonts: "subset" },
+  );
+  const original = await validatePptx(pptx);
+  assert.deepEqual(original.errors, []);
+  const labels = original.slides[0]?.objects[0]?.chart?.seriesDataLabels?.[0];
+  assert.equal(labels?.dataLabels && labels.dataLabels.leaderLines, true);
+  assert.deepEqual(labels?.pointDataLabels, { 0: false, 1: false });
+  const imported = await importPptx(pptx);
+  assert.deepEqual(imported.report.diagnostics, []);
+  const { node, props } = chartAt(imported.document, 0);
+  const group = props.groups[0];
+  assert.equal(group?.kind, "pie");
+  const series = group.series[0]!;
+  assert.equal(series.dataLabels && series.dataLabels.leaderLines, true);
+  const hidden = await paint(await resolveDocument(imported.document));
+  assert.deepEqual(hidden.pages[0]?.errors, []);
+  assert.doesNotMatch(hidden.pages[0]!.svg!, /<polyline\b/u);
+  node
+    .set({
+      groups: [
+        {
+          ...group,
+          series: [{ ...series, points: { 1: { dataLabels: false } } }],
+        },
+      ],
+    })
+    .style({ fontFamily: jostFont });
+  const shown = await paint(await resolveDocument(imported.document));
+  assert.deepEqual(shown.pages[0]?.errors, []);
+  assert.equal(shown.pages[0]!.svg!.match(/<polyline\b/gu)?.length, 1);
+});
+
+it("validates independent ring leader lines against each ring's category range switch", async () => {
+  const pptx = await buildChartDeck({
+    style: { width: 600, height: 320 },
+    groups: [
+      {
+        kind: "doughnut",
+        data: { kind: "independent-categories" },
+        dataLabels: { leaderLines: true },
+        series: [
+          {
+            name: "Point labels",
+            categories: ["A", "B"],
+            values: [2, 3],
+            points: { 1: { dataLabels: { category: true } } },
+          },
+          {
+            name: "Series labels",
+            categories: ["C", "D"],
+            values: [4, 5],
+            dataLabels: { category: true },
+          },
+        ],
+      },
+    ],
+  });
+  const parts = unzipSync(pptx);
+  const part = "ppt/charts/chart1.xml";
+  const original = strFromU8(parts[part]!);
+  assert.doesNotMatch(
+    original,
+    /<c:(?:showVal|showCatName|showSerName|showPercent) val="1"/u,
+  );
+  const enabled = '<c15:showDataLabelsRange val="1"/>';
+  assert.equal(original.split(enabled).length - 1, 2);
+  assert.deepEqual((await validatePptx(pptx)).errors, []);
+
+  const point = '<c:dLbl><c:idx val="1"/>';
+  const invalidPoint = original.replace(point, '<c:dLbl><c:idx val="12"/>');
+  const disabled = '<c15:showDataLabelsRange val="0"/>';
+  for (const [xml, invalidSeries] of [
+    [original.replaceAll(enabled, disabled), 2],
+    [original.replace(point, point + '<c:delete val="1"/>'), 1],
+    [
+      original
+        .replace(enabled, disabled)
+        .replace(point, point + "<c:tx><c:rich><a:p/></c:rich></c:tx>"),
+      1,
+    ],
+    [invalidPoint, 1],
+  ] as const) {
+    const file = await validatePptx(
+      zipSync({ ...parts, [part]: strToU8(xml) }),
+    );
+    assert.equal(
+      file.errors.filter(
+        ({ code }) => code === "invalid-data-label-leader-lines",
+      ).length,
+      invalidSeries,
+    );
+  }
+  const imported = await importPptx(
+    zipSync({ ...parts, [part]: strToU8(invalidPoint) }),
+  );
+  assert.ok(
+    imported.report.diagnostics.some(
+      (issue) => issue.code === "invalid-xml-value" && issue.rawValue === "12",
+    ),
+  );
+  const group = chartAt(imported.document, 0).props.groups[0];
+  assert.equal(group?.kind, "doughnut");
+  assert.equal(group.series[0]?.points, undefined);
+  const rebuilt = await emit(await resolveDocument(imported.document));
+  const file = await validatePptx(rebuilt.pptx);
+  assert.deepEqual(file.errors, []);
+  assert.deepEqual(
+    file.slides[0]?.objects[0]?.chart?.seriesDataLabels?.map(
+      ({ seriesIndex, dataLabels }) => [
+        seriesIndex,
+        dataLabels && dataLabels.leaderLines,
+      ],
+    ),
+    [[1, true]],
   );
 });
 
@@ -1643,8 +1968,7 @@ it("keeps series leader lines for a custom pie label with a native value field",
   assert.equal(group?.kind, "pie");
   const series = group.series[0];
   const label = series?.points?.[0]?.dataLabels;
-  assert.ok(label);
-  assert.equal(label.text, "custom 1");
+  assert.deepEqual(structuredClone(label), { text: "custom 1" });
   assert.equal(series?.dataLabels && series.dataLabels.leaderLines, true);
   const rebuilt = await emit(await resolveDocument(imported.document));
   assert.deepEqual((await validatePptx(rebuilt.pptx)).errors, []);
@@ -2491,7 +2815,7 @@ it("drops only automatic field templates with the effective order, flags, and se
       group.series[0]?.points?.[index]?.dataLabels;
     assert.ok(label);
     assert.equal(label.text, text);
-    assert.equal(label.category, index >= 3 ? false : undefined);
+    assert.equal(label.category, index === 3 ? false : undefined);
   }
   const diagnostics = imported.report.diagnostics.filter(
     ({ location }) => location.part === part,
@@ -2539,7 +2863,9 @@ it("expands scatter X and Y coordinates, cell range caches, and pie percentages 
             x: [2.5, 3.4],
             y: [8.6, 9.7],
             points: {
-              1: { dataLabels: { value: true, numberFormat: "0.00" } },
+              1: {
+                dataLabels: { value: true, xValue: true, numberFormat: "0.00" },
+              },
             },
           },
         ],
@@ -2595,8 +2921,10 @@ it("expands scatter X and Y coordinates, cell range caches, and pie percentages 
     const imported = await importPptx(zipSync(files));
     const actual = chartAt(imported.document, 0).props.groups[0]?.series[0]
       ?.points?.[1]?.dataLabels;
-    assert.ok(actual);
-    assert.equal(actual.text, expected);
+    assert.deepEqual(structuredClone(actual), {
+      text: expected,
+      ...(group.kind === "scatter" ? { numberFormat: "0.00" } : {}),
+    });
     const diagnostics = imported.report.diagnostics.filter(
       ({ location }) => location.part === part,
     );
@@ -2723,4 +3051,169 @@ it("evaluates shared point-label runs and fields with each series' data and labe
       index === 0 ? {} : { color: "#C01957" },
     );
   }
+});
+
+it("cascades independent underline and strike declarations through shared and local chart labels", async () => {
+  const files = unzipSync(
+    await buildChartDeck(
+      {
+        style: {
+          width: 600,
+          height: 320,
+          fontFamily: jostFont,
+          textDecoration: "underline",
+        },
+        groups: [
+          {
+            kind: "column",
+            data: { kind: "shared-categories", categories: ["A", "B", "C"] },
+            series: [
+              { name: "First", values: [1, 2, 3] },
+              { name: "Second", values: [4, 5, 6] },
+            ],
+          },
+        ],
+      },
+      { embedFonts: "full" },
+    ),
+  );
+  const part = "ppt/charts/chart1.xml";
+  const txPr = (attrs: string, color?: string) =>
+    `<c:txPr><a:bodyPr/><a:p><a:pPr><a:defRPr ${attrs}>${color ? `<a:solidFill><a:srgbClr val="${color}"/></a:solidFill>` : ""}</a:defRPr></a:pPr></a:p></c:txPr>`;
+  const point = (idx: number, runs: string, properties = "") =>
+    `<c:dLbl><c:idx val="${idx}"/><c:tx><c:rich><a:bodyPr/><a:p>${runs}</a:p></c:rich></c:tx>${properties}</c:dLbl>`;
+  const shared =
+    point(
+      0,
+      '<a:fld type="VALUE"><a:rPr u="none"/><a:t>cached</a:t></a:fld>',
+      txPr("", "FC0152"),
+    ) +
+    point(
+      1,
+      "<a:r><a:t>Static</a:t></a:r>",
+      txPr('strike="noStrike"', "27A39B"),
+    ) +
+    point(
+      2,
+      '<a:r><a:rPr strike="sngStrike"/><a:t>Double</a:t></a:r>',
+      txPr('u="sng"', "DC7123"),
+    );
+  let seriesIndex = 0;
+  files[part] = strToU8(
+    strFromU8(files[part]!)
+      .replaceAll("<c:cat>", () => {
+        const local =
+          seriesIndex++ === 0
+            ? point(1, "<a:r><a:t>Local</a:t></a:r>") +
+              txPr('strike="noStrike"')
+            : txPr('u="none"');
+        return `<c:dLbls>${local}</c:dLbls><c:cat>`;
+      })
+      .replace(
+        /<\/c:ser>(?![\s\S]*<\/c:ser>)/u,
+        `</c:ser><c:dLbls>${shared}${txPr('strike="sngStrike"')}<c:showVal val="1"/></c:dLbls>`,
+      ),
+  );
+  const imported = await importPptx(zipSync(files));
+  const expected = [
+    [
+      { style: { color: "#FC0152", textDecoration: "none" } },
+      { text: "Local", style: { color: "#27A39B" } },
+      { text: "Double", style: { color: "#DC7123" } },
+    ],
+    [
+      { style: { color: "#FC0152" } },
+      { text: "Static", style: { color: "#27A39B", textDecoration: "none" } },
+      {
+        text: "Double",
+        style: { color: "#DC7123", textDecoration: "underline" },
+      },
+    ],
+  ];
+  function checkLabels(document: CommonNode) {
+    const { props } = chartAt(document, 0);
+    assert.equal(props.style?.textDecoration, "underline");
+    const group = props.groups[0]!;
+    assert.equal((group.dataLabels || undefined)?.style, undefined);
+    for (const [idx, series] of group.series.entries()) {
+      assert.equal(
+        (series.dataLabels || undefined)?.style?.textDecoration,
+        idx === 0 ? undefined : "line-through",
+      );
+      assert.deepEqual(
+        [0, 1, 2].map((i) => structuredClone(series.points?.[i]?.dataLabels)),
+        expected[idx],
+      );
+    }
+  }
+  const groupLabels = chartAt(imported.document, 0).props.groups[0]?.dataLabels;
+  assert.ok(groupLabels && groupLabels.value);
+  checkLabels(imported.document);
+  const losses = imported.report.diagnostics.filter(
+    (d) => d.location.part === part,
+  );
+  assert.equal(losses.length, 1, JSON.stringify(losses));
+  const [loss] = losses;
+  assert.equal(loss?.code, "compatibility-fallback");
+  assert.equal(loss.preferredMechanism, "underline-and-strike");
+  assert.equal(loss.selectedFallback, "underline");
+  assert.ok(loss.location.xpath?.endsWith("/c:dLbl[3]/c:tx/c:rich/a:p/a:r"));
+
+  const resolution = await resolveDocument(imported.document);
+  const [page] = (await paint(resolution)).pages;
+  assert.deepEqual(page?.errors, []);
+  for (const [color, count] of [
+    ["FC0152", 1],
+    ["27A39B", 1],
+    ["DC7123", 2],
+  ] as const)
+    assert.equal(
+      page?.svg?.match(new RegExp(`<rect[^>]*fill="#${color}"`, "giu"))?.length,
+      count,
+    );
+  async function checkPptx(bytes: Uint8Array) {
+    const xml = strFromU8(unzipSync(bytes)[part]!);
+    const pointAttrs = [...xml.matchAll(/<c:dLbl>([\s\S]*?)<\/c:dLbl>/gu)].map(
+      (m) => m[1]!.match(/<c:txPr>[\s\S]*?<a:defRPr ([^>]+)/u)?.[1],
+    );
+    assert.equal(pointAttrs.length, 6);
+    for (const [idx, attrs] of pointAttrs.entries()) {
+      assert.ok(attrs);
+      const decoration = [
+        "none",
+        "underline",
+        "underline",
+        "line-through",
+        "none",
+        "underline",
+      ][idx];
+      assert.ok(
+        attrs.includes(decoration === "underline" ? 'u="sng"' : 'u="none"'),
+        attrs,
+      );
+      assert.ok(
+        attrs.includes(
+          decoration === "line-through"
+            ? 'strike="sngStrike"'
+            : 'strike="noStrike"',
+        ),
+        attrs,
+      );
+    }
+    const again = await importPptx(bytes);
+    assert.deepEqual(again.report.diagnostics, []);
+    checkLabels(again.document);
+  }
+  await checkPptx((await emit(resolution)).pptx);
+  const generate = createCodegen(documentCapabilities);
+  await verifyBatchGeneratedSourcesAndRelocatedRebuilds(
+    (["vanilla", "react"] as const).map((target) => ({
+      scenarioId: "chart-label-decorations",
+      originLabel: "roundtrip-imported",
+      result: generate(imported.document, { target }),
+      assertRebuilt: (_validation, bytes) => checkPptx(bytes),
+    })),
+    ["chart-label-decorations"],
+    "roundtrip-imported",
+  );
 });

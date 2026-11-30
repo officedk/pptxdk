@@ -65,7 +65,9 @@ import {
   type UnmeasuredFontIssue,
 } from "#/kernel/capability.ts";
 import {
+  paragraphIndentToEmu,
   pxToEmu,
+  textDecorationAttributes,
   textFillXml,
   textStrokeXml,
   xmlEscape,
@@ -1619,21 +1621,6 @@ function resolveListModel(
   }
 }
 
-function decorationAttribute(decoration: ResolvedTextDecoration): string[] {
-  switch (decoration) {
-    case "none":
-      return [];
-    case "underline":
-      return ['u="sng"'];
-    case "line-through":
-      return ['strike="sngStrike"'];
-    default: {
-      const exhaustive: never = decoration;
-      return exhaustive;
-    }
-  }
-}
-
 function transformAttribute(transform: ResolvedTextTransform): string[] {
   switch (transform) {
     case "none":
@@ -1759,11 +1746,7 @@ function runPropertiesXml(
     if (style.fontStyle !== undefined) {
       attributes.push(`i="${style.fontStyle === "italic" ? 1 : 0}"`);
     }
-    if (style.textDecoration !== undefined) {
-      attributes.push(
-        ...decorationAttribute(resolveDecoration(style.textDecoration)),
-      );
-    }
+    attributes.push(...textDecorationAttributes(style.textDecoration));
     if (includeKern && style.fontSize !== undefined) {
       attributes.push('kern="100"');
     }
@@ -1801,7 +1784,6 @@ function runPropertiesXml(
   const bold = outputBold(font);
   const strokeXml = textStrokeXml(theme, style.textStroke);
   const fontSlots = runFontSlotsXml(style);
-  const decoration = resolveDecoration(style.textDecoration);
   const transform = resolveTransform(style.textTransform);
   const baselineAttr =
     style.baselineShift === undefined
@@ -1819,13 +1801,7 @@ function runPropertiesXml(
     `sz="${centipoints(points)}"`,
     `b="${bold ? 1 : 0}"`,
     `i="${font.style === "italic" ? 1 : 0}"`,
-    ...decorationAttribute(decoration),
-    ...(chartDefault && style.textDecoration !== undefined
-      ? [
-          ...(decoration === "underline" ? [] : ['u="none"']),
-          ...(decoration === "line-through" ? [] : ['strike="noStrike"']),
-        ]
-      : []),
+    ...textDecorationAttributes(style.textDecoration),
     ...(includeKern ? ['kern="100"'] : []),
     ...transformAttribute(transform),
     ...(chartDefault && style.textTransform === "none" ? ['cap="none"'] : []),
@@ -2124,14 +2100,14 @@ function paragraphXml(
   ) {
     const marginLeft =
       style.marginLeft ?? paragraph.resolvedListIndent!.marginLeft;
-    attributes.push(`marL="${pxToEmu(marginLeft)}"`);
+    attributes.push(`marL="${paragraphIndentToEmu(marginLeft)}"`);
   }
   if (
     style.indent !== undefined ||
     (!differential && paragraph.resolvedListIndent !== undefined)
   ) {
     const indent = style.indent ?? paragraph.resolvedListIndent!.indent;
-    attributes.push(`indent="${pxToEmu(indent)}"`);
+    attributes.push(`indent="${paragraphIndentToEmu(indent)}"`);
   }
   const lineSpacing = lineSpacingXml(style.lineHeight);
   const spacingAfter =

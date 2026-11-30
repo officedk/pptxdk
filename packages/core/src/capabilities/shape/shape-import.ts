@@ -228,7 +228,7 @@ type ImportedShapeRun = { readonly sizePt?: number } & (
 type ImportedShapeParagraph = {
   readonly runs: readonly ImportedShapeRun[];
   readonly style: ParagraphStyle;
-  readonly hasDefaultRun?: boolean;
+  readonly retainEmptyParagraph: boolean;
 };
 
 function readShapeParagraph(
@@ -377,8 +377,7 @@ function readShapeParagraph(
     diagnostics,
     runs.find((run) => run.sizePt !== undefined)?.sizePt ?? endRun?.sizePt,
   );
-  const { align, lineHeight, spacingAfter, list, marginLeft, indent } =
-    effectiveStyle;
+  const { align, lineHeight, spacingAfter, list } = effectiveStyle;
   const { baselineShift: _endBaselineShift, ...endStyle } = endRun?.style ?? {};
   const style: ParagraphStyle = materializeListStyle
     ? { ...effectiveStyle, ...(runs.length === 0 ? endStyle : {}) }
@@ -390,14 +389,13 @@ function readShapeParagraph(
         ...(lineHeight === undefined ? {} : { lineHeight }),
         ...(spacingAfter === undefined ? {} : { spacingAfter }),
         ...(list === undefined ? {} : { list }),
-        ...(marginLeft === undefined ? {} : { marginLeft }),
-        ...(indent === undefined ? {} : { indent }),
       };
 
   return {
     runs,
     style,
-    ...(defaultRun === undefined ? {} : { hasDefaultRun: true }),
+    // Office can attach paragraph layout to the empty text body of a decorative shape.
+    retainEmptyParagraph: materializeListStyle || defaultRun !== undefined,
   };
 }
 
@@ -588,9 +586,7 @@ export function readShapeSp(
       ? singleParagraph.runs[0]!
       : undefined;
   const hasStyledEmptyParagraph =
-    isSingleEmptyParagraph &&
-    (singleParagraph.hasDefaultRun ||
-      Object.keys(singleParagraph.style).length > 0);
+    isSingleEmptyParagraph && singleParagraph.retainEmptyParagraph;
   const hasEffectiveText =
     (singlePlainRun !== undefined && singlePlainRun.text !== "") ||
     (importedText !== undefined &&

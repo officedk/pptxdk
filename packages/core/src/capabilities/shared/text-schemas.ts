@@ -122,6 +122,9 @@ export const runStyleSchema: z.ZodType<RunTextStyle> =
 
 export type ParagraphStyle = Omit<RunTextStyle, "baselineShift"> &
   Pick<TextStyle, "lineHeight" | "align" | "spacingAfter"> & {
+    /** Left margin and first-line offset in logical pixels. */
+    readonly marginLeft?: number | undefined;
+    readonly indent?: number | undefined;
     readonly list?: TextList | undefined;
   };
 
@@ -132,6 +135,16 @@ const paragraphStyleObjectSchema = runStyleObjectSchema
     align: textStyleShape.align,
     spacingAfter: textStyleShape.spacingAfter,
     list: textListSchema.optional(),
+    marginLeft: z
+      .number()
+      .min(0)
+      .max(51_206_400 / 9525)
+      .optional(),
+    indent: z
+      .number()
+      .min(-51_206_400 / 9525)
+      .max(51_206_400 / 9525)
+      .optional(),
   });
 
 const rawParagraphStyleSchema = paragraphStyleObjectSchema.readonly();

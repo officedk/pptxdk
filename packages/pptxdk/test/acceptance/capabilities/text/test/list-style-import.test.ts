@@ -1,0 +1,298 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+import { documentCapabilities } from "@pptxdk/core";
+import {
+  cell,
+  deck,
+  font,
+  notes,
+  row,
+  slide,
+  table,
+  text,
+} from "@pptxdk/core/document";
+import { CommonNode, isTheme } from "@pptxdk/core/kernel";
+import {
+  createCodegen,
+  createImporter,
+  createResolver,
+  emit,
+} from "@pptxdk/core/stages";
+import { validatePptx } from "@pptxdk/validation";
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
+import { it } from "vitest";
+
+import { paint } from "../../../adapters.ts";
+import { verifyBatchGeneratedSourcesAndRelocatedRebuilds } from "../../../codegen-batch-acceptance.ts";
+
+it("imports and rebuilds the list hierarchy in text boxes, table cells, and speaker notes", async () => {
+  const jost = font(
+    "Jost*",
+    [
+      {
+        weight: 400,
+        data: readFileSync(
+          new URL(
+            "../../../../assets/fonts/Jost-400-Book.ttf",
+            import.meta.url,
+          ),
+        ),
+      },
+      {
+        weight: 400,
+        style: "italic",
+        data: readFileSync(
+          new URL(
+            "../../../../assets/fonts/Jost-400-Italic.ttf",
+            import.meta.url,
+          ),
+        ),
+      },
+      {
+        weight: 700,
+        data: readFileSync(
+          new URL(
+            "../../../../assets/fonts/Jost-700-Bold.ttf",
+            import.meta.url,
+          ),
+        ),
+      },
+    ],
+    { substitute: true },
+  );
+  const source = deck({
+    width: 640,
+    height: 360,
+    theme: { fonts: { major: jost, minor: jost, majorEastAsian: jost } },
+  }).append(
+    slide({ id: "slide" }).append(
+      text("TextSeed", {
+        style: {
+          position: "absolute",
+          left: 10,
+          top: 10,
+          width: 200,
+          height: 140,
+          fontFamily: jost,
+        },
+      }),
+      table({
+        columns: [200],
+        style: { position: "absolute", left: 240, top: 10, width: 200 },
+      }).append(row({ style: { height: 140 } }).append(cell("CellSeed"))),
+      notes("NotesSeed"),
+    ),
+  );
+  const resolve = createResolver(documentCapabilities);
+  const importPptx = createImporter(documentCapabilities);
+  const parts = unzipSync((await emit(await resolve(source))).pptx);
+  const list = `<a:lstStyle>
+    <a:defPPr algn="r"><a:lnSpc><a:spcPct val="130000"/></a:lnSpc><a:buChar char="•"/><a:defRPr sz="1600" lang="en-US"><a:latin typeface="+mn-lt"/><a:ea typeface="+mj-ea"/></a:defRPr></a:defPPr>
+    <a:lvl1pPr marL="190500" indent="-95250"><a:spcAft><a:spcPts val="300"/></a:spcAft><a:defRPr i="1" spc="75" cap="all" u="sng">
+      <a:ln w="9525"><a:solidFill><a:srgbClr val="443322"/></a:solidFill></a:ln>
+      <a:gradFill><a:gsLst><a:gs pos="0"><a:srgbClr val="112233"/></a:gs><a:gs pos="100000"><a:srgbClr val="445566"/></a:gs></a:gsLst><a:lin ang="0"/></a:gradFill>
+      <a:effectLst><a:outerShdw blurRad="9525" dist="19050" dir="5400000"><a:srgbClr val="000000"/></a:outerShdw></a:effectLst>
+    </a:defRPr></a:lvl1pPr>
+    <a:lvl9pPr algn="ctr"><a:buAutoNum type="arabicPeriod" startAt="3"/><a:defRPr sz="2400"/></a:lvl9pPr>
+  </a:lstStyle>`;
+  const paragraphs = `<a:p><a:r><a:t>First</a:t></a:r></a:p>
+    <a:p><a:pPr lvl="8" algn="l"><a:buNone/><a:defRPr i="0"/></a:pPr><a:r><a:rPr sz="1800"><a:solidFill><a:srgbClr val="1177AA"/></a:solidFill></a:rPr><a:t>Second paragraph wraps across several independent words</a:t></a:r></a:p>
+    <a:p><a:pPr lvl="8"/><a:endParaRPr b="1" lang="fr-FR"/></a:p>`;
+  for (const [part, tag, marker] of [
+    ["ppt/slides/slide1.xml", "p", "TextSeed"],
+    ["ppt/slides/slide1.xml", "a", "CellSeed"],
+    ["ppt/notesSlides/notesSlide1.xml", "p", "NotesSeed"],
+  ] as const) {
+    const original = strFromU8(parts[part]!);
+    let replaced = false;
+    parts[part] = strToU8(
+      original.replace(
+        new RegExp(`<${tag}:txBody>[\\s\\S]*?</${tag}:txBody>`, "gu"),
+        (body) => {
+          if (!body.includes(marker)) return body;
+          replaced = true;
+          return body.replace(
+            /<a:lstStyle\/>[\s\S]*?(?=<\/[ap]:txBody>)/u,
+            `${list}${paragraphs}`,
+          );
+        },
+      ),
+    );
+    assert.ok(replaced, marker);
+  }
+  const result = await importPptx(zipSync(parts));
+  const slideNode = result.document.children.find(
+    (node) => node instanceof CommonNode && node.type === "slide",
+  );
+  assert.ok(slideNode instanceof CommonNode);
+  const textNode = slideNode.children.find(
+    (node) => node instanceof CommonNode && node.type === "text",
+  );
+  const notesNode = slideNode.children.find(
+    (node) => node instanceof CommonNode && node.type === "notes",
+  );
+  const tableNode = slideNode.children.find(
+    (node) => node instanceof CommonNode && node.type === "table",
+  );
+  assert.ok(tableNode instanceof CommonNode);
+  const rowNode = tableNode.children[0];
+  assert.ok(rowNode instanceof CommonNode);
+  const cellNode = rowNode.children[0];
+  assert.ok(
+    textNode instanceof CommonNode &&
+      notesNode instanceof CommonNode &&
+      cellNode instanceof CommonNode,
+  );
+  for (const host of [textNode, cellNode, notesNode]) {
+    const [first, second, empty] = host.children;
+    assert.ok(
+      first instanceof CommonNode &&
+        second instanceof CommonNode &&
+        empty instanceof CommonNode,
+    );
+    assert.deepEqual(JSON.parse(JSON.stringify(first.props["style"])), {
+      align: "right",
+      lineHeight: "130%",
+      spacingAfter: 4,
+      marginLeft: 20,
+      indent: -10,
+      list: { type: "bullet", character: "•" },
+      fontFamily: "minor",
+      eastAsianFontFamily: "major",
+      fontSize: "16pt",
+      fontStyle: "italic",
+      letterSpacing: 1,
+      textTransform: "uppercase",
+      textDecoration: "underline",
+      color: {
+        type: "linear-gradient",
+        angle: 90,
+        stops: [
+          { color: "#112233", position: 0 },
+          { color: "#445566", position: 1 },
+        ],
+      },
+      textStroke: { width: 1, color: "#443322" },
+      textShadow: { blur: 1, distance: 2, angle: 90, color: "#000000" },
+      lang: "en-US",
+    });
+    assert.match(JSON.stringify(second.props), /"align":"left"/u);
+    assert.match(JSON.stringify(second.props), /"fontSize":"24pt"/u);
+    assert.equal(
+      (second.props["style"] as Record<string, unknown>)["list"],
+      undefined,
+    );
+    const run = second.children[0];
+    assert.ok(run instanceof CommonNode);
+    assert.deepEqual(
+      { ...(run.props["style"] as object) },
+      { fontSize: "18pt", color: "#1177AA" },
+    );
+    assert.match(JSON.stringify(empty.props), /"fontWeight":"bold"/u);
+    assert.match(JSON.stringify(empty.props), /"lang":"fr-FR"/u);
+    assert.deepEqual(
+      JSON.parse(
+        JSON.stringify(
+          (empty.props["style"] as Record<string, unknown>)["list"],
+        ),
+      ),
+      {
+        type: "number",
+        style: "arabicPeriod",
+        level: 8,
+        startAt: 3,
+      },
+    );
+  }
+  assert.equal(
+    result.report.diagnostics.some(
+      ({ code }) =>
+        code === "unconsumed-xml" || code === "compatibility-fallback",
+    ),
+    false,
+  );
+  for (const master of result.document.masters) {
+    if (isTheme(master.theme))
+      master.theme.set({
+        fonts: { major: jost, minor: jost, majorEastAsian: jost },
+      });
+  }
+  const resolution = await resolve(result.document);
+  const preview = await paint(resolution);
+  assert.deepEqual(preview.pages[0]?.errors, []);
+  const svg = preview.pages[0]?.svg;
+  assert.ok(svg);
+  const glyphs = [
+    ...svg.matchAll(
+      /fill="#1177AA"[^>]*transform="translate\(([\d.-]+) ([\d.-]+)/gu,
+    ),
+  ];
+  for (const belongsToHost of [
+    (x: number) => x < 220,
+    (x: number) => x >= 240,
+  ]) {
+    const baselines = new Set(
+      glyphs
+        .filter((match) => belongsToHost(Number(match[1])))
+        .map((match) => match[2]),
+    );
+    assert.ok(
+      baselines.size >= 2,
+      "Inherited font metrics must wrap the line in each drawable host",
+    );
+  }
+  assert.deepEqual(
+    (await validatePptx((await emit(resolution)).pptx)).errors,
+    [],
+  );
+
+  const codegen = createCodegen(documentCapabilities);
+  const batch = await verifyBatchGeneratedSourcesAndRelocatedRebuilds(
+    (["vanilla", "react"] as const).map((target) => ({
+      scenarioId: "drawing-list-styles",
+      originLabel: "roundtrip-imported",
+      result: codegen(result.document, { target }),
+      assertRebuilt: (_validated, rebuilt) => {
+        const rebuiltParts = unzipSync(rebuilt);
+        const slideXml = strFromU8(rebuiltParts["ppt/slides/slide1.xml"]!);
+        const notesXml = strFromU8(
+          rebuiltParts["ppt/notesSlides/notesSlide1.xml"]!,
+        );
+        const listIndent = /marL="190500" indent="-95250"/gu;
+        assert.equal([...slideXml.matchAll(listIndent)].length, 2);
+        assert.equal([...notesXml.matchAll(listIndent)].length, 1);
+      },
+    })),
+    ["drawing-list-styles"],
+    "roundtrip-imported",
+  );
+  assert.equal(batch.relocatedRebuildCount, 2);
+
+  const slidePart = "ppt/slides/slide1.xml";
+  parts[slidePart] = strToU8(
+    strFromU8(parts[slidePart]!)
+      .replace('sz="1600"', 'sz="garbage"')
+      .replace(
+        '<a:buChar char="•"/>',
+        '<a:buChar char="•"/><a:tabLst><a:tab pos="285750"/></a:tabLst>',
+      ),
+  );
+  const invalid = await importPptx(zipSync(parts));
+  assert.ok(
+    invalid.report.diagnostics.some(
+      (diagnostic) =>
+        diagnostic.code === "invalid-xml-value" &&
+        diagnostic.attributeOrElement === "@sz" &&
+        diagnostic.location.xpath?.includes("lstStyle"),
+    ),
+  );
+  assert.ok(
+    invalid.report.diagnostics.some(
+      (diagnostic) =>
+        diagnostic.code === "unsupported-mechanism" &&
+        diagnostic.localName === "tabLst" &&
+        diagnostic.location.xpath?.includes("lstStyle"),
+    ),
+  );
+});

@@ -2092,16 +2092,24 @@ function paragraphXml(
   if (resolvedList !== undefined) {
     attributes.push(`lvl="${resolvedList.level}"`);
   }
-  if (!differential && paragraph.resolvedListIndent !== undefined) {
-    const marL = Math.min(
-      51_206_400,
-      Math.max(0, pxToEmu(paragraph.resolvedListIndent.marginLeft)),
+  if (
+    style.marginLeft !== undefined ||
+    (!differential && paragraph.resolvedListIndent !== undefined)
+  ) {
+    const marginLeft =
+      style.marginLeft ?? paragraph.resolvedListIndent!.marginLeft;
+    attributes.push(
+      `marL="${Math.min(51_206_400, Math.max(0, pxToEmu(marginLeft)))}"`,
     );
-    const hangingEmu = Math.min(
-      51_206_400,
-      Math.max(0, pxToEmu(-paragraph.resolvedListIndent.indent)),
+  }
+  if (
+    style.indent !== undefined ||
+    (!differential && paragraph.resolvedListIndent !== undefined)
+  ) {
+    const indent = style.indent ?? paragraph.resolvedListIndent!.indent;
+    attributes.push(
+      `indent="${Math.min(51_206_400, Math.max(-51_206_400, Math.sign(indent) * pxToEmu(Math.abs(indent))))}"`,
     );
-    attributes.push(`marL="${marL}"`, `indent="${-hangingEmu}"`);
   }
   const lineSpacing = lineSpacingXml(style.lineHeight);
   const spacingAfter =
@@ -2658,6 +2666,7 @@ function wrapParagraph(
   text: string,
   pieces: readonly MeasurePiece[],
   width: number,
+  firstLineWidth = width,
 ): { readonly lines: readonly MeasuredLine[]; readonly width: number } {
   if (text === "") {
     return { lines: [{ start: 0, end: 0, width: 0 }], width: 0 };
@@ -2680,6 +2689,7 @@ function wrapParagraph(
 
   const lines: { readonly start: number; readonly end: number }[] = [];
   const epsilon = 0.01;
+  const lineWidth = () => (lines.length === 0 ? firstLineWidth : width);
   let lineStart = 0;
   let lineEnd = 0;
   let unitStart = 0;
@@ -2696,7 +2706,7 @@ function wrapParagraph(
       lineStart,
       trimLineEnd(text, lineStart, unitEnd),
     );
-    if (candidateWidth <= width + epsilon) {
+    if (candidateWidth <= lineWidth() + epsilon) {
       lineEnd = unitEnd;
       if (required) {
         lines.push({ start: lineStart, end: lineEnd });
@@ -2720,7 +2730,7 @@ function wrapParagraph(
       unitStart,
       trimLineEnd(text, unitStart, unitEnd),
     );
-    if (unitWidth <= width + epsilon) {
+    if (unitWidth <= lineWidth() + epsilon) {
       lineEnd = unitEnd;
     } else {
       let chunkStart = unitStart;
@@ -2733,7 +2743,7 @@ function wrapParagraph(
           chunkStart,
           trimLineEnd(text, chunkStart, boundary),
         );
-        if (chunkWidth > width + epsilon && previous > chunkStart) {
+        if (chunkWidth > lineWidth() + epsilon && previous > chunkStart) {
           lines.push({ start: chunkStart, end: previous });
           chunkStart = previous;
         }
@@ -2743,7 +2753,7 @@ function wrapParagraph(
           chunkStart,
           trimLineEnd(text, chunkStart, boundary),
         );
-        if (singleWidth > width + epsilon && previous === chunkStart) {
+        if (singleWidth > lineWidth() + epsilon && previous === chunkStart) {
           lines.push({ start: chunkStart, end: boundary });
           chunkStart = boundary;
         }
@@ -2941,12 +2951,12 @@ function listIndentMetrics(paragraph: Paragraph): {
     return {
       levelIndent: 0,
       hangingIndent: 0,
-      contentIndent: 0,
+      contentIndent: paragraph.style.marginLeft ?? 0,
       baseFontPx: 0,
     };
   }
   if (paragraph.resolvedListIndent !== undefined) {
-    const hangingIndent = Math.max(0, -paragraph.resolvedListIndent.indent);
+    const hangingIndent = -paragraph.resolvedListIndent.indent;
     const contentIndent = Math.max(0, paragraph.resolvedListIndent.marginLeft);
     return {
       levelIndent: Math.max(0, contentIndent - hangingIndent),
@@ -2993,7 +3003,13 @@ function paragraphMeasurement(
     paragraph.wrap === "nowrap"
       ? Number.MAX_VALUE
       : Math.max(1, width - contentIndent);
-  const wrapped = wrapParagraph(text, pieces, wrapWidth);
+  const firstLineIndent =
+    paragraph.style.list === undefined ? (paragraph.style.indent ?? 0) : 0;
+  const firstLineWidth =
+    paragraph.wrap === "nowrap"
+      ? wrapWidth
+      : Math.max(1, width - contentIndent - firstLineIndent);
+  const wrapped = wrapParagraph(text, pieces, wrapWidth, firstLineWidth);
   const spacingAfter =
     paragraph.style.spacingAfter === undefined
       ? 0
@@ -3003,7 +3019,12 @@ function paragraphMeasurement(
     lines: wrapped.lines,
     text,
     pieces,
-    width: wrapped.width + contentIndent,
+    width: Math.max(
+      ...wrapped.lines.map(
+        (line, index) =>
+          line.width + contentIndent + (index === 0 ? firstLineIndent : 0),
+      ),
+    ),
     lineHeight: paragraphLineHeight(paragraph),
     spacingAfter,
   };
@@ -3916,15 +3937,18 @@ export function previewTextBoxOutlines(options: {
         ? undefined
         : shapeListPrefix(paragraph, prefixText);
     const listIndent = listIndentMetrics(paragraph);
-    const availableLineWidth = Math.max(
-      1,
-      innerWidth - listIndent.contentIndent,
-    );
+
     const align = resolveAlign(
       paragraph.style.align,
       layout.baseDir === "rtl" ? "right" : "left",
     );
     const lines = layout.lines.map((line, lineIndex) => {
+      const firstLineIndent =
+        lineIndex === 0 && resolvedList === undefined
+          ? (paragraph.style.indent ?? 0)
+          : 0;
+      const contentIndent = listIndent.contentIndent + firstLineIndent;
+      const availableLineWidth = Math.max(1, innerWidth - contentIndent);
       const justified =
         align === "justify"
           ? applyJustifyLine(line, availableLineWidth)
@@ -3964,8 +3988,7 @@ export function previewTextBoxOutlines(options: {
         switch (align) {
           case "center":
             horizontalOffset =
-              listIndent.contentIndent +
-              (availableLineWidth - justified.advance) / 2;
+              contentIndent + (availableLineWidth - justified.advance) / 2;
             prefixOffset =
               horizontalOffset -
               (listPrefix?.advance ?? 0) -
@@ -3973,8 +3996,7 @@ export function previewTextBoxOutlines(options: {
             break;
           case "right":
             horizontalOffset =
-              listIndent.contentIndent +
-              (availableLineWidth - justified.advance);
+              contentIndent + (availableLineWidth - justified.advance);
             prefixOffset =
               horizontalOffset -
               (listPrefix?.advance ?? 0) -
@@ -3982,7 +4004,7 @@ export function previewTextBoxOutlines(options: {
             break;
           case "left":
           case "justify":
-            horizontalOffset = listIndent.contentIndent;
+            horizontalOffset = contentIndent;
             prefixOffset = listIndent.levelIndent;
             break;
           default: {
@@ -4626,8 +4648,9 @@ export function resolveTextBody(
             : {
                 ...paragraph,
                 resolvedListIndent: {
-                  marginLeft: metrics.contentIndent,
-                  indent: -metrics.hangingIndent,
+                  marginLeft:
+                    paragraph.style.marginLeft ?? metrics.contentIndent,
+                  indent: paragraph.style.indent ?? -metrics.hangingIndent,
                 },
               };
         });

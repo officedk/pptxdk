@@ -342,7 +342,9 @@ describe("chart authoring through the common document", () => {
                 {
                   name: "North",
                   values: [14, null, 18],
-                  points: { 0: { labelColor: "#AA0000" } },
+                  points: {
+                    0: { dataLabels: { style: { color: "#AA0000" } } },
+                  },
                 },
               ],
               dataLabels: {
@@ -358,7 +360,9 @@ describe("chart authoring through the common document", () => {
                 {
                   name: "South",
                   values: [21, 28, 35],
-                  points: { 0: { labelColor: "#00AA00" } },
+                  points: {
+                    0: { dataLabels: { style: { color: "#00AA00" } } },
+                  },
                 },
               ],
               dataLabels: {

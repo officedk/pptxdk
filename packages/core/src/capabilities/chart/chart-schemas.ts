@@ -23,7 +23,6 @@ import {
   type LayoutStyle,
   type LinkTarget,
   type TextStyle,
-  type TextFillValue,
   type ThemeOverride,
 } from "#/kernel/capability.ts";
 import { pxToEmu, xmlEscape } from "#/kernel/pptx-write/xml.ts";
@@ -424,12 +423,6 @@ export type ChartDataLabels<
   readonly position?: Position | undefined;
 };
 
-type DataLabelTextEffects = Pick<ChartTextStyle, "color" | "textStroke">;
-
-const dataLabelTextEffectsSchema = rawChartTextStyleObjectSchema
-  .pick({ color: true, textStroke: true })
-  .readonly();
-
 export type ChartDataLabelOverride = {
   readonly value?: boolean | undefined;
   readonly percent?: boolean | undefined;
@@ -437,16 +430,14 @@ export type ChartDataLabelOverride = {
   readonly seriesName?: boolean | undefined;
   readonly separator?: string | undefined;
   readonly numberFormat?: string | undefined;
-  readonly style?: DataLabelTextEffects | undefined;
+  readonly style?: ChartTextStyle | undefined;
   readonly position?: ChartDataLabelPosition | undefined;
 };
 const rawChartDataLabelOverrideSchema = chartDataLabelsObjectSchema
   .omit({
-    style: true,
     leaderLines: true,
     xValue: true,
   })
-  .extend({ style: dataLabelTextEffectsSchema.optional() })
   .readonly();
 export const chartDataLabelOverrideSchema: z.ZodType<ChartDataLabelOverride> =
   rawChartDataLabelOverrideSchema satisfies z.ZodType<
@@ -466,15 +457,13 @@ export type ChartSeriesDataLabelOverride = {
   readonly separator?: string | undefined;
   readonly numberFormat?: string | undefined;
   readonly leaderLines?: boolean | ChartLine | undefined;
-  readonly style?: DataLabelTextEffects | undefined;
+  readonly style?: ChartTextStyle | undefined;
   readonly position?: ChartDataLabelPosition | undefined;
 };
 const rawChartSeriesDataLabelOverrideSchema = chartDataLabelsObjectSchema
   .omit({
-    style: true,
     xValue: true,
   })
-  .extend({ style: dataLabelTextEffectsSchema.optional() })
   .readonly();
 export const chartSeriesDataLabelOverrideSchema: z.ZodType<ChartSeriesDataLabelOverride> =
   rawChartSeriesDataLabelOverrideSchema satisfies z.ZodType<
@@ -548,7 +537,7 @@ export type ScatterDataLabelOverride = {
   readonly xValue?: boolean | undefined;
   readonly separator?: string | undefined;
   readonly numberFormat?: string | undefined;
-  readonly style?: DataLabelTextEffects | undefined;
+  readonly style?: ChartTextStyle | undefined;
   readonly position?:
     | "left"
     | "right"
@@ -559,12 +548,10 @@ export type ScatterDataLabelOverride = {
 };
 const rawScatterDataLabelOverrideSchema = scatterDataLabelsObjectSchema
   .omit({
-    style: true,
     percent: true,
     category: true,
     leaderLines: true,
   })
-  .extend({ style: dataLabelTextEffectsSchema.optional() })
   .readonly();
 export const scatterDataLabelOverrideSchema: z.ZodType<ScatterDataLabelOverride> =
   rawScatterDataLabelOverrideSchema satisfies z.ZodType<
@@ -588,7 +575,6 @@ const ChartPointRawSchema = z
       errorCode: "invalid-chart-option",
       label: "explosion",
     }).optional(),
-    labelColor: textStyleShape.color,
     dataLabels: z
       .union([z.literal(false), rawChartDataLabelOverrideSchema])
       .optional(),
@@ -599,8 +585,6 @@ export type ChartPoint = {
   readonly color?: ColorValue | undefined;
   readonly line?: ChartLine | undefined;
   readonly explosion?: number | undefined;
-  /** Point label fill. Takes precedence over the point label style color. */
-  readonly labelColor?: TextFillValue | undefined;
   readonly marker?: boolean | ChartMarker | undefined;
   readonly dataLabels?: false | ChartDataLabelOverride | undefined;
 };
@@ -618,8 +602,6 @@ export type ScatterChartPoint = {
   readonly color?: ColorValue | undefined;
   readonly line?: ChartLine | undefined;
   readonly marker?: boolean | ChartMarker | undefined;
-  /** Point label fill. Takes precedence over the point label style color. */
-  readonly labelColor?: TextFillValue | undefined;
   readonly dataLabels?: false | ScatterDataLabelOverride | undefined;
 };
 const rawScatterChartPointSchema = z
@@ -627,7 +609,6 @@ const rawScatterChartPointSchema = z
     color: colorValueSchema.optional(),
     line: rawChartLineSchema.optional(),
     marker: rawChartMarkerOptionSchema.optional(),
-    labelColor: textStyleShape.color,
     dataLabels: z
       .union([z.literal(false), rawScatterDataLabelOverrideSchema])
       .optional(),
@@ -2566,11 +2547,7 @@ export function resolveChartZodError(
       message: `${pathStr}: ${issue.message}`,
     };
   }
-  if (
-    pathStr.endsWith(".color") ||
-    pathStr.endsWith(".fill") ||
-    pathStr.endsWith(".labelColor")
-  ) {
+  if (pathStr.endsWith(".color") || pathStr.endsWith(".fill")) {
     return { code: "invalid-color", message: `${pathStr}: ${issue.message}` };
   }
   if (

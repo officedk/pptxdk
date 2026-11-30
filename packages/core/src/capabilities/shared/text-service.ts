@@ -1323,6 +1323,7 @@ function readTextStyle(
   value: unknown,
   label: string,
   theme: ThemeContext,
+  preserveShadowReset = false,
 ): ResolvedTextStyle {
   const props = styleRecord(value, label);
   onlyKnownKeys(props, [...textStyleKeys], label);
@@ -1380,7 +1381,7 @@ function readTextStyle(
       : { eastAsianFontFamily: undefined }),
     ...(font.themeFont === undefined ? {} : { themeFont: font.themeFont }),
   };
-  if (result.textShadow === "none") {
+  if (!preserveShadowReset && result.textShadow === "none") {
     delete (result as { textShadow?: Shadow | "none" }).textShadow;
   }
   return result;
@@ -1746,10 +1747,14 @@ function runPropertiesXml(
   style: RunStyle,
   tag: "a:rPr" | "a:defRPr" | "a:endParaRPr",
   theme: ThemeContext,
-  differential = false,
+  mode: "resolved" | "differential" | "chart-default" = "resolved",
 ): string {
+  const shadowXml =
+    style.textShadow === "none"
+      ? "<a:effectLst/>"
+      : textShadowXml(theme, style.textShadow);
   const includeKern = tag === "a:rPr" || tag === "a:defRPr";
-  if (differential) {
+  if (mode === "differential") {
     const attributes: string[] = [];
     if (style.lang !== undefined) {
       attributes.push(`lang="${escapedXml(style.lang)}"`);
@@ -1789,12 +1794,6 @@ function runPropertiesXml(
     const fillXml =
       style.color === undefined ? "" : textFillXml(theme, style.color);
     const strokeXml = textStrokeXml(theme, style.textStroke);
-    const shadowXml =
-      style.textShadow === undefined
-        ? ""
-        : style.textShadow === "none"
-          ? "<a:effectLst/>"
-          : textShadowXml(theme, style.textShadow);
     const hasFontDecl =
       style.fontFamily !== undefined ||
       style.themeFont !== undefined ||
@@ -1821,20 +1820,30 @@ function runPropertiesXml(
           const baseline = parseBaselineShiftThousandths(style.baselineShift);
           return baseline === undefined ? [] : [`baseline="${baseline}"`];
         })();
+  // Label defaults inherit from more general chart text runs in OOXML.
+  const chartDefault = mode === "chart-default";
   const attributes = [
     ...(style.lang !== undefined ? [`lang="${escapedXml(style.lang)}"`] : []),
     `sz="${centipoints(points)}"`,
     `b="${bold ? 1 : 0}"`,
     `i="${font.style === "italic" ? 1 : 0}"`,
     ...decorationAttribute(decoration),
+    ...(chartDefault && style.textDecoration !== undefined
+      ? [
+          ...(decoration === "underline" ? [] : ['u="none"']),
+          ...(decoration === "line-through" ? [] : ['strike="noStrike"']),
+        ]
+      : []),
     ...(includeKern ? ['kern="100"'] : []),
     ...transformAttribute(transform),
-    ...(style.letterSpacing === undefined || style.letterSpacing === 0
+    ...(chartDefault && style.textTransform === "none" ? ['cap="none"'] : []),
+    ...(style.letterSpacing === undefined ||
+    (!chartDefault && style.letterSpacing === 0)
       ? []
       : [`spc="${letterSpacingCentipoints(style.letterSpacing)}"`]),
     ...baselineAttr,
   ].join(" ");
-  return `<${tag} ${attributes}>${strokeXml}${textFillXml(theme, style.color ?? "dk1")}${textShadowXml(theme, style.textShadow)}${fontSlots}</${tag}>`;
+  return `<${tag} ${attributes}>${strokeXml}${textFillXml(theme, style.color ?? "dk1")}${shadowXml}${fontSlots}</${tag}>`;
 }
 
 function displayedText(run: Run): string {
@@ -1856,8 +1865,8 @@ export function emitTextFieldRunXml(
       : (run.field?.id ?? "00000000-0000-4000-8000-000000000001");
   const fieldType = run.field?.type ?? "slidenum";
   const rPr = differential
-    ? runPropertiesXml(run.localDeclared ?? {}, "a:rPr", theme, true)
-    : runPropertiesXml(run.style, "a:rPr", theme, false);
+    ? runPropertiesXml(run.localDeclared ?? {}, "a:rPr", theme, "differential")
+    : runPropertiesXml(run.style, "a:rPr", theme);
   return `<a:fld id="${escapedXml(fieldId)}" type="${fieldType}">${rPr}<a:t>${escapedXml(run.text)}</a:t></a:fld>`;
 }
 
@@ -1867,8 +1876,8 @@ function runXml(run: Run, theme: ThemeContext, differential = false): string {
   }
   const text = escapedXml(run.text);
   const rPr = differential
-    ? runPropertiesXml(run.localDeclared ?? {}, "a:rPr", theme, true)
-    : runPropertiesXml(run.style, "a:rPr", theme, false);
+    ? runPropertiesXml(run.localDeclared ?? {}, "a:rPr", theme, "differential")
+    : runPropertiesXml(run.style, "a:rPr", theme);
   return `<a:r>${rPr}<a:t xml:space="preserve">${text}</a:t></a:r>`;
 }
 
@@ -2157,7 +2166,7 @@ function paragraphXml(
       endStyle,
       "a:defRPr",
       theme,
-      differential,
+      differential ? "differential" : "resolved",
     );
     defRPr = differential && candidate === "<a:defRPr/>" ? "" : candidate;
   }
@@ -2168,7 +2177,12 @@ function paragraphXml(
       : `<a:pPr${attributes.length === 0 ? "" : ` ${attributes.join(" ")}`}${pPrChildren.length === 0 ? "/>" : `>${pPrChildren}</a:pPr>`}`;
   const endProperties =
     runs.length === 0
-      ? runPropertiesXml(endStyle, "a:endParaRPr", theme, differential)
+      ? runPropertiesXml(
+          endStyle,
+          "a:endParaRPr",
+          theme,
+          differential ? "differential" : "resolved",
+        )
       : "";
   return `<a:p>${pPr}${runs.map((run) => runXml(run, theme, differential)).join("")}${endProperties}</a:p>`;
 }
@@ -4877,7 +4891,7 @@ export function writeChartTextProperties(
   label: string,
   theme: ThemeContext,
 ): ChartTextResult {
-  const style = readTextStyle(styleValue, label, theme);
+  const style = readTextStyle(styleValue, label, theme, true);
   const runStyle: RunStyle = {
     fontFamily: style.fontFamily,
     ...(style.eastAsianFontFamily === undefined
@@ -4903,14 +4917,19 @@ export function writeChartTextProperties(
   for (const text of texts) escapedXml(text);
   const { resourceClaims, fontUses, fontUsages, missingGlyphErrors } =
     textResourceClaims(runGroups);
-  const defaultProperties = runPropertiesXml(runStyle, "a:defRPr", theme);
+  const defaultProperties = runPropertiesXml(
+    runStyle,
+    "a:defRPr",
+    theme,
+    "chart-default",
+  );
   const outputText = texts.join("\n");
   const lineSpacing = lineSpacingXml(style.lineHeight);
   const alignment = alignmentValue(style.align);
   const paragraphAlignment =
     alignment === undefined ? "" : ` algn="${alignment}"`;
   const spacingAfter =
-    style.spacingAfter === undefined || style.spacingAfter === 0
+    style.spacingAfter === undefined
       ? ""
       : `<a:spcAft><a:spcPts val="${spacingCentipoints(style.spacingAfter, "spacingAfter")}"/></a:spcAft>`;
   const endParaLang =

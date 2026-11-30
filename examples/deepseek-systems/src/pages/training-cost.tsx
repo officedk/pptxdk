@@ -108,9 +108,18 @@ export function TrainingCostPage() {
                   values: [2664, 119, 5],
                   color: colors.compute,
                   points: {
-                    0: { color: colors.compute, labelColor: colors.compute },
-                    1: { color: colors.comm, labelColor: colors.commText },
-                    2: { color: colors.copper, labelColor: colors.copperText },
+                    0: {
+                      color: colors.compute,
+                      dataLabels: { style: { color: colors.compute } },
+                    },
+                    1: {
+                      color: colors.comm,
+                      dataLabels: { style: { color: colors.commText } },
+                    },
+                    2: {
+                      color: colors.copper,
+                      dataLabels: { style: { color: colors.copperText } },
+                    },
                   },
                 },
               ],

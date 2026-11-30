@@ -102,8 +102,9 @@ describe("native Cartesian charts", () => {
     assert.match(chartXml, /spc="94"/u);
     assert.match(chartXml, /spc="150"/u);
     assert.match(chartXml, /cap="all"/u);
-    assert.equal((chartXml.match(/u="sng"/gu) ?? []).length, 3);
-    assert.equal((chartXml.match(/<a:outerShdw/gu) ?? []).length, 3);
+    // The chart, category axis, label group, and series carry the effective styles.
+    assert.equal((chartXml.match(/u="sng"/gu) ?? []).length, 4);
+    assert.equal((chartXml.match(/<a:outerShdw/gu) ?? []).length, 4);
   });
 
   it("registers actual font resources for value axes and detects conflicts with chart text", async () => {
@@ -589,7 +590,12 @@ describe("native Cartesian charts", () => {
           name: "Primary",
           values: [6, 0, null],
           color: "#336699",
-          points: { 1: { color: "#FF6600", labelColor: "#FFFFFF" } },
+          points: {
+            1: {
+              color: "#FF6600",
+              dataLabels: { style: { color: "#FFFFFF" } },
+            },
+          },
         },
         { name: "Secondary", values: [2, 4, 8] },
       ],
@@ -597,7 +603,7 @@ describe("native Cartesian charts", () => {
     const areaSeries = [
       {
         ...data.series[0],
-        points: { 1: { labelColor: "#FFFFFF" } },
+        points: { 1: { dataLabels: { style: { color: "#FFFFFF" } } } },
       },
       data.series[1],
     ] as const;
@@ -833,7 +839,7 @@ describe("native Cartesian charts", () => {
       name: "渠道 & mix",
       values: [72.5, 27.5, null],
       points: {
-        0: { color: "#CC3300", labelColor: "#FFFFFF" },
+        0: { color: "#CC3300", dataLabels: { style: { color: "#FFFFFF" } } },
         1: { color: "#336699" },
         2: { color: "#999999" },
       },
@@ -843,7 +849,7 @@ describe("native Cartesian charts", () => {
       values: [10, null, 30],
       points: {
         0: { color: "#227744" },
-        2: { color: "#AA8822", labelColor: "#FFFFFF" },
+        2: { color: "#AA8822", dataLabels: { style: { color: "#FFFFFF" } } },
       },
     } as const;
     const result = await build(

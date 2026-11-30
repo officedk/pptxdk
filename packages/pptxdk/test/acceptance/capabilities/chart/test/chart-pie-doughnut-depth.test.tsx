@@ -155,8 +155,8 @@ describe("pie and doughnut depth", () => {
                         color: "#CC3300",
                         line: { color: "#112233", width: 2, dash: "dash" },
                         explosion: 9,
-                        labelColor: "#FFFFFF",
                         dataLabels: {
+                          style: { color: "#FFFFFF" },
                           position: "outsideEnd",
                           numberFormat: '0.0"K"',
                         },
@@ -1119,17 +1119,20 @@ describe("pie and doughnut depth", () => {
   });
 });
 
-it("roundtrips chart-group point label fill and stroke for pie and scatter", async () => {
+it("roundtrips external group point label styles for pie and scatter", async () => {
   const {
     build: buildPublic,
     importPptx,
     linearGradient,
   } = await import("@officedk/pptxdk");
   const label = {
-    labelColor: linearGradient(90, "#FF0000", "#0000FF"),
     dataLabels: {
       value: true,
-      style: { textStroke: { color: "#008000" as const, width: 2 } },
+      style: {
+        color: linearGradient(90, "#FF0000", "#0000FF"),
+        textStroke: { color: "#008000" as const, width: 2 },
+        textShadow: { color: "#010203" as const, distance: 2 },
+      },
     },
   };
   const initial = await buildPublic(
@@ -1154,15 +1157,33 @@ it("roundtrips chart-group point label fill and stroke for pie and scatter", asy
               data: { kind: "xy" },
               dataLabels: { value: true },
               series: [
-                { name: "Series", x: [1, 2], y: [4, 2], points: { 0: label } },
+                {
+                  name: "Series",
+                  x: [1, 2],
+                  y: [4, 2],
+                  dataLabels: {
+                    style: {
+                      fontFamily: "Arial",
+                      eastAsianFontFamily: "Noto Sans CJK SC",
+                      fontSize: "15pt",
+                      fontStyle: "italic",
+                    },
+                  },
+                  points: { 0: label },
+                },
                 {
                   name: "Override",
                   x: [1, 2],
                   y: [3, 1],
                   points: {
                     0: {
-                      labelColor: "#603813",
-                      dataLabels: { style: { textStroke: "none" } },
+                      dataLabels: {
+                        style: {
+                          color: "#603813",
+                          textStroke: "none",
+                          textShadow: "none",
+                        },
+                      },
                     },
                   },
                 },
@@ -1179,11 +1200,14 @@ it("roundtrips chart-group point label fill and stroke for pie and scatter", asy
     const xml = chartXml(entries, index);
     const labelXml = /<c:dLbl><c:idx val="0"\/>.*?<\/c:dLbl>/u.exec(xml)?.[0];
     assert.ok(labelXml);
+    const effect = /<a:effectLst>.*?<\/a:effectLst>/u.exec(labelXml)?.[0];
+    assert.ok(effect);
+    const txPr = `<c:txPr><a:bodyPr/><a:p><a:pPr><a:defRPr>${effect}</a:defRPr></a:pPr></a:p></c:txPr>`;
     const modified = xml
       .replace(labelXml, "")
       .replace(
         /<\/c:ser>(?!.*<\/c:ser>)/u,
-        `</c:ser><c:dLbls>${labelXml}<c:showVal val="1"/></c:dLbls>`,
+        `</c:ser><c:dLbls>${labelXml}${txPr}<c:showVal val="1"/></c:dLbls>`,
       );
     assert.ok(modified.includes("</c:ser><c:dLbls>" + labelXml));
     entries[part] = strToU8(modified);
@@ -1201,6 +1225,13 @@ it("roundtrips chart-group point label fill and stroke for pie and scatter", asy
       /<a:gradFill.*val="FF0000".*val="0000FF".*<\/a:gradFill>/u,
     );
     assert.match(labelXml, /<a:ln w="19050">.*val="008000".*<\/a:ln>/u);
+    assert.match(labelXml, /<a:outerShdw\b[^>]* dist="19050".*val="010203"/u);
+    if (index === 2) {
+      assert.match(labelXml, /sz="1500"/u);
+      assert.match(labelXml, /\bi="1"/u);
+      assert.match(labelXml, /<a:latin typeface="Arial"/u);
+      assert.match(labelXml, /<a:ea typeface="Noto Sans CJK SC"/u);
+    }
   }
   const scatterLabels = [
     ...chartXml(rebuilt, 2).matchAll(
@@ -1214,6 +1245,7 @@ it("roundtrips chart-group point label fill and stroke for pie and scatter", asy
     /<a:solidFill><a:srgbClr val="603813"\/><\/a:solidFill>/u,
   );
   assert.match(override, /<a:ln><a:noFill\/><\/a:ln>/u);
+  assert.match(override, /<a:effectLst\/>/u);
   assert.doesNotMatch(override, /<a:gradFill\b/u);
 
   const scatterPart = "ppt/charts/chart2.xml";

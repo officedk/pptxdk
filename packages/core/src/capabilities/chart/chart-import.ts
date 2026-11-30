@@ -20,6 +20,7 @@ import {
   type NativePlaceholderRef,
   type SchemeColorName,
 } from "#/kernel/capability.ts";
+import { readDrawingParagraphLayout } from "#/kernel/pptx-read/drawing-list-import.ts";
 import {
   A_NS,
   C_NS,
@@ -595,51 +596,13 @@ function readChartParagraphStyle(
   pPr: XmlElementCursor | undefined,
   ctx: ChartImportContext,
 ): ChartTextStyle {
-  let align: ChartTextStyle["align"];
-  let lineHeight: ChartTextStyle["lineHeight"];
-  let spacingAfter: ChartTextStyle["spacingAfter"];
-  let defStyle: ChartTextStyle = {};
-  if (pPr !== undefined) {
-    const algn = pPr.attr("algn");
-    if (algn === "l") align = "left";
-    else if (algn === "ctr") align = "center";
-    else if (algn === "r") align = "right";
-    else if (algn === "just") align = "justify";
-
-    const lnSpc = pPr.child(A_NS, "lnSpc");
-    if (lnSpc !== undefined) {
-      const spcPts = readIntVal(lnSpc.child(A_NS, "spcPts"));
-      const spcPct = readIntVal(lnSpc.child(A_NS, "spcPct"));
-      if (spcPts !== undefined && spcPts > 0 && spcPts <= 158_400) {
-        lineHeight = `${spcPts / 100}pt`;
-      } else if (spcPct !== undefined && spcPct > 0 && spcPct <= 13_200_000) {
-        lineHeight = `${spcPct / 1000}%`;
-      }
-      consumeSubtree(lnSpc);
-    }
-
-    const spcAft = pPr.child(A_NS, "spcAft");
-    if (spcAft !== undefined) {
-      const spcPts = readIntVal(spcAft.child(A_NS, "spcPts"));
-      if (spcPts !== undefined && spcPts >= 0 && spcPts <= 158_400) {
-        spacingAfter = spcPts / 75;
-      }
-      consumeSubtree(spcAft);
-    }
-
-    const defRPr = pPr.child(A_NS, "defRPr");
-    if (defRPr !== undefined) {
-      defStyle = readChartRunProperties(defRPr, ctx);
-    }
-    consumeSubtree(pPr);
-  }
-
-  return {
-    ...defStyle,
-    ...(align === undefined ? {} : { align }),
-    ...(lineHeight === undefined ? {} : { lineHeight }),
-    ...(spacingAfter === undefined ? {} : { spacingAfter }),
-  };
+  if (pPr === undefined) return {};
+  const layout = readDrawingParagraphLayout(pPr, ctx.location, ctx.diagnostics);
+  const defRPr = pPr.child(A_NS, "defRPr");
+  const defStyle =
+    defRPr === undefined ? {} : readChartRunProperties(defRPr, ctx);
+  consumeSubtree(pPr);
+  return { ...defStyle, ...layout };
 }
 
 function readChartTextProperties(
@@ -815,57 +778,13 @@ function readChartTitle(
               : undefined;
       if (bodyPr !== undefined) consumeSubtree(bodyPr);
 
-      let align: ChartTextStyle["align"];
-      let lineHeight: ChartTextStyle["lineHeight"];
-      let spacingAfter: ChartTextStyle["spacingAfter"];
       let defRun: ChartTextStyle = {};
       let explicitRun: ChartTextStyle = {};
       const parts: string[] = [];
 
       for (const [paraIndex, para] of rich.children(A_NS, "p").entries()) {
         if (paraIndex === 0) {
-          const pPr = para.child(A_NS, "pPr");
-          if (pPr !== undefined) {
-            const algn = pPr.attr("algn");
-            align =
-              algn === "l"
-                ? ("left" as const)
-                : algn === "ctr"
-                  ? ("center" as const)
-                  : algn === "r"
-                    ? ("right" as const)
-                    : algn === "just"
-                      ? ("justify" as const)
-                      : undefined;
-            const lnSpc = pPr.child(A_NS, "lnSpc");
-            if (lnSpc !== undefined) {
-              const spcPts = readIntVal(lnSpc.child(A_NS, "spcPts"));
-              const spcPct = readIntVal(lnSpc.child(A_NS, "spcPct"));
-              if (spcPts !== undefined && spcPts > 0 && spcPts <= 158_400) {
-                lineHeight = `${spcPts / 100}pt`;
-              } else if (
-                spcPct !== undefined &&
-                spcPct > 0 &&
-                spcPct <= 13_200_000
-              ) {
-                lineHeight = `${spcPct / 1000}%`;
-              }
-              consumeSubtree(lnSpc);
-            }
-            const spcAft = pPr.child(A_NS, "spcAft");
-            if (spcAft !== undefined) {
-              const spcPts = readIntVal(spcAft.child(A_NS, "spcPts"));
-              if (spcPts !== undefined && spcPts >= 0 && spcPts <= 158_400) {
-                spacingAfter = spcPts / 75;
-              }
-              consumeSubtree(spcAft);
-            }
-            const defRPr = pPr.child(A_NS, "defRPr");
-            if (defRPr !== undefined) {
-              defRun = readChartRunProperties(defRPr, ctx);
-            }
-            consumeSubtree(pPr);
-          }
+          defRun = readChartParagraphStyle(para.child(A_NS, "pPr"), ctx);
         }
 
         const runs: string[] = [];
@@ -897,9 +816,6 @@ function readChartTitle(
         ...defRun,
         ...explicitRun,
         ...(verticalAlign === undefined ? {} : { verticalAlign }),
-        ...(align === undefined ? {} : { align }),
-        ...(lineHeight === undefined ? {} : { lineHeight }),
-        ...(spacingAfter === undefined ? {} : { spacingAfter }),
       };
     } else {
       const strRef = tx.child(C_NS, "strRef");

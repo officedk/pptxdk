@@ -32,6 +32,10 @@ import {
   ooxmlPositiveLineWidthEmuSchema,
   ooxmlWritableExtentEmuSchema,
   P_NS,
+  cascadeOoxmlTextDecoration,
+  type OoxmlTextDecoration,
+  projectOoxmlTextDecoration,
+  reportOoxmlTextDecorationLoss,
   readOoxmlRunAttrStyles,
   readRunFillAndStroke,
   readRunFontSlots,
@@ -60,6 +64,8 @@ import {
   chartLegendPositionFromNative,
   chartLineDashFromNative,
   chartTrendlineTypeFromNative,
+  hasAutomaticDataLabels,
+  hasVisibleDataLabels,
   hasVisibleSeriesDataLabels,
   mergeDataLabels,
 } from "./chart-labels.ts";
@@ -527,16 +533,59 @@ type ChartImportContext = {
   readonly diagnostics: ImportDiagnostic[];
 };
 
+type NativeChartTextStyle = Omit<ChartTextStyle, "textDecoration"> & {
+  readonly decoration?: OoxmlTextDecoration;
+};
+
+/** Keep both native axes until the final chart text position is known. */
+function cascadeChartStyle(
+  inherited: NativeChartTextStyle | undefined,
+  local: NativeChartTextStyle | undefined,
+): NativeChartTextStyle {
+  return {
+    ...inherited,
+    ...local,
+    ...(local?.decoration === undefined
+      ? {}
+      : {
+          decoration: cascadeOoxmlTextDecoration(
+            inherited?.decoration,
+            local.decoration,
+          ),
+        }),
+  };
+}
+
+function projectChartStyle(native: NativeChartTextStyle): ChartTextStyle {
+  const { decoration, ...style } = native;
+  const textDecoration = projectOoxmlTextDecoration(decoration);
+  return {
+    ...style,
+    ...(textDecoration === undefined ? {} : { textDecoration }),
+  };
+}
+
+function diffNativeChartStyle(
+  local: NativeChartTextStyle | undefined,
+  inherited: NativeChartTextStyle | undefined,
+): ChartTextStyle | undefined {
+  return local === undefined
+    ? undefined
+    : diffChartTextStyle(
+        projectChartStyle(cascadeChartStyle(inherited, local)),
+        projectChartStyle(inherited ?? {}),
+      );
+}
+
 function readChartRunProperties(
   rPrCursor: XmlElementCursor,
   ctx: ChartImportContext,
-): ChartTextStyle {
+): NativeChartTextStyle {
   const attrStyles = readOoxmlRunAttrStyles({
     rPrCursor,
     location: ctx.location,
     diagnostics: ctx.diagnostics,
     allowBaseline: false,
-    allowNoneTextDecoration: true,
     diagnoseUnsupportedEnums: true,
   });
 
@@ -569,9 +618,9 @@ function readChartRunProperties(
     ...(attrStyles.textTransform === undefined
       ? {}
       : { textTransform: attrStyles.textTransform }),
-    ...(attrStyles.textDecoration === undefined
+    ...(attrStyles.decoration === undefined
       ? {}
-      : { textDecoration: attrStyles.textDecoration }),
+      : { decoration: attrStyles.decoration }),
     ...(textShadow === undefined ? {} : { textShadow }),
     ...(textStroke === undefined ? {} : { textStroke }),
     ...(attrStyles.lang === undefined ? {} : { lang: attrStyles.lang }),
@@ -595,7 +644,7 @@ function readChartTextBodyStyle(cursor: XmlElementCursor): ChartTextStyle {
 function readChartParagraphStyle(
   pPr: XmlElementCursor | undefined,
   ctx: ChartImportContext,
-): ChartTextStyle {
+): NativeChartTextStyle {
   if (pPr === undefined) return {};
   const layout = readDrawingParagraphLayout(pPr, ctx.location, ctx.diagnostics);
   const defRPr = pPr.child(A_NS, "defRPr");
@@ -608,7 +657,7 @@ function readChartParagraphStyle(
 function readChartTextProperties(
   txPrCursor: XmlElementCursor,
   ctx: ChartImportContext,
-): ChartTextStyle | undefined {
+): NativeChartTextStyle | undefined {
   const body = readChartTextBodyStyle(txPrCursor);
   const p = txPrCursor.child(A_NS, "p");
   if (p === undefined) {
@@ -626,7 +675,6 @@ function readChartTextProperties(
       location: ctx.location,
       diagnostics: ctx.diagnostics,
       allowBaseline: false,
-      allowNoneTextDecoration: true,
       diagnoseUnsupportedEnums: true,
     });
     if (endAttrs.lang !== undefined) endLang = endAttrs.lang;
@@ -634,10 +682,9 @@ function readChartTextProperties(
   }
   consumeSubtree(txPrCursor);
 
-  const merged: ChartTextStyle = {
+  const merged: NativeChartTextStyle = {
     ...body,
-    ...defaults,
-    ...runStyle,
+    ...cascadeChartStyle(defaults, runStyle),
     ...(endLang !== undefined &&
     defaults.lang === undefined &&
     runStyle.lang === undefined
@@ -755,36 +802,28 @@ function normalizeRootChartStyle(
 
 function readChartTitle(
   titleCursor: XmlElementCursor,
-  inheritedStyle: ChartTextStyle | undefined,
+  inheritedStyle: NativeChartTextStyle | undefined,
   ctx: ChartImportContext,
 ): ChartTitle | undefined {
   const spPr = readChartSpPr(titleCursor, ctx);
   if (spPr !== undefined) consumeBenignChartSpPr(spPr);
   let titleText: string | undefined;
-  let richStyle: ChartTextStyle | undefined;
+  let richStyle: NativeChartTextStyle | undefined;
   const tx = titleCursor.child(C_NS, "tx");
   if (tx !== undefined) {
     const rich = tx.child(C_NS, "rich");
     if (rich !== undefined) {
-      const bodyPr = rich.child(A_NS, "bodyPr");
-      const anchor = bodyPr?.attr("anchor");
-      const verticalAlign =
-        anchor === "t"
-          ? ("top" as const)
-          : anchor === "ctr"
-            ? ("middle" as const)
-            : anchor === "b"
-              ? ("bottom" as const)
-              : undefined;
-      if (bodyPr !== undefined) consumeSubtree(bodyPr);
-
-      let defRun: ChartTextStyle = {};
-      let explicitRun: ChartTextStyle = {};
+      const body = readChartTextBodyStyle(rich);
+      let paragraphStyle: NativeChartTextStyle = {};
+      let explicitRun: NativeChartTextStyle = {};
       const parts: string[] = [];
 
       for (const [paraIndex, para] of rich.children(A_NS, "p").entries()) {
         if (paraIndex === 0) {
-          defRun = readChartParagraphStyle(para.child(A_NS, "pPr"), ctx);
+          paragraphStyle = readChartParagraphStyle(
+            para.child(A_NS, "pPr"),
+            ctx,
+          );
         }
 
         const runs: string[] = [];
@@ -813,9 +852,8 @@ function readChartTitle(
       titleText = parts.join("\n");
       consumeSubtree(rich);
       richStyle = {
-        ...defRun,
-        ...explicitRun,
-        ...(verticalAlign === undefined ? {} : { verticalAlign }),
+        ...cascadeChartStyle(paragraphStyle, explicitRun),
+        ...body,
       };
     } else {
       const strRef = tx.child(C_NS, "strRef");
@@ -843,9 +881,9 @@ function readChartTitle(
 
   const combinedStyle =
     richStyle !== undefined || txPrStyle !== undefined
-      ? { ...txPrStyle, ...richStyle }
+      ? cascadeChartStyle(txPrStyle, richStyle)
       : undefined;
-  const styleDiff = diffChartTextStyle(combinedStyle, inheritedStyle);
+  const styleDiff = diffNativeChartStyle(combinedStyle, inheritedStyle);
   return styleDiff === undefined
     ? titleText
     : { text: titleText, style: styleDiff };
@@ -1093,12 +1131,15 @@ function readMarkerElement(
 
 type ImportedPointLabel = {
   readonly settings: false | ChartDataLabelSettings;
-  readonly source?: PointLabelText;
+  readonly source?: ImportedPointLabelText;
+  readonly style?: NativeChartTextStyle;
+  readonly xpath: string;
 };
 
 type ImportedDataLabelsResult = {
   readonly dataLabels?: false | ChartDataLabelSettings;
   readonly pointLabels: ReadonlyMap<number, ImportedPointLabel>;
+  readonly style?: NativeChartTextStyle;
 };
 
 type PointLabelData = {
@@ -1114,7 +1155,8 @@ type PointLabelField = ChartDataLabelField | "cellRange";
 type PointLabelToken = {
   readonly text: string;
   readonly field?: PointLabelField | undefined;
-  readonly style?: ChartTextStyle;
+  readonly style?: NativeChartTextStyle;
+  readonly xpath?: string;
 };
 
 type PointLabelText = {
@@ -1123,6 +1165,14 @@ type PointLabelText = {
   readonly tokens: readonly PointLabelToken[];
   readonly hasFields: boolean;
 };
+
+type ImportedPointLabelText =
+  | PointLabelText
+  | {
+      readonly xpath: string;
+      readonly hasFields: false;
+      readonly resolved: ReturnType<typeof resolvePointLabelText>;
+    };
 
 function readPointLabelField(
   nativeType: string | undefined,
@@ -1241,16 +1291,16 @@ function readPointLabelText(
         if (textNode !== undefined) consumeSubtree(textNode);
         const rPr = child.child(A_NS, "rPr");
         const run = rPr === undefined ? {} : readChartRunProperties(rPr, ctx);
-        const style = { ...body, ...paragraphStyle, ...run };
+        const style = { ...body, ...cascadeChartStyle(paragraphStyle, run) };
         if (child.localName === "fld") {
           hasFields = true;
           const field = readPointLabelField(
             child.attr("type"),
             kind === "scatter",
           );
-          tokens.push({ text, style, field });
+          tokens.push({ text, style, field, xpath: child.xpath });
         } else {
-          tokens.push({ text, style });
+          tokens.push({ text, style, xpath: child.xpath });
         }
       }
       consumeSubtree(child);
@@ -1265,11 +1315,12 @@ function readPointLabelText(
 /** Resolves cached or dynamic text and retains the first visible run's style. */
 function resolvePointLabelText(
   source: PointLabelText,
-  base: ChartTextStyle,
+  base: NativeChartTextStyle,
   settings: ChartDataLabelSettings,
   point?: PointLabelData,
 ) {
   let style: ChartTextStyle | undefined;
+  const decorations: { xpath: string; state: OoxmlTextDecoration }[] = [];
   let mixedStyles = false;
   let text = "";
   for (const token of source.tokens) {
@@ -1280,43 +1331,61 @@ function resolvePointLabelText(
         : token.text;
     text += value;
     if (value === "" || token.style === undefined) continue;
+    const native = cascadeChartStyle(base, token.style);
+    const projected = projectChartStyle(native);
+    if (native.decoration !== undefined && token.xpath !== undefined) {
+      decorations.push({ xpath: token.xpath, state: native.decoration });
+    }
     if (style === undefined) {
-      style = token.style;
+      style = projected;
     } else if (!mixedStyles) {
-      const effective = { ...base, ...token.style };
-      const retained = { ...base, ...style };
       mixedStyles =
-        diffChartTextStyle(effective, retained) !== undefined ||
-        diffChartTextStyle(retained, effective) !== undefined;
+        diffChartTextStyle(projected, style) !== undefined ||
+        diffChartTextStyle(style, projected) !== undefined;
     }
   }
   const automatic =
     source.hasFields && isAutomaticPointLabel(source.tokens, settings);
-  if (text !== "" && !automatic) style ??= source.bodyStyle;
+  if (text !== "" && !automatic)
+    style ??= projectChartStyle(cascadeChartStyle(base, source.bodyStyle));
   return {
     ...(text === "" || automatic ? {} : { text }),
     ...(style === undefined ? {} : { style }),
     mixedStyles,
+    decorations,
     staticFieldFallback: source.hasFields && !automatic,
   };
 }
 
+function reportLabelDecoration(
+  state: OoxmlTextDecoration | undefined,
+  xpath: string,
+  ctx: ChartImportContext,
+) {
+  if (state === undefined || ctx.reportedLabelFallbacks.has(xpath)) return;
+  const before = ctx.diagnostics.length;
+  reportOoxmlTextDecorationLoss(
+    state,
+    { ...ctx.location, xpath },
+    ctx.diagnostics,
+  );
+  if (ctx.diagnostics.length > before) ctx.reportedLabelFallbacks.add(xpath);
+}
+
 function applyPointLabelText(
-  source: PointLabelText,
+  kind: ChartKind,
+  source: ImportedPointLabelText,
   settings: ChartDataLabelSettings,
-  inheritedStyle: ChartTextStyle | undefined,
+  baseStyle: NativeChartTextStyle,
   baseline: ChartDataLabelSettings | false | undefined,
   ctx: ChartImportContext,
   point?: PointLabelData,
 ): ChartDataLabelSettings {
   const effective = mergeDataLabels(baseline, settings) || {};
-  const { text, style, mixedStyles, staticFieldFallback } =
-    resolvePointLabelText(
-      source,
-      { ...inheritedStyle, ...effective.style },
-      effective,
-      point,
-    );
+  const { text, style, mixedStyles, staticFieldFallback, decorations } =
+    "resolved" in source
+      ? source.resolved
+      : resolvePointLabelText(source, baseStyle, effective, point);
 
   function reportFallback(
     preferredMechanism: string,
@@ -1336,6 +1405,12 @@ function applyPointLabelText(
       loss: { lost: "native-mechanism", retainedAs },
     });
   }
+  if (text !== undefined || hasAutomaticDataLabels(kind, effective)) {
+    if (decorations.length === 0)
+      reportLabelDecoration(baseStyle.decoration, source.xpath, ctx);
+    for (const { xpath, state } of decorations)
+      reportLabelDecoration(state, xpath, ctx);
+  }
   if (mixedStyles)
     reportFallback(
       "mixed chart data label text styles",
@@ -1351,7 +1426,7 @@ function applyPointLabelText(
   return {
     ...settings,
     ...(text === undefined ? {} : { text }),
-    ...(style === undefined ? {} : { style: { ...settings.style, ...style } }),
+    ...(style === undefined ? {} : { style }),
   };
 }
 
@@ -1393,7 +1468,7 @@ function readDataLabelSettingsBody(
   isPointLevel: boolean,
 ): {
   readonly settings: ChartDataLabelSettings;
-  readonly rawStyle?: ChartTextStyle;
+  readonly rawStyle?: NativeChartTextStyle;
 } {
   const numFmtCursor = cursor.child(C_NS, "numFmt");
   let numberFormat: string | undefined;
@@ -1542,7 +1617,7 @@ function readDataLabelsElement(
   dLblsCursor: XmlElementCursor,
   kind: ChartKind,
   isGroupLevel: boolean,
-  inheritedChartStyle: ChartTextStyle | undefined,
+  inheritedChartStyle: NativeChartTextStyle | undefined,
   ctx: ChartImportContext,
   group?: ImportedDataLabelsResult,
 ): ImportedDataLabelsResult {
@@ -1553,7 +1628,8 @@ function readDataLabelsElement(
     del === true
       ? { settings: {} }
       : readDataLabelSettingsBody(dLblsCursor, kind, ctx, false);
-  const dataLabelsStyle = diffChartTextStyle(rawStyle, inheritedChartStyle);
+  const dataLabelsStyle = diffNativeChartStyle(rawStyle, inheritedChartStyle);
+  const style = rawStyle === undefined ? {} : { style: rawStyle };
 
   for (const dLbl of dLblsCursor.children(C_NS, "dLbl")) {
     const idx = readIntVal(dLbl.child(C_NS, "idx"));
@@ -1562,36 +1638,40 @@ function readDataLabelsElement(
       continue;
     }
     if (readBoolVal(dLbl.child(C_NS, "delete")) === true) {
-      pointLabels.set(idx, { settings: false });
+      pointLabels.set(idx, { settings: false, xpath: dLbl.xpath });
       consumeSubtree(dLbl);
       continue;
     }
     omitPointLabelLayout(dLbl.child(C_NS, "layout"), ctx);
     const local = readDataLabelSettingsBody(dLbl, kind, ctx, true);
-    const point = {
-      ...local.settings,
-      ...(local.rawStyle === undefined ? {} : { style: local.rawStyle }),
-    };
     const tx = dLbl.child(C_NS, "tx");
-    const source =
-      tx === undefined ? undefined : readPointLabelText(tx, kind, ctx);
-    if (source === undefined) {
-      pointLabels.set(idx, { settings: point });
-    } else if (isGroupLevel || source.hasFields) {
-      // A group's source inherits each target series' settings and data.
-      pointLabels.set(idx, { settings: point, source });
-    } else {
-      const groupPoint =
-        del === true ? undefined : group?.pointLabels.get(idx)?.settings;
-      const style = {
-        ...inheritedChartStyle,
-        ...rawStyle,
-        ...(groupPoint && groupPoint.style),
-      };
-      pointLabels.set(idx, {
-        settings: applyPointLabelText(source, point, style, undefined, ctx),
-      });
+    let source: ImportedPointLabelText | undefined;
+    if (tx !== undefined) {
+      source = readPointLabelText(tx, kind, ctx);
+      // Shared point text needs its series baseline, while fields also need the point data.
+      if (!isGroupLevel && !source.hasFields) {
+        const groupPoint =
+          del === true || inheritedLabels === false
+            ? undefined
+            : group?.pointLabels.get(idx);
+        const parent = cascadeChartStyle(inheritedChartStyle, rawStyle);
+        const pointStyle = cascadeChartStyle(
+          cascadeChartStyle(parent, groupPoint?.style),
+          local.rawStyle,
+        );
+        source = {
+          xpath: source.xpath,
+          hasFields: false,
+          resolved: resolvePointLabelText(source, pointStyle, local.settings),
+        };
+      }
     }
+    pointLabels.set(idx, {
+      xpath: dLbl.xpath,
+      settings: local.settings,
+      ...(local.rawStyle === undefined ? {} : { style: local.rawStyle }),
+      ...(source === undefined ? {} : { source }),
+    });
     consumeSubtree(dLbl);
   }
 
@@ -1615,7 +1695,7 @@ function readDataLabelsElement(
     dataLabelsStyle !== undefined;
 
   if (isGroupLevel && !hasAnyEnabledOrCustomized) {
-    return { pointLabels };
+    return { pointLabels, ...style };
   }
 
   const flags: Partial<Record<ChartDataLabelField, boolean>> = {};
@@ -1646,21 +1726,19 @@ function readDataLabelsElement(
   return {
     ...(Object.keys(normalized).length > 0 ? { dataLabels: normalized } : {}),
     pointLabels,
+    ...style,
   };
 }
 
 function diffPointDataLabels(
   pointLabels: false | ChartDataLabelSettings | undefined,
   seriesLabels: false | ChartDataLabelSettings | undefined,
-  inheritedChartStyle: ChartTextStyle | undefined,
+  seriesStyle: ChartTextStyle,
 ): false | ChartDataLabelSettings | undefined {
   if (!pointLabels) return pointLabels;
   const { style, text } = pointLabels;
   const seriesSettings = seriesLabels || undefined;
-  const styleDiff = diffChartTextStyle(style, {
-    ...inheritedChartStyle,
-    ...seriesSettings?.style,
-  });
+  const styleDiff = diffChartTextStyle(style, seriesStyle);
   const out: Record<string, unknown> =
     styleDiff === undefined ? {} : { style: styleDiff };
   // A native custom label supplies its own text even when Office requires a display flag.
@@ -1687,10 +1765,12 @@ function diffPointDataLabels(
 }
 
 function readEffectivePointLabels(
+  kind: ChartKind,
   group: ImportedDataLabelsResult | undefined,
   series: ImportedDataLabelsResult | undefined,
   pointCount: number,
-  inheritedChartStyle: ChartTextStyle | undefined,
+  inheritedChartStyle: NativeChartTextStyle | undefined,
+  seriesXpath: string,
   pointData: (index: number) => PointLabelData,
   ctx: ChartImportContext,
 ): ReadonlyMap<number, false | ChartDataLabelSettings> {
@@ -1701,6 +1781,9 @@ function readEffectivePointLabels(
     ...(useGroup ? (group?.pointLabels.keys() ?? []) : []),
     ...(series?.pointLabels.keys() ?? []),
   ]);
+  const seriesStyle = cascadeChartStyle(inheritedChartStyle, series?.style);
+  const publicSeriesStyle = projectChartStyle(seriesStyle);
+  let defaultCount = pointCount;
   for (const index of indexes) {
     if (
       useGroup &&
@@ -1712,23 +1795,41 @@ function readEffectivePointLabels(
     const groupPoint = useGroup ? group?.pointLabels.get(index) : undefined;
     const seriesPoint = series?.pointLabels.get(index);
     let settings = mergeDataLabels(groupPoint?.settings, seriesPoint?.settings);
-    const source =
-      seriesPoint?.source ??
-      (settings && settings.text === undefined
-        ? groupPoint?.source
-        : undefined);
-    if (settings && source !== undefined && index >= 0 && index < pointCount) {
-      settings = applyPointLabelText(
-        source,
-        settings,
-        inheritedChartStyle,
-        baseline,
-        ctx,
-        source.hasFields ? pointData(index) : undefined,
+    const inRange = index >= 0 && index < pointCount;
+    if (inRange) defaultCount -= 1;
+    if (settings) {
+      const pointStyle = cascadeChartStyle(
+        cascadeChartStyle(seriesStyle, groupPoint?.style),
+        seriesPoint?.style,
       );
+      settings = { ...settings, style: projectChartStyle(pointStyle) };
+      const source = seriesPoint?.source ?? groupPoint?.source;
+      if (source !== undefined && inRange) {
+        settings = applyPointLabelText(
+          kind,
+          source,
+          settings,
+          pointStyle,
+          baseline,
+          ctx,
+          source.hasFields ? pointData(index) : undefined,
+        );
+      } else if (
+        inRange &&
+        hasVisibleDataLabels(kind, mergeDataLabels(baseline, settings))
+      ) {
+        reportLabelDecoration(
+          pointStyle.decoration,
+          (seriesPoint ?? groupPoint)!.xpath,
+          ctx,
+        );
+      }
     }
-    const point = diffPointDataLabels(settings, baseline, inheritedChartStyle);
+    const point = diffPointDataLabels(settings, baseline, publicSeriesStyle);
     if (point !== undefined) result.set(index, point);
+  }
+  if (defaultCount > 0 && hasVisibleDataLabels(kind, baseline)) {
+    reportLabelDecoration(seriesStyle.decoration, seriesXpath, ctx);
   }
   return result;
 }
@@ -2060,7 +2161,7 @@ function readCategorySeries(
   kind: Exclude<ChartKind, "scatter">,
   fallbackIndex: number,
   stacking: "stacked" | "percent" | undefined,
-  inheritedChartStyle: ChartTextStyle | undefined,
+  inheritedChartStyle: NativeChartTextStyle | undefined,
   groupLabels: ImportedDataLabelsResult | undefined,
   ctx: ChartImportContext,
 ): ImportedCategorySeriesDraft {
@@ -2181,10 +2282,12 @@ function readCategorySeries(
       ? valData.reduce<number>((sum, value) => sum + Math.max(0, value ?? 0), 0)
       : 0;
   for (const [index, dataLabels] of readEffectivePointLabels(
+    kind,
     groupLabels,
     dLblsResult,
     pointCount,
     inheritedChartStyle,
+    serCursor.xpath,
     (index) => ({
       seriesName: name,
       category: categories[index],
@@ -2235,7 +2338,7 @@ function readScatterSeries(
   groupLine: ScatterLine | undefined,
   groupMarkers: boolean,
   fallbackIndex: number,
-  inheritedChartStyle: ChartTextStyle | undefined,
+  inheritedChartStyle: NativeChartTextStyle | undefined,
   groupLabels: ImportedDataLabelsResult | undefined,
   ctx: ChartImportContext,
 ): {
@@ -2343,10 +2446,12 @@ function readScatterSeries(
 
   const datalabelsRange = readSeriesDataLabelRange(serCursor);
   for (const [index, dataLabels] of readEffectivePointLabels(
+    "scatter",
     groupLabels,
     dLblsResult,
     x.length,
     inheritedChartStyle,
+    serCursor.xpath,
     (index) => ({
       seriesName: name,
       xValue: x[index],
@@ -2431,7 +2536,7 @@ function readAxisGridline(
 function readAxisElement(
   axisCursor: XmlElementCursor,
   kind: "category" | "value",
-  inheritedChartStyle: ChartTextStyle | undefined,
+  inheritedChartStyle: NativeChartTextStyle | undefined,
   ctx: ChartImportContext,
 ): ImportedAxisRecord | undefined {
   const id = readIntVal(axisCursor.child(C_NS, "axId"));
@@ -2477,7 +2582,7 @@ function readAxisElement(
   const txPr = axisCursor.child(C_NS, "txPr");
   const rawAxisStyle =
     txPr === undefined ? undefined : readChartTextProperties(txPr, ctx);
-  const style = diffChartTextStyle(rawAxisStyle, inheritedChartStyle);
+  const style = diffNativeChartStyle(rawAxisStyle, inheritedChartStyle);
 
   const titleCursor = axisCursor.child(C_NS, "title");
   const title =
@@ -2485,9 +2590,7 @@ function readAxisElement(
       ? undefined
       : readChartTitle(
           titleCursor,
-          rawAxisStyle === undefined && inheritedChartStyle === undefined
-            ? undefined
-            : { ...inheritedChartStyle, ...rawAxisStyle },
+          cascadeChartStyle(inheritedChartStyle, rawAxisStyle),
           ctx,
         );
 
@@ -2654,7 +2757,7 @@ function reportInvalidGroupPointLabelIndexes(
 
 function readChartGroupElement(
   groupCursor: XmlElementCursor,
-  inheritedChartStyle: ChartTextStyle | undefined,
+  inheritedChartStyle: NativeChartTextStyle | undefined,
   ctx: ChartImportContext,
 ): ImportedGroupDraft | undefined {
   const local = groupCursor.localName;
@@ -2698,9 +2801,10 @@ function readChartGroupElement(
             ctx,
           );
     const groupLabels = groupLabelsResult?.dataLabels;
-    const seriesBaseStyle = groupLabels
-      ? { ...inheritedChartStyle, ...groupLabels.style }
-      : inheritedChartStyle;
+    const seriesBaseStyle = cascadeChartStyle(
+      inheritedChartStyle,
+      groupLabelsResult?.style,
+    );
 
     const rawEntries = groupCursor
       .children(C_NS, "ser")
@@ -2790,9 +2894,10 @@ function readChartGroupElement(
           ctx,
         );
   const groupLabels = groupLabelsResult?.dataLabels;
-  const seriesBaseStyle = groupLabels
-    ? { ...inheritedChartStyle, ...groupLabels.style }
-    : inheritedChartStyle;
+  const seriesBaseStyle = cascadeChartStyle(
+    inheritedChartStyle,
+    groupLabelsResult?.style,
+  );
 
   const rawSeries = groupCursor
     .children(C_NS, "ser")
@@ -3955,7 +4060,9 @@ export function readChartGraphicFrame(
     chartTxPr === undefined
       ? undefined
       : readChartTextProperties(chartTxPr, chartCtx);
-  const chartStyle = normalizeRootChartStyle(rawChartStyle);
+  const chartStyle = normalizeRootChartStyle(
+    projectChartStyle(rawChartStyle ?? {}),
+  );
   const chartSpPr = readChartSpPr(chartSpace, chartCtx);
   if (chartSpPr !== undefined) consumeSubtree(chartSpPr);
   const externalData = chartSpace.child(C_NS, "externalData");
@@ -4006,7 +4113,7 @@ export function readChartGraphicFrame(
     }
     const legendTxPr = legendEl.child(C_NS, "txPr");
     if (legendTxPr !== undefined) {
-      legendStyle = diffChartTextStyle(
+      legendStyle = diffNativeChartStyle(
         readChartTextProperties(legendTxPr, chartCtx),
         rawChartStyle,
       );

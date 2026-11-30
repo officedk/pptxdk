@@ -3132,3 +3132,168 @@ it("evaluates shared point-label runs and fields with each series' data and labe
     );
   }
 });
+
+it("cascades independent underline and strike declarations through shared and local chart labels", async () => {
+  const files = unzipSync(
+    await buildChartDeck(
+      {
+        style: {
+          width: 600,
+          height: 320,
+          fontFamily: jostFont,
+          textDecoration: "underline",
+        },
+        groups: [
+          {
+            kind: "column",
+            data: { kind: "shared-categories", categories: ["A", "B", "C"] },
+            series: [
+              { name: "First", values: [1, 2, 3] },
+              { name: "Second", values: [4, 5, 6] },
+            ],
+          },
+        ],
+      },
+      { embedFonts: "full" },
+    ),
+  );
+  const part = "ppt/charts/chart1.xml";
+  const txPr = (attrs: string, color?: string) =>
+    `<c:txPr><a:bodyPr/><a:p><a:pPr><a:defRPr ${attrs}>${color ? `<a:solidFill><a:srgbClr val="${color}"/></a:solidFill>` : ""}</a:defRPr></a:pPr></a:p></c:txPr>`;
+  const point = (idx: number, runs: string, properties = "") =>
+    `<c:dLbl><c:idx val="${idx}"/><c:tx><c:rich><a:bodyPr/><a:p>${runs}</a:p></c:rich></c:tx>${properties}</c:dLbl>`;
+  const shared =
+    point(
+      0,
+      '<a:fld type="VALUE"><a:rPr u="none"/><a:t>cached</a:t></a:fld>',
+      txPr("", "FC0152"),
+    ) +
+    point(
+      1,
+      "<a:r><a:t>Static</a:t></a:r>",
+      txPr('strike="noStrike"', "27A39B"),
+    ) +
+    point(
+      2,
+      '<a:r><a:rPr strike="sngStrike"/><a:t>Double</a:t></a:r>',
+      txPr('u="sng"', "DC7123"),
+    );
+  let seriesIndex = 0;
+  files[part] = strToU8(
+    strFromU8(files[part]!)
+      .replaceAll("<c:cat>", () => {
+        const local =
+          seriesIndex++ === 0
+            ? point(1, "<a:r><a:t>Local</a:t></a:r>") +
+              txPr('strike="noStrike"')
+            : txPr('u="none"');
+        return `<c:dLbls>${local}</c:dLbls><c:cat>`;
+      })
+      .replace(
+        /<\/c:ser>(?![\s\S]*<\/c:ser>)/u,
+        `</c:ser><c:dLbls>${shared}${txPr('strike="sngStrike"')}<c:showVal val="1"/></c:dLbls>`,
+      ),
+  );
+  const imported = await importPptx(zipSync(files));
+  const expected = [
+    [
+      { style: { color: "#FC0152", textDecoration: "none" } },
+      { text: "Local", style: { color: "#27A39B" } },
+      { text: "Double", style: { color: "#DC7123" } },
+    ],
+    [
+      { style: { color: "#FC0152" } },
+      { text: "Static", style: { color: "#27A39B", textDecoration: "none" } },
+      {
+        text: "Double",
+        style: { color: "#DC7123", textDecoration: "underline" },
+      },
+    ],
+  ];
+  function checkLabels(document: CommonNode) {
+    const { props } = chartAt(document, 0);
+    assert.equal(props.style?.textDecoration, "underline");
+    const group = props.groups[0]!;
+    assert.equal((group.dataLabels || undefined)?.style, undefined);
+    for (const [idx, series] of group.series.entries()) {
+      assert.equal(
+        (series.dataLabels || undefined)?.style?.textDecoration,
+        idx === 0 ? undefined : "line-through",
+      );
+      assert.deepEqual(
+        [0, 1, 2].map((i) => structuredClone(series.points?.[i]?.dataLabels)),
+        expected[idx],
+      );
+    }
+  }
+  const groupLabels = chartAt(imported.document, 0).props.groups[0]?.dataLabels;
+  assert.ok(groupLabels && groupLabels.value);
+  checkLabels(imported.document);
+  const losses = imported.report.diagnostics.filter(
+    (d) => d.location.part === part,
+  );
+  assert.equal(losses.length, 1, JSON.stringify(losses));
+  const [loss] = losses;
+  assert.equal(loss?.code, "compatibility-fallback");
+  assert.equal(loss.preferredMechanism, "underline-and-strike");
+  assert.equal(loss.selectedFallback, "underline");
+  assert.ok(loss.location.xpath?.endsWith("/c:dLbl[3]/c:tx/c:rich/a:p/a:r"));
+
+  const resolution = await resolveDocument(imported.document);
+  const [page] = (await paint(resolution)).pages;
+  assert.deepEqual(page?.errors, []);
+  for (const [color, count] of [
+    ["FC0152", 1],
+    ["27A39B", 1],
+    ["DC7123", 2],
+  ] as const)
+    assert.equal(
+      page?.svg?.match(new RegExp(`<rect[^>]*fill="#${color}"`, "giu"))?.length,
+      count,
+    );
+  async function checkPptx(bytes: Uint8Array) {
+    const xml = strFromU8(unzipSync(bytes)[part]!);
+    const pointAttrs = [...xml.matchAll(/<c:dLbl>([\s\S]*?)<\/c:dLbl>/gu)].map(
+      (m) => m[1]!.match(/<c:txPr>[\s\S]*?<a:defRPr ([^>]+)/u)?.[1],
+    );
+    assert.equal(pointAttrs.length, 6);
+    for (const [idx, attrs] of pointAttrs.entries()) {
+      assert.ok(attrs);
+      const decoration = [
+        "none",
+        "underline",
+        "underline",
+        "line-through",
+        "none",
+        "underline",
+      ][idx];
+      assert.ok(
+        attrs.includes(decoration === "underline" ? 'u="sng"' : 'u="none"'),
+        attrs,
+      );
+      assert.ok(
+        attrs.includes(
+          decoration === "line-through"
+            ? 'strike="sngStrike"'
+            : 'strike="noStrike"',
+        ),
+        attrs,
+      );
+    }
+    const again = await importPptx(bytes);
+    assert.deepEqual(again.report.diagnostics, []);
+    checkLabels(again.document);
+  }
+  await checkPptx((await emit(resolution)).pptx);
+  const generate = createCodegen(documentCapabilities);
+  await verifyBatchGeneratedSourcesAndRelocatedRebuilds(
+    (["vanilla", "react"] as const).map((target) => ({
+      scenarioId: "chart-label-decorations",
+      originLabel: "roundtrip-imported",
+      result: generate(imported.document, { target }),
+      assertRebuilt: (_validation, bytes) => checkPptx(bytes),
+    })),
+    ["chart-label-decorations"],
+    "roundtrip-imported",
+  );
+});

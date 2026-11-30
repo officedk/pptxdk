@@ -137,7 +137,6 @@ export type OoxmlRunAttrStyleResult = {
   readonly sizePt?: number;
   readonly fontWeight?: NonNullable<TextStyle["fontWeight"]>;
   readonly fontStyle?: NonNullable<TextStyle["fontStyle"]>;
-  readonly textDecoration?: NonNullable<TextStyle["textDecoration"]>;
   readonly textTransform?: NonNullable<TextStyle["textTransform"]>;
   readonly letterSpacing?: number;
   readonly lang?: string;
@@ -225,7 +224,6 @@ export function readOoxmlRunAttrStyles(args: {
   readonly location: ImportLocation;
   readonly diagnostics: ImportDiagnostic[];
   readonly allowBaseline?: boolean;
-  readonly allowNoneTextDecoration?: boolean;
   readonly diagnoseUnsupportedEnums?: boolean;
 }): OoxmlRunAttrStyleResult {
   const { rPrCursor, location, diagnostics } = args;
@@ -313,15 +311,6 @@ export function readOoxmlRunAttrStyles(args: {
     diagnostics,
     args.diagnoseUnsupportedEnums,
   );
-  const projected = projectOoxmlTextDecoration(decoration);
-  const textDecoration =
-    projected !== "none" ||
-    (args.allowNoneTextDecoration &&
-      decoration?.underline === "none" &&
-      decoration.strike === "none")
-      ? projected
-      : undefined;
-
   const rawCap = raw["cap"];
   if (
     rawCap !== undefined &&
@@ -398,7 +387,6 @@ export function readOoxmlRunAttrStyles(args: {
     ...(fontWeight === undefined ? {} : { fontWeight }),
     ...(fontStyle === undefined ? {} : { fontStyle }),
     ...(decoration === undefined ? {} : { decoration }),
-    ...(textDecoration === undefined ? {} : { textDecoration }),
     ...(textTransform === undefined ? {} : { textTransform }),
     ...(letterSpacing === undefined ? {} : { letterSpacing }),
     ...(lang === undefined ? {} : { lang }),

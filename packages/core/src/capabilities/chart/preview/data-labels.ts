@@ -6,6 +6,7 @@ import {
   mergeDataLabels,
 } from "#chart/chart-labels.ts";
 import type { ParsedChart } from "#chart/chart-model.ts";
+import { formatChartNumber } from "#chart/chart-number-format.ts";
 import type {
   ChartDataLabelPosition,
   ChartDataLabelSettings,
@@ -13,7 +14,6 @@ import type {
   ChartLine,
 } from "#chart/chart-types.ts";
 
-import { formatChartNumber } from "../chart-number-format.ts";
 import { resolveChartLineStroke, strokeAttrs } from "./style.ts";
 import {
   measureChartText,

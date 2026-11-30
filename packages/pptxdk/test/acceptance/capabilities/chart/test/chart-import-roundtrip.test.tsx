@@ -1823,6 +1823,7 @@ it("drops only automatic field templates with the effective order, flags, and se
   );
   const imported = await importPptx(zipSync(files));
   const group = chartAt(imported.document, 0).props.groups[0]!;
+  assert.equal(group.kind, "pie");
   assert.ok(group.dataLabels);
   assert.equal(group.dataLabels.value, true);
   assert.equal(group.dataLabels.category, true);

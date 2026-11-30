@@ -312,10 +312,10 @@ function readSolidFillColor(
   consumeSubtree(colorCursor);
 
   const baseColor: ColorValue | undefined =
-    schemeSlot !== undefined && lumMod !== undefined
+    schemeSlot !== undefined && (lumMod !== undefined || lumOff !== undefined)
       ? {
           slot: schemeSlot,
-          lumMod: Math.min(1, lumMod),
+          lumMod: Math.min(1, lumMod ?? 1),
           ...(lumOff === undefined ? {} : { lumOff: Math.min(1, lumOff) }),
         }
       : (schemeSlot ?? baseString);
@@ -1415,7 +1415,6 @@ function readDataLabelSettingsBody(
   kind: ChartKind,
   ctx: ChartImportContext,
   isPointLevel: boolean,
-  pointLabels?: ReadonlyMap<number, false | ChartDataLabelSettings>,
 ): {
   readonly settings: ChartDataLabelSettings;
   readonly rawStyle?: ChartTextStyle;
@@ -1550,13 +1549,7 @@ function readDataLabelSettingsBody(
     ...(numberFormat === undefined ? {} : { numberFormat }),
   };
   const leaderLines =
-    !isPointLevel &&
-    (kind === "pie" || kind === "doughnut") &&
-    (hasAutomaticDataLabels(settings) ||
-      (pointLabels !== undefined &&
-        [...pointLabels.values()].some(
-          (point) => point && point.text !== undefined,
-        )))
+    !isPointLevel && (kind === "pie" || kind === "doughnut")
       ? (leaderLineStyle ?? showLeaderLines)
       : undefined;
 
@@ -1647,7 +1640,6 @@ function readDataLabelsElement(
     kind,
     ctx,
     false,
-    pointLabels,
   );
   const dataLabelsStyle = diffChartTextStyle(rawStyle, inheritedChartStyle);
 
@@ -1779,6 +1771,22 @@ function readEffectivePointLabels(
     if (point !== undefined) result.set(index, point);
   }
   return result;
+}
+
+function hasCustomPointLabels(
+  points: Readonly<Record<number, ChartPoint>> | undefined,
+): boolean {
+  return Object.values(points ?? {}).some(
+    ({ dataLabels }) => dataLabels && dataLabels.text !== undefined,
+  );
+}
+
+function omitLeaderLines(
+  labels: false | ChartDataLabelSettings | undefined,
+): false | ChartDataLabelSettings | undefined {
+  if (!labels || labels.leaderLines === undefined) return labels;
+  const { leaderLines: _leaderLines, ...remaining } = labels;
+  return Object.keys(remaining).length === 0 ? undefined : remaining;
 }
 
 function readSeriesTrendlines(
@@ -2252,7 +2260,14 @@ function readCategorySeries(
     }
   }
 
-  const seriesDataLabels = dLblsResult?.dataLabels;
+  const rawLabels = dLblsResult?.dataLabels;
+  const effectiveLabels = mergeDataLabels(groupLabels?.dataLabels, rawLabels);
+  // Point fields may have resolved to custom text by this stage.
+  const seriesDataLabels =
+    (effectiveLabels && hasAutomaticDataLabels(effectiveLabels)) ||
+    hasCustomPointLabels(normalizedPoints)
+      ? rawLabels
+      : omitLeaderLines(rawLabels);
   return {
     order,
     name,
@@ -2896,12 +2911,30 @@ function readChartGroupElement(
 
   const axisIds = groupCursor.children(C_NS, "axId").map((c) => readIntVal(c));
 
+  const circularSeries = kind === "pie" ? rawSeries.slice(0, 1) : rawSeries;
+  const resolvedGroupLabels =
+    groupLabels &&
+    groupLabels.leaderLines !== undefined &&
+    circularSeries.some((series) => {
+      const effectiveLabels = mergeDataLabels(groupLabels, series.dataLabels);
+      return (
+        effectiveLabels &&
+        effectiveLabels.leaderLines !== false &&
+        !hasAutomaticDataLabels(effectiveLabels) &&
+        !hasCustomPointLabels(series.points)
+      );
+    })
+      ? omitLeaderLines(groupLabels)
+      : groupLabels;
+
   return {
     kind,
     xpath: groupCursor.xpath,
     axisIds,
     series: rawSeries,
-    ...(groupLabels === undefined ? {} : { dataLabels: groupLabels }),
+    ...(resolvedGroupLabels === undefined
+      ? {}
+      : { dataLabels: resolvedGroupLabels }),
     ...(stacking === undefined ? {} : { stacking }),
     ...(gapWidth === undefined ? {} : { gapWidth }),
     ...(overlap === undefined ? {} : { overlap }),

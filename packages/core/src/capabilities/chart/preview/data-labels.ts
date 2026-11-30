@@ -1,4 +1,7 @@
-import type { TextStyle } from "#/capabilities/shared/text-service.ts";
+import {
+  measureParagraphMinContentWidth,
+  type TextStyle,
+} from "#/capabilities/shared/text-service.ts";
 import type { Rect, ThemeContext } from "#/kernel/capability.ts";
 import {
   chartDataLabelFieldOrder,
@@ -288,6 +291,7 @@ function fitSliceLabel(
   radius: number,
   fontSize: number,
   verticalOffset: number,
+  minContentWidth: number,
 ): MeasuredChartText | undefined {
   let measured = natural;
   while (true) {
@@ -311,7 +315,7 @@ function fitSliceLabel(
       top += paragraph.spacingAfter;
     }
     if (fits) return measured;
-    if (availableWidth < 8) return undefined;
+    if (availableWidth + 0.01 < minContentWidth) return undefined;
 
     const wrapped = reflowChartText(measured, availableWidth);
     if (wrapped.height <= measured.height) return undefined;
@@ -532,6 +536,10 @@ export function layoutSliceDataLabels(
     let centerVerticalOffset = 0;
     let resolvedPosition = position;
     if (group.kind === "pie" && position === "bestFit") {
+      const minContentWidth = Math.max(
+        0,
+        ...natural.paragraphs.map(measureParagraphMinContentWidth),
+      );
       // Narrow sectors can have more room near the rim. A small vertical adjustment
       // can keep horizontal lines inside a sector even when its bisector is angled.
       const inwardOffset =
@@ -543,7 +551,14 @@ export function layoutSliceDataLabels(
         [anchor.outerR * 0.72, 0],
         [anchor.outerR * 0.72, inwardOffset],
       ] as const) {
-        const fitted = fitSliceLabel(anchor, natural, radius, fontSize, offset);
+        const fitted = fitSliceLabel(
+          anchor,
+          natural,
+          radius,
+          fontSize,
+          offset,
+          minContentWidth,
+        );
         if (fitted === undefined) continue;
         measured = fitted;
         centerRadius = radius;

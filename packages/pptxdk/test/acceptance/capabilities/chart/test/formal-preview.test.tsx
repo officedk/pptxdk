@@ -1010,6 +1010,74 @@ describe("Chart static preview, layout parity, and textCapability isolation", ()
     }
   });
 
+  it("uses the measured line width to fit small labels inside a narrow pie slice", async () => {
+    const previewDoc = runDocPreview(documentCapabilities);
+    for (const [text, fontSize, expectedLines, inside] of [
+      ["WW WW", 3, 2, true],
+      ["WW\nWW", 3, 2, true],
+      ["WW WW", 14, 1, false],
+    ] as const) {
+      const result = await previewDoc(
+        deck({ width: 280, height: 280 }).append(
+          slide({ id: "narrow-slice-label" }).append(
+            chart({
+              style: {
+                position: "absolute",
+                left: 0,
+                top: 0,
+                width: 280,
+                height: 280,
+                fontFamily: jostFont,
+                fontSize,
+              },
+              plotArea: { left: 40, top: 40, width: 200, height: 200 },
+              groups: [
+                {
+                  kind: "pie",
+                  firstSliceAngle: 357,
+                  data: { kind: "shared-categories", categories: ["A", "B"] },
+                  dataLabels: { leaderLines: false },
+                  series: [
+                    {
+                      name: "Shares",
+                      values: [6, 354],
+                      points: {
+                        0: {
+                          dataLabels: {
+                            position: "bestFit",
+                            text,
+                            style: { color: "#FFFFFF" },
+                          },
+                        },
+                      },
+                    },
+                  ],
+                },
+              ],
+            }),
+          ),
+        ),
+      );
+      const page = result.pages[0]!;
+      assert.deepEqual(page.errors, []);
+      const baselines = new Set(
+        Array.from(
+          (page.svg ?? "").matchAll(
+            /fill="#FFFFFF"[^>]* transform="translate\([^ ]+ ([^ )]+)\)/gu,
+          ),
+          (glyph) => Number(glyph[1]),
+        ),
+      );
+      assert.equal(baselines.size, expectedLines, text);
+      assert.ok(
+        inside
+          ? [...baselines].every((y) => y > 40 && y < 140)
+          : [...baselines].every((y) => y < 40),
+        `${fontSize}px ${JSON.stringify(text)} baselines: ${[...baselines].join(", ")}`,
+      );
+    }
+  });
+
   it("renders pie and single/multi-ring doughnut charts with 360-degree slice, explosion, leaderLines, and 3-level data labels at zero diagnostics", async () => {
     const previewDoc = runDocPreview(documentCapabilities);
     const pieDoc = deck({ width: 640, height: 360 }).append(

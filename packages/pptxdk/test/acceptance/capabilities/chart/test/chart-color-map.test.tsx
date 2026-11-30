@@ -396,6 +396,34 @@ it("keeps a chart theme local to its chart and preserves its independent package
   }
 });
 
+it("preserves a chart-local scheme color with a luminance offset alone", async () => {
+  const { pptx } = await emit(
+    await resolve(
+      vanillaDeck({
+        ...mapped,
+        themeOverride: { colors: { accent4: "#404040" } },
+      }),
+    ),
+  );
+  const parts = unzipSync(pptx);
+  const xml = strFromU8(parts[chartPath]!);
+  const combined = '<a:lumMod val="50000"/><a:lumOff val="25000"/>';
+  assert.ok(xml.includes(combined));
+  const offset = '<a:lumOff val="20000"/>';
+  parts[chartPath] = strToU8(xml.replace(combined, offset));
+  const original = zipSync(parts);
+  assert.deepEqual((await validatePptx(original)).errors, []);
+  const imported = await importPptx(original);
+  assert.deepEqual(imported.report.diagnostics, []);
+  assert.deepEqual((await pieColors(imported.document))[2], ["#737373", "0.5"]);
+  const { pptx: rebuilt } = await emit(await resolve(imported.document));
+  assert.deepEqual((await validatePptx(rebuilt)).errors, []);
+  assert.match(
+    strFromU8(unzipSync(rebuilt)[chartPath]!),
+    /<a:schemeClr val="accent3"><a:lumMod val="100000"\/><a:lumOff val="20000"\/><a:alpha val="50000"\/><\/a:schemeClr>/u,
+  );
+});
+
 it("embeds fonts from chart theme slots and restores their native weights after import", async () => {
   const semiBold = font("Darker Grotesque SemiBold", [
     {

@@ -114,7 +114,7 @@ it("imports and rebuilds the list hierarchy in text boxes, shapes, table cells, 
   const parts = unzipSync((await emit(await resolve(source))).pptx);
   const list = `<a:lstStyle>
     <a:defPPr algn="r"><a:lnSpc><a:spcPct val="130000"/></a:lnSpc><a:buChar char="•"/><a:defRPr sz="1600" lang="en-US"><a:latin typeface="+mn-lt"/><a:ea typeface="+mj-ea"/></a:defRPr></a:defPPr>
-    <a:lvl1pPr marL="190500" indent="-95250"><a:spcAft><a:spcPct val="18750"/></a:spcAft><a:defRPr i="1" spc="75" cap="all" u="sng">
+    <a:lvl1pPr marL="190500" indent="-95250" rtl="0" fontAlgn="base" eaLnBrk="1" latinLnBrk="1" hangingPunct="0"><a:spcAft><a:spcPct val="18750"/></a:spcAft><a:defRPr i="1" spc="75" cap="all" u="sng">
       <a:ln w="9525"><a:solidFill><a:srgbClr val="443322"/></a:solidFill></a:ln>
       <a:gradFill><a:gsLst><a:gs pos="0"><a:srgbClr val="112233"/></a:gs><a:gs pos="100000"><a:srgbClr val="445566"/></a:gs></a:gsLst><a:lin ang="0"/></a:gradFill>
       <a:effectLst><a:outerShdw blurRad="9525" dist="19050" dir="5400000"><a:srgbClr val="000000"/></a:outerShdw></a:effectLst>
@@ -254,6 +254,14 @@ it("imports and rebuilds the list hierarchy in text boxes, shapes, table cells, 
     ),
     false,
   );
+  assert.equal(
+    result.report.diagnostics.some(
+      (diagnostic) =>
+        diagnostic.location.xpath?.includes("lstStyle") &&
+        diagnostic.location.xpath.includes("/@"),
+    ),
+    false,
+  );
   for (const master of result.document.masters) {
     if (isTheme(master.theme))
       master.theme.set({
@@ -331,6 +339,14 @@ it("imports and rebuilds the list hierarchy in text boxes, shapes, table cells, 
       node.includes("List Shape")
         ? node
             .replace('sz="1600"', 'sz="garbage"')
+            .replace('rtl="0"', 'rtl="1"')
+            .replace('fontAlgn="base"', 'fontAlgn="bogus"')
+            .replace('eaLnBrk="1"', 'eaLnBrk="0"')
+            .replace('latinLnBrk="1"', 'latinLnBrk="bogus"')
+            .replace(
+              'hangingPunct="0"',
+              'hangingPunct="bogus" defTabSz="bogus"',
+            )
             .replace("</a:effectLst>", '<a:softEdge rad="9525"/></a:effectLst>')
             .replace(
               '<a:buChar char="•"/>',
@@ -340,6 +356,40 @@ it("imports and rebuilds the list hierarchy in text boxes, shapes, table cells, 
     ),
   );
   const invalid = await importPptx(zipSync(parts));
+  for (const attribute of ["rtl", "eaLnBrk"]) {
+    assert.ok(
+      invalid.report.diagnostics.some(
+        (diagnostic) =>
+          diagnostic.code === "unsupported-mechanism" &&
+          diagnostic.localName === attribute &&
+          diagnostic.location.part === slidePart &&
+          diagnostic.location.xpath?.endsWith(
+            `/a:lstStyle/a:lvl1pPr/@${attribute}`,
+          ),
+      ),
+      attribute,
+    );
+  }
+  for (const attribute of [
+    "fontAlgn",
+    "latinLnBrk",
+    "hangingPunct",
+    "defTabSz",
+  ]) {
+    assert.ok(
+      invalid.report.diagnostics.some(
+        (diagnostic) =>
+          diagnostic.code === "invalid-xml-value" &&
+          diagnostic.attributeOrElement === `@${attribute}` &&
+          diagnostic.rawValue === "bogus" &&
+          diagnostic.location.part === slidePart &&
+          diagnostic.location.xpath?.endsWith(
+            `/a:lstStyle/a:lvl1pPr/@${attribute}`,
+          ),
+      ),
+      attribute,
+    );
+  }
   assert.ok(
     invalid.report.diagnostics.some(
       (diagnostic) =>

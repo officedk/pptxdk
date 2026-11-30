@@ -3007,7 +3007,8 @@ function listIndentMetrics(paragraph: Paragraph): {
   return defaults;
 }
 
-function paragraphMinContentWidth(paragraph: Paragraph): number {
+/** Returns the width of the widest unbreakable span, including list indentation. */
+export function measureParagraphMinContentWidth(paragraph: Paragraph): number {
   const { text, pieces } = paragraphPieces(paragraph);
   const { contentIndent } = listIndentMetrics(paragraph);
   if (text === "") return contentIndent;
@@ -4430,7 +4431,7 @@ export function measureTextLayoutFromParagraphs(
   );
   const minContentWidth = Math.max(
     0,
-    ...paragraphs.map(paragraphMinContentWidth),
+    ...paragraphs.map(measureParagraphMinContentWidth),
   );
   let baseline: number | "unavailable" | undefined;
   if (style.verticalAlign === undefined || style.verticalAlign === "top") {

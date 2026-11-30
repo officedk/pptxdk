@@ -2476,9 +2476,9 @@ export type ChartProps = MotionProps & {
    * ```
    */
   readonly groups: readonly ChartGroup[];
-  /** Maps all twelve scheme color slots for this chart within the page theme. */
-  /** Native theme resources local to this chart part. */
+  /** Overrides native theme colors, fonts, and formatting for this chart part. */
   readonly themeOverride?: ThemeOverride | undefined;
+  /** Maps all twelve scheme color slots within this chart's effective theme. */
   readonly colorMapOverride?: ColorMap | undefined;
   readonly title?: ChartTitle | undefined;
   readonly displayBlanksAs?: ChartDisplayBlanksAs | undefined;

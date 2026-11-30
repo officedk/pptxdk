@@ -1610,6 +1610,95 @@ it("roundtrips visible custom point text without automatic label flags", async (
   );
 });
 
+it("keeps series leader lines for a custom pie label with a native value field", async () => {
+  const pptx = await buildChartDeck({
+    style: { width: 600, height: 320 },
+    groups: [
+      {
+        kind: "pie",
+        data: { kind: "shared-categories", categories: ["First", "Second"] },
+        series: [
+          {
+            name: "Series",
+            values: [1, 7],
+            dataLabels: { leaderLines: true },
+            points: { 0: { dataLabels: { text: "custom " } } },
+          },
+        ],
+      },
+    ],
+  });
+  const parts = unzipSync(pptx);
+  const part = "ppt/charts/chart1.xml";
+  const xml = strFromU8(parts[part]!);
+  assert.match(xml, /<a:t>custom <\/a:t>/u);
+  parts[part] = strToU8(
+    xml.replace(
+      /(<a:t>custom <\/a:t><\/a:r>)/u,
+      '$1<a:fld id="{30CB9EAC-FD4D-4142-A0DD-E3F806906752}" type="VALUE"><a:t>[VALUE]</a:t></a:fld>',
+    ),
+  );
+  const imported = await importPptx(zipSync(parts));
+  const group = chartAt(imported.document, 0).props.groups[0];
+  assert.equal(group?.kind, "pie");
+  const series = group.series[0];
+  const label = series?.points?.[0]?.dataLabels;
+  assert.ok(label);
+  assert.equal(label.text, "custom 1");
+  assert.equal(series?.dataLabels && series.dataLabels.leaderLines, true);
+  const rebuilt = await emit(await resolveDocument(imported.document));
+  assert.deepEqual((await validatePptx(rebuilt.pptx)).errors, []);
+  assert.match(
+    strFromU8(unzipSync(rebuilt.pptx)[part]!),
+    /<c:showLeaderLines val="1"\/>/u,
+  );
+});
+
+it("validates the font slots in rich chart point-label runs and paragraph endings", async () => {
+  const pptx = await buildChartDeck({
+    style: { width: 600, height: 320 },
+    themeOverride: { fonts: { major: "Arial", minor: "Calibri" } },
+    groups: [
+      {
+        kind: "pie",
+        data: { kind: "shared-categories", categories: ["First"] },
+        series: [
+          {
+            name: "Series",
+            values: [1],
+            points: {
+              0: {
+                dataLabels: {
+                  text: "custom",
+                  style: { fontFamily: "minor" },
+                },
+              },
+            },
+          },
+        ],
+      },
+    ],
+  });
+  assert.deepEqual((await validatePptx(pptx)).errors, []);
+  const parts = unzipSync(pptx);
+  const part = "ppt/charts/chart1.xml";
+  const xml = strFromU8(parts[part]!);
+  for (const tag of ["rPr", "endParaRPr"]) {
+    const target = new RegExp(
+      `(<a:${tag}\\b[^>]*>[^]*?<a:latin typeface="\\+mn-lt"[^]*?<a:cs typeface=")\\+mn-cs`,
+      "u",
+    );
+    assert.match(xml, target);
+    parts[part] = strToU8(xml.replace(target, "$1+mj-cs"));
+    const invalid = await validatePptx(zipSync(parts));
+    assert.deepEqual(
+      invalid.errors.map(({ code, part }) => [code, part]),
+      [["mismatched-font-slots", part]],
+      tag,
+    );
+  }
+});
+
 it("imports paragraphs, soft breaks, and cached strings as custom point text", async () => {
   const pptx = await buildChartDeck({
     style: { width: 600, height: 320 },

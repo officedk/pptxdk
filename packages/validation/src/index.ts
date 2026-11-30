@@ -6295,50 +6295,45 @@ function validateChart(
       }
     }
   }
-  for (const defRPr of descendantsByName(
-    chartXml,
-    drawingNamespace,
-    "defRPr",
-  )) {
-    validateTextLangAttribute(defRPr, chartPart, errors);
-    const latin = first(defRPr, drawingNamespace, "latin");
-    const ea = first(defRPr, drawingNamespace, "ea");
-    const cs = first(defRPr, drawingNamespace, "cs");
-    if (latin !== undefined) {
-      const rawFamily = attribute(latin, "typeface");
-      if (ea !== undefined && attribute(ea, "typeface") === "") {
-        issue(
-          errors,
-          chartPart,
-          "mismatched-font-slots",
-          "Chart defRPr East Asian font slot cannot be empty",
-        );
-      }
-      if (cs !== undefined) {
-        const csTypeface = attribute(cs, "typeface");
-        const expectedCs =
-          rawFamily === "+mj-lt"
-            ? "+mj-cs"
-            : rawFamily === "+mn-lt"
-              ? "+mn-cs"
-              : rawFamily;
-        if (csTypeface !== expectedCs) {
+  for (const name of ["defRPr", "rPr", "endParaRPr"]) {
+    for (const properties of descendantsByName(
+      chartXml,
+      drawingNamespace,
+      name,
+    )) {
+      validateTextLangAttribute(properties, chartPart, errors);
+      const latin = first(properties, drawingNamespace, "latin");
+      const ea = first(properties, drawingNamespace, "ea");
+      const cs = first(properties, drawingNamespace, "cs");
+      if (latin !== undefined) {
+        const rawFamily = attribute(latin, "typeface");
+        if (ea !== undefined && attribute(ea, "typeface") === "") {
           issue(
             errors,
             chartPart,
             "mismatched-font-slots",
-            "Chart defRPr font slots are inconsistent",
+            `Chart ${name} East Asian font slot cannot be empty`,
           );
+        }
+        if (cs !== undefined) {
+          const csTypeface = attribute(cs, "typeface");
+          const expectedCs =
+            rawFamily === "+mj-lt"
+              ? "+mj-cs"
+              : rawFamily === "+mn-lt"
+                ? "+mn-cs"
+                : rawFamily;
+          if (csTypeface !== expectedCs) {
+            issue(
+              errors,
+              chartPart,
+              "mismatched-font-slots",
+              `Chart ${name} font slots are inconsistent`,
+            );
+          }
         }
       }
     }
-  }
-  for (const endParaRPr of descendantsByName(
-    chartXml,
-    drawingNamespace,
-    "endParaRPr",
-  )) {
-    validateTextLangAttribute(endParaRPr, chartPart, errors);
   }
   const chart = first(chartXml, chartNamespace, "chart");
   const plotArea =

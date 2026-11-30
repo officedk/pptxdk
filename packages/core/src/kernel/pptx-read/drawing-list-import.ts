@@ -11,6 +11,7 @@ import {
   normalizeBulletCharacter,
   ooxmlAutoNumStartAtSchema,
   ooxmlBoolSchema,
+  ooxmlIntSchema,
   ooxmlLineSpacingPercentSchema,
   ooxmlLineSpacingPointsSchema,
   ooxmlListLevelSchema,
@@ -87,14 +88,55 @@ export function readDrawingParagraphProperties(
           (value) => Math.abs(value) <= 51_206_400,
         ),
   );
-  attr("rtl", ooxmlBoolSchema);
-  pPr.attrsObject([
-    "fontAlgn",
-    "eaLnBrk",
-    "latinLnBrk",
-    "hangingPunct",
-    "defTabSz",
-  ]);
+  if (options?.listStyle && !options.placeholder) {
+    const reportUnsupported = (name: string): void => {
+      diagnostics.push({
+        code: "unsupported-mechanism",
+        category: "unsupported",
+        disposition: "omitted",
+        location: { ...location, xpath: `${pPr.xpath}/@${name}` },
+        namespaceUri: A_NS,
+        localName: name,
+        mechanismHint: "list-style",
+      });
+    };
+    for (const [name, defaultValue] of [
+      ["rtl", false],
+      ["eaLnBrk", true],
+      ["latinLnBrk", true],
+      ["hangingPunct", false],
+    ] as const) {
+      const value = attr(name, ooxmlBoolSchema);
+      if (value !== undefined && value !== defaultValue)
+        reportUnsupported(name);
+    }
+    const fontAlignment = attr(
+      "fontAlgn",
+      z.enum(["auto", "t", "ctr", "base", "b"]),
+    );
+    if (fontAlignment !== undefined && fontAlignment !== "base")
+      reportUnsupported("fontAlgn");
+    // ST_Coordinate32 includes signed EMUs and universal measures.
+    const tabSize = attr(
+      "defTabSz",
+      z.union([
+        ooxmlIntSchema.refine(
+          (value) => value >= -2_147_483_648 && value <= 2_147_483_647,
+        ),
+        z.string().regex(/^-?[0-9]+(?:\.[0-9]+)?(?:mm|cm|in|pt|pc|pi)$/u),
+      ]),
+    );
+    if (tabSize !== undefined) reportUnsupported("defTabSz");
+  } else {
+    attr("rtl", ooxmlBoolSchema);
+    pPr.attrsObject([
+      "fontAlgn",
+      "eaLnBrk",
+      "latinLnBrk",
+      "hangingPunct",
+      "defTabSz",
+    ]);
+  }
 
   const spacingBeforeNode = pPr.child(A_NS, "spcBef");
   const beforePoints = spacingBeforeNode?.child(A_NS, "spcPts");

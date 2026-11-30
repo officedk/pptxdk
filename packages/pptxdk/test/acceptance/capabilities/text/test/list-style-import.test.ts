@@ -8,6 +8,7 @@ import {
   font,
   notes,
   row,
+  shape,
   slide,
   table,
   text,
@@ -26,7 +27,7 @@ import { it } from "vitest";
 import { paint } from "../../../adapters.ts";
 import { verifyBatchGeneratedSourcesAndRelocatedRebuilds } from "../../../codegen-batch-acceptance.ts";
 
-it("imports and rebuilds the list hierarchy in text boxes, table cells, and speaker notes", async () => {
+it("imports and rebuilds the list hierarchy in text boxes, shapes, table cells, and speaker notes", async () => {
   const jost = font(
     "Jost*",
     [
@@ -61,10 +62,21 @@ it("imports and rebuilds the list hierarchy in text boxes, table cells, and spea
     ],
     { substitute: true },
   );
+  const eastAsian = font("ZCOOL XiaoWei", [
+    {
+      weight: 400,
+      data: readFileSync(
+        new URL(
+          "../../../../assets/fonts/ZCOOLXiaoWei_400Regular.ttf",
+          import.meta.url,
+        ),
+      ),
+    },
+  ]);
   const source = deck({
     width: 640,
     height: 360,
-    theme: { fonts: { major: jost, minor: jost, majorEastAsian: jost } },
+    theme: { fonts: { major: jost, minor: jost, majorEastAsian: eastAsian } },
   }).append(
     slide({ id: "slide" }).append(
       text("TextSeed", {
@@ -81,6 +93,19 @@ it("imports and rebuilds the list hierarchy in text boxes, table cells, and spea
         columns: [200],
         style: { position: "absolute", left: 240, top: 10, width: 200 },
       }).append(row({ style: { height: 140 } }).append(cell("CellSeed"))),
+      shape("ShapeSeed", {
+        name: "List Shape",
+        geometry: "ellipse",
+        style: {
+          position: "absolute",
+          left: 10,
+          top: 180,
+          width: 200,
+          height: 140,
+          fontFamily: jost,
+          border: { width: 2, color: "#123456" },
+        },
+      }),
       notes("NotesSeed"),
     ),
   );
@@ -89,19 +114,20 @@ it("imports and rebuilds the list hierarchy in text boxes, table cells, and spea
   const parts = unzipSync((await emit(await resolve(source))).pptx);
   const list = `<a:lstStyle>
     <a:defPPr algn="r"><a:lnSpc><a:spcPct val="130000"/></a:lnSpc><a:buChar char="•"/><a:defRPr sz="1600" lang="en-US"><a:latin typeface="+mn-lt"/><a:ea typeface="+mj-ea"/></a:defRPr></a:defPPr>
-    <a:lvl1pPr marL="190500" indent="-95250"><a:spcAft><a:spcPts val="300"/></a:spcAft><a:defRPr i="1" spc="75" cap="all" u="sng">
+    <a:lvl1pPr marL="190500" indent="-95250"><a:spcAft><a:spcPct val="18750"/></a:spcAft><a:defRPr i="1" spc="75" cap="all" u="sng">
       <a:ln w="9525"><a:solidFill><a:srgbClr val="443322"/></a:solidFill></a:ln>
       <a:gradFill><a:gsLst><a:gs pos="0"><a:srgbClr val="112233"/></a:gs><a:gs pos="100000"><a:srgbClr val="445566"/></a:gs></a:gsLst><a:lin ang="0"/></a:gradFill>
       <a:effectLst><a:outerShdw blurRad="9525" dist="19050" dir="5400000"><a:srgbClr val="000000"/></a:outerShdw></a:effectLst>
     </a:defRPr></a:lvl1pPr>
-    <a:lvl9pPr algn="ctr"><a:buAutoNum type="arabicPeriod" startAt="3"/><a:defRPr sz="2400"/></a:lvl9pPr>
+    <a:lvl9pPr algn="ctr"><a:buAutoNum type="arabicPeriod" startAt="3"/><a:defRPr sz="2400" i="1"/></a:lvl9pPr>
   </a:lstStyle>`;
   const paragraphs = `<a:p><a:r><a:t>First</a:t></a:r></a:p>
-    <a:p><a:pPr lvl="8" algn="l"><a:buNone/><a:defRPr i="0"/></a:pPr><a:r><a:rPr sz="1800"><a:solidFill><a:srgbClr val="1177AA"/></a:solidFill></a:rPr><a:t>Second paragraph wraps across several independent words</a:t></a:r></a:p>
-    <a:p><a:pPr lvl="8"/><a:endParaRPr b="1" lang="fr-FR"/></a:p>`;
+    <a:p><a:pPr lvl="8" algn="l"><a:buNone/><a:defRPr i="0"/></a:pPr><a:r><a:rPr sz="1800"><a:solidFill><a:srgbClr val="1177AA"/></a:solidFill></a:rPr><a:t>Second paragraph wraps across several independent words 汉字</a:t></a:r></a:p>
+    <a:p><a:pPr lvl="8"/><a:endParaRPr b="1" i="0" lang="fr-FR"/></a:p>`;
   for (const [part, tag, marker] of [
     ["ppt/slides/slide1.xml", "p", "TextSeed"],
     ["ppt/slides/slide1.xml", "a", "CellSeed"],
+    ["ppt/slides/slide1.xml", "p", "ShapeSeed"],
     ["ppt/notesSlides/notesSlide1.xml", "p", "NotesSeed"],
   ] as const) {
     const original = strFromU8(parts[part]!);
@@ -130,6 +156,19 @@ it("imports and rebuilds the list hierarchy in text boxes, table cells, and spea
   const textNode = slideNode.children.find(
     (node) => node instanceof CommonNode && node.type === "text",
   );
+  const shapeNode = slideNode.children.find(
+    (node) => node instanceof CommonNode && node.type === "shape",
+  );
+  assert.ok(shapeNode instanceof CommonNode);
+  assert.equal(shapeNode.props["geometry"], "ellipse");
+  assert.deepEqual(
+    JSON.parse(
+      JSON.stringify(
+        (shapeNode.props["style"] as Record<string, unknown>)["border"],
+      ),
+    ),
+    { width: 2, color: "#123456" },
+  );
   const notesNode = slideNode.children.find(
     (node) => node instanceof CommonNode && node.type === "notes",
   );
@@ -145,7 +184,7 @@ it("imports and rebuilds the list hierarchy in text boxes, table cells, and spea
       notesNode instanceof CommonNode &&
       cellNode instanceof CommonNode,
   );
-  for (const host of [textNode, cellNode, notesNode]) {
+  for (const host of [textNode, shapeNode, cellNode, notesNode]) {
     const [first, second, empty] = host.children;
     assert.ok(
       first instanceof CommonNode &&
@@ -180,6 +219,7 @@ it("imports and rebuilds the list hierarchy in text boxes, table cells, and spea
     });
     assert.match(JSON.stringify(second.props), /"align":"left"/u);
     assert.match(JSON.stringify(second.props), /"fontSize":"24pt"/u);
+    assert.match(JSON.stringify(second.props), /"fontStyle":"normal"/u);
     assert.equal(
       (second.props["style"] as Record<string, unknown>)["list"],
       undefined,
@@ -192,6 +232,7 @@ it("imports and rebuilds the list hierarchy in text boxes, table cells, and spea
     );
     assert.match(JSON.stringify(empty.props), /"fontWeight":"bold"/u);
     assert.match(JSON.stringify(empty.props), /"lang":"fr-FR"/u);
+    assert.match(JSON.stringify(empty.props), /"fontStyle":"normal"/u);
     assert.deepEqual(
       JSON.parse(
         JSON.stringify(
@@ -216,7 +257,7 @@ it("imports and rebuilds the list hierarchy in text boxes, table cells, and spea
   for (const master of result.document.masters) {
     if (isTheme(master.theme))
       master.theme.set({
-        fonts: { major: jost, minor: jost, majorEastAsian: jost },
+        fonts: { major: jost, minor: jost, majorEastAsian: eastAsian },
       });
   }
   const resolution = await resolve(result.document);
@@ -230,12 +271,13 @@ it("imports and rebuilds the list hierarchy in text boxes, table cells, and spea
     ),
   ];
   for (const belongsToHost of [
-    (x: number) => x < 220,
+    (x: number, y: number) => x < 220 && y < 180,
+    (x: number, y: number) => x < 220 && y >= 180,
     (x: number) => x >= 240,
   ]) {
     const baselines = new Set(
       glyphs
-        .filter((match) => belongsToHost(Number(match[1])))
+        .filter((match) => belongsToHost(Number(match[1]), Number(match[2])))
         .map((match) => match[2]),
     );
     assert.ok(
@@ -261,7 +303,20 @@ it("imports and rebuilds the list hierarchy in text boxes, table cells, and spea
           rebuiltParts["ppt/notesSlides/notesSlide1.xml"]!,
         );
         const listIndent = /marL="190500" indent="-95250"/gu;
-        assert.equal([...slideXml.matchAll(listIndent)].length, 2);
+        assert.equal([...slideXml.matchAll(listIndent)].length, 3);
+        const rebuiltShape = [
+          ...slideXml.matchAll(/<p:sp>[\s\S]*?<\/p:sp>/gu),
+        ].find(([node]) => node.includes("List Shape"))?.[0];
+        assert.ok(rebuiltShape);
+        assert.match(rebuiltShape, /<a:prstGeom prst="ellipse"/u);
+        assert.match(
+          rebuiltShape,
+          /<a:ln w="19050"[^>]*>.*?<a:srgbClr val="123456"/u,
+        );
+        assert.match(
+          rebuiltShape,
+          /Second paragraph wraps across several independent words 汉字/u,
+        );
         assert.equal([...notesXml.matchAll(listIndent)].length, 1);
       },
     })),
@@ -272,12 +327,17 @@ it("imports and rebuilds the list hierarchy in text boxes, table cells, and spea
 
   const slidePart = "ppt/slides/slide1.xml";
   parts[slidePart] = strToU8(
-    strFromU8(parts[slidePart]!)
-      .replace('sz="1600"', 'sz="garbage"')
-      .replace(
-        '<a:buChar char="•"/>',
-        '<a:buChar char="•"/><a:tabLst><a:tab pos="285750"/></a:tabLst>',
-      ),
+    strFromU8(parts[slidePart]!).replace(/<p:sp>[\s\S]*?<\/p:sp>/gu, (node) =>
+      node.includes("List Shape")
+        ? node
+            .replace('sz="1600"', 'sz="garbage"')
+            .replace("</a:effectLst>", '<a:softEdge rad="9525"/></a:effectLst>')
+            .replace(
+              '<a:buChar char="•"/>',
+              '<a:buChar char="•"/><a:tabLst><a:tab pos="285750"/></a:tabLst>',
+            )
+        : node,
+    ),
   );
   const invalid = await importPptx(zipSync(parts));
   assert.ok(
@@ -293,6 +353,14 @@ it("imports and rebuilds the list hierarchy in text boxes, table cells, and spea
       (diagnostic) =>
         diagnostic.code === "unsupported-mechanism" &&
         diagnostic.localName === "tabLst" &&
+        diagnostic.location.xpath?.includes("lstStyle"),
+    ),
+  );
+  assert.ok(
+    invalid.report.diagnostics.some(
+      (diagnostic) =>
+        diagnostic.code === "unsupported-mechanism" &&
+        diagnostic.localName === "softEdge" &&
         diagnostic.location.xpath?.includes("lstStyle"),
     ),
   );

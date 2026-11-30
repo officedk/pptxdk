@@ -103,7 +103,7 @@ function readColorModifier(
 export function readColorElement(
   containerCursor: XmlElementCursor,
   part: string,
-  slideIndex: number,
+  slideIndex: number | undefined,
   diagnostics: ImportDiagnostic[],
 ): ColorValue | undefined {
   const srgb = containerCursor.child(A_NS, "srgbClr");
@@ -171,8 +171,8 @@ export type ParsedRunStyle = NonNullable<SpanDeclarationProps["style"]>;
 
 type TextEffects = Pick<ParsedRunStyle, "color" | "textStroke">;
 
-/** Reads the DrawingML body list defaults overlaid with each level's fill and stroke. */
-export function readListTextEffects(
+/** Preserves placeholder body fills and strokes without materializing master-dependent styles. */
+function readPlaceholderListTextEffects(
   body: XmlElementCursor,
   location: ImportLocation,
   diagnostics: ImportDiagnostic[],
@@ -213,7 +213,7 @@ export function resolveParagraphTextEffects(
 function readRunProperties(
   rPrCursor: XmlElementCursor,
   part: string,
-  slideIndex: number,
+  slideIndex: number | undefined,
   diagnostics: ImportDiagnostic[],
   allowShadowNone = false,
 ): {
@@ -539,38 +539,14 @@ function readParagraph(
     });
   }
 
-  const { spacingBefore: _spacingBefore, ...effectiveStyle } = effective.style;
-  const {
-    marginLeft,
-    indent,
-    list,
-    align,
-    lineHeight,
-    spacingAfter: pointsAfter,
-  } = effectiveStyle;
-  let spacingAfter = pointsAfter;
-  if (effective.spacingAfterPercent !== undefined) {
-    const { val, xpath } = effective.spacingAfterPercent;
-    const baseFontPt =
-      runs.find((run) => run.sizePt !== undefined)?.sizePt ??
-      endPara?.sizePt ??
-      (typeof effectiveStyle.fontSize === "string"
-        ? Number.parseFloat(effectiveStyle.fontSize)
-        : 18);
-    const computed = ((baseFontPt * val) / 100_000) * (4 / 3);
-    if (Math.round(computed * 75) <= 158_400) {
-      spacingAfter = computed;
-    } else {
-      diagnostics.push({
-        code: "invalid-xml-value",
-        category: "corrupt-input",
-        disposition: "omitted",
-        location: { ...location, xpath },
-        attributeOrElement: "a:spcPct/@val",
-        rawValue: String(val),
-      });
-    }
-  }
+  const effectiveStyle = materializeDrawingParagraphStyle(
+    effective,
+    { ...location, xpath: pCursor.xpath },
+    diagnostics,
+    runs.find((run) => run.sizePt !== undefined)?.sizePt ?? endPara?.sizePt,
+  );
+  const { align, lineHeight, spacingAfter, list, marginLeft, indent } =
+    effectiveStyle;
 
   const { baselineShift: _endBaselineShift, ...endStyle } =
     endPara?.style ?? {};
@@ -599,6 +575,60 @@ function readParagraph(
     ...(lvl === undefined ? {} : { level0: lvl }),
     ...(effective.buNone ? { buNone: true } : {}),
   };
+}
+
+/** Converts DrawingML percentage space-after using the effective text size. */
+export function materializeDrawingParagraphStyle(
+  effective: DrawingParagraphProperties,
+  location: ImportLocation,
+  diagnostics: ImportDiagnostic[],
+  sizePt: number | undefined,
+): ParagraphStyle {
+  const { spacingBefore: _spacingBefore, ...style } = effective.style;
+  if (effective.spacingAfterPercent === undefined) return style;
+
+  const { val, xpath } = effective.spacingAfterPercent;
+  const baseFontPt =
+    sizePt ??
+    (typeof style.fontSize === "string"
+      ? Number.parseFloat(style.fontSize)
+      : 18);
+  const spacingAfter = ((baseFontPt * val) / 100_000) * (4 / 3);
+  if (Math.round(spacingAfter * 75) <= 158_400) {
+    return { ...style, spacingAfter };
+  }
+  diagnostics.push({
+    code: "invalid-xml-value",
+    category: "corrupt-input",
+    disposition: "omitted",
+    location: { ...location, xpath },
+    attributeOrElement: "a:spcPct/@val",
+    rawValue: String(val),
+  });
+  return style;
+}
+
+/** Reads the body-local DrawingML hierarchy for an unbound rich text host. */
+export function readRichTextListStyles(
+  txBody: XmlElementCursor,
+  location: ImportLocation,
+  diagnostics: ImportDiagnostic[],
+): readonly DrawingParagraphProperties[] | undefined {
+  return readDrawingListStyles(
+    txBody.child(A_NS, "lstStyle"),
+    location,
+    diagnostics,
+    (cursor) => {
+      const { baselineShift: _baselineShift, ...style } = readRunProperties(
+        cursor,
+        location.part,
+        location.slideIndex,
+        diagnostics,
+        true,
+      ).style;
+      return style;
+    },
+  );
 }
 
 export type ImportedRichTextBody = {
@@ -680,25 +710,11 @@ export function readRichTextBody(
   }
 
   const listTextEffects = options?.allowShadowNone
-    ? readListTextEffects(txBody, { part, slideIndex }, diagnostics)
+    ? readPlaceholderListTextEffects(txBody, { part, slideIndex }, diagnostics)
     : undefined;
   const listStyles = options?.allowShadowNone
     ? undefined
-    : readDrawingListStyles(
-        txBody.child(A_NS, "lstStyle"),
-        { part, slideIndex },
-        diagnostics,
-        (cursor) => {
-          const { baselineShift: _baselineShift, ...style } = readRunProperties(
-            cursor,
-            part,
-            slideIndex,
-            diagnostics,
-            true,
-          ).style;
-          return style;
-        },
-      );
+    : readRichTextListStyles(txBody, { part, slideIndex }, diagnostics);
 
   const importedParagraphs = txBody
     .children(A_NS, "p")
@@ -779,10 +795,10 @@ const OuterShadowXmlSchema = z.object({
   rotWithShape: ooxmlBoolSchema.optional(),
 });
 
-export function readOuterShadow(
+function readOuterShadow(
   rPrCursor: XmlElementCursor,
   part: string,
-  slideIndex: number,
+  slideIndex: number | undefined,
   diagnostics: ImportDiagnostic[],
   allowShadowNone = false,
 ): Shadow | "none" | undefined {

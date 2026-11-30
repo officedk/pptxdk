@@ -362,10 +362,8 @@ describe("Imported embedded font weight preservation & backfill", () => {
       assert.ok(tableNode !== undefined);
       const cells = collectNodesByType(tableNode, "cell");
       assert.equal(cells.length, 4);
-      const cell1Span = collectNodesByType(cells[0]!, "span")[0];
-      assert.ok(cell1Span !== undefined);
       assert.equal(
-        (cell1Span.props["style"] as { fontWeight?: unknown }).fontWeight,
+        (cells[0]!.props["style"] as { fontWeight?: unknown }).fontWeight,
         500,
       );
       const cell2Spans = collectNodesByType(cells[1]!, "span");

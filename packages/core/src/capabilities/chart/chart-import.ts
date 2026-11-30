@@ -354,6 +354,35 @@ function consumeBenignLineElement(spPr: XmlElementCursor): boolean {
   return true;
 }
 
+/** Reads the host's shape properties and reports unsupported fills on the shape itself. */
+function readChartSpPr(
+  host: XmlElementCursor,
+  ctx: ChartImportContext,
+): XmlElementCursor | undefined {
+  const spPr = host.child(C_NS, "spPr");
+  const fills =
+    spPr?.matchingChildren(
+      (element) =>
+        element.namespaceURI === A_NS &&
+        (element.localName === "blipFill" ||
+          element.localName === "gradFill" ||
+          element.localName === "pattFill"),
+    ) ?? [];
+  for (const fill of fills) {
+    ctx.diagnostics.push({
+      code: "unsupported-mechanism",
+      category: "unsupported",
+      disposition: "omitted",
+      location: { ...ctx.location, xpath: fill.xpath },
+      namespaceUri: fill.namespaceUri,
+      localName: fill.localName,
+      mechanismHint: "chart-shape-fill",
+    });
+    fill.suppressUnconsumed();
+  }
+  return spPr;
+}
+
 function consumeBenignChartSpPr(spPr: XmlElementCursor): void {
   const noFillEl = directElementChild(spPr.element, A_NS, "noFill");
   if (noFillEl !== undefined && isEmptyXmlElement(noFillEl)) {
@@ -758,6 +787,8 @@ function readChartTitle(
   inheritedStyle: ChartTextStyle | undefined,
   ctx: ChartImportContext,
 ): ChartTitle | undefined {
+  const spPr = readChartSpPr(titleCursor, ctx);
+  if (spPr !== undefined) consumeBenignChartSpPr(spPr);
   let titleText: string | undefined;
   let richStyle: ChartTextStyle | undefined;
   const tx = titleCursor.child(C_NS, "tx");
@@ -1092,6 +1123,7 @@ function readSeriesName(
 
 function readMarkerElement(
   markerCursor: XmlElementCursor,
+  ctx: ChartImportContext,
 ): boolean | ChartMarker | undefined {
   const symbolCursor = markerCursor.child(C_NS, "symbol");
   const parsedSymbol =
@@ -1100,7 +1132,7 @@ function readMarkerElement(
       : MarkerSymbolSchema.safeParse(symbolCursor.attrsObject(["val"]));
   const symbol = parsedSymbol?.success ? parsedSymbol.data.val : undefined;
   const size = readIntVal(markerCursor.child(C_NS, "size"));
-  const spPr = markerCursor.child(C_NS, "spPr");
+  const spPr = readChartSpPr(markerCursor, ctx);
   let fill: ColorValue | undefined;
   let line: ChartLine | undefined;
   if (spPr !== undefined) {
@@ -1403,7 +1435,7 @@ function readDataLabelSettingsBody(
     consumeSubtree(numFmtCursor);
   }
 
-  const spPr = cursor.child(C_NS, "spPr");
+  const spPr = readChartSpPr(cursor, ctx);
   if (spPr !== undefined) consumeSubtree(spPr);
   const txPr = cursor.child(C_NS, "txPr");
   const rawStyle =
@@ -1445,7 +1477,7 @@ function readDataLabelSettingsBody(
   const leaderLinesCursor = cursor.child(C_NS, "leaderLines");
   let leaderLineStyle: ChartLine | undefined;
   if (leaderLinesCursor !== undefined) {
-    const lSpPr = leaderLinesCursor.child(C_NS, "spPr");
+    const lSpPr = readChartSpPr(leaderLinesCursor, ctx);
     if (lSpPr !== undefined) {
       leaderLineStyle = readLineFromSpPr(lSpPr).line;
       consumeSubtree(lSpPr);
@@ -1755,6 +1787,7 @@ function readSeriesTrendlines(
   stacking: "stacked" | "percent" | undefined,
   pointCount: number,
   fitPoints: readonly { readonly x: number; readonly y: number }[],
+  ctx: ChartImportContext,
 ): readonly ChartTrendline[] | undefined {
   const nodes = serCursor.children(C_NS, "trendline");
   if (nodes.length === 0) return undefined;
@@ -1766,7 +1799,7 @@ function readSeriesTrendlines(
     const nameEl = tl.child(C_NS, "name");
     if (nameEl !== undefined) consumeSubtree(nameEl);
 
-    const spPr = tl.child(C_NS, "spPr");
+    const spPr = readChartSpPr(tl, ctx);
     const line = spPr === undefined ? undefined : readLineFromSpPr(spPr).line;
     if (spPr !== undefined) consumeSubtree(spPr);
 
@@ -1781,6 +1814,12 @@ function readSeriesTrendlines(
     const rawIntercept = readFloatVal(tl.child(C_NS, "intercept"));
     const displayRSquared = readBoolVal(tl.child(C_NS, "dispRSqr"));
     const displayEquation = readBoolVal(tl.child(C_NS, "dispEq"));
+    const label = tl.child(C_NS, "trendlineLbl");
+    if (label !== undefined) {
+      const labelSpPr = readChartSpPr(label, ctx);
+      if (labelSpPr !== undefined) consumeSubtree(labelSpPr);
+      consumeSubtree(label);
+    }
     consumeSubtree(tl);
 
     if (!supported || type === undefined) continue;
@@ -1886,6 +1925,7 @@ function alignErrorBarValues(
 function readSingleErrorBars(
   errCursor: XmlElementCursor,
   pointCount: number,
+  ctx: ChartImportContext,
 ): { readonly direction: "x" | "y"; readonly bars?: ChartErrorBars } {
   const errDirRaw = readValAttr(errCursor.child(C_NS, "errDir"));
   const direction: "x" | "y" = errDirRaw === "x" ? "x" : "y";
@@ -1918,7 +1958,7 @@ function readSingleErrorBars(
 
   const val = readFloatVal(errCursor.child(C_NS, "val"));
 
-  const spPr = errCursor.child(C_NS, "spPr");
+  const spPr = readChartSpPr(errCursor, ctx);
   const line = spPr === undefined ? undefined : readLineFromSpPr(spPr).line;
   if (spPr !== undefined) consumeSubtree(spPr);
 
@@ -1981,12 +2021,13 @@ function readCategoryErrorBars(
   serCursor: XmlElementCursor,
   kind: Exclude<ChartKind, "scatter">,
   pointCount: number,
+  ctx: ChartImportContext,
 ): ChartErrorBars | undefined {
   const nodes = serCursor.children(C_NS, "errBars");
   if (nodes.length === 0) return undefined;
   let result: ChartErrorBars | undefined;
   for (const node of nodes) {
-    const parsed = readSingleErrorBars(node, pointCount);
+    const parsed = readSingleErrorBars(node, pointCount, ctx);
     if (kind !== "pie" && kind !== "doughnut" && result === undefined) {
       result = parsed.bars;
     }
@@ -1997,13 +2038,14 @@ function readCategoryErrorBars(
 function readScatterErrorBars(
   serCursor: XmlElementCursor,
   pointCount: number,
+  ctx: ChartImportContext,
 ): ScatterErrorBars | undefined {
   const nodes = serCursor.children(C_NS, "errBars");
   if (nodes.length === 0) return undefined;
   let x: ChartErrorBars | undefined;
   let y: ChartErrorBars | undefined;
   for (const node of nodes) {
-    const parsed = readSingleErrorBars(node, pointCount);
+    const parsed = readSingleErrorBars(node, pointCount, ctx);
     if (parsed.bars === undefined) continue;
     if (parsed.direction === "x" && x === undefined) x = parsed.bars;
     else if (parsed.direction === "y" && y === undefined) y = parsed.bars;
@@ -2075,19 +2117,18 @@ function readCategorySeries(
   const nativeName = readSeriesName(serCursor.child(C_NS, "tx"));
   const name = nativeName?.trim() ? nativeName : `Series ${fallbackIndex + 1}`;
 
-  const spPr = serCursor.child(C_NS, "spPr");
+  const spPr = readChartSpPr(serCursor, ctx);
   const { color, line } = spPr === undefined ? {} : readSeriesSpPr(spPr, false);
 
   const invertIfNegative = serCursor.child(C_NS, "invertIfNegative");
   if (invertIfNegative !== undefined) consumeSubtree(invertIfNegative);
 
   const markerCursor = serCursor.child(C_NS, "marker");
-  const marker =
+  const importedMarker =
     markerCursor === undefined
       ? undefined
-      : kind === "line"
-        ? readMarkerElement(markerCursor)
-        : (consumeSubtree(markerCursor), undefined);
+      : readMarkerElement(markerCursor, ctx);
+  const marker = kind === "line" ? importedMarker : undefined;
 
   const explosionCursor = serCursor.child(C_NS, "explosion");
   const explosionVal = readIntVal(explosionCursor);
@@ -2106,12 +2147,11 @@ function readCategorySeries(
     const bubble3D = dPt.child(C_NS, "bubble3D");
     if (bubble3D !== undefined) consumeSubtree(bubble3D);
     const pMarkerCursor = dPt.child(C_NS, "marker");
-    const pMarker =
+    const importedPointMarker =
       pMarkerCursor === undefined
         ? undefined
-        : kind === "line"
-          ? readMarkerElement(pMarkerCursor)
-          : (consumeSubtree(pMarkerCursor), undefined);
+        : readMarkerElement(pMarkerCursor, ctx);
+    const pMarker = kind === "line" ? importedPointMarker : undefined;
     const pExplosionVal = readIntVal(dPt.child(C_NS, "explosion"));
     const pExplosion =
       (kind === "pie" || kind === "doughnut") &&
@@ -2119,7 +2159,7 @@ function readCategorySeries(
       pExplosionVal >= 0
         ? pExplosionVal
         : undefined;
-    const pSpPr = dPt.child(C_NS, "spPr");
+    const pSpPr = readChartSpPr(dPt, ctx);
     const pStyle = pSpPr === undefined ? {} : readSeriesSpPr(pSpPr, false);
     consumeSubtree(dPt);
     if (pointIdx !== undefined && pointIdx >= 0) {
@@ -2174,8 +2214,9 @@ function readCategorySeries(
     stacking,
     valData.length,
     fitPoints,
+    ctx,
   );
-  const errorBars = readCategoryErrorBars(serCursor, kind, valData.length);
+  const errorBars = readCategoryErrorBars(serCursor, kind, valData.length, ctx);
 
   const datalabelsRange = readSeriesDataLabelRange(serCursor);
   const categories =
@@ -2254,13 +2295,15 @@ function readScatterSeries(
   const nativeName = readSeriesName(serCursor.child(C_NS, "tx"));
   const name = nativeName?.trim() ? nativeName : `Series ${fallbackIndex + 1}`;
 
-  const spPr = serCursor.child(C_NS, "spPr");
+  const spPr = readChartSpPr(serCursor, ctx);
   const showLine = groupLine !== undefined && groupLine !== false;
   const spStyle = spPr === undefined ? {} : readSeriesSpPr(spPr, !showLine);
 
   const markerCursor = serCursor.child(C_NS, "marker");
   const rawMarker =
-    markerCursor === undefined ? undefined : readMarkerElement(markerCursor);
+    markerCursor === undefined
+      ? undefined
+      : readMarkerElement(markerCursor, ctx);
   const marker =
     !groupMarkers && rawMarker !== undefined && rawMarker !== false
       ? undefined
@@ -2273,12 +2316,12 @@ function readScatterSeries(
     const rawPMarker =
       pMarkerCursor === undefined
         ? undefined
-        : readMarkerElement(pMarkerCursor);
+        : readMarkerElement(pMarkerCursor, ctx);
     const pMarker =
       !groupMarkers && rawPMarker !== undefined && rawPMarker !== false
         ? undefined
         : rawPMarker;
-    const pSpPr = dPt.child(C_NS, "spPr");
+    const pSpPr = readChartSpPr(dPt, ctx);
     const pStyle = pSpPr === undefined ? {} : readSeriesSpPr(pSpPr, false);
     consumeSubtree(dPt);
     if (pointIdx !== undefined && pointIdx >= 0) {
@@ -2339,8 +2382,9 @@ function readScatterSeries(
     undefined,
     x.length,
     fitPoints,
+    ctx,
   );
-  const errorBars = readScatterErrorBars(serCursor, x.length);
+  const errorBars = readScatterErrorBars(serCursor, x.length, ctx);
 
   const smoothCursor = serCursor.child(C_NS, "smooth");
   if (smoothCursor !== undefined) consumeSubtree(smoothCursor);
@@ -2422,9 +2466,10 @@ type ImportedAxisRecord = {
 
 function readAxisGridline(
   el: XmlElementCursor | undefined,
+  ctx: ChartImportContext,
 ): boolean | ChartLine | undefined {
   if (el === undefined) return undefined;
-  const spPr = el.child(C_NS, "spPr");
+  const spPr = readChartSpPr(el, ctx);
   const result =
     spPr === undefined ? true : (readLineFromSpPr(spPr).line ?? true);
   consumeSubtree(el);
@@ -2468,9 +2513,13 @@ function readAxisElement(
     }
   }
 
-  const gridlines = readAxisGridline(axisCursor.child(C_NS, "majorGridlines"));
+  const gridlines = readAxisGridline(
+    axisCursor.child(C_NS, "majorGridlines"),
+    ctx,
+  );
   const minorGridlines = readAxisGridline(
     axisCursor.child(C_NS, "minorGridlines"),
+    ctx,
   );
 
   const txPr = axisCursor.child(C_NS, "txPr");
@@ -2528,7 +2577,7 @@ function readAxisElement(
     : undefined;
 
   let line: boolean | ChartLine | undefined;
-  const spPr = axisCursor.child(C_NS, "spPr");
+  const spPr = readChartSpPr(axisCursor, ctx);
   if (spPr !== undefined) {
     const lineRes = readLineFromSpPr(spPr);
     if (lineRes.noLine) line = false;
@@ -3914,10 +3963,10 @@ export function readChartGraphicFrame(
       ? undefined
       : readChartTextProperties(chartTxPr, chartCtx);
   const chartStyle = normalizeRootChartStyle(rawChartStyle);
-  for (const tag of ["spPr", "externalData"]) {
-    const el = chartSpace.child(C_NS, tag);
-    if (el !== undefined) consumeSubtree(el);
-  }
+  const chartSpPr = readChartSpPr(chartSpace, chartCtx);
+  if (chartSpPr !== undefined) consumeSubtree(chartSpPr);
+  const externalData = chartSpace.child(C_NS, "externalData");
+  if (externalData !== undefined) consumeSubtree(externalData);
 
   const chartEl = chartSpace.child(C_NS, "chart");
   if (chartEl === undefined) {
@@ -3973,7 +4022,7 @@ export function readChartGraphicFrame(
       legendEntry.child(C_NS, "idx")?.attr("val");
       legendEntry.child(C_NS, "delete")?.attr("val");
     }
-    const legendSpPr = legendEl.child(C_NS, "spPr");
+    const legendSpPr = readChartSpPr(legendEl, chartCtx);
     if (legendSpPr !== undefined) {
       consumeBenignChartSpPr(legendSpPr);
     }
@@ -4063,7 +4112,7 @@ export function readChartGraphicFrame(
     consumeSubtree(layoutEl);
   }
 
-  const plotSpPr = plotAreaEl.child(C_NS, "spPr");
+  const plotSpPr = readChartSpPr(plotAreaEl, chartCtx);
   if (plotSpPr !== undefined) consumeBenignChartSpPr(plotSpPr);
 
   const groupDrafts: ImportedGroupDraft[] = [];

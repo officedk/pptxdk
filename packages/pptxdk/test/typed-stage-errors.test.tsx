@@ -891,6 +891,123 @@ describe("typed stage errors & schemas — BuildDiagnostic discriminated union",
     ).toBe(false);
   });
 
+  it("locates invalid properties on slide slots and named layouts", async () => {
+    const master = slideMaster({ id: "master" }).append(
+      slideLayout({ id: "brand", layout: 17 } as never),
+    );
+    for (const [doc, path, field] of [
+      [
+        deck().append(slide({ id: "s", footer: { text: 4 as never } })),
+        "deck/slide[s]",
+        "footer.text",
+      ],
+      [
+        deck().append(slide({ id: "s", slideNumber: { idx: -1 } })),
+        "deck/slide[s]",
+        "slideNumber.idx",
+      ],
+      [
+        deck().append(master, slide({ id: "s" })),
+        "deck/slide-master[master]/slide-layout[brand]",
+        "layout",
+      ],
+    ] as const) {
+      expect(await captureAsyncBuildDiagnostic(() => build(doc))).toMatchObject(
+        { code: "invalid-prop", path, field },
+      );
+    }
+  });
+
+  it("locates invalid fields in a selected geometry, error bar, or motion declaration", async () => {
+    const style = { width: 100, height: 100 };
+    const errorBarChart = (errorBars: never) =>
+      chart({
+        id: "data",
+        style,
+        groups: [
+          {
+            kind: "line",
+            data: { kind: "shared-categories", categories: ["A", "B"] },
+            series: [{ name: "S", values: [1, 2], errorBars }],
+          },
+        ],
+      });
+    for (const [node, path, field] of [
+      [
+        shape({
+          id: "fig",
+          style,
+          geometry: { type: "preset", name: 4 as never },
+        }),
+        "shape[fig]",
+        "geometry.name",
+      ],
+      [
+        errorBarChart({
+          type: "custom",
+          include: "plus",
+          plus: [1, false],
+        } as never),
+        "chart[data]",
+        "groups.0.series.0.errorBars.plus.1",
+      ],
+      [
+        errorBarChart({ type: "fixed", value: "bad" } as never),
+        "chart[data]",
+        "groups.0.series.0.errorBars.value",
+      ],
+      [
+        shape({ id: "fig", style, enter: { ...fade(), type: 3 as never } }),
+        "shape[fig]",
+        "enter.type",
+      ],
+    ] as const) {
+      expect(
+        await captureAsyncBuildDiagnostic(() =>
+          build(deck().append(slide({ id: "s" }).append(node))),
+        ),
+      ).toMatchObject({
+        code: "invalid-prop",
+        path: `deck/slide[s]/${path}`,
+        field,
+      });
+    }
+  });
+
+  it("validates native effect durations before resolving or generating source", async () => {
+    for (const duration of [4_294_967_295, 4_294_967_296]) {
+      const doc = deck().append(
+        slide({ id: "s" }).append(
+          shape({
+            id: "fig",
+            style: { width: 100, height: 100 },
+            enter: fade({ duration }),
+          }),
+        ),
+      );
+      for (const target of ["vanilla", "react"] as const) {
+        if (duration === 4_294_967_295) codegen(doc, { target });
+        else
+          expect(() => codegen(doc, { target })).toThrowError(
+            expect.objectContaining({
+              diagnostics: [
+                expect.objectContaining({ field: "enter.duration" }),
+              ],
+            }),
+          );
+      }
+      if (duration === 4_294_967_295) await resolve(doc);
+      else
+        expect(
+          await captureAsyncBuildDiagnostic(() => resolve(doc)),
+        ).toMatchObject({
+          code: "invalid-prop",
+          path: "deck/slide[s]/shape[fig]",
+          field: "enter.duration",
+        });
+    }
+  });
+
   it("locates nested endpoint and motion properties on their author nodes", async () => {
     const contents = [
       [

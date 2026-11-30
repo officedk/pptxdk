@@ -993,7 +993,7 @@ describe("integrated acceptance", () => {
     const pointLabel = firstRings.seriesDataLabels?.[2]?.pointDataLabels?.[3];
     assert.ok(pointLabel !== undefined && pointLabel !== false);
     assert.equal(pointLabel.numberFormat, '0.0"K"');
-    assert.equal(pointLabel.value, true);
+    assert.equal(pointLabel.value, undefined);
     const ringXml = chartXml(first.pptx, "Ring A");
     assert.equal((ringXml.match(/<c15:datalabelsRange>/gu) ?? []).length, 3);
     assert.match(ringXml, /<c:leaderLines>/u);

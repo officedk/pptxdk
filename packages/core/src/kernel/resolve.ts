@@ -820,7 +820,7 @@ function resolveSlides(
         if (!isSlideLayoutDefinition(rawLayoutDef)) {
           throw new BuildError([
             diagnostic(
-              rawLayoutPath,
+              `${masterPath}/slide-layout[${readAuthorId(layoutProps["id"], rawLayoutPath) ?? layoutIndex + 1}]`,
               "invalid-slide-layout",
               "SlideLayout.layout must be created by defineSlideLayout()",
               { field: "layout" },

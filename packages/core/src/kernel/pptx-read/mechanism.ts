@@ -66,17 +66,17 @@ export type ReadGroupMember = (
   context: ShapeTreeImportContext,
 ) => ShapeTreeImportOutcome | undefined;
 
-export type PlaceholderDecorationLevels = readonly (
-  | OoxmlTextDecoration
-  | undefined
-)[];
-/** Raw axes from the master and layout for the slide placeholder's nine text levels. */
-export type PlaceholderDecorationReader = (
+export type PlaceholderTextLevels = readonly {
+  readonly decoration?: OoxmlTextDecoration | undefined;
+  readonly buNone?: boolean | undefined;
+}[];
+/** Native decoration axes and list removals inherited from master and layout text levels. */
+export type PlaceholderTextLevelReader = (
   ref: NativePlaceholderRef,
-) => PlaceholderDecorationLevels;
+) => PlaceholderTextLevels;
 
 export type ShapeTreeImportContext = {
-  readonly placeholderDecorations?: PlaceholderDecorationReader;
+  readonly placeholderTextLevels?: PlaceholderTextLevelReader;
   readonly cursor: XmlElementCursor;
   readonly mapBox?: BoxCoordinateMapper;
   readonly readGroupMember?: ReadGroupMember;

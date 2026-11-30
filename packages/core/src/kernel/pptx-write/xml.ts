@@ -467,11 +467,20 @@ export function textStrokeXml(
 export function textDecorationAttributes(
   value: PlaceholderLevelStyle["textDecoration"],
 ): string[] {
-  if (value === undefined) return [];
-  return [
-    value === "underline" ? 'u="sng"' : 'u="none"',
-    value === "line-through" ? 'strike="sngStrike"' : 'strike="noStrike"',
-  ];
+  switch (value) {
+    case undefined:
+      return [];
+    case "underline":
+      return ['u="sng"', 'strike="noStrike"'];
+    case "line-through":
+      return ['u="none"', 'strike="sngStrike"'];
+    case "none":
+      return ['u="none"', 'strike="noStrike"'];
+    default:
+      throw new Error(
+        `Unsupported text decoration: ${String(value satisfies never)}`,
+      );
+  }
 }
 
 function levelDefRPrXml(

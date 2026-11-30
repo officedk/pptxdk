@@ -757,8 +757,6 @@ describe("line and area depth", () => {
               numberFormat: "0.00",
               percent: false,
               position: "bottom",
-              value: true,
-              category: true,
             },
             2: false,
           },

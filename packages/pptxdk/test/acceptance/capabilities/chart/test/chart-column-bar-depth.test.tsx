@@ -599,8 +599,6 @@ describe("column and bar depth", () => {
           },
           pointDataLabels: {
             1: {
-              value: true,
-              category: true,
               percent: false,
               numberFormat: "0.000",
               position: "insideEnd",

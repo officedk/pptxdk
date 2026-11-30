@@ -855,7 +855,7 @@ export type ChartCustomErrorBars =
       readonly plus?: undefined;
       readonly value?: undefined;
     };
-const rawChartCustomErrorBarsSchema = z.union([
+const rawChartCustomErrorBarsSchema = z.discriminatedUnion("include", [
   z
     .strictObject({
       ...errorBarStyleFields,
@@ -917,7 +917,7 @@ export type ChartErrorBars =
       readonly minus?: undefined;
     }
   | ChartCustomErrorBars;
-const rawChartErrorBarsSchema = z.union([
+const rawChartErrorBarsSchema = z.discriminatedUnion("type", [
   z
     .strictObject({
       ...errorBarStyleFields,

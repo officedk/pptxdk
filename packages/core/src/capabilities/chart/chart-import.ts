@@ -28,7 +28,9 @@ import {
   MC_NS,
   ooxmlBoolSchema,
   ooxmlIntSchema,
+  ooxmlListLevelSchema,
   ooxmlNonNegativeIntSchema,
+  ooxmlPositiveFixedAngleSchema,
   ooxmlPositiveLineWidthEmuSchema,
   ooxmlWritableExtentEmuSchema,
   P_NS,
@@ -36,7 +38,9 @@ import {
   type OoxmlTextDecoration,
   projectOoxmlTextDecoration,
   reportOoxmlTextDecorationLoss,
+  readDrawingColor,
   readOoxmlRunAttrStyles,
+  readOoxmlTextDecoration,
   readRunFillAndStroke,
   readRunFontSlots,
   REL_CHART,
@@ -251,9 +255,11 @@ function readValAttr(cursor: XmlElementCursor | undefined): string | undefined {
 
 function readBoolVal(
   cursor: XmlElementCursor | undefined,
+  defaultValue?: boolean,
 ): boolean | undefined {
+  if (cursor === undefined) return undefined;
   const raw = readValAttr(cursor);
-  if (raw === undefined) return undefined;
+  if (raw === undefined) return defaultValue;
   const parsed = ooxmlBoolSchema.safeParse(raw);
   return parsed.success ? parsed.data : undefined;
 }
@@ -472,6 +478,12 @@ function readSeriesSpPr(
   };
 }
 
+const chartShadowGeometrySchema = z.object({
+  blurRad: ooxmlWritableExtentEmuSchema.optional(),
+  dist: ooxmlWritableExtentEmuSchema.optional(),
+  dir: ooxmlPositiveFixedAngleSchema.optional(),
+});
+
 function readChartOuterShadow(
   rPrCursor: XmlElementCursor,
   ctx: ChartImportContext,
@@ -494,36 +506,32 @@ function readChartOuterShadow(
     effect.suppressUnconsumed();
   }
   if (outerShdw === undefined) return undefined;
-  const blurRadRaw = outerShdw.attr("blurRad");
-  const distRaw = outerShdw.attr("dist");
-  const dirRaw = outerShdw.attr("dir");
+  const attributes = outerShdw.attrsObject(["blurRad", "dist", "dir"]);
   outerShdw.consumeAttr("algn");
   outerShdw.consumeAttr("rotWithShape");
-  const color = readSolidFillColor(outerShdw);
+  const color = readDrawingColor(outerShdw, ctx.location, ctx.diagnostics);
   consumeSubtree(outerShdw);
-
-  const blurRad =
-    blurRadRaw === undefined
-      ? undefined
-      : ooxmlWritableExtentEmuSchema.safeParse(blurRadRaw);
-  const dist =
-    distRaw === undefined
-      ? undefined
-      : ooxmlWritableExtentEmuSchema.safeParse(distRaw);
-  const dir =
-    dirRaw === undefined ? undefined : ooxmlIntSchema.safeParse(dirRaw);
-  if (
-    (blurRad !== undefined && !blurRad.success) ||
-    (dist !== undefined && !dist.success) ||
-    (dir !== undefined && !dir.success)
-  ) {
+  const geometry = chartShadowGeometrySchema.safeParse(attributes);
+  if (!geometry.success) {
+    for (const issue of geometry.error.issues) {
+      const name = String(issue.path[0]);
+      ctx.diagnostics.push({
+        code: "invalid-xml-value",
+        category: "corrupt-input",
+        disposition: "omitted",
+        location: { ...ctx.location, xpath: `${outerShdw.xpath}/@${name}` },
+        attributeOrElement: `a:outerShdw/@${name}`,
+        rawValue: attributes[name] ?? "",
+      });
+    }
     return undefined;
   }
+  const { blurRad, dist, dir } = geometry.data;
   return {
     ...(color === undefined ? {} : { color }),
-    ...(blurRad?.success ? { blur: emuToPx(blurRad.data) } : {}),
-    ...(dist?.success ? { distance: emuToPx(dist.data) } : {}),
-    ...(dir?.success ? { angle: dir.data / 60_000 } : {}),
+    ...(blurRad === undefined ? {} : { blur: emuToPx(blurRad) }),
+    ...(dist === undefined ? {} : { distance: emuToPx(dist) }),
+    ...(dir === undefined ? {} : { angle: dir / 60_000 }),
   };
 }
 
@@ -641,11 +649,35 @@ function readChartTextBodyStyle(cursor: XmlElementCursor): ChartTextStyle {
   return verticalAlign === undefined ? {} : { verticalAlign };
 }
 
+function readChartListDecorations(
+  body: XmlElementCursor,
+  ctx: ChartImportContext,
+): readonly (OoxmlTextDecoration | undefined)[] | undefined {
+  if (body.ignoreEmptyChild(A_NS, "lstStyle")) return undefined;
+  const list = body.child(A_NS, "lstStyle");
+  if (list === undefined) return undefined;
+  const read = (name: string) => {
+    const defaults = list.child(A_NS, name)?.child(A_NS, "defRPr");
+    return defaults === undefined
+      ? undefined
+      : readOoxmlTextDecoration(defaults, ctx.location, ctx.diagnostics, true);
+  };
+  const base = read("defPPr");
+  return Array.from({ length: 9 }, (_, index) => {
+    const level = read(`lvl${index + 1}pPr`);
+    return level === undefined ? base : cascadeOoxmlTextDecoration(base, level);
+  });
+}
+
 function readChartParagraphStyle(
   pPr: XmlElementCursor | undefined,
   ctx: ChartImportContext,
+  levels?: readonly (OoxmlTextDecoration | undefined)[],
 ): NativeChartTextStyle {
-  if (pPr === undefined) return {};
+  const level = ooxmlListLevelSchema.safeParse(pPr?.attr("lvl"));
+  const decoration = levels?.[level.success ? level.data : 0];
+  const inherited = decoration === undefined ? {} : { decoration };
+  if (pPr === undefined) return inherited;
   const layout = readDrawingParagraphLayout(pPr, ctx.location, ctx.diagnostics);
   const defRPr = pPr.child(A_NS, "defRPr");
   const defStyle =
@@ -656,7 +688,7 @@ function readChartParagraphStyle(
     if (spacing !== undefined) consumeSubtree(spacing);
   }
   consumeSubtree(pPr);
-  return { ...defStyle, ...layout };
+  return { ...cascadeChartStyle(inherited, defStyle), ...layout };
 }
 
 function readChartTextProperties(
@@ -669,7 +701,11 @@ function readChartTextProperties(
     consumeSubtree(txPrCursor);
     return Object.keys(body).length === 0 ? undefined : body;
   }
-  const defaults = readChartParagraphStyle(p.child(A_NS, "pPr"), ctx);
+  const defaults = readChartParagraphStyle(
+    p.child(A_NS, "pPr"),
+    ctx,
+    readChartListDecorations(txPrCursor, ctx),
+  );
   const rPr = p.child(A_NS, "r")?.child(A_NS, "rPr");
   const runStyle = rPr === undefined ? {} : readChartRunProperties(rPr, ctx);
   let endLang: string | undefined;
@@ -1269,7 +1305,7 @@ function readPointLabelText(
   }
 
   const body = readChartTextBodyStyle(rich);
-  rich.ignoreEmptyChild(A_NS, "lstStyle");
+  const levels = readChartListDecorations(rich, ctx);
   const tokens: PointLabelToken[] = [];
   let hasFields = false;
   for (const [index, paragraph] of rich.children(A_NS, "p").entries()) {
@@ -1277,6 +1313,7 @@ function readPointLabelText(
     const paragraphStyle = readChartParagraphStyle(
       paragraph.child(A_NS, "pPr"),
       ctx,
+      levels,
     );
     const endParaRPr = paragraph.child(A_NS, "endParaRPr");
     if (endParaRPr !== undefined) consumeSubtree(endParaRPr);
@@ -1439,10 +1476,7 @@ function readDataLabelFlag(
   cursor: XmlElementCursor,
   name: string,
 ): boolean | undefined {
-  const flag = cursor.child(C_NS, name);
-  if (flag === undefined) return undefined;
-  const parsed = ooxmlBoolSchema.safeParse(flag.attr("val") ?? "1");
-  return parsed.success ? parsed.data : undefined;
+  return readBoolVal(cursor.child(C_NS, name), true);
 }
 
 /** Drops point-label layout, which the editable chart model cannot represent. */
@@ -1528,7 +1562,7 @@ function readDataLabelSettingsBody(
       ? sepCursor.textContent
       : undefined;
 
-  const showLeaderLines = readBoolVal(cursor.child(C_NS, "showLeaderLines"));
+  const showLeaderLines = readDataLabelFlag(cursor, "showLeaderLines");
   const leaderLinesCursor = cursor.child(C_NS, "leaderLines");
   let leaderLineStyle: ChartLine | undefined;
   if (leaderLinesCursor !== undefined) {
@@ -1550,7 +1584,7 @@ function readDataLabelSettingsBody(
       const uri = ext.attr("uri");
       if (uri === C15_DLBL_RANGE_FLAG_EXT_URI) {
         const flag = ext.child(C15_NS, "showDataLabelsRange");
-        showDataLabelsRange = readBoolVal(flag);
+        showDataLabelsRange = readBoolVal(flag, true);
         consumeSubtree(ext);
       } else if (
         uri === "{CE6537A1-D6FC-4f65-9D91-7224C49458BB}" ||
@@ -1628,7 +1662,7 @@ function readDataLabelsElement(
 ): ImportedDataLabelsResult {
   const pointLabels = new Map<number, ImportedPointLabel>();
   const inheritedLabels = group?.dataLabels;
-  const del = readBoolVal(dLblsCursor.child(C_NS, "delete"));
+  const del = readBoolVal(dLblsCursor.child(C_NS, "delete"), true);
   const { settings, rawStyle }: ReturnType<typeof readDataLabelSettingsBody> =
     del === true
       ? { settings: {} }
@@ -1642,7 +1676,7 @@ function readDataLabelsElement(
       consumeSubtree(dLbl);
       continue;
     }
-    if (readBoolVal(dLbl.child(C_NS, "delete")) === true) {
+    if (readBoolVal(dLbl.child(C_NS, "delete"), true) === true) {
       pointLabels.set(idx, { settings: false, xpath: dLbl.xpath });
       consumeSubtree(dLbl);
       continue;
@@ -1751,8 +1785,8 @@ function diffPointDataLabels(
     for (const field of chartDataLabelFieldOrder) {
       const enabled = pointLabels[field];
       if (
-        enabled !== undefined &&
-        enabled !== (seriesSettings?.[field] ?? false)
+        enabled === true ||
+        (enabled === false && seriesSettings?.[field] === true)
       ) {
         out[field] = enabled;
       }

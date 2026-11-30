@@ -357,7 +357,6 @@ describe("independent category labels", () => {
     assert.equal(chart.series[1]?.showDataLabelsRange, false);
     assert.deepEqual(chart.series[0]?.pointShowDataLabelsRange, {
       0: false,
-      1: true,
     });
     assert.deepEqual(chart.series[1]?.pointShowDataLabelsRange, { 0: true });
     const labelsA = chart.seriesDataLabels?.[0];

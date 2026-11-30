@@ -432,6 +432,30 @@ it("imports and rebuilds the list hierarchy in text boxes, shapes, table cells, 
   );
 });
 
+it("retains an empty shape paragraph with a list-level text decoration", async () => {
+  const resolve = createResolver(documentCapabilities);
+  const source = deck().append(
+    slide({ id: "empty" }).append(
+      shape("Seed", { style: { width: 120, height: 60 } }),
+    ),
+  );
+  const parts = unzipSync((await emit(await resolve(source))).pptx);
+  const part = "ppt/slides/slide1.xml";
+  parts[part] = strToU8(
+    strFromU8(parts[part]!).replace(
+      /<p:txBody>[\s\S]*?<\/p:txBody>/u,
+      '<p:txBody><a:bodyPr/><a:lstStyle><a:lvl1pPr><a:defRPr u="sng"/></a:lvl1pPr></a:lstStyle><a:p/></p:txBody>',
+    ),
+  );
+  const imported = await createImporter(documentCapabilities)(zipSync(parts));
+  assert.deepEqual(imported.report.diagnostics, []);
+  const rebuilt = await emit(await resolve(imported.document));
+  assert.match(
+    strFromU8(unzipSync(rebuilt.pptx)[part]!),
+    /<p:txBody>[\s\S]*? u="sng"/u,
+  );
+});
+
 it("promotes a single paragraph only when its host can express the effective style", async () => {
   const style = { width: 120, height: 60 };
   const source = deck().append(
@@ -784,6 +808,52 @@ it("keeps an inherited decoration distinct from an explicit clear across master,
     "roundtrip-imported",
   );
   assert.equal(batch.relocatedRebuildCount, 2);
+});
+
+it("honors list removal on a master placeholder when materializing an orphan", async () => {
+  const layout = defineSlideLayout({ name: "Blank", placeholders: {} });
+  const source = deck().append(
+    slideMaster({
+      id: "master",
+      textStyles: {
+        bodyStyle: { 1: { list: { type: "bullet", character: "*" } } },
+      },
+      placeholders: {
+        body: {
+          type: "body",
+          idx: 7,
+          listStyles: { 1: { marginLeft: 20, indent: -10 } },
+        },
+      },
+    }).append(slideLayout(layout)),
+    slide({ id: "s", layout }),
+  );
+  const resolve = createResolver(documentCapabilities);
+  const parts = unzipSync((await emit(await resolve(source))).pptx);
+  const part = "ppt/slides/slide1.xml";
+  const master = "ppt/slideMasters/slideMaster1.xml";
+  const original = strFromU8(parts[master]!);
+  const orphan =
+    '<p:sp><p:nvSpPr><p:cNvPr id="44" name="Orphan"/><p:cNvSpPr/><p:nvPr><p:ph type="body" idx="99"/></p:nvPr></p:nvSpPr><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="2857500" cy="476250"/></a:xfrm></p:spPr><p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:t>Orphan</a:t></a:r></a:p></p:txBody></p:sp>';
+  parts[part] = strToU8(
+    strFromU8(parts[part]!).replace("</p:spTree>", orphan + "</p:spTree>"),
+  );
+  for (const clear of [false, true]) {
+    const xml = clear
+      ? original.replace(
+          /(<a:lstStyle><a:lvl1pPr[^>]*?)\/>/u,
+          "$1><a:buNone/></a:lvl1pPr>",
+        )
+      : original;
+    const imported = await createImporter(documentCapabilities)(
+      zipSync({ ...parts, [master]: strToU8(xml) }),
+    );
+    const rebuilt = strFromU8(
+      unzipSync((await emit(await resolve(imported.document))).pptx)[part]!,
+    );
+    assert.match(rebuilt, /marL="190500" indent="-95250"/u);
+    assert.equal(rebuilt.includes('<a:buChar char="*"/>'), !clear);
+  }
 });
 
 it("keeps orphan placeholder paragraph indents editable independently of the text box", async () => {

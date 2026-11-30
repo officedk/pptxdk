@@ -16,6 +16,7 @@ import {
 import {
   chartAxisPositionCodes,
   chartDataLabelPositions,
+  type ChartDataLabelField,
   chartErrorBarValueTypes,
   chartLegendPositions,
   chartLineDashValues,
@@ -748,53 +749,72 @@ function dataLabels(
     textStyle: string | undefined,
     includeLeaderLines: boolean,
     categoryField: boolean,
-  ) => [
-    labels.numberFormat === undefined
-      ? undefined
-      : el("c:numFmt", {
-          formatCode: labels.numberFormat,
-          sourceLinked: false,
-        }),
-    transparent(),
-    raw(textStyle),
-    labels.position === undefined || !hasPosition
-      ? undefined
-      : el("c:dLblPos", {
-          val: chartDataLabelPositions[labels.position],
-        }),
-    el("c:showLegendKey", { val: false }),
-    el("c:showVal", {
-      // Desktop Office requires one display flag even when c:tx supplies the text.
-      val:
-        labels.value === true ||
-        (labels.text !== undefined &&
-          !hasAutomaticDataLabels(group.kind, labels)),
-    }),
-    // Scatter showCatName displays the horizontal X value; category charts keep category labels.
-    el("c:showCatName", {
-      val:
-        categoryRange === undefined
-          ? ((group.kind === "scatter" ? labels.xValue : labels.category) ??
-            false)
-          : false,
-    }),
-    el("c:showSerName", { val: labels.seriesName ?? false }),
-    // Persist percentage labels as disabled where the chart model cannot enable them.
-    el("c:showPercent", {
-      val:
-        group.kind === "pie" || group.kind === "doughnut"
-          ? (labels.percent ?? false)
-          : false,
-    }),
-    el("c:showBubbleSize", { val: false }),
-    labels.separator === undefined
-      ? undefined
-      : el("c:separator", null, labels.separator),
-    includeLeaderLines ? leaderLineSettings(labels) : undefined,
-    categoryField
-      ? categoryLabelFieldExtension(categoryLabelsEnabled(labels))
-      : undefined,
-  ];
+    local?: ChartDataLabelSettings,
+  ) => {
+    // An ordinary point must still follow a series switch that the point did not author.
+    const inherits = (field: ChartDataLabelField) =>
+      local !== undefined &&
+      labels.text === undefined &&
+      local[field] === undefined &&
+      labels[field] === true;
+    const horizontal = group.kind === "scatter" ? "xValue" : "category";
+    return [
+      labels.numberFormat === undefined
+        ? undefined
+        : el("c:numFmt", {
+            formatCode: labels.numberFormat,
+            sourceLinked: false,
+          }),
+      transparent(),
+      raw(textStyle),
+      labels.position === undefined || !hasPosition
+        ? undefined
+        : el("c:dLblPos", {
+            val: chartDataLabelPositions[labels.position],
+          }),
+      el("c:showLegendKey", { val: false }),
+      inherits("value")
+        ? undefined
+        : el("c:showVal", {
+            // Desktop Office requires one display flag even when c:tx supplies the text.
+            val:
+              labels.value === true ||
+              (labels.text !== undefined &&
+                !hasAutomaticDataLabels(group.kind, labels)),
+          }),
+      // Scatter showCatName displays the horizontal X value; category charts keep category labels.
+      inherits(horizontal)
+        ? undefined
+        : el("c:showCatName", {
+            val:
+              categoryRange === undefined
+                ? ((group.kind === "scatter"
+                    ? labels.xValue
+                    : labels.category) ?? false)
+                : false,
+          }),
+      inherits("seriesName")
+        ? undefined
+        : el("c:showSerName", { val: labels.seriesName ?? false }),
+      // Persist percentage labels as disabled where the chart model cannot enable them.
+      inherits("percent")
+        ? undefined
+        : el("c:showPercent", {
+            val:
+              group.kind === "pie" || group.kind === "doughnut"
+                ? (labels.percent ?? false)
+                : false,
+          }),
+      el("c:showBubbleSize", { val: false }),
+      labels.separator === undefined
+        ? undefined
+        : el("c:separator", null, labels.separator),
+      includeLeaderLines ? leaderLineSettings(labels) : undefined,
+      categoryField && !inherits("category")
+        ? categoryLabelFieldExtension(categoryLabelsEnabled(labels))
+        : undefined,
+    ];
+  };
   const seriesStyle =
     textStyles.seriesDataLabels?.get(series.seriesIndex) ??
     textStyles.groupDataLabels?.get(groupIndex);
@@ -827,7 +847,13 @@ function dataLabels(
           null,
           el("c:idx", { val: index }),
           raw(pointText?.customText),
-          settings(effective, style, false, categoryRange !== undefined),
+          settings(
+            effective,
+            style,
+            false,
+            categoryRange !== undefined,
+            point.dataLabels || undefined,
+          ),
         ),
       ];
     },

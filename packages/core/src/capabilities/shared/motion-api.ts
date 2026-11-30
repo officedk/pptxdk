@@ -822,7 +822,7 @@ function validatedEffect(
     return fail(
       "invalid-motion",
       invalidEffectKindMessages[expected],
-      effectField,
+      isRecord(effectValue) ? `${effectField}.type` : effectField,
     );
   }
   const unsupportedBreatheParameters = (
@@ -873,17 +873,13 @@ function validatedEffect(
       `${effectField}.preset`,
     );
   }
-  const parsedDuration = effectDurationSchema.safeParse(
-    effectValue["duration"],
-  );
-  if (
-    !parsedDuration.success ||
-    (preset !== "breathe" &&
-      Math.round(parsedDuration.data) > maximumTimeNodeValue)
-  ) {
+  const durationSchema =
+    preset === "breathe" ? breatheOptionsShape.period : effectDurationSchema;
+  const parsedDuration = durationSchema.safeParse(effectValue["duration"]);
+  if (!parsedDuration.success) {
     return fail(
-      "invalid-duration",
-      "Animation duration must be writable as a finite positive integer in milliseconds",
+      preset === "breathe" ? "invalid-breathe-period" : "invalid-duration",
+      parsedDuration.error.issues[0]!.message,
       `${effectField}.duration`,
     );
   }
@@ -1046,19 +1042,6 @@ function validatedEffect(
         "invalid-motion",
         "breathe() must be passed to emphasis",
         effectField,
-      );
-    }
-    if (
-      typeof duration !== "number" ||
-      !Number.isSafeInteger(duration) ||
-      duration < 2 ||
-      duration % 2 !== 0 ||
-      duration / 2 > maximumTimeNodeValue
-    ) {
-      return fail(
-        "invalid-breathe-period",
-        "breathe period must be an even integer in milliseconds greater than 1, and half-period must be writable to native duration",
-        `${effectField}.duration`,
       );
     }
     fromColor = normalizeColor(

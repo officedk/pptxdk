@@ -5944,19 +5944,72 @@ function readChartErrorBars(
   return bars;
 }
 
-function hasVisibleDataLabelItem(node: XmlElement): boolean {
-  return (
-    ["showVal", "showCatName", "showSerName", "showPercent"].some(
-      (name) => booleanAttribute(first(node, chartNamespace, name)) === true,
-    ) ||
-    booleanAttribute(
-      chartExtensionChild(
-        node,
-        chartDataLabelRangeExtensionUri,
-        "showDataLabelsRange",
-      ),
-    ) === true
-  );
+/** A group label has a separate point override for each series that contains that index. */
+function hasVisibleSeriesLabel(
+  group: XmlElement | undefined,
+  series: XmlElement | undefined,
+  pointCount: number,
+): boolean {
+  const deleted = (node: XmlElement) =>
+    booleanAttribute(first(node, chartNamespace, "delete")) === true;
+  const levels: XmlElement[] = [];
+  const points = new Map<number, XmlElement[]>();
+  for (const node of [group, series]) {
+    if (node === undefined) continue;
+    if (deleted(node)) {
+      levels.length = 0;
+      points.clear();
+      if (node === group) continue;
+    } else {
+      levels.push(node);
+    }
+    for (const point of elements(node, chartNamespace, "dLbl")) {
+      const index = integerAttribute(
+        first(point, chartNamespace, "idx"),
+        "val",
+      );
+      if (index === undefined || index < 0 || index >= pointCount) continue;
+      if (deleted(point)) points.delete(index);
+      else points.set(index, [...(points.get(index) ?? []), point]);
+    }
+  }
+  const hasAutomaticLabel = (nodes: readonly XmlElement[]) =>
+    [
+      "showVal",
+      "showCatName",
+      "showSerName",
+      "showPercent",
+      "showDataLabelsRange",
+    ].some((name) => {
+      for (const node of nodes) {
+        const flag =
+          name === "showDataLabelsRange"
+            ? chartExtensionChild(node, chartDataLabelRangeExtensionUri, name)
+            : first(node, chartNamespace, name);
+        const value = booleanAttribute(flag);
+        if (value !== undefined) return value;
+      }
+      return false;
+    });
+  if (hasAutomaticLabel(levels.toReversed())) return true;
+  for (const point of points.values()) {
+    const local = point.toReversed();
+    if (hasAutomaticLabel(local)) return true;
+    const tx = local
+      .map((node) => first(node, chartNamespace, "tx"))
+      .find((node) => node !== undefined);
+    if (
+      tx !== undefined &&
+      (descendantsByName(tx, drawingNamespace, "t").some(
+        (text) => !!text.textContent,
+      ) ||
+        descendantsByName(tx, chartNamespace, "v").some(
+          (value) => !!value.textContent,
+        ))
+    )
+      return true;
+  }
+  return false;
 }
 
 function readDataLabelSettings(
@@ -5965,7 +6018,6 @@ function readDataLabelSettings(
   part: string,
   errors: ValidationIssue[],
   theme: ThemeTextReader,
-  pointCount?: number,
 ): false | FileChartDataLabel | undefined {
   if (node === undefined) return undefined;
   const deleteNode = first(node, chartNamespace, "delete");
@@ -6044,42 +6096,6 @@ function readDataLabelSettings(
         part,
         "invalid-data-label-leader-lines",
         `Office does not allow showLeaderLines in ${chartType ?? "this chart type"}`,
-      );
-    }
-    // The Office constraint applies whenever the element is present, including false.
-    const hasVisiblePointLabel = elements(node, chartNamespace, "dLbl").some(
-      (point) => {
-        const index = integerAttribute(
-          first(point, chartNamespace, "idx"),
-          "val",
-        );
-        if (
-          index === undefined ||
-          index < 0 ||
-          (pointCount !== undefined && index >= pointCount)
-        )
-          return false;
-        if (booleanAttribute(first(point, chartNamespace, "delete")) === true)
-          return false;
-        if (hasVisibleDataLabelItem(point)) return true;
-        const tx = first(point, chartNamespace, "tx");
-        if (tx === undefined) return false;
-        return (
-          descendantsByName(tx, drawingNamespace, "t").some(
-            (text) => !!text.textContent,
-          ) ||
-          descendantsByName(tx, chartNamespace, "v").some(
-            (value) => !!value.textContent,
-          )
-        );
-      },
-    );
-    if (!hasVisibleDataLabelItem(node) && !hasVisiblePointLabel) {
-      issue(
-        errors,
-        part,
-        "invalid-data-label-leader-lines",
-        "showLeaderLines requires at least one visible data label",
       );
     }
   }
@@ -6691,8 +6707,9 @@ function validateChart(
       first(typeNode, chartNamespace, "grouping") ?? typeNode,
       "val",
     );
+    const groupLabelsNode = first(typeNode, chartNamespace, "dLbls");
     const groupDataLabels = readDataLabelSettings(
-      first(typeNode, chartNamespace, "dLbls"),
+      groupLabelsNode,
       typeNode.localName,
       chartPart,
       errors,
@@ -6893,6 +6910,7 @@ function validateChart(
       readonly formula: ChartFormulaReference;
       readonly labels?: FileChartSeriesDataLabels;
     }[] = [];
+    let hasVisibleGroupLabel = false;
     for (const chartSeries of elements(typeNode, chartNamespace, "ser")) {
       const index = integerAttribute(
         first(chartSeries, chartNamespace, "idx"),
@@ -7181,8 +7199,27 @@ function validateChart(
         chartPart,
         errors,
         textTheme,
-        (scatterSeries ? yCache : valueCache)?.values.length ?? 0,
       );
+      const groupLines =
+        groupDataLabels && groupDataLabels.leaderLines !== undefined;
+      const seriesLines =
+        seriesLabels && seriesLabels.leaderLines !== undefined;
+      if (groupLines || seriesLines) {
+        const visible = hasVisibleSeriesLabel(
+          groupLabelsNode,
+          seriesLabelsNode,
+          (scatterSeries ? yCache : valueCache)?.values.length ?? 0,
+        );
+        hasVisibleGroupLabel ||= visible;
+        if (seriesLines && !visible) {
+          issue(
+            errors,
+            chartPart,
+            "invalid-data-label-leader-lines",
+            "showLeaderLines requires at least one visible data label",
+          );
+        }
+      }
       if (!scatterSeries && categoryCache !== undefined) {
         const seriesRangeFieldNode = chartExtensionChild(
           seriesLabelsNode,
@@ -7432,6 +7469,18 @@ function validateChart(
           },
         });
       }
+    }
+    if (
+      groupDataLabels &&
+      groupDataLabels.leaderLines !== undefined &&
+      !hasVisibleGroupLabel
+    ) {
+      issue(
+        errors,
+        chartPart,
+        "invalid-data-label-leader-lines",
+        "showLeaderLines requires at least one visible data label",
+      );
     }
     pending.sort((left, right) => left.order - right.order);
     for (const item of pending) {

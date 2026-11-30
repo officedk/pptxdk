@@ -451,6 +451,7 @@ export function readTextPlaceholderSp(
   );
 
   const txBody = cursor.child(P_NS, "txBody");
+  const textLevels = context.placeholderTextLevels?.(nativeRef);
   const imported =
     txBody === undefined
       ? undefined
@@ -459,7 +460,7 @@ export function readTextPlaceholderSp(
           location,
           diagnostics,
           claim.bound ? "placeholder" : "unbound-placeholder",
-          context.placeholderDecorations?.(nativeRef),
+          textLevels?.map((level) => level.decoration),
         );
 
   if (!claim.bound) {
@@ -522,7 +523,11 @@ export function readTextPlaceholderSp(
         ...para,
         style: {
           ...inherited,
-          ...(list === undefined || para.buNone ? {} : { list }),
+          ...(list === undefined ||
+          para.buNone ||
+          textLevels?.[para.level0 ?? 0]?.buNone
+            ? {}
+            : { list }),
           ...para.style,
         },
       };

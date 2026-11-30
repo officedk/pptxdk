@@ -40,7 +40,7 @@ import {
 import type {
   DeckImportHandler,
   DeferredSlideLink,
-  PlaceholderDecorationReader,
+  PlaceholderTextLevelReader,
   ImportMechanismHandler,
   OmittedSlideObjectInfo,
   ShapeTreeImportHandler,
@@ -256,7 +256,7 @@ function readSlidePart(
     string,
     Readonly<Record<string, NativeColorSlot>>
   >,
-  decorationsByLayout: ReadonlyMap<string, PlaceholderDecorationReader>,
+  textLevelsByLayout: ReadonlyMap<string, PlaceholderTextLevelReader>,
   handlers: RegisteredImportHandlers,
   registerDeferredSlideLink: (link: DeferredSlideLink) => void,
   morphScope: ReturnType<typeof createMorphScope>,
@@ -414,10 +414,10 @@ function readSlidePart(
   const masterTextStyles = layoutNode?.parent?.props["textStyles"] as
     | MasterTextStyles
     | undefined;
-  const placeholderDecorations =
+  const placeholderTextLevels =
     resolvedLayoutPath === undefined
       ? undefined
-      : decorationsByLayout.get(resolvedLayoutPath);
+      : textLevelsByLayout.get(resolvedLayoutPath);
   const layoutClrMap =
     resolvedLayoutPath === undefined
       ? undefined
@@ -520,9 +520,7 @@ function readSlidePart(
       mediaTiming: mediaTiming.bySpid,
       slideDimensions,
       claimedPlaceholderKeys,
-      ...(placeholderDecorations === undefined
-        ? {}
-        : { placeholderDecorations }),
+      ...(placeholderTextLevels === undefined ? {} : { placeholderTextLevels }),
       ...(layoutPlaceholders === undefined ? {} : { layoutPlaceholders }),
       ...(masterPlaceholders === undefined ? {} : { masterPlaceholders }),
       ...(masterTextStyles === undefined ? {} : { masterTextStyles }),
@@ -594,7 +592,7 @@ async function importPackage(
   }
 
   const usedDeckIds = new Set<string>();
-  const decorationsByLayout = new Map<string, PlaceholderDecorationReader>();
+  const textLevelsByLayout = new Map<string, PlaceholderTextLevelReader>();
   const clrMapByLayoutPartPath = new Map<
     string,
     Readonly<Record<string, NativeColorSlot>>
@@ -640,7 +638,7 @@ async function importPackage(
             clrMapByLayoutPartPath,
             visualReader,
             handlers.readsFooterPlaceholders,
-            decorationsByLayout,
+            textLevelsByLayout,
           );
           for (const [partPath, layout] of layouts) {
             layoutNodeByPartPath.set(partPath, layout);
@@ -755,7 +753,7 @@ async function importPackage(
         usedDeckIds,
         layoutNodeByPartPath,
         clrMapByLayoutPartPath,
-        decorationsByLayout,
+        textLevelsByLayout,
         handlers,
         registerDeferredSlideLink,
         morphScope,

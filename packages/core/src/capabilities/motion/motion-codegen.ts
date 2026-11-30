@@ -23,7 +23,10 @@ import {
   type MotionMoment,
   type MotionMomentOffset,
 } from "#/capabilities/shared/motion-schemas.ts";
-import { readInternalDeclarationProps } from "#/kernel/capability.ts";
+import {
+  readInternalDeclarationProps,
+  zodIssueField,
+} from "#/kernel/capability.ts";
 import {
   defineObjectCodegen,
   expr,
@@ -376,53 +379,23 @@ function serializeEffectCall(
   }
   assertFiniteNumbersInRecord(rawEffect, ctx, effectPath);
 
-  let effect: Effect;
-  if (expectedKind === "entrance") {
-    const parsed = entranceEffectSchema.safeParse(rawEffect);
-    if (!parsed.success) {
-      failAtSubPath(
-        ctx,
-        parsed.error.issues[0]?.message ?? "Invalid entrance animation effect",
-        effectPath,
-      );
-    }
-    effect = parsed.data;
-  } else if (expectedKind === "emphasis") {
-    const parsed = emphasisEffectSchema.safeParse(rawEffect);
-    if (!parsed.success) {
-      failAtSubPath(
-        ctx,
-        parsed.error.issues[0]?.message ?? "Invalid emphasis animation effect",
-        effectPath,
-      );
-    }
-    effect = parsed.data;
-  } else if (expectedKind === "exit") {
-    const parsed = exitEffectSchema.safeParse(rawEffect);
-    if (!parsed.success) {
-      failAtSubPath(
-        ctx,
-        parsed.error.issues[0]?.message ?? "Invalid exit animation effect",
-        effectPath,
-      );
-    }
-    effect = parsed.data;
-  } else {
-    const parsed =
-      rawEffect["kind"] === "entrance"
-        ? entranceEffectSchema.safeParse(rawEffect)
-        : rawEffect["kind"] === "exit"
-          ? exitEffectSchema.safeParse(rawEffect)
-          : emphasisEffectSchema.safeParse(rawEffect);
-    if (!parsed.success) {
-      failAtSubPath(
-        ctx,
-        parsed.error.issues[0]?.message ?? "Invalid animation effect",
-        effectPath,
-      );
-    }
-    effect = parsed.data;
+  const kind = expectedKind ?? rawEffect["kind"];
+  const schema =
+    kind === "entrance"
+      ? entranceEffectSchema
+      : kind === "exit"
+        ? exitEffectSchema
+        : emphasisEffectSchema;
+  const parsed = schema.safeParse(rawEffect);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    failAtSubPath(
+      ctx,
+      issue?.message ?? "Invalid animation effect",
+      issue?.path[0] === "kind" ? effectPath : zodIssueField(issue, effectPath),
+    );
   }
+  const effect = parsed.data;
   const easing = cleanEasing(effect.easing);
 
   if (effect.preset === "breathe") {

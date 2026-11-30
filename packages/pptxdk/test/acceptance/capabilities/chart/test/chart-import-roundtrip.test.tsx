@@ -1860,7 +1860,6 @@ it("keeps paragraph and pie label edits independent after rebuilding authored an
     );
     assert.deepEqual(labels.pointDataLabels?.[1], {
       value: false,
-      category: true,
       percent: true,
     });
     const xml = new DOMParser().parseFromString(
@@ -1902,6 +1901,50 @@ it("keeps paragraph and pie label edits independent after rebuilding authored an
       originLabel,
     );
   }
+});
+
+it("preserves explicit point label switches when the series switch changes", async () => {
+  const seed = await buildChartDeck({
+    style: { width: 600, height: 320 },
+    groups: [
+      {
+        kind: "pie",
+        data: { kind: "shared-categories", categories: ["A", "B"] },
+        series: [{ name: "S", values: [1, 2], dataLabels: { percent: true } }],
+      },
+    ],
+  });
+  const parts = unzipSync(seed);
+  const part = "ppt/charts/chart1.xml";
+  const local =
+    '<c:dLbl><c:idx val="0"/><c:showPercent val="1"/></c:dLbl><c:dLbl><c:idx val="1"/><c:dLblPos val="ctr"/></c:dLbl>';
+  parts[part] = strToU8(
+    strFromU8(parts[part]!).replace("<c:dLbls>", "<c:dLbls>" + local),
+  );
+  const original = await importPptx(zipSync(parts));
+  const reemitted = await emit(await resolveDocument(original.document));
+  const imported = await importPptx(reemitted.pptx);
+  const { node, props } = chartAt(imported.document, 0);
+  const group = props.groups[0]!;
+  assert.equal(group.kind, "pie");
+  const series = group.series[0]!;
+  assert.deepEqual(structuredClone(series.points), {
+    0: { dataLabels: { percent: true } },
+    1: { dataLabels: { position: "center" } },
+  });
+  node.set({
+    groups: [
+      { ...group, series: [{ ...series, dataLabels: { percent: false } }] },
+    ],
+  });
+  const rebuilt = await validatePptx(
+    (await emit(await resolveDocument(imported.document))).pptx,
+  );
+  const labels =
+    rebuilt.slides[0]?.objects[0]?.chart?.seriesDataLabels?.[0]
+      ?.pointDataLabels;
+  assert.ok(labels?.[0] && labels[0].percent);
+  assert.ok(labels[1] && !labels[1].percent);
 });
 
 it("preserves label inheritance when editing imported point text and series flags", async () => {
@@ -2002,11 +2045,9 @@ it("preserves label inheritance when editing imported point text and series flag
     percent: true,
   });
   assert.deepEqual(labels?.pointDataLabels, {
-    2: { value: false, category: false, percent: true },
+    2: { value: false, category: false },
     3: {
       value: false,
-      category: true,
-      percent: true,
       position: "center",
       numberFormat: "0.0",
     },
@@ -2128,6 +2169,89 @@ it("keeps series leader lines available after all pie point labels are hidden", 
   const shown = await paint(await resolveDocument(imported.document));
   assert.deepEqual(shown.pages[0]?.errors, []);
   assert.equal(shown.pages[0]!.svg!.match(/<polyline\b/gu)?.length, 1);
+});
+
+it("distinguishes native default-true leader lines from disabled and absent settings", async () => {
+  const pptx = await buildChartDeck({
+    style: { width: 600, height: 320 },
+    groups: [
+      {
+        kind: "pie",
+        data: { kind: "shared-categories", categories: ["A", "B"] },
+        series: [
+          {
+            name: "Sales",
+            values: [1, 2],
+            dataLabels: { leaderLines: true },
+            points: { 1: { dataLabels: { percent: true } } },
+          },
+        ],
+      },
+    ],
+  });
+  const parts = unzipSync(pptx);
+  const part = "ppt/charts/chart1.xml";
+  const original = strFromU8(parts[part]!)
+    .replace('<c:showPercent val="1"/>', "<c:showPercent/>")
+    .replace("<c:leaderLines/>", "");
+  for (const [element, expected] of [
+    ["<c:showLeaderLines/>", true],
+    ['<c:showLeaderLines val="0"/>', false],
+    ["", undefined],
+  ] as const) {
+    const xml = original.replace('<c:showLeaderLines val="1"/>', element);
+    const imported = await importPptx(
+      zipSync({ ...parts, [part]: strToU8(xml) }),
+    );
+    const group = chartAt(imported.document, 0).props.groups[0]!;
+    assert.equal(group.kind, "pie");
+    const series = group.series[0]!;
+    const point = series.points?.[1]?.dataLabels;
+    assert.equal(point && point.percent, true);
+    assert.equal(series.dataLabels && series.dataLabels.leaderLines, expected);
+  }
+});
+
+it("validates native leader lines against the effective labels of real series points", async () => {
+  const pptx = await buildChartDeck({
+    style: { width: 600, height: 320 },
+    groups: [
+      {
+        kind: "pie",
+        data: { kind: "shared-categories", categories: ["A", "B"] },
+        series: [{ name: "Sales", values: [2, 3] }],
+      },
+    ],
+  });
+  const files = unzipSync(pptx);
+  const part = "ppt/charts/chart1.xml";
+  const original = strFromU8(files[part]!);
+  const lines = '<c:showLeaderLines val="1"/>';
+  const automatic = '<c:showPercent val="1"/>';
+  const point = '<c:dLbl><c:idx val="1"/>' + automatic + "</c:dLbl>";
+  for (const [group, series, count] of [
+    [lines, point, 0],
+    [point, lines, 0],
+    [automatic, lines, 0],
+    [point.replace('idx val="1"', 'idx val="2"') + lines, "", 1],
+    [point + lines, point.replace(automatic, "<c:delete/>"), 1],
+    [point + lines, point.replace(automatic, '<c:showPercent val="0"/>'), 1],
+  ] as const) {
+    const xml = original
+      .replace(
+        "<c:cat>",
+        (series && `<c:dLbls>${series}</c:dLbls>`) + "<c:cat>",
+      )
+      .replace("</c:ser>", `</c:ser><c:dLbls>${group}</c:dLbls>`);
+    const { errors } = await validatePptx(
+      zipSync({ ...files, [part]: strToU8(xml) }),
+    );
+    assert.equal(
+      errors.filter(({ code }) => code === "invalid-data-label-leader-lines")
+        .length,
+      count,
+    );
+  }
 });
 
 it("validates independent ring leader lines against each ring's category range switch", async () => {
@@ -2825,6 +2949,60 @@ it("reports native manual offsets on individual point labels and rebuilds their 
   assert.deepEqual(chartAt(reimported.document, 0).props.groups, props.groups);
 });
 
+it("imports omitted delete values as true at each data label level", async () => {
+  const pptx = await buildChartDeck({
+    style: { width: 600, height: 320 },
+    groups: [
+      {
+        kind: "pie",
+        data: { kind: "shared-categories", categories: ["A", "B"] },
+        series: [{ name: "Sales", values: [1, 2] }],
+      },
+    ],
+  });
+  const files = unzipSync(pptx);
+  const part = "ppt/charts/chart1.xml";
+  const original = strFromU8(files[part]!);
+  for (const deletion of ['<c:delete val="1"/>', "<c:delete/>"]) {
+    for (const [group, series, level] of [
+      [deletion, "", "group"],
+      ['<c:showVal val="1"/>', deletion, "series"],
+      [
+        "",
+        '<c:dLbl><c:idx val="0"/>' +
+          deletion +
+          '<c:layout><c:manualLayout><c:x val="0.1"/></c:manualLayout></c:layout></c:dLbl><c:showVal val="1"/>',
+        "point",
+      ],
+    ] as const) {
+      const xml = original
+        .replace(
+          "<c:cat>",
+          (series && `<c:dLbls>${series}</c:dLbls>`) + "<c:cat>",
+        )
+        .replace(
+          "</c:ser>",
+          "</c:ser>" + (group && `<c:dLbls>${group}</c:dLbls>`),
+        );
+      const imported = await importPptx(
+        zipSync({ ...files, [part]: strToU8(xml) }),
+      );
+      assert.deepEqual(imported.report.diagnostics, []);
+      const settings = chartAt(imported.document, 0).props.groups[0]!;
+      const data = settings.series[0]!;
+      assert.equal(
+        level === "group"
+          ? settings.dataLabels
+          : level === "series"
+            ? data.dataLabels
+            : data.points?.[0]?.dataLabels,
+        false,
+        level,
+      );
+    }
+  }
+});
+
 it("reports extended point label layouts without discarding sibling label flags", async () => {
   const pptx = await buildChartDeck({
     style: { width: 600, height: 320 },
@@ -3211,6 +3389,105 @@ it("expands scatter X and Y coordinates, cell range caches, and pie percentages 
     assert.equal(diagnostics.length, 1);
     assert.equal(diagnostics[0]?.code, "compatibility-fallback");
     assert.equal(diagnostics[0]?.loss.lost, "native-mechanism");
+  }
+});
+
+it("cascades chart point text-body list decorations before paragraph and run styles", async () => {
+  const pptx = await buildChartDeck({
+    style: { width: 600, height: 320 },
+    groups: [
+      {
+        kind: "pie",
+        data: { kind: "shared-categories", categories: ["A"] },
+        series: [{ name: "S", values: [1] }],
+      },
+    ],
+  });
+  const files = unzipSync(pptx);
+  const part = "ppt/charts/chart1.xml";
+  const original = strFromU8(files[part]!);
+  const parent =
+    '<c:txPr><a:bodyPr/><a:p><a:pPr><a:defRPr u="sng"/></a:pPr></a:p></c:txPr>';
+  const levels =
+    '<a:lstStyle><a:defPPr><a:defRPr u="sng"/></a:defPPr><a:lvl2pPr><a:defRPr u="none"/></a:lvl2pPr></a:lstStyle>';
+  const pPr = '<a:pPr lvl="1"/>';
+  const run = "<a:r><a:t>Label</a:t></a:r>";
+  for (const target of ["rich", "txPr"]) {
+    const rich = `<c:tx><c:rich><a:bodyPr/>${target === "rich" ? levels : ""}<a:p>${pPr}${run}</a:p></c:rich></c:tx>`;
+    const props =
+      target === "txPr"
+        ? `<c:txPr><a:bodyPr/>${levels}<a:p>${pPr}</a:p></c:txPr>`
+        : "";
+    const series = `<c:dLbls><c:dLbl><c:idx val="0"/>${rich}${props}</c:dLbl>${parent}<c:showPercent val="1"/></c:dLbls>`;
+    const xml = original.replace("<c:cat>", series + "<c:cat>");
+    let bytes: Uint8Array = zipSync({ ...files, [part]: strToU8(xml) });
+    for (let pass = 0; pass < 2; pass++) {
+      const imported = await importPptx(bytes);
+      const point = chartAt(imported.document, 0).props.groups[0]!.series[0]!
+        .points?.[0]?.dataLabels;
+      assert.ok(point);
+      assert.equal(point.style?.textDecoration, "none", target);
+      bytes = (await emit(await resolveDocument(imported.document))).pptx;
+    }
+  }
+});
+
+it("reports malformed chart shadow attributes and preserves native system colors", async () => {
+  const pptx = await buildChartDeck({
+    style: { width: 600, height: 320 },
+    groups: [
+      {
+        kind: "pie",
+        data: { kind: "shared-categories", categories: ["A"] },
+        series: [
+          {
+            name: "S",
+            values: [1],
+            dataLabels: {
+              value: true,
+              style: { textShadow: { color: "#112233", blur: 1 } },
+            },
+          },
+        ],
+      },
+    ],
+  });
+  const parts = unzipSync(pptx);
+  const part = "ppt/charts/chart1.xml";
+  const original = strFromU8(parts[part]!);
+  for (const [attrs, invalid] of [
+    ['blurRad="-1"', "blurRad"],
+    ['dist="-1"', "dist"],
+    ['dir="21600000"', "dir"],
+    ['blurRad="9525"', undefined],
+  ] as const) {
+    const xml = original.replace(
+      /<a:outerShdw\b[^>]*>[\s\S]*?<\/a:outerShdw>/u,
+      `<a:outerShdw ${attrs}><a:sysClr val="windowText" lastClr="FF0000"/></a:outerShdw>`,
+    );
+    assert.notEqual(xml, original);
+    const imported = await importPptx(
+      zipSync({ ...parts, [part]: strToU8(xml) }),
+    );
+    const labels = chartAt(imported.document, 0).props.groups[0]!.series[0]!
+      .dataLabels;
+    assert.ok(labels);
+    if (invalid !== undefined) {
+      assert.equal(labels.style?.textShadow, undefined);
+      assert.ok(
+        imported.report.diagnostics.some(
+          (issue) =>
+            issue.code === "invalid-xml-value" &&
+            issue.location.xpath?.endsWith(`/a:outerShdw/@${invalid}`),
+        ),
+      );
+    } else {
+      assert.deepEqual(structuredClone(labels.style?.textShadow), {
+        color: "#FF0000",
+        blur: 1,
+      });
+      assert.deepEqual(imported.report.diagnostics, []);
+    }
   }
 });
 

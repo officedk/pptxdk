@@ -362,6 +362,7 @@ function readParagraph(
   const materializeListStyle =
     inherited !== undefined &&
     (Object.keys(inherited.style).length > 0 ||
+      inherited.decoration !== undefined ||
       inherited.buNone ||
       inherited.spacingAfterPercent !== undefined);
 

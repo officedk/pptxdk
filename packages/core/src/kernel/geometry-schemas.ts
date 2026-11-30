@@ -379,8 +379,10 @@ export const customGeometrySchema: z.ZodType<CustomGeometry> =
 
 const rawGeometrySchema = z.union([
   rawPresetGeometryNameSchema,
-  rawPresetGeometrySchema,
-  rawCustomGeometrySchema,
+  z.discriminatedUnion("type", [
+    rawPresetGeometrySchema,
+    rawCustomGeometrySchema,
+  ]),
 ]);
 export const geometrySchema: z.ZodType<Geometry> =
   rawGeometrySchema satisfies z.ZodType<

@@ -906,11 +906,13 @@ export function resolveGeometry(options: {
     rawName = radius !== undefined && radius > 0 ? "roundRect" : "rect";
   } else if (typeof value === "string") {
     rawName = value;
-  } else if (
-    isRecord(value) &&
-    value["type"] === "preset" &&
-    typeof value["name"] === "string"
-  ) {
+  } else if (isRecord(value) && value["type"] === "preset") {
+    if (typeof value["name"] !== "string") {
+      invalidGeometry(
+        "preset.name must be a preset geometry name",
+        "geometry.name",
+      );
+    }
     rawName = value["name"];
     if (value["adjust"] !== undefined) {
       if (!isRecord(value["adjust"])) {

@@ -255,7 +255,7 @@ export const effectDurationSchema = z
   .positive()
   .refine(
     (value) =>
-      Math.round(value) >= 1 && Number.isSafeInteger(Math.round(value)),
+      Math.round(value) >= 1 && Math.round(value) <= maximumTimeNodeValue,
     "Animation duration must be writable as a finite positive integer in milliseconds",
   );
 
@@ -488,11 +488,24 @@ export type EmphasisEffect = EffectCommon & {
   readonly preset: EmphasisPreset;
 };
 
-const emphasisEffectObjectSchema = z.strictObject({
-  ...effectCommonFields,
-  kind: z.literal("emphasis"),
-  preset: emphasisPresetSchema,
-});
+const emphasisEffectObjectSchema = z
+  .strictObject({
+    ...effectCommonFields,
+    duration: z.number(),
+    kind: z.literal("emphasis"),
+    preset: emphasisPresetSchema,
+  })
+  .refine(
+    ({ preset, duration }) =>
+      (preset === "breathe"
+        ? breatheOptionsShape.period
+        : effectDurationSchema
+      ).safeParse(duration).success,
+    {
+      path: ["duration"],
+      message: "Effect duration exceeds its native timing range",
+    },
+  );
 const rawEmphasisEffectSchema = emphasisEffectObjectSchema.readonly();
 export const emphasisEffectSchema: z.ZodType<EmphasisEffect> =
   rawEmphasisEffectSchema satisfies z.ZodType<
@@ -534,6 +547,7 @@ const rawBreatheEffectSchema = z
     ...effectCommonFields,
     kind: z.literal("emphasis"),
     preset: z.literal("breathe"),
+    duration: breatheOptionsShape.period,
     fromColor: motionHexColorSchema,
     toColor: motionHexColorSchema,
   })
@@ -733,7 +747,7 @@ const rawNormalizedEffectSchema = z.discriminatedUnion("kind", [
     .extend({ repeatCount: rawRepeatCountSchema.optional() })
     .readonly(),
   emphasisEffectObjectSchema
-    .extend({ repeatCount: rawRepeatCountSchema.optional() })
+    .safeExtend({ repeatCount: rawRepeatCountSchema.optional() })
     .readonly(),
   exitEffectObjectSchema
     .extend({ repeatCount: rawRepeatCountSchema.optional() })
@@ -1038,12 +1052,8 @@ const rawOwnerMotionEffectSchema = z
     const repeated = declaration.type === "repeated-effect";
     const effect = repeated ? declaration.effect : declaration;
     const path = repeated ? ["effect", "effect"] : ["effect"];
-    // Owner effects write these three values directly into native time nodes.
-    const duration = Math.round(effect.duration);
-    const behaviorDuration =
-      effect.preset === "breathe" ? Math.round(duration / 2) : duration;
+    // Owner effects write delay and interval directly into native time nodes.
     for (const [field, value] of [
-      ["duration", behaviorDuration],
       ["delay", Math.round(effect.delay)],
       ["intervalMs", effect.intervalMs],
     ] as const) {

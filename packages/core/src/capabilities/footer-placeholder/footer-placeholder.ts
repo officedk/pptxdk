@@ -389,6 +389,12 @@ function isHeaderFooterEnabled(
   return true;
 }
 
+const slideFooterOverrides = z.object({
+  footer: slideFooterValueSchema.optional(),
+  slideNumber: slideNumberValueSchema.optional(),
+  dateTime: slideDateTimeValueSchema.optional(),
+});
+
 function resolveSlideFooterModel(args: {
   readonly slideProps: Readonly<Record<string, unknown>>;
   readonly inheritance?: SlideMasterInheritanceContext;
@@ -410,26 +416,21 @@ function resolveSlideFooterModel(args: {
   const masterHf = inheritance?.master?.headerFooter;
   const layoutHf = inheritance?.layout?.headerFooter;
 
-  const dateTimeResult = slideDateTimeValueSchema
-    .optional()
-    .safeParse(slideProps["dateTime"]);
-  if (!dateTimeResult.success) {
+  const parsed = slideFooterOverrides.safeParse(slideProps);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
     throw new CapabilityError(
-      "invalid-date-time",
-      "Slide.dateTime must declare at most one of text and format and use a supported format",
+      "invalid-prop",
+      issue?.message ?? "Invalid slide footer override",
       undefined,
-      { field: zodIssueField(dateTimeResult.error.issues[0], "dateTime") },
+      { field: zodIssueField(issue) },
     );
   }
-  const parsedDateTime = dateTimeResult.data;
-  const parsedFooter =
-    slideProps["footer"] === undefined
-      ? undefined
-      : slideFooterValueSchema.parse(slideProps["footer"]);
-  const parsedSlideNumber =
-    slideProps["slideNumber"] === undefined
-      ? undefined
-      : slideNumberValueSchema.parse(slideProps["slideNumber"]);
+  const {
+    dateTime: parsedDateTime,
+    footer: parsedFooter,
+    slideNumber: parsedSlideNumber,
+  } = parsed.data;
 
   const items: ResolvedFooterItem[] = [];
   for (const slot of slotOrder) {

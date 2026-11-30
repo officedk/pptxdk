@@ -181,6 +181,7 @@ export {
   ooxmlPlaceholderRoleSchema,
   ooxmlParagraphSpacingPointsSchema,
   ooxmlPositiveIntSchema,
+  ooxmlPositiveFixedAngleSchema,
   ooxmlPositiveLineWidthEmuSchema,
   ooxmlWritableExtentEmuSchema,
   ooxmlWritableInt32CoordEmuSchema,

@@ -823,9 +823,9 @@ describe("scatter depth", () => {
       const overrides = labelSettings(3)?.pointDataLabels;
       assert.deepEqual(Object.keys(overrides ?? {}), ["0", "1", "2"]);
       const pointZero = fileLabel(overrides?.[0]);
-      assert.deepEqual([pointZero.value, pointZero.xValue], [true, false]);
+      assert.deepEqual([pointZero.value, pointZero.xValue], [undefined, false]);
       const pointOne = fileLabel(overrides?.[1]);
-      assert.deepEqual([pointOne.value, pointOne.xValue], [false, true]);
+      assert.deepEqual([pointOne.value, pointOne.xValue], [false, undefined]);
       const override = fileLabel(overrides?.[2]);
       assert.deepEqual(
         [
@@ -835,7 +835,7 @@ describe("scatter depth", () => {
           override.numberFormat,
           override.percent,
         ],
-        [true, true, "top", "0.00", false],
+        [undefined, undefined, "top", "0.00", false],
       );
       const recovered = fileLabel(labelSettings(4)?.dataLabels);
       assert.deepEqual([recovered.value, recovered.xValue], [false, false]);
@@ -874,7 +874,9 @@ describe("scatter depth", () => {
       assert.ok(pointBlocks[1]!.includes('<c:idx val="1"/>'));
       assert.ok(pointBlocks[1]!.includes('<c:showVal val="0"/>'));
       assert.ok(pointBlocks[2]!.includes('<c:idx val="2"/>'));
-      assert.ok(pointBlocks[2]!.includes('<c:showCatName val="1"/>'));
+      assert.ok(
+        !pointBlocks[2]!.split("</c:dLbl>")[0]!.includes("<c:showCatName"),
+      );
       assert.ok(
         pointBlocks[2]!.includes(
           '<c:numFmt formatCode="0.00" sourceLinked="0"/>',

@@ -66,8 +66,8 @@ import type {
   DeferredSlideLink,
   OmittedSlideObjectInfo,
   PlaceholderVisualReader,
-  PlaceholderDecorationReader,
-  PlaceholderDecorationLevels,
+  PlaceholderTextLevelReader,
+  PlaceholderTextLevels,
   ScopeConnectorResolutionContext,
   ShapeTreeImportContext,
   ShapeTreeImportHandler,
@@ -383,10 +383,10 @@ function readPlaceholderListStyles(
   clrMap: Readonly<Record<string, NativeColorSlot>>,
   partPath: string,
   diagnostics: ImportDiagnostic[],
-  inherited: PlaceholderDecorationLevels = [],
+  inherited: PlaceholderTextLevels = [],
 ): {
   styles?: PlaceholderListStyles;
-  decorations: PlaceholderDecorationLevels;
+  nativeLevels: PlaceholderTextLevels;
 } {
   const parsed = readDrawingListStyles(
     container,
@@ -395,26 +395,31 @@ function readPlaceholderListStyles(
     (cursor) => readDefRPr(cursor, clrMap, partPath, diagnostics),
     true,
   );
-  if (parsed === undefined) return { decorations: inherited };
+  if (parsed === undefined) return { nativeLevels: inherited };
   const levels: Record<number, PlaceholderLevelStyle> = {};
-  const decorations = parsed.map((level, index) => {
-    if (level.decoration === undefined) {
-      if (Object.keys(level.style).length > 0) levels[index + 1] = level.style;
-      return inherited[index];
-    }
-    const state = cascadeOoxmlTextDecoration(
-      inherited[index],
+  const nativeLevels = parsed.map((level, index) => {
+    const parent = inherited[index];
+    const decoration = cascadeOoxmlTextDecoration(
+      parent?.decoration,
       level.decoration,
     );
-    levels[index + 1] = {
-      ...level.style,
-      textDecoration: projectOoxmlTextDecoration(state),
+    const style =
+      level.decoration === undefined
+        ? level.style
+        : {
+            ...level.style,
+            textDecoration: projectOoxmlTextDecoration(decoration),
+          };
+    if (Object.keys(style).length > 0) levels[index + 1] = style;
+    return {
+      decoration,
+      buNone:
+        level.buNone ?? (level.style.list === undefined && parent?.buNone),
     };
-    return state;
   });
   return {
     ...(Object.keys(levels).length === 0 ? {} : { styles: levels }),
-    decorations,
+    nativeLevels,
   };
 }
 
@@ -423,7 +428,7 @@ function readMasterTextStyles(
   clrMap: Readonly<Record<string, NativeColorSlot>>,
   partPath: string,
   diagnostics: ImportDiagnostic[],
-): { styles?: MasterTextStyles; decorations: PlaceholderDecorationReader } {
+): { styles?: MasterTextStyles; nativeLevels: PlaceholderTextLevelReader } {
   const read = (category: keyof MasterTextStyles) =>
     readPlaceholderListStyles(
       txStyles?.child(P_NS, category),
@@ -438,11 +443,11 @@ function readMasterTextStyles(
   const bodyStyle = body.styles;
   const otherStyle = other.styles;
   const categories = {
-    titleStyle: title.decorations,
-    bodyStyle: body.decorations,
-    otherStyle: other.decorations,
+    titleStyle: title.nativeLevels,
+    bodyStyle: body.nativeLevels,
+    otherStyle: other.nativeLevels,
   };
-  const decorations: PlaceholderDecorationReader = (ref) =>
+  const nativeLevels: PlaceholderTextLevelReader = (ref) =>
     categories[masterTextStyleCategoryForRole(ref.type)];
   const candidate: MasterTextStyles = {
     ...(titleStyle === undefined ? {} : { titleStyle }),
@@ -451,7 +456,7 @@ function readMasterTextStyles(
   };
   const parsed = masterTextStylesSchema.safeParse(candidate);
   return {
-    decorations,
+    nativeLevels,
     ...(parsed.success && Object.keys(candidate).length > 0
       ? { styles: parsed.data }
       : {}),
@@ -498,22 +503,22 @@ function readPlaceholderSpList(
   pkg: PptxPackage,
   partPath: string,
   diagnostics: ImportDiagnostic[],
-  inheritedDecorations: PlaceholderDecorationReader,
+  inheritedTextLevels: PlaceholderTextLevelReader,
   readPlaceholderVisuals?: PlaceholderVisualReader,
 ): {
-  readonly decorations: PlaceholderDecorationReader;
+  readonly nativeLevels: PlaceholderTextLevelReader;
   readonly placeholders?: PlaceholderMap | MasterPlaceholderMap;
   readonly footerPlaceholders?: FooterPlaceholders;
   readonly placeholderKeyBySpid: ReadonlyMap<number, string>;
 } {
   const placeholderKeyBySpid = new Map<number, string>();
   if (spTree === undefined)
-    return { placeholderKeyBySpid, decorations: inheritedDecorations };
+    return { placeholderKeyBySpid, nativeLevels: inheritedTextLevels };
   const rawSpecs: LayoutPlaceholderSpec[] = [];
   let footerPlaceholders: FooterPlaceholders | undefined;
-  const decorationsBySpec = new Map<
+  const textLevelsBySpec = new Map<
     LayoutPlaceholderSpec,
-    PlaceholderDecorationLevels
+    PlaceholderTextLevels
   >();
   const rawSpids: (number | undefined)[] = [];
   for (const sp of spTree.matchingChildren(
@@ -580,7 +585,7 @@ function readPlaceholderSpList(
         Object.assign(styleProps, importedSpPr.style);
       }
     }
-    let decorationLevels = inheritedDecorations({
+    let textLevels = inheritedTextLevels({
       type: phType,
       ...(idx === undefined ? {} : { idx }),
     });
@@ -641,10 +646,10 @@ function readPlaceholderSpList(
         clrMap,
         partPath,
         diagnostics,
-        decorationLevels,
+        textLevels,
       );
       listStyles = list.styles;
-      decorationLevels = list.decorations;
+      textLevels = list.nativeLevels;
 
       const promptParagraphs: string[] = [];
       let promptLvl1Fallback: DrawingParagraphProperties | undefined;
@@ -661,7 +666,7 @@ function readPlaceholderSpList(
                 { placeholder: true },
               );
         const promptDecoration = cascadeOoxmlTextDecoration(
-          decorationLevels[pStyle?.level ?? 0],
+          textLevels[pStyle?.level ?? 0]?.decoration,
           pStyle?.decoration,
         );
         const runTexts: string[] = [];
@@ -748,7 +753,7 @@ function readPlaceholderSpList(
                 : {
                     textDecoration: projectOoxmlTextDecoration(
                       cascadeOoxmlTextDecoration(
-                        decorationLevels[0],
+                        textLevels[0]?.decoration,
                         field.decoration,
                       ),
                     ),
@@ -786,7 +791,7 @@ function readPlaceholderSpList(
       if (listStyles === undefined && promptLvl1Fallback !== undefined) {
         const { style, decoration } = promptLvl1Fallback;
         const effective = cascadeOoxmlTextDecoration(
-          decorationLevels[0],
+          textLevels[0]?.decoration,
           decoration,
         );
         const level = sanitizeObjectBySchema<PlaceholderLevelStyle>(
@@ -802,9 +807,16 @@ function readPlaceholderSpList(
         );
         if (level !== undefined && Object.keys(level).length > 0) {
           listStyles = { 1: level };
-          if (decoration !== undefined)
-            decorationLevels = [effective, ...decorationLevels.slice(1)];
         }
+        textLevels = [
+          {
+            decoration: effective,
+            buNone:
+              promptLvl1Fallback.buNone ??
+              (style.list === undefined && textLevels[0]?.buNone),
+          },
+          ...textLevels.slice(1),
+        ];
       }
     }
 
@@ -864,7 +876,7 @@ function readPlaceholderSpList(
       : layoutPlaceholderSpecSchema;
     const validated = schema.safeParse(candidate);
     if (validated.success) {
-      decorationsBySpec.set(validated.data, decorationLevels);
+      textLevelsBySpec.set(validated.data, textLevels);
       rawSpecs.push(validated.data);
       rawSpids.push(spid);
       continue;
@@ -887,7 +899,7 @@ function readPlaceholderSpList(
       (key, value) => schema.safeParse({ type: phType, [key]: value }).success,
     );
     if (sanitizedSpec !== undefined) {
-      decorationsBySpec.set(sanitizedSpec, decorationLevels);
+      textLevelsBySpec.set(sanitizedSpec, textLevels);
       rawSpecs.push(sanitizedSpec);
       rawSpids.push(spid);
     }
@@ -897,7 +909,7 @@ function readPlaceholderSpList(
   if (rawSpecs.length === 0)
     return {
       placeholderKeyBySpid,
-      decorations: inheritedDecorations,
+      nativeLevels: inheritedTextLevels,
       ...footerSlots,
     };
   const keys = allocatePlaceholderAuthorKeys(rawSpecs);
@@ -911,7 +923,7 @@ function readPlaceholderSpList(
     }
   }
   return {
-    decorations: (ref) => {
+    nativeLevels: (ref) => {
       const key = isMaster ? undefined : matchLayoutPlaceholderKey(map, ref);
       const spec = isMaster
         ? matchMasterPlaceholderSpec(map, ref.type)
@@ -919,8 +931,8 @@ function readPlaceholderSpList(
           ? undefined
           : map[key];
       return (
-        (spec === undefined ? undefined : decorationsBySpec.get(spec)) ??
-        inheritedDecorations(ref)
+        (spec === undefined ? undefined : textLevelsBySpec.get(spec)) ??
+        inheritedTextLevels(ref)
       );
     },
     placeholders: Object.freeze(map),
@@ -1068,7 +1080,7 @@ function readSingleShapeTreeItem(
   slideDimensions?: { readonly width: number; readonly height: number },
   claimedPlaceholderKeys?: Set<string>,
   mediaTiming?: ShapeTreeImportContext["mediaTiming"],
-  placeholderDecorations?: PlaceholderDecorationReader,
+  placeholderTextLevels?: PlaceholderTextLevelReader,
 ): CommonNode | undefined {
   const backgroundFillDiagnostic = readShapeUseBgFill(itemCursor, slideIndex);
   if (backgroundFillDiagnostic !== undefined)
@@ -1163,7 +1175,7 @@ function readSingleShapeTreeItem(
     package: pkg,
     ...(containerNode === undefined ? {} : { containerNode }),
     ...(mediaTiming === undefined ? {} : { mediaTiming }),
-    ...(placeholderDecorations === undefined ? {} : { placeholderDecorations }),
+    ...(placeholderTextLevels === undefined ? {} : { placeholderTextLevels }),
     relationships: relIndex.byId,
     relationshipEntries: relIndex.entries,
     registerDeferredSlideLink,
@@ -1232,7 +1244,7 @@ export function readShapeTreeItems(args: {
   readonly registerImportedObject?: (spid: number, node: CommonNode) => void;
   readonly omittedSpids?: Map<number, OmittedSlideObjectInfo>;
   readonly mediaTiming?: ShapeTreeImportContext["mediaTiming"];
-  readonly placeholderDecorations?: PlaceholderDecorationReader;
+  readonly placeholderTextLevels?: PlaceholderTextLevelReader;
 }): void {
   const {
     spTree,
@@ -1254,7 +1266,7 @@ export function readShapeTreeItems(args: {
     registerImportedObject,
     omittedSpids,
     mediaTiming,
-    placeholderDecorations,
+    placeholderTextLevels,
   } = args;
   consumeIdentityShapeTreeBoilerplate(spTree);
   const scopeObjectsBySpid = new Map<number, CommonNode>();
@@ -1299,7 +1311,7 @@ export function readShapeTreeItems(args: {
             slideDimensions,
             claimedPlaceholderKeys,
             mediaTiming,
-            placeholderDecorations,
+            placeholderTextLevels,
           );
           if (node !== undefined) appendNode(node);
         }
@@ -1329,7 +1341,7 @@ export function readShapeTreeItems(args: {
             slideDimensions,
             claimedPlaceholderKeys,
             mediaTiming,
-            placeholderDecorations,
+            placeholderTextLevels,
           );
           if (node !== undefined) {
             adoptedFallback = true;
@@ -1397,7 +1409,7 @@ export function readShapeTreeItems(args: {
       slideDimensions,
       claimedPlaceholderKeys,
       mediaTiming,
-      placeholderDecorations,
+      placeholderTextLevels,
     );
     if (node !== undefined) appendNode(node);
   }
@@ -1429,8 +1441,8 @@ function readSlideLayoutPart(
   shapeTreeHandlers: readonly ShapeTreeImportHandler[],
   registerDeferredSlideLink: (link: DeferredSlideLink) => void,
   diagnostics: ImportDiagnostic[],
-  masterDecorations: PlaceholderDecorationReader,
-  decorationsByLayout: Map<string, PlaceholderDecorationReader>,
+  masterTextLevels: PlaceholderTextLevelReader,
+  textLevelsByLayout: Map<string, PlaceholderTextLevelReader>,
   readPlaceholderVisuals?: PlaceholderVisualReader,
 ): SlideLayoutContainer | undefined {
   const xmlText = pkg.readTextPart(layoutPartPath);
@@ -1541,7 +1553,7 @@ function readSlideLayoutPart(
   let placeholders: PlaceholderMap | undefined;
   let footerPlaceholders: FooterPlaceholders | undefined;
   let layoutPlaceholderKeyBySpid: ReadonlyMap<number, string> | undefined;
-  let layoutDecorations = masterDecorations;
+  let layoutTextLevels = masterTextLevels;
   if (spTree !== undefined) {
     consumeIdentityShapeTreeBoilerplate(spTree);
     const placeholderRead = readPlaceholderSpList(
@@ -1552,10 +1564,10 @@ function readSlideLayoutPart(
       pkg,
       layoutPartPath,
       diagnostics,
-      masterDecorations,
+      masterTextLevels,
       readPlaceholderVisuals,
     );
-    layoutDecorations = placeholderRead.decorations;
+    layoutTextLevels = placeholderRead.nativeLevels;
     placeholders = placeholderRead.placeholders;
     layoutPlaceholderKeyBySpid = placeholderRead.placeholderKeyBySpid;
     footerPlaceholders = placeholderRead.footerPlaceholders;
@@ -1686,7 +1698,7 @@ function readSlideLayoutPart(
   }
 
   appendUnconsumedDiagnostics(layoutCursor, undefined, diagnostics);
-  decorationsByLayout.set(layoutPartPath, layoutDecorations);
+  textLevelsByLayout.set(layoutPartPath, layoutTextLevels);
   return layoutNode;
 }
 
@@ -1706,7 +1718,7 @@ function readSlideMasterPart(
   shapeTreeHandlers: readonly ShapeTreeImportHandler[],
   registerDeferredSlideLink: (link: DeferredSlideLink) => void,
   diagnostics: ImportDiagnostic[],
-  decorationsByLayout: Map<string, PlaceholderDecorationReader>,
+  textLevelsByLayout: Map<string, PlaceholderTextLevelReader>,
   readPlaceholderVisuals?: PlaceholderVisualReader,
 ) {
   const xmlText = pkg.readTextPart(masterPartPath);
@@ -1798,7 +1810,7 @@ function readSlideMasterPart(
     diagnostics,
   );
   const textStyles = masterText.styles;
-  let masterDecorations = masterText.decorations;
+  let masterTextLevels = masterText.nativeLevels;
   let masterPlaceholders: MasterPlaceholderMap | undefined;
   let footerPlaceholders: FooterPlaceholders | undefined;
   let masterPlaceholderKeyBySpid: ReadonlyMap<number, string> | undefined;
@@ -1812,10 +1824,10 @@ function readSlideMasterPart(
       pkg,
       masterPartPath,
       diagnostics,
-      masterDecorations,
+      masterTextLevels,
       readPlaceholderVisuals,
     );
-    masterDecorations = placeholderRead.decorations;
+    masterTextLevels = placeholderRead.nativeLevels;
     masterPlaceholders = placeholderRead.placeholders;
     masterPlaceholderKeyBySpid = placeholderRead.placeholderKeyBySpid;
     footerPlaceholders = placeholderRead.footerPlaceholders;
@@ -1992,8 +2004,8 @@ function readSlideMasterPart(
         shapeTreeHandlers,
         registerDeferredSlideLink,
         diagnostics,
-        masterDecorations,
-        decorationsByLayout,
+        masterTextLevels,
+        textLevelsByLayout,
         readPlaceholderVisuals,
       );
       if (layoutNode !== undefined) {
@@ -2028,7 +2040,7 @@ export function importMastersAndLayouts(
   > = new Map(),
   readPlaceholderVisuals?: PlaceholderVisualReader,
   readsFooterPlaceholders = false,
-  decorationsByLayout = new Map<string, PlaceholderDecorationReader>(),
+  textLevelsByLayout = new Map<string, PlaceholderTextLevelReader>(),
 ): ReadonlyMap<string, SlideLayoutContainer> {
   const masterLevelSlideHandlers = slideHandlers.filter(
     (handler) =>
@@ -2103,7 +2115,7 @@ export function importMastersAndLayouts(
       shapeTreeHandlers,
       registerDeferredSlideLink,
       diagnostics,
-      decorationsByLayout,
+      textLevelsByLayout,
       readPlaceholderVisuals,
     );
     if (masterNode !== undefined) {

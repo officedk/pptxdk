@@ -585,6 +585,15 @@ function upgradeChartPropsFonts(
 ): void {
   const patch: Record<string, unknown> = {};
 
+  const legendUp = upgradeStyleRecordFontAndWeight(
+    node.props["legendStyle"],
+    chartContext,
+    lookup,
+  );
+  if (legendUp.changed && legendUp.value !== undefined) {
+    patch["legendStyle"] = legendUp.value;
+  }
+
   const titleUp = upgradeChartTextStyleContainer(
     node.props["title"],
     chartContext,
@@ -950,6 +959,17 @@ function attachEmbeddedFontsToSubtree(
     currentContext = {
       ...inherited,
       themeFonts: effectiveThemeFonts,
+    };
+  }
+
+  if (node.type === "chart") {
+    const overrideFonts = upgradeThemeOverrideOnNode(
+      mutableNode,
+      lookup.fontsByKey,
+    );
+    currentContext = {
+      ...currentContext,
+      themeFonts: { ...currentContext.themeFonts, ...overrideFonts },
     };
   }
 

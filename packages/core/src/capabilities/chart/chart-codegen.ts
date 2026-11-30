@@ -4,6 +4,7 @@ import { motionPropKeySet } from "#/capabilities/shared/motion-schemas.ts";
 import {
   CapabilityError,
   colorMapSchema,
+  themeOverrideSchema,
   readInternalDeclarationProps,
 } from "#/kernel/capability.ts";
 import {
@@ -133,7 +134,9 @@ function collectChartProps(
       key,
       key === "colorMapOverride"
         ? parseCodegenSchemaProp(ctx, key, value, colorMapSchema)
-        : value,
+        : key === "themeOverride"
+          ? parseCodegenSchemaProp(ctx, key, value, themeOverrideSchema)
+          : value,
     ]);
   }
 

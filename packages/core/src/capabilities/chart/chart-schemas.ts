@@ -16,6 +16,7 @@ import {
   layoutStyleShape,
   linkTargetSchema,
   textStyleShape,
+  themeOverrideSchema,
   type AuthorId,
   type ColorMap,
   type ColorValue,
@@ -23,6 +24,7 @@ import {
   type LinkTarget,
   type TextStyle,
   type TextFillValue,
+  type ThemeOverride,
 } from "#/kernel/capability.ts";
 import { pxToEmu, xmlEscape } from "#/kernel/pptx-write/xml.ts";
 
@@ -2473,6 +2475,8 @@ export type ChartProps = MotionProps & {
    */
   readonly groups: readonly ChartGroup[];
   /** Maps all twelve scheme color slots for this chart within the page theme. */
+  /** Native theme resources local to this chart part. */
+  readonly themeOverride?: ThemeOverride | undefined;
   readonly colorMapOverride?: ColorMap | undefined;
   readonly title?: ChartTitle | undefined;
   readonly displayBlanksAs?: ChartDisplayBlanksAs | undefined;
@@ -2497,6 +2501,7 @@ const chartPropsObjectSchema = z.strictObject({
   axes: chartAxesSchema.optional(),
   groups: z.array(chartGroupSchema).min(1).readonly(),
   colorMapOverride: colorMapSchema.optional(),
+  themeOverride: themeOverrideSchema.optional(),
   title: rawChartTitleSchema.optional(),
   displayBlanksAs: rawChartDisplayBlanksAsSchema.optional(),
   legend: rawChartLegendSchema.optional(),

@@ -1513,6 +1513,13 @@ const officeColors: Record<NativeColorSlot, HexColor> = {
 
 const contextRecords = new WeakMap<ThemeContext, ThemeOverride>();
 
+/** Reads the combined native overrides for writers that need to materialize a complete scheme. */
+export function themeContextOverride(
+  context: ThemeContext,
+): ThemeOverride | undefined {
+  return contextRecords.get(context);
+}
+
 export const textStyleKeys = new Set(Object.keys(textStyleObjectSchema.shape));
 
 function textStyleErrorForIssue(

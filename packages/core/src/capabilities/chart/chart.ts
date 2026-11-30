@@ -14,6 +14,7 @@ import {
 import { compatiblePlaceholderRoles } from "#/capabilities/shared/placeholder-roles.ts";
 import { resolvePlaceholderGeometry } from "#/capabilities/shared/style-inheritance.ts";
 import {
+  declaredFontResourceClaims,
   writeChartTextProperties,
   writeChartTitle,
   type MissingGlyphIssue,
@@ -23,6 +24,8 @@ import type { TextStyle } from "#/capabilities/shared/text-service.ts";
 import {
   CapabilityError,
   colorMapSchema,
+  themeOverrideSchema,
+  isFont,
   parseCapabilityLayoutContract,
   type BoundObjectCapability,
   type BoundObjectNativeCollaboration,
@@ -47,6 +50,15 @@ import {
   type ThemeContext,
 } from "#/kernel/capability.ts";
 import { defineCanvasMechanism } from "#/kernel/pptx-read/index.ts";
+import {
+  effectiveThemeWithOverride,
+  hasThemeOverrideContent,
+  namespaces,
+  themeOverrideContentType,
+  themeOverridePartTemplate,
+  themeOverrideXml,
+} from "#/kernel/pptx-write/xml.ts";
+import { themeContextOverride } from "#/kernel/theme.ts";
 
 import { chartCodegen } from "./chart-codegen.ts";
 import {
@@ -937,6 +949,19 @@ function emitChartModel(
     });
   }
   const workbook = chartWorkbook(model.parsed);
+  const override = model.parsed.themeOverride;
+  const themeOverridePart =
+    override !== undefined && hasThemeOverrideContent(override)
+      ? new TextEncoder().encode(
+          themeOverrideXml(
+            override,
+            effectiveThemeWithOverride(
+              model.theme.theme,
+              themeContextOverride(model.theme),
+            ),
+          ),
+        )
+      : undefined;
   const relationshipId = emitContext.registerPackagePart({
     part: {
       pathTemplate: "ppt/charts/chart{n}.xml",
@@ -966,6 +991,17 @@ function emitChartModel(
         relationshipType: packageRelationship,
         bytes: workbook,
       },
+      ...(themeOverridePart === undefined
+        ? []
+        : [
+            {
+              pathTemplate: themeOverridePartTemplate,
+              contentType: themeOverrideContentType,
+              relationshipType: `${namespaces.r}/themeOverride`,
+              bytes: themeOverridePart,
+              independentSequence: true,
+            },
+          ]),
     ],
   });
   const presentationContributions = fontPresentationContributions(
@@ -1317,7 +1353,20 @@ export const chartCapability: ObjectCapabilityModule<
       );
     }
 
+    const themeOverride = themeOverrideSchema
+      .optional()
+      .safeParse(input.props["themeOverride"]);
+    if (!themeOverride.success) {
+      fail(
+        "invalid-prop",
+        themeOverride.error.issues[0]?.message ?? "Invalid Chart.themeOverride",
+        "@themeOverride",
+      );
+    }
     const parsed: ParsedChart = {
+      ...(themeOverride.data === undefined
+        ? {}
+        : { themeOverride: themeOverride.data }),
       ...(colorMap.data === undefined
         ? {}
         : { colorMapOverride: colorMap.data }),
@@ -1439,10 +1488,11 @@ export const chartCapability: ObjectCapabilityModule<
           ),
         });
         const theme =
-          parsed.colorMapOverride === undefined
+          parsed.colorMapOverride === undefined &&
+          parsed.themeOverride === undefined
             ? resolveContext.theme
             : resolveContext.theme.withNativeOverrides(
-                undefined,
+                parsed.themeOverride,
                 parsed.colorMapOverride,
               );
         const {
@@ -1943,6 +1993,18 @@ function chartResourceClaims(
   }));
   const fontUsages: CapabilityFontUsageClaim[] = [...chart.fontUsages];
   const missingGlyphErrors: MissingGlyphIssue[] = [...chart.missingGlyphErrors];
+  for (const [slot, font] of Object.entries(
+    parsed.themeOverride?.fonts ?? {},
+  )) {
+    if (!isFont(font)) continue;
+    const declared = declaredFontResourceClaims(font);
+    const path = `Chart.themeOverride.fonts.${slot}`;
+    resourceClaims.push(...declared.resourceClaims);
+    fontUses.push(...declared.fontUses.map((use) => ({ ...use, path })));
+    fontUsages.push(
+      ...declared.fontUsages.map((usage) => ({ ...usage, path })),
+    );
+  }
   const textStyles: {
     chart: string;
     title?: string;

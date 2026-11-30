@@ -838,6 +838,10 @@ export function effectiveThemeWithOverride(
   };
 }
 
+export const themeOverridePartTemplate = "ppt/theme/themeOverride{n}.xml";
+export const themeOverrideContentType =
+  "application/vnd.openxmlformats-officedocument.themeOverride+xml";
+
 export function hasThemeOverrideContent(
   override: ThemeOverride | undefined,
 ): boolean {

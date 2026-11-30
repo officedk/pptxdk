@@ -37,6 +37,8 @@ import {
   readRunFillAndStroke,
   readRunFontSlots,
   REL_CHART,
+  REL_THEME_OVERRIDE,
+  readThemeOverridePart,
   R_NS,
   XmlElementCursor,
   emuToPx,
@@ -3674,6 +3676,40 @@ export function readChartGraphicFrame(
     location: { ...chartLocation, part: chartPartPath },
     diagnostics,
   };
+  const chartRels = pkg.readRelationships(chartPartPath);
+  diagnostics.push(...chartRels.diagnostics);
+  const themeRel = chartRels.entries.find(
+    (entry) => entry.Type === REL_THEME_OVERRIDE,
+  );
+  let themeOverride: ChartProps["themeOverride"];
+  if (themeRel?.TargetMode === "External") {
+    diagnostics.push({
+      code: "broken-relationship",
+      category: "corrupt-input",
+      disposition: "omitted",
+      location: { ...chartCtx.location, xpath: themeRel.xpath },
+      relationshipId: themeRel.Id,
+    });
+  } else if (themeRel !== undefined) {
+    const target = resolvePartPath(chartPartPath, themeRel.Target);
+    if (target === undefined || !pkg.hasPart(target)) {
+      diagnostics.push({
+        code: "missing-target-part",
+        category: "corrupt-input",
+        disposition: "omitted",
+        location: { ...chartCtx.location, xpath: themeRel.xpath },
+        relationshipId: themeRel.Id,
+        targetPart: target ?? themeRel.Target,
+      });
+    } else {
+      themeOverride = readThemeOverridePart(
+        pkg,
+        target,
+        slideIndex,
+        diagnostics,
+      );
+    }
+  }
   const colorMapElement = chartSpace.child(C_NS, "clrMapOvr");
   let colorMapOverride: ChartProps["colorMapOverride"];
   if (colorMapElement !== undefined) {
@@ -3972,6 +4008,7 @@ export function readChartGraphicFrame(
   }
 
   const props: ChartProps = {
+    ...(themeOverride === undefined ? {} : { themeOverride }),
     ...(colorMapOverride === undefined ? {} : { colorMapOverride }),
     ...(objectName === undefined ? {} : { name: objectName }),
     ...(matchedKey === undefined ? {} : { placeholder: matchedKey }),

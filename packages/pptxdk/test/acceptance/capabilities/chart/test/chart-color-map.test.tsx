@@ -1,7 +1,17 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 
 import { documentCapabilities } from "@pptxdk/core";
-import { chart, deck, slide, type ChartProps } from "@pptxdk/core/document";
+import {
+  chart,
+  deck,
+  defineSlideLayout,
+  font,
+  slide,
+  slideLayout,
+  slideMaster,
+  type ChartProps,
+} from "@pptxdk/core/document";
 import { BuildError, defaultColorMap } from "@pptxdk/core/kernel";
 import {
   CodegenError,
@@ -18,6 +28,8 @@ import {
   Chart,
   Deck,
   Slide,
+  SlideLayout,
+  SlideMaster,
   expandDocument,
   paint,
 } from "../../../adapters.ts";
@@ -275,4 +287,418 @@ it("cycles default series colors through the chart map or the inherited page map
     ),
     ["#C0504D", "#9BBB59", "#F79646", "#C0504D"],
   );
+});
+
+it("keeps a chart theme local to its chart and preserves its independent package relationship", async () => {
+  const local = {
+    ...mapped,
+    themeOverride: {
+      colors: { accent2: "#102030", accent3: "#506070" },
+      formatScheme: {
+        name: "Chart Format",
+        fillStyles: [{ kind: "solid", color: { color: "#456789" } }],
+      },
+    },
+  } satisfies ChartProps;
+  const layout = defineSlideLayout({
+    id: "brand-layout",
+    name: "Brand Layout",
+    type: "blank",
+    themeOverride: { colors: { accent6: "#8899AA" } },
+  });
+  const empty = { ...unmapped, themeOverride: { colors: {}, fonts: {} } };
+  const expected = [
+    ["#102030", "1"],
+    ["#506070", "1"],
+    ...expectedColors.slice(2),
+  ];
+  const react = await expandDocument(
+    <Deck width={420} height={220}>
+      <SlideMaster id="brand" name="Brand">
+        <SlideLayout layout={layout} />
+      </SlideMaster>
+      <Slide
+        id="colors"
+        layout={layout}
+        themeOverride={{ colors: { accent5: "#AABBCC" } }}
+      >
+        <Chart {...local} />
+        <Chart {...empty} />
+      </Slide>
+    </Deck>,
+  );
+  const vanilla = deck({ width: 420, height: 220 }).append(
+    slideMaster({ id: "brand", name: "Brand" }).append(slideLayout(layout)),
+    slide({
+      id: "colors",
+      layout,
+      themeOverride: { colors: { accent5: "#AABBCC" } },
+    }).append(chart(local), chart(empty)),
+  );
+  for (const document of [vanilla, react]) {
+    assert.deepEqual(await pieColors(document), expected);
+    const { pptx } = await emit(await resolve(document));
+    const parts = unzipSync(pptx);
+    const rels = strFromU8(parts["ppt/charts/_rels/chart1.xml.rels"]!);
+    const target =
+      /\/themeOverride" Target="\.\.\/(theme\/themeOverride\d+\.xml)"/u.exec(
+        rels,
+      )?.[1];
+    assert.ok(target);
+    assert.match(
+      rels,
+      /\/package" Target="\.\.\/embeddings\/Microsoft_Excel_Worksheet1\.xlsx"/u,
+    );
+    const overrideXml = strFromU8(parts[`ppt/${target}`]!);
+    assert.match(overrideXml, /<a:accent5><a:srgbClr val="AABBCC"\/>/u);
+    assert.match(overrideXml, /<a:accent6><a:srgbClr val="8899AA"\/>/u);
+    assert.match(
+      overrideXml,
+      /<a:fmtScheme name="Chart Format"><a:fillStyleLst><a:solidFill><a:srgbClr val="456789"\/>/u,
+    );
+    assert.deepEqual(
+      Object.keys(parts)
+        .filter((path) => path.startsWith("ppt/theme/themeOverride"))
+        .sort(),
+      [
+        "ppt/theme/themeOverride1.xml",
+        "ppt/theme/themeOverride2.xml",
+        "ppt/theme/themeOverride3.xml",
+      ],
+    );
+    assert.doesNotMatch(
+      strFromU8(parts["ppt/charts/_rels/chart2.xml.rels"]!),
+      /\/themeOverride"/u,
+    );
+    const valid = await validatePptx(pptx);
+    assert.deepEqual(valid.errors, []);
+    assert.equal(
+      valid.slides[0]?.objects[0]?.chart?.themeOverridePart,
+      `ppt/${target}`,
+    );
+    assert.equal(
+      valid.slides[0]?.objects[0]?.chart?.embeddedWorkbook?.part,
+      "ppt/embeddings/Microsoft_Excel_Worksheet1.xlsx",
+    );
+    const imported = await importPptx(pptx);
+    assert.deepEqual(await pieColors(imported.document), expected);
+    const rebuiltParts = unzipSync(
+      (await emit(await resolve(imported.document))).pptx,
+    );
+    assert.match(
+      strFromU8(rebuiltParts[`ppt/${target}`]!),
+      /<a:fmtScheme name="Chart Format">/u,
+    );
+  }
+});
+
+it("embeds fonts from chart theme slots and restores their native weights after import", async () => {
+  const semiBold = font("Darker Grotesque SemiBold", [
+    {
+      weight: 600,
+      data: new Uint8Array(
+        readFileSync(
+          new URL(
+            "../../../../assets/fonts/DarkerGrotesque-SemiBold.ttf",
+            import.meta.url,
+          ),
+        ),
+      ),
+    },
+  ]);
+  const jost = font("Jost*", [
+    {
+      weight: 400,
+      data: new Uint8Array(
+        readFileSync(
+          new URL(
+            "../../../../assets/fonts/Jost-400-Book.ttf",
+            import.meta.url,
+          ),
+        ),
+      ),
+    },
+  ]);
+  const cjk = font("ZCOOL XiaoWei", [
+    {
+      weight: 400,
+      data: new Uint8Array(
+        readFileSync(
+          new URL(
+            "../../../../assets/fonts/ZCOOLXiaoWei_400Regular.ttf",
+            import.meta.url,
+          ),
+        ),
+      ),
+    },
+  ]);
+  const themed = {
+    style: { ...mapped.style, width: 320, height: 220 },
+    title: { text: "Market", style: { fontFamily: "major", fontWeight: 600 } },
+    legend: "right",
+    legendStyle: { eastAsianFontFamily: "major" },
+    axes: {
+      category: {
+        kind: "category",
+        title: { text: "类别", style: { eastAsianFontFamily: "major" } },
+      },
+      value: { kind: "value", style: { fontFamily: "minor" } },
+    },
+    groups: [
+      {
+        kind: "column",
+        axes: { category: "category", value: "value" },
+        data: { kind: "shared-categories", categories: ["中文"] },
+        dataLabels: {
+          category: true,
+          style: { eastAsianFontFamily: "minor" },
+        },
+        series: [{ name: "市场", values: [1] }],
+      },
+    ],
+    themeOverride: {
+      fonts: {
+        major: semiBold,
+        minor: jost,
+        majorEastAsian: cjk,
+        minorEastAsian: cjk,
+      },
+    },
+  } satisfies ChartProps;
+  const authorVanilla = (props: ChartProps) =>
+    deck({ width: 420, height: 280 }).append(
+      slide({ id: "fonts" }).append(chart(props)),
+    );
+  const authoredReact = await expandDocument(
+    <Deck width={420} height={280}>
+      <Slide id="fonts">
+        <Chart {...themed} />
+      </Slide>
+    </Deck>,
+  );
+  const resolved = await resolve(authorVanilla(themed));
+  assert.deepEqual(
+    (await resolve(authoredReact)).report.fonts,
+    resolved.report.fonts,
+  );
+  assert.deepEqual(
+    resolved.report.fonts
+      .filter(({ hasResource }) => hasResource)
+      .sort((left, right) => left.family.localeCompare(right.family))
+      .map(({ family, weight }) => [family, weight]),
+    [
+      ["Darker Grotesque SemiBold", 600],
+      ["Jost*", 400],
+      ["ZCOOL XiaoWei", 400],
+    ],
+  );
+  const preview = await paint(resolved);
+  assert.deepEqual(preview.pages[0]?.errors, []);
+  const unavailableFont = await resolve(
+    authorVanilla({
+      ...themed,
+      title: { ...themed.title, text: "𠮷" },
+    }),
+  );
+  await assert.rejects(
+    emit(unavailableFont, { embedFonts: "full" }),
+    (error) =>
+      error instanceof BuildError &&
+      error.diagnostics.some(
+        ({ code, reason }) =>
+          code === "font-unavailable" && reason === "missing-resource",
+      ),
+  );
+  const { pptx } = await emit(resolved, { embedFonts: "full" });
+  const valid = await validatePptx(pptx);
+  assert.deepEqual(valid.errors, []);
+  const imported = await importPptx(pptx);
+  const rebuilt = await resolve(imported.document);
+  assert.ok(
+    rebuilt.report.fonts.some(
+      ({ family, weight, hasResource }) =>
+        family === "Darker Grotesque SemiBold" && weight === 600 && hasResource,
+    ),
+  );
+  const reemitted = await emit(rebuilt, { embedFonts: "full" });
+  assert.deepEqual((await validatePptx(reemitted.pptx)).errors, []);
+
+  const scenarioId = "chart-theme-fonts";
+  const batch = await verifyBatchGeneratedSourcesAndRelocatedRebuilds(
+    (["vanilla", "react"] as const).map((target) => ({
+      scenarioId,
+      originLabel: "roundtrip-imported" as const,
+      result: codegen(imported.document, { target }),
+      assertRebuilt(validation) {
+        assert.equal(
+          validation.slides[0]?.objects[0]?.chart?.themeOverride?.fonts.major,
+          "Darker Grotesque SemiBold",
+        );
+      },
+    })),
+    [scenarioId],
+    "roundtrip-imported",
+  );
+  assert.equal(batch.typecheckedCaseCount, 2);
+  assert.equal(batch.relocatedRebuildCount, 2);
+}, 60_000);
+
+it("diagnoses a corrupt chart theme relationship without losing the editable chart", async () => {
+  const themed: ChartProps = {
+    ...mapped,
+    themeOverride: { fonts: { major: "Brand Sans" } },
+  };
+  const { pptx } = await emit(await resolve(vanillaDeck(themed)));
+  const parts = unzipSync(pptx);
+  const overridePart = "ppt/theme/themeOverride1.xml";
+  const overrideXml = strFromU8(parts[overridePart]!);
+  const damagedRoot = {
+    ...parts,
+    [overridePart]: strToU8(
+      overrideXml
+        .replace("<a:themeOverride ", "<a:theme ")
+        .replace("</a:themeOverride>", "</a:theme>"),
+    ),
+  };
+  const typePath = "[Content_Types].xml";
+  const damagedType = {
+    ...parts,
+    [typePath]: strToU8(
+      strFromU8(parts[typePath]!).replace(
+        'ContentType="application/vnd.openxmlformats-officedocument.themeOverride+xml"',
+        'ContentType="application/xml"',
+      ),
+    ),
+  };
+  const damagedFonts = {
+    ...parts,
+    [overridePart]: strToU8(
+      overrideXml.replace(
+        '<a:cs typeface="Brand Sans"',
+        '<a:cs typeface="Other Sans"',
+      ),
+    ),
+  };
+  const { [overridePart]: _removed, ...missing } = parts;
+  for (const [invalid, errorPart, errorCode] of [
+    [damagedRoot, overridePart, "invalid-part-root"],
+    [damagedType, typePath, "missing-content-type"],
+    [damagedFonts, overridePart, "invalid-theme-font-slots"],
+    [missing, overridePart, "missing-part"],
+  ] as const) {
+    const observed = await validatePptx(zipSync(invalid));
+    assert.ok(
+      observed.errors.some(
+        ({ part, code }) => part === errorPart && code === errorCode,
+      ),
+      JSON.stringify(observed.errors),
+    );
+  }
+  for (const [invalid, expectedCode, expectedPart] of [
+    [damagedRoot, "corrupt-part", overridePart],
+    [missing, "missing-target-part", chartPath],
+  ] as const) {
+    const imported = await importPptx(zipSync(invalid));
+    assert.ok(
+      imported.report.diagnostics.some(
+        ({ location, code }) =>
+          location.part === expectedPart && code === expectedCode,
+      ),
+    );
+    assert.deepEqual(await pieColors(imported.document), expectedColors);
+  }
+});
+
+it("rejects invalid chart theme overrides at resolution and at both codegen targets", async () => {
+  for (const raw of [
+    { colors: { extra: "#123456" } },
+    { colors: { accent1: "tomato" } },
+    { fonts: { minor: "major" } },
+    { fonts: { majorEastAsian: "minor" } },
+  ]) {
+    const document = vanillaDeck({
+      ...mapped,
+      themeOverride: raw as ChartProps["themeOverride"],
+    });
+    await assert.rejects(
+      () => resolve(document),
+      (error) =>
+        error instanceof BuildError &&
+        error.diagnostics[0]?.code === "invalid-prop",
+    );
+    for (const target of ["vanilla", "react"] as const) {
+      assert.throws(
+        () => codegen(document, { target }),
+        (error) =>
+          error instanceof CodegenError &&
+          error.diagnostics[0]?.code === "unexpressible-value" &&
+          error.diagnostics[0].field?.startsWith("themeOverride."),
+      );
+    }
+  }
+});
+
+it("includes chart theme faces written to the font scheme even when no chart text selects them", async () => {
+  const minor = font("Jost*", [
+    {
+      weight: 400,
+      data: new Uint8Array(
+        readFileSync(
+          new URL(
+            "../../../../assets/fonts/Jost-400-Book.ttf",
+            import.meta.url,
+          ),
+        ),
+      ),
+    },
+  ]);
+  const majorFace = {
+    weight: 700,
+    data: new Uint8Array(
+      readFileSync(
+        new URL("../../../../assets/fonts/Jost-700-Bold.ttf", import.meta.url),
+      ),
+    ),
+  };
+  for (const embeddable of [false, true]) {
+    const major = font("Jost*", [majorFace], { embeddable });
+    const document = deck({ width: 420, height: 220 }).append(
+      slide({ id: "unused-theme-slot" }).append(
+        chart({ ...mapped, themeOverride: { fonts: { major, minor } } }),
+      ),
+    );
+    const resolved = await resolve(document);
+    const declared = resolved.report.fonts.find(
+      ({ family, weight }) => family === "Jost*" && weight === 700,
+    );
+    assert.equal(declared?.hasResource, true);
+    assert.equal(declared.embeddable, embeddable);
+    assert.ok(
+      declared.paths.some((path) =>
+        path.endsWith("Chart.themeOverride.fonts.major"),
+      ),
+    );
+    if (embeddable) {
+      const { pptx } = await emit(resolved, { embedFonts: "subset" });
+      const valid = await validatePptx(pptx);
+      assert.deepEqual(valid.errors, []);
+      const presentation = strFromU8(unzipSync(pptx)["ppt/presentation.xml"]!);
+      assert.match(
+        presentation,
+        /<p:embeddedFont><p:font typeface="Jost\*"[^>]*\/><p:regular[^>]*\/><p:bold[^>]*\/><\/p:embeddedFont>/u,
+      );
+    } else {
+      await assert.rejects(
+        emit(resolved, { embedFonts: "full" }),
+        (error) =>
+          error instanceof BuildError &&
+          error.diagnostics.some(
+            (diag) =>
+              diag.code === "font-unavailable" &&
+              diag.reason === "not-embeddable" &&
+              diag.font.weight === 700,
+          ),
+      );
+    }
+  }
 });

@@ -563,7 +563,9 @@ function addPackagePart(
   const sequence = context.document.nextPackagePartId++;
   const partPath = packagePartPath(part.pathTemplate, sequence);
   const related = relatedParts.map((item, index) => ({
-    path: packagePartPath(item.pathTemplate, sequence),
+    path: item.independentSequence
+      ? allocateCapabilityPartPath(item.pathTemplate, context.document)
+      : packagePartPath(item.pathTemplate, sequence),
     relationship: {
       id: `rId${index + 1}`,
       type: item.relationshipType,
@@ -2139,6 +2141,7 @@ export async function emit(
   options.signal?.throwIfAborted();
 
   const parts = pptxParts(
+    (template) => allocateCapabilityPartPath(template, docEmit),
     internal.dimensions,
     emittedSlides.map(
       ({

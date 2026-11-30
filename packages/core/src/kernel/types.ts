@@ -583,6 +583,8 @@ export type CapabilityPackagePart = {
     readonly contentType: string;
     readonly relationshipType: string;
     readonly bytes: Uint8Array;
+    /** Allocate through the package-wide sequence for this path template. */
+    readonly independentSequence?: boolean;
   }[];
 };
 

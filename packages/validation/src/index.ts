@@ -360,6 +360,8 @@ export type FileChartGroup = {
 };
 
 export type FileChart = {
+  readonly themeOverridePart?: string;
+  readonly themeOverride?: FileThemeSnapshot;
   readonly colorMapOverride?: Readonly<Record<string, string>>;
   readonly types: readonly string[];
   /** Native chart extensions actually observed in this chart part. */
@@ -2044,20 +2046,6 @@ function themeTextReader(
       : first(themeElements, drawingNamespace, "fontScheme"),
   );
 
-  for (const overridePath of themeOverridePaths) {
-    if (overridePath === undefined) continue;
-    const overrideRoot = documents.get(overridePath)?.documentElement;
-    if (overrideRoot == null) continue;
-    const overrideColors = readColorSchemeMap(
-      first(overrideRoot, drawingNamespace, "clrScheme"),
-    );
-    for (const [slot, hex] of overrideColors) colors.set(slot, hex);
-    const overrideFonts = readFontSchemeMap(
-      first(overrideRoot, drawingNamespace, "fontScheme"),
-    );
-    for (const [token, family] of overrideFonts) fonts.set(token, family);
-  }
-
   const master = documents.get(masterPath)?.documentElement;
   const colorMap =
     master == null ? undefined : first(master, presentationNamespace, "clrMap");
@@ -2081,6 +2069,45 @@ function themeTextReader(
     const mapped = colorMap === undefined ? "" : attribute(colorMap, scheme);
     schemeSlots.set(scheme, mapped || defaultSchemes[scheme]!);
   }
+  return withThemeTextOverrides(
+    { colors, schemeSlots, fonts },
+    documents,
+    themeOverridePaths,
+    colorMapOverrides,
+  );
+}
+
+function withThemeTextOverrides(
+  base: ThemeTextReader,
+  documents: Documents,
+  themeOverridePaths: readonly (string | undefined)[],
+  colorMapOverrides: readonly (
+    | "master"
+    | Readonly<Record<string, string>>
+    | undefined
+  )[],
+): ThemeTextReader {
+  const colors = new Map(base.colors);
+  const schemeSlots = new Map(base.schemeSlots);
+  const fonts = new Map(base.fonts);
+  for (const overridePath of themeOverridePaths) {
+    if (overridePath === undefined) continue;
+    const overrideRoot = documents.get(overridePath)?.documentElement;
+    if (
+      overrideRoot?.namespaceURI !== drawingNamespace ||
+      overrideRoot.localName !== "themeOverride"
+    )
+      continue;
+    const overrideColors = readColorSchemeMap(
+      first(overrideRoot, drawingNamespace, "clrScheme"),
+    );
+    for (const [slot, hex] of overrideColors) colors.set(slot, hex);
+    const overrideFonts = readFontSchemeMap(
+      first(overrideRoot, drawingNamespace, "fontScheme"),
+    );
+    for (const [token, family] of overrideFonts) fonts.set(token, family);
+  }
+
   for (const overrideMap of colorMapOverrides) {
     if (overrideMap === undefined || overrideMap === "master") continue;
     for (const scheme of allSchemeColorSlots) {
@@ -2176,6 +2203,15 @@ function readAndValidateThemeOverride(
       attribute(entry, "Type") === `${relationshipNamespace}/themeOverride`,
   );
   if (rel === undefined) return undefined;
+  if (attribute(rel, "TargetMode") === "External") {
+    issue(
+      errors,
+      part,
+      "invalid-relationship",
+      "Theme override relationship must target a part in the package",
+    );
+    return undefined;
+  }
   const overridePart = relationshipTargetPath(part, attribute(rel, "Target"));
   if (files[overridePart] === undefined) {
     issue(
@@ -2205,11 +2241,15 @@ function readAndValidateThemeOverride(
     );
   }
   const root = documents.get(overridePart)?.documentElement;
-  if (root != null) {
-    const fontScheme = first(root, drawingNamespace, "fontScheme");
-    if (fontScheme !== undefined) {
-      validateFontSchemeSlots(fontScheme, overridePart, errors);
-    }
+  if (
+    root?.namespaceURI !== drawingNamespace ||
+    root.localName !== "themeOverride"
+  ) {
+    return { part: overridePart };
+  }
+  const fontScheme = first(root, drawingNamespace, "fontScheme");
+  if (fontScheme !== undefined) {
+    validateFontSchemeSlots(fontScheme, overridePart, errors);
   }
   const snapshot = readThemeSnapshot(root, true);
   return {
@@ -2524,7 +2564,9 @@ function sourcePartForRelationships(path: string): string | undefined {
 
 function relationshipTargetPath(source: string, target: string): string {
   const joined = posix.normalize(
-    posix.join(posix.dirname(source || "."), target),
+    target.startsWith("/")
+      ? target.slice(1)
+      : posix.join(posix.dirname(source || "."), target),
   );
   return joined === "." ? "" : joined;
 }
@@ -6073,6 +6115,7 @@ function validateChart(
     overrides: Map<string, string>;
   },
   errors: ValidationIssue[],
+  theme: ThemeTextReader,
   placeholderLookup?: {
     readonly layout?: readonly FilePlaceholderTemplate[];
     readonly master?: readonly FilePlaceholderTemplate[];
@@ -6197,6 +6240,20 @@ function validateChart(
       colorMapOverride = readColorMapRecord(override);
     }
   }
+  const themeOverride = readAndValidateThemeOverride(
+    chartPart,
+    files,
+    documents,
+    relationships,
+    contentTypes,
+    errors,
+  );
+  const textTheme = withThemeTextOverrides(
+    theme,
+    documents,
+    [themeOverride?.part],
+    [colorMapOverride],
+  );
   const chartLang = first(chartXml, chartNamespace, "lang");
   if (chartLang !== undefined) {
     const val = attribute(chartLang, "val");
@@ -6207,6 +6264,30 @@ function validateChart(
         "invalid-text-lang",
         "Chart c:lang must be a valid BCP 47 language tag",
       );
+    }
+  }
+  const nativeFontSlots: Readonly<Record<string, string>> = {
+    "+mj-lt": "major",
+    "+mj-ea": "majorEastAsian",
+    "+mj-cs": "major",
+    "+mn-lt": "minor",
+    "+mn-ea": "minorEastAsian",
+    "+mn-cs": "minor",
+  };
+  for (const slot of ["latin", "ea", "cs"]) {
+    for (const font of descendantsByName(chartXml, drawingNamespace, slot)) {
+      const typeface = attribute(font, "typeface");
+      const themeSlot = Object.hasOwn(nativeFontSlots, typeface)
+        ? nativeFontSlots[typeface]
+        : undefined;
+      if (themeSlot !== undefined && !textTheme.fonts.has(themeSlot)) {
+        issue(
+          errors,
+          chartPart,
+          "mismatched-font-slots",
+          `Chart font token ${typeface} has no typeface in the effective theme`,
+        );
+      }
     }
   }
   for (const defRPr of descendantsByName(
@@ -6332,7 +6413,6 @@ function validateChart(
   const axes: FileChartAxis[] = [];
   const axisById = new Map<number, FileChartAxis>();
   const axisDirectionById = new Map<number, "horizontal" | "vertical">();
-  const textTheme = themeTextReader(documents);
   for (const axisNode of axisNodes) {
     const id = integerAttribute(first(axisNode, chartNamespace, "axId"), "val");
     const crossAxisId = integerAttribute(
@@ -7601,6 +7681,12 @@ function validateChart(
     );
   }
   const chartObservation: FileChart = {
+    ...(themeOverride === undefined
+      ? {}
+      : { themeOverridePart: themeOverride.part }),
+    ...(themeOverride?.snapshot === undefined
+      ? {}
+      : { themeOverride: themeOverride.snapshot }),
     ...(colorMapOverride === undefined ? {} : { colorMapOverride }),
     types,
     ...(containsChartExtensionNamespace(chartXml, c15Namespace)
@@ -8249,6 +8335,7 @@ function readObjects(
             relationships,
             contentTypes,
             errors,
+            theme,
             placeholderLookup,
           );
         } else if (uri === tableUri) {

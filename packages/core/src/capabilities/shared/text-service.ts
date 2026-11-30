@@ -1872,7 +1872,10 @@ function runXml(run: Run, theme: ThemeContext, differential = false): string {
   return `<a:r>${rPr}<a:t xml:space="preserve">${text}</a:t></a:r>`;
 }
 
-function textResourceClaims(runGroups: readonly (readonly Run[])[]): {
+function textResourceClaims(
+  runGroups: readonly (readonly Run[])[],
+  declaredFonts: readonly NormalizedFont[] = [],
+): {
   readonly resourceClaims: TextResourceClaim[];
   readonly fontUses: FontEmbeddingUse[];
   readonly fontUsages: CapabilityFontUsageClaim[];
@@ -1891,6 +1894,23 @@ function textResourceClaims(runGroups: readonly (readonly Run[])[]): {
       readonly text: string[];
     }
   >();
+  const includeFont = (font: NormalizedFont, text?: string): void => {
+    const key = `${font.family.toLocaleLowerCase("en-US")}\u0000${font.weight}\u0000${font.style}`;
+    const entry = used.get(key) ?? {
+      fonts: [],
+      fontPolicies: new Map<string, NormalizedFont>(),
+      text: [],
+    };
+    if (!entry.fonts.some(({ identity }) => identity === font.identity)) {
+      entry.fonts.push(font);
+    }
+    // Byte resources can be merged, but each embedding policy must be independently validated.
+    const policyKey = `${font.identity}\u0000${font.substitute ? 1 : 0}\u0000${font.embeddable ? 1 : 0}`;
+    entry.fontPolicies.set(policyKey, font);
+    if (text !== undefined) entry.text.push(text);
+    used.set(key, entry);
+  };
+  for (const font of declaredFonts) includeFont(font);
   for (const runs of runGroups) {
     const segmentedRuns = splitParagraphRunsForEffectiveScripts(
       runs.map((run) => ({
@@ -1903,20 +1923,7 @@ function textResourceClaims(runGroups: readonly (readonly Run[])[]): {
     for (const scriptSegments of segmentedRuns) {
       for (const seg of scriptSegments) {
         for (const font of normalizedFonts(seg.style)) {
-          const key = `${font.family.toLocaleLowerCase("en-US")}\u0000${font.weight}\u0000${font.style}`;
-          const entry = used.get(key) ?? {
-            fonts: [],
-            fontPolicies: new Map<string, NormalizedFont>(),
-            text: [],
-          };
-          if (!entry.fonts.some(({ identity }) => identity === font.identity)) {
-            entry.fonts.push(font);
-          }
-          // Byte resources can be merged, but each actually used embedding policy must be independently validated.
-          const policyKey = `${font.identity}\u0000${font.substitute ? 1 : 0}\u0000${font.embeddable ? 1 : 0}`;
-          entry.fontPolicies.set(policyKey, font);
-          entry.text.push(seg.text);
-          used.set(key, entry);
+          includeFont(font, seg.text);
         }
       }
     }
@@ -2054,6 +2061,24 @@ function textResourceClaims(runGroups: readonly (readonly Run[])[]): {
     missingGlyphErrors,
     unmeasuredIssues,
   };
+}
+
+/** Claims explicitly declared theme faces without attributing text characters to them. */
+export function declaredFontResourceClaims(
+  font: Font,
+): Pick<
+  ReturnType<typeof textResourceClaims>,
+  "resourceClaims" | "fontUses" | "fontUsages"
+> {
+  const faces = font.faces ?? [];
+  const normalized =
+    faces.length === 0
+      ? normalizedFontsForReference(font, undefined, undefined)
+      : faces.flatMap((face) => {
+          const { weight, style } = resolveDeclaredFaceSlot(face);
+          return normalizedFontsForReference(font, weight, style);
+        });
+  return textResourceClaims([], normalized);
 }
 
 function alignmentValue(value: TextAlignment | undefined): string | undefined {

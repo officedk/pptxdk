@@ -3561,7 +3561,13 @@ export function readChartGraphicFrame(
     diagnostics,
   );
   if (frameBox === undefined) return { diagnostics };
-  const { x: boxX, y: boxY, width: boxWidth, height: boxHeight } = frameBox;
+  // Manual plot layout is relative to the chart frame, so map the frame first.
+  const {
+    x: boxX,
+    y: boxY,
+    width: boxWidth,
+    height: boxHeight,
+  } = context.mapBox?.(frameBox) ?? frameBox;
 
   const graphic = cursor.child(A_NS, "graphic");
   const graphicData = graphic?.child(A_NS, "graphicData");
@@ -4010,6 +4016,7 @@ export const chartImportHandler: ShapeTreeImportHandler = {
   matches: (cursor) =>
     isChartGraphicFrame(cursor) && !isPlaceholderGraphicFrameElement(cursor),
   read: readChartGraphicFrame,
+  groupMember: true,
 };
 
 /** Shape-tree import handler wired into `chartPlaceholderMechanism` for placeholder-bound charts. */

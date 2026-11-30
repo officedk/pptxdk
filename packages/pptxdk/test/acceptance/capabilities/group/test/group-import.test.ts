@@ -1,18 +1,30 @@
 import assert from "node:assert/strict";
 
-import { documentCapabilities } from "@pptxdk/core";
+import { createMorphScope, documentCapabilities } from "@pptxdk/core";
+import type { ChartProps } from "@pptxdk/core/capabilities/chart";
 import { groupCapability } from "@pptxdk/core/capabilities/group";
-import { deck, group, shape, slide } from "@pptxdk/core/document";
-import { CommonNode, RichTextContainer } from "@pptxdk/core/kernel";
-import { createResolver } from "@pptxdk/core/stages";
+import {
+  cell,
+  chart,
+  deck,
+  group,
+  row,
+  shape,
+  slide,
+  table,
+} from "@pptxdk/core/document";
+import { BuildError, CommonNode, RichTextContainer } from "@pptxdk/core/kernel";
+import { createCodegen, createResolver } from "@pptxdk/core/stages";
 import { emit } from "@pptxdk/core/stages";
 import { createImporter } from "@pptxdk/core/stages";
-import { validatePptx } from "@pptxdk/validation";
+import { validatePptx, type ValidationResult } from "@pptxdk/validation";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { describe, it } from "vitest";
 
 import { paint } from "../../../adapters.ts";
+import { verifyBatchGeneratedSourcesAndRelocatedRebuilds } from "../../../codegen-batch-acceptance.ts";
 
+const codegenDocument = createCodegen(documentCapabilities);
 const resolveDocument = createResolver(documentCapabilities);
 const importDocument = createImporter(documentCapabilities);
 const emuPerPx = 9525;
@@ -164,6 +176,217 @@ describe("Group OOXML import", () => {
 
     const groups = findNodesByType(imported.document, "group");
     assert.equal(groups.length, 2);
+  });
+
+  it("restores an editable chart and manual plot area inside nested native groups", async () => {
+    const doc = deck({ width: 640, height: 360 }).append(
+      slide({ id: "nested-chart" }).append(
+        chart({
+          name: "Nested Chart",
+          legend: false,
+          style: {
+            position: "absolute",
+            left: 20,
+            top: 30,
+            width: 100,
+            height: 80,
+          },
+          plotArea: { left: 10, top: 20, width: 70, height: 40 },
+          groups: [
+            {
+              kind: "pie",
+              data: { kind: "shared-categories", categories: ["East", "West"] },
+              series: [
+                {
+                  name: "Sales",
+                  values: [1, 3],
+                  points: { 0: { color: "#D11B72" } },
+                },
+              ],
+            },
+          ],
+        }),
+        shape({
+          name: "Neighbor",
+          style: {
+            position: "absolute",
+            left: 110,
+            top: 20,
+            width: 12,
+            height: 12,
+          },
+        }),
+      ),
+    );
+    const pptx = (await emit(await resolveDocument(doc))).pptx;
+    const slideXml = strFromU8(unzipSync(pptx)["ppt/slides/slide1.xml"]!);
+    const frame = slideXml.match(
+      /<p:graphicFrame>[\s\S]*?<\/p:graphicFrame>/u,
+    )?.[0];
+    const neighbor = slideXml.match(/<p:sp>[\s\S]*?<\/p:sp>/u)?.[0];
+    assert.ok(frame && neighbor);
+
+    const outer = `<p:grpSp><p:nvGrpSpPr><p:cNvPr id="10" name="Outer"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>
+      <p:grpSpPr><a:xfrm><a:off x="${100 * emuPerPx}" y="${50 * emuPerPx}"/><a:ext cx="${400 * emuPerPx}" cy="${100 * emuPerPx}"/><a:chOff x="0" y="0"/><a:chExt cx="${200 * emuPerPx}" cy="${100 * emuPerPx}"/></a:xfrm></p:grpSpPr>
+      <p:grpSp><p:nvGrpSpPr><p:cNvPr id="11" name="Inner"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>
+        <p:grpSpPr><a:xfrm><a:off x="${25 * emuPerPx}" y="${10 * emuPerPx}"/><a:ext cx="${120 * emuPerPx}" cy="${160 * emuPerPx}"/><a:chOff x="${10 * emuPerPx}" y="${20 * emuPerPx}"/><a:chExt cx="${120 * emuPerPx}" cy="${80 * emuPerPx}"/></a:xfrm></p:grpSpPr>
+        ${frame}${neighbor}
+      </p:grpSp></p:grpSp>`;
+    const imported = await importDocument(replaceSlide1Xml(pptx, outer));
+    assert.deepEqual(imported.report.diagnostics, []);
+    const inner = findNodesByType(imported.document, "group")[1]!;
+    assert.deepEqual(
+      inner.children.map((member) => member.type),
+      ["chart", "shape"],
+    );
+
+    const node = findNodesByType(imported.document, "chart")[0]!;
+    assert.deepEqual(
+      { ...(node.props["plotArea"] as ChartProps["plotArea"]) },
+      {
+        left: 20,
+        top: 40,
+        width: 140,
+        height: 80,
+      },
+    );
+    const groups = node.props["groups"] as ChartProps["groups"];
+    const pie = groups[0];
+    assert.ok(pie?.kind === "pie");
+    const series = pie.series[0]!;
+    assert.deepEqual(series.values, [1, 3]);
+    node.set({ groups: [{ ...pie, series: [{ ...series, values: [2, 3] }] }] });
+
+    const resolution = await resolveDocument(imported.document);
+    const preview = await paint(resolution);
+    assert.deepEqual(preview.pages[0]?.errors, []);
+    assert.match(preview.pages[0]?.svg ?? "", /fill="#D11B72"/u);
+    const assertRebuilt = (
+      validation: ValidationResult,
+      rebuilt: Uint8Array,
+    ): void => {
+      assert.deepEqual(validation.errors, []);
+      const innerGroup = validation.slides[0]?.objects[0]?.members?.[0];
+      assert.deepEqual(
+        innerGroup?.members?.map((member) => member.name),
+        ["Nested Chart", "Neighbor"],
+      );
+      assert.deepEqual(innerGroup?.members?.[0]?.boxEmu, {
+        x: 170 * emuPerPx,
+        y: 80 * emuPerPx,
+        width: 200 * emuPerPx,
+        height: 160 * emuPerPx,
+      });
+      const chartXml = strFromU8(unzipSync(rebuilt)["ppt/charts/chart1.xml"]!);
+      assert.match(
+        chartXml,
+        /<c:manualLayout>[\s\S]*?<c:x val="0.1"\/><c:y val="0.25"\/><c:w val="0.7"\/><c:h val="0.5"\/><\/c:manualLayout>/u,
+      );
+      assert.match(
+        chartXml,
+        /<c:numCache>[\s\S]*?<c:pt idx="0"><c:v>2<\/c:v><\/c:pt>/u,
+      );
+    };
+    const rebuilt = (await emit(resolution)).pptx;
+    assertRebuilt(await validatePptx(rebuilt), rebuilt);
+    const scenarioId = "nested-group-chart";
+    const batch = await verifyBatchGeneratedSourcesAndRelocatedRebuilds(
+      (["vanilla", "react"] as const).map((target) => ({
+        scenarioId,
+        originLabel: "roundtrip-imported",
+        result: codegenDocument(imported.document, { target }),
+        assertRebuilt,
+      })),
+      [scenarioId],
+      "roundtrip-imported",
+    );
+    assert.equal(batch.relocatedRebuildCount, 2);
+  });
+
+  it("omits chart frames that scale outside writable bounds and keeps valid group members", async () => {
+    const doc = deck().append(
+      slide({ id: "group-boundaries" }).append(
+        chart({
+          name: "Valid Chart",
+          legend: false,
+          style: { width: 100, height: 80 },
+          groups: [
+            {
+              kind: "pie",
+              data: { kind: "shared-categories", categories: ["East", "West"] },
+              series: [{ name: "Sales", values: [1, 3] }],
+            },
+          ],
+        }),
+        table({ columns: [80] }).append(
+          row({ style: { height: 40 } }).append(cell()),
+        ),
+      ),
+    );
+    const pptx = (await emit(await resolveDocument(doc))).pptx;
+    const slideXml = strFromU8(unzipSync(pptx)["ppt/slides/slide1.xml"]!);
+    const [frame, tableFrame] =
+      slideXml.match(/<p:graphicFrame>[\s\S]*?<\/p:graphicFrame>/gu) ?? [];
+    assert.ok(frame && tableFrame);
+
+    const collapsedFrame = frame
+      .replace(
+        /<p:cNvPr id="\d+" name="Valid Chart"/u,
+        '<p:cNvPr id="20" name="Collapsed Chart"',
+      )
+      .replace(/<a:ext cx="\d+"/u, '<a:ext cx="1"');
+    const overflowingFrame = frame
+      .replace(
+        /<p:cNvPr id="\d+" name="Valid Chart"/u,
+        '<p:cNvPr id="21" name="Overflowing Chart"',
+      )
+      .replace(
+        /(<a:ext cx="\d+" cy=")\d+"/u,
+        (_match, prefix: string) => `${prefix}1500000000"`,
+      );
+    const placeholderFrame = frame
+      .replace(
+        /<p:cNvPr id="\d+" name="Valid Chart"/u,
+        '<p:cNvPr id="22" name="Placeholder Chart"',
+      )
+      .replace(/<p:nvPr\/>/u, '<p:nvPr><p:ph type="chart" idx="10"/></p:nvPr>');
+    const groupedXml = `<p:grpSp><p:nvGrpSpPr><p:cNvPr id="10" name="Scaled"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>
+      <p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${20 * emuPerPx}" cy="${200 * emuPerPx}"/><a:chOff x="0" y="0"/><a:chExt cx="${200 * emuPerPx}" cy="${100 * emuPerPx}"/></a:xfrm></p:grpSpPr>
+      ${collapsedFrame}${tableFrame}${frame}${placeholderFrame}${overflowingFrame}
+      </p:grpSp>`;
+
+    const imported = await importDocument(replaceSlide1Xml(pptx, groupedXml));
+    assert.deepEqual(
+      imported.report.diagnostics.map(({ code, disposition }) => [
+        code,
+        disposition,
+      ]),
+      [
+        ["invalid-xml-value", "omitted"],
+        ["unsupported-mechanism", "omitted"],
+        ["unsupported-mechanism", "omitted"],
+        ["invalid-xml-value", "omitted"],
+      ],
+    );
+    const groupNode = findNodesByType(imported.document, "group")[0]!;
+    assert.deepEqual(
+      groupNode.children.map((member) => member.type),
+      ["chart"],
+    );
+    const node = findNodesByType(imported.document, "chart")[0]!;
+    assert.equal(node.props["name"], "Valid Chart");
+
+    node.set({ morphKey: createMorphScope().handle("member") });
+    await assert.rejects(
+      resolveDocument(imported.document),
+      (error) =>
+        error instanceof BuildError &&
+        error.diagnostics.some(
+          (diagnostic) =>
+            diagnostic.code === "invalid-continuity" &&
+            diagnostic.reason === "inside-group",
+        ),
+    );
   });
 
   it("supports post-import editing of an individual Shape and an individual Group member", async () => {

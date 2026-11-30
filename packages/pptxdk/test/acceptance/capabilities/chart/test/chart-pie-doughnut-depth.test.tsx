@@ -1178,7 +1178,11 @@ it("roundtrips external group point label styles for pie and scatter", async () 
                   points: {
                     0: {
                       dataLabels: {
-                        style: { color: "#603813", textStroke: "none" },
+                        style: {
+                          color: "#603813",
+                          textStroke: "none",
+                          textShadow: "none",
+                        },
                       },
                     },
                   },
@@ -1196,11 +1200,14 @@ it("roundtrips external group point label styles for pie and scatter", async () 
     const xml = chartXml(entries, index);
     const labelXml = /<c:dLbl><c:idx val="0"\/>.*?<\/c:dLbl>/u.exec(xml)?.[0];
     assert.ok(labelXml);
+    const effect = /<a:effectLst>.*?<\/a:effectLst>/u.exec(labelXml)?.[0];
+    assert.ok(effect);
+    const txPr = `<c:txPr><a:bodyPr/><a:p><a:pPr><a:defRPr>${effect}</a:defRPr></a:pPr></a:p></c:txPr>`;
     const modified = xml
       .replace(labelXml, "")
       .replace(
         /<\/c:ser>(?!.*<\/c:ser>)/u,
-        `</c:ser><c:dLbls>${labelXml}<c:showVal val="1"/></c:dLbls>`,
+        `</c:ser><c:dLbls>${labelXml}${txPr}<c:showVal val="1"/></c:dLbls>`,
       );
     assert.ok(modified.includes("</c:ser><c:dLbls>" + labelXml));
     entries[part] = strToU8(modified);
@@ -1238,6 +1245,7 @@ it("roundtrips external group point label styles for pie and scatter", async () 
     /<a:solidFill><a:srgbClr val="603813"\/><\/a:solidFill>/u,
   );
   assert.match(override, /<a:ln><a:noFill\/><\/a:ln>/u);
+  assert.match(override, /<a:effectLst\/>/u);
   assert.doesNotMatch(override, /<a:gradFill\b/u);
 
   const scatterPart = "ppt/charts/chart2.xml";

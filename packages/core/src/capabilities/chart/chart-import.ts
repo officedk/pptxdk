@@ -18,7 +18,6 @@ import {
   type HexColor,
   type NativePlaceholderRef,
   type SchemeColorName,
-  type Shadow,
 } from "#/kernel/capability.ts";
 import {
   A_NS,
@@ -430,13 +429,17 @@ function readSeriesSpPr(
   };
 }
 
-function readChartOuterShadow(rPrCursor: XmlElementCursor): Shadow | undefined {
+function readChartOuterShadow(
+  rPrCursor: XmlElementCursor,
+): ChartTextStyle["textShadow"] {
   const effectLst = rPrCursor.child(A_NS, "effectLst");
   if (effectLst === undefined) return undefined;
   const outerShdw = effectLst.child(A_NS, "outerShdw");
   if (outerShdw === undefined) {
+    // An empty list explicitly clears an inherited text shadow.
+    const clearsShadow = effectLst.remainingElementChildren().length === 0;
     consumeSubtree(effectLst);
-    return undefined;
+    return clearsShadow ? "none" : undefined;
   }
   const blurRadRaw = outerShdw.attr("blurRad");
   const distRaw = outerShdw.attr("dist");
@@ -701,6 +704,9 @@ function diffChartTextStyle(
     verticalAlign: "top",
     textDecoration: "none",
     textTransform: "none",
+    textShadow: "none",
+    letterSpacing: 0,
+    spacingAfter: 0,
     color: "dk1",
     ...inherited,
   };

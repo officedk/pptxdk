@@ -791,7 +791,11 @@ describe("chart import, editing, and native-23-absent roundtrip", () => {
                 value: true,
                 position: "outsideEnd",
                 numberFormat: "#,##0",
-                style: { color: "#0F172A", textDecoration: "underline" },
+                style: {
+                  color: "#0F172A",
+                  textDecoration: "underline",
+                  textTransform: "uppercase",
+                },
               },
               series: [
                 {
@@ -807,7 +811,9 @@ describe("chart import, editing, and native-23-absent roundtrip", () => {
                         style: {
                           color: "#FFFFFF",
                           fontWeight: "bold",
-                          textTransform: "uppercase",
+                          textTransform: "none",
+                          textDecoration: "none",
+                          letterSpacing: 0,
                           lang: "fr-FR",
                         },
                       },
@@ -1017,7 +1023,9 @@ describe("chart import, editing, and native-23-absent roundtrip", () => {
     const pointOverride = primarySeries.points?.[1]?.dataLabels;
     assert.ok(pointOverride);
     assert.equal(pointOverride.style?.fontWeight, "bold");
-    assert.equal(pointOverride.style?.textTransform, "uppercase");
+    assert.equal(pointOverride.style?.textTransform, "none");
+    assert.equal(pointOverride.style?.textDecoration, "none");
+    assert.equal(pointOverride.style?.letterSpacing, 0);
     assert.equal(pointOverride.style?.lang, "fr-FR");
     assert.equal(pointOverride.style?.fontSize, undefined);
     assert.equal(primarySeries.points?.[1]?.color, "#DC2626");

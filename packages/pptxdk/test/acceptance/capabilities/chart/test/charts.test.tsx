@@ -102,8 +102,9 @@ describe("native Cartesian charts", () => {
     assert.match(chartXml, /spc="94"/u);
     assert.match(chartXml, /spc="150"/u);
     assert.match(chartXml, /cap="all"/u);
-    assert.equal((chartXml.match(/u="sng"/gu) ?? []).length, 3);
-    assert.equal((chartXml.match(/<a:outerShdw/gu) ?? []).length, 3);
+    // The chart, category axis, label group, and series carry the effective styles.
+    assert.equal((chartXml.match(/u="sng"/gu) ?? []).length, 4);
+    assert.equal((chartXml.match(/<a:outerShdw/gu) ?? []).length, 4);
   });
 
   it("registers actual font resources for value axes and detects conflicts with chart text", async () => {

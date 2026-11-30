@@ -1,5 +1,18 @@
 # @officedk/pptxdk
 
+## 0.2.1
+
+- Improve PPTX chart import and roundtrips for grouped charts, local themes, embedded fonts, and per-point data labels. Pie and doughnut leader lines now work with labels enabled on individual points.
+- Preserve paragraph indents, list inheritance, and explicit underline or strikethrough clears when importing and rebuilding text. Validate paragraph and run styles consistently during resolution and source generation.
+- Improve roundtrips for media, comments, print headers and footers, and text effects. Build diagnostics include structured paths to invalid author properties.
+- Consolidate the engine into the core package and verify the installed SDK through both the vanilla and React authoring paths.
+
+### API Changes
+
+- Await `importPptx`, `resolve`, and `emit` when calling the SDK stages directly. Source generation with `codegen` remains synchronous.
+- Set point label colors with `points[index].dataLabels.style.color`. The `labelColor` shortcut has been removed.
+- Update build error handling to use the structured diagnostic fields. Use `code`, `path`, and `field` for chart label property errors.
+
 ## 0.2.0
 
 ### Highlights

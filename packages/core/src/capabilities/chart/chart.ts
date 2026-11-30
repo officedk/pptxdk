@@ -65,7 +65,7 @@ import {
   chartImportHandler,
   chartPlaceholderImportHandler,
 } from "./chart-import.ts";
-import { mergeDataLabels } from "./chart-labels.ts";
+import { hasVisibleDataLabels, mergeDataLabels } from "./chart-labels.ts";
 import {
   textOnlyChartStyle,
   type ParsedAxisCrossing,
@@ -120,6 +120,7 @@ import {
   chartUsesCategoryLabelRange,
   chartWorkbook,
   type ChartTextStyleXml,
+  type PointLabelXml,
 } from "./chart-xml.ts";
 import { drawChartPreview } from "./preview/index.ts";
 import { collectLegendEntries } from "./preview/legend.ts";
@@ -148,20 +149,6 @@ type ParsedDraftSeries = ChartSeries & {
   readonly categories: readonly string[];
 };
 
-function hasVisibleDataLabels(
-  value: false | ChartDataLabelSettings | undefined,
-): value is ChartDataLabelSettings {
-  return (
-    value !== undefined &&
-    value !== false &&
-    (value.value === true ||
-      value.percent === true ||
-      value.category === true ||
-      value.xValue === true ||
-      value.seriesName === true)
-  );
-}
-
 function hasLeaderLinesWithoutVisibleLabels(
   groupLabels: false | ChartDataLabelSettings | undefined,
   series: readonly ChartSeries[],
@@ -175,7 +162,10 @@ function hasLeaderLinesWithoutVisibleLabels(
       labels !== false &&
       labels.leaderLines !== undefined &&
       labels.leaderLines !== false &&
-      !hasVisibleDataLabels(labels)
+      !hasVisibleDataLabels(labels) &&
+      !Object.values(item.points ?? {}).some(
+        ({ dataLabels }) => dataLabels && dataLabels.text !== undefined,
+      )
     );
   });
 }
@@ -246,7 +236,7 @@ function chartGroupDrafts(value: unknown): ParsedGroupDraft[] {
     ) {
       fail(
         "invalid-data-labels",
-        "leaderLines requires at least one visible data label value, percent, or category",
+        "leaderLines requires at least one visible data label",
       );
     }
 
@@ -1776,6 +1766,7 @@ function pointDataLabelTexts(
   labels: ChartDataLabelSettings,
   index: number,
 ): string[] {
+  if (labels.text !== undefined) return [labels.text];
   if (group.kind === "scatter") {
     const scatter = series as ParsedScatterSeries;
     const texts: string[] = [];
@@ -1833,8 +1824,13 @@ function seriesDataLabelTexts(
   const texts: string[] = [];
   for (let index = 0; index < count; index += 1) {
     const local = series.points?.[index]?.dataLabels;
-    // A point with local styling has its own font and glyph claims.
-    if (local === false || local?.style !== undefined) continue;
+    // A point with local styling or custom text has its own font and glyph claims.
+    if (
+      local === false ||
+      local?.style !== undefined ||
+      local?.text !== undefined
+    )
+      continue;
     const labels = effectivePointLabels(group, series, index);
     if (labels)
       texts.push(...pointDataLabelTexts(group, series, labels, index));
@@ -2025,7 +2021,7 @@ function chartResourceClaims(
     axisStyles?: Map<string, string>;
     groupDataLabels?: Map<number, string>;
     seriesDataLabels?: Map<number, string>;
-    pointLabels?: Map<string, string>;
+    pointLabels?: Map<string, PointLabelXml>;
   } = { chart: chart.xml };
   if (parsed.legendStyle !== undefined) {
     const output = writeChartTextProperties(
@@ -2111,18 +2107,20 @@ function chartResourceClaims(
     style: TextStyle,
     texts: readonly string[],
     path: string,
-  ): string => {
+    customText?: string,
+  ): ReturnType<typeof writeChartTextProperties> => {
     const output = writeChartTextProperties(
       mergeTextStyle(chartStyle, style),
       texts,
       path,
       theme,
+      customText,
     );
     resourceClaims.push(...output.resourceClaims);
     fontUses.push(...output.fontUses.map((use) => ({ ...use, path })));
     fontUsages.push(...output.fontUsages);
     missingGlyphErrors.push(...output.missingGlyphErrors);
-    return output.xml;
+    return output;
   };
   for (const [groupIndex, group] of parsed.groups.entries()) {
     const groupLabels = group.dataLabels;
@@ -2134,7 +2132,7 @@ function chartResourceClaims(
           groupLabels.style,
           groupDataLabelTexts(group),
           `Chart.groups[${groupIndex}].dataLabels.style`,
-        ),
+        ).xml,
       );
     }
     for (const series of group.series) {
@@ -2153,29 +2151,31 @@ function chartResourceClaims(
             seriesLabels.style ?? {},
             texts,
             `Chart.groups[${groupIndex}].series[${series.groupSeriesIndex}].dataLabels.style`,
-          ),
+          ).xml,
         );
       }
       for (const [pointIndex, point] of Object.entries(series.points ?? {})) {
-        if (!point.dataLabels || point.dataLabels.style === undefined) continue;
+        const local = point.dataLabels;
+        if (!local || (local.style === undefined && local.text === undefined)) {
+          continue;
+        }
         const index = Number(pointIndex);
         const pointLabels = effectivePointLabels(group, series, index);
         if (pointLabels === undefined || pointLabels === false) continue;
-        const pointText = pointDataLabelTexts(
-          group,
-          series,
-          pointLabels,
-          index,
+        const output = writeLabelStyle(
+          pointLabels.style ?? {},
+          pointDataLabelTexts(group, series, pointLabels, index),
+          "Chart.dataLabels.point.style",
+          pointLabels.text,
         );
+        const key = `${series.seriesIndex}:${pointIndex}`;
         textStyles.pointLabels ??= new Map();
-        textStyles.pointLabels.set(
-          `${series.seriesIndex}:${pointIndex}`,
-          writeLabelStyle(
-            pointLabels.style ?? {},
-            pointText,
-            "Chart.dataLabels.point.style",
-          ),
-        );
+        textStyles.pointLabels.set(key, {
+          properties: output.xml,
+          ...(output.customTextXml === undefined
+            ? {}
+            : { customText: output.customTextXml }),
+        });
       }
     }
   }

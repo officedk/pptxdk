@@ -4900,6 +4900,7 @@ export function emitTextBody(
 
 type ChartTextResult = {
   readonly xml: string;
+  readonly customTextXml?: string;
   readonly text: string;
   readonly resourceClaims: readonly TextResourceClaim[];
   readonly fontUses: readonly FontEmbeddingUse[];
@@ -4913,6 +4914,7 @@ export function writeChartTextProperties(
   texts: readonly string[],
   label: string,
   theme: ThemeContext,
+  customText?: string,
 ): ChartTextResult {
   const style = readTextStyle(styleValue, label, theme, true);
   const runStyle: RunStyle = {
@@ -4957,8 +4959,29 @@ export function writeChartTextProperties(
       : `<a:spcAft><a:spcPts val="${spacingCentipoints(style.spacingAfter, "spacingAfter")}"/></a:spcAft>`;
   const endParaLang =
     runStyle.lang !== undefined ? ` lang="${escapedXml(runStyle.lang)}"` : "";
+  const body = `<a:bodyPr anchor="${bodyAnchor(style.verticalAlign)}"/><a:lstStyle/>`;
+  const paragraphProperties = `<a:pPr${paragraphAlignment}>${lineSpacing}${spacingAfter}${defaultProperties}</a:pPr>`;
+  const endParagraph = `<a:endParaRPr${endParaLang}/>`;
+  let customTextXml: string | undefined;
+  if (customText !== undefined) {
+    const runProperties = runPropertiesXml(
+      runStyle,
+      "a:rPr",
+      theme,
+      "chart-default",
+    );
+    const paragraphs = customText
+      .split("\n")
+      .map(
+        (line) =>
+          `<a:p>${paragraphProperties}<a:r>${runProperties}<a:t>${escapedXml(line)}</a:t></a:r>${endParagraph}</a:p>`,
+      )
+      .join("");
+    customTextXml = `<c:tx><c:rich>${body}${paragraphs}</c:rich></c:tx>`;
+  }
   return {
-    xml: `<c:txPr><a:bodyPr anchor="${bodyAnchor(style.verticalAlign)}"/><a:lstStyle/><a:p><a:pPr${paragraphAlignment}>${lineSpacing}${spacingAfter}${defaultProperties}</a:pPr><a:endParaRPr${endParaLang}/></a:p></c:txPr>`,
+    xml: `<c:txPr>${body}<a:p>${paragraphProperties}${endParagraph}</a:p></c:txPr>`,
+    ...(customTextXml === undefined ? {} : { customTextXml }),
     text: outputText,
     resourceClaims,
     fontUses,

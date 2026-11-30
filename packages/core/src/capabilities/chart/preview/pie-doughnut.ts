@@ -1,5 +1,5 @@
 import type { Rect, ThemeContext } from "#/kernel/capability.ts";
-import { mergeDataLabels } from "#chart/chart-labels.ts";
+import { hasVisibleDataLabels, mergeDataLabels } from "#chart/chart-labels.ts";
 import type {
   ParsedDoughnutGroup,
   ParsedPieGroup,
@@ -35,13 +35,7 @@ function hasOuterSliceLabels(
       mergeDataLabels(group.dataLabels, series.dataLabels),
       series.points?.[i]?.dataLabels,
     );
-    if (eff === undefined || eff === false) continue;
-    const hasContent =
-      eff.value === true ||
-      eff.percent === true ||
-      eff.category === true ||
-      eff.seriesName === true;
-    if (!hasContent) continue;
+    if (!hasVisibleDataLabels(eff)) continue;
     const pos = eff.position ?? "bestFit";
     if (pos === "outsideEnd" || pos === "bestFit") {
       return true;

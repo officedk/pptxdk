@@ -1,6 +1,6 @@
 import type { TextStyle } from "#/capabilities/shared/text-service.ts";
 import type { Rect, ThemeContext } from "#/kernel/capability.ts";
-import { mergeDataLabels } from "#chart/chart-labels.ts";
+import { hasVisibleDataLabels, mergeDataLabels } from "#chart/chart-labels.ts";
 import type { ParsedChart, ParsedChartAxis } from "#chart/chart-model.ts";
 import type { ChartTextStyle } from "#chart/chart-schemas.ts";
 
@@ -87,9 +87,7 @@ function hasOutsideEndBarLabels(parsed: ParsedChart): {
           continue;
         const ptOverride = series.points?.[i]?.dataLabels;
         const eff = mergeDataLabels(serLabels, ptOverride);
-        if (eff === undefined || eff === false) continue;
-        if (!eff.value && !eff.category && !eff.percent && !eff.seriesName)
-          continue;
+        if (!hasVisibleDataLabels(eff)) continue;
         const pos =
           eff.position ??
           (group.stacking === "clustered" ? "outsideEnd" : "center");
@@ -137,16 +135,7 @@ function hasPointDataLabels(parsed: ParsedChart): {
       for (let i = 0; i < count; i += 1) {
         const ptOverride = series.points?.[i]?.dataLabels;
         const eff = mergeDataLabels(serLabels, ptOverride);
-        if (eff === undefined || eff === false) continue;
-        if (
-          !eff.value &&
-          !eff.category &&
-          !eff.percent &&
-          !eff.xValue &&
-          !eff.seriesName
-        ) {
-          continue;
-        }
+        if (!hasVisibleDataLabels(eff)) continue;
         const pos = eff.position ?? defaultPos;
         if (pos === "top") top = true;
         else if (pos === "bottom") bottom = true;

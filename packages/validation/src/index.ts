@@ -6037,12 +6037,17 @@ function readDataLabelSettings(
       );
     }
     // The Office constraint applies whenever the element is present, including false.
-    if (!hasVisibleDataLabelItem(node)) {
+    const hasCustomPointLabel = elements(node, chartNamespace, "dLbl").some(
+      (point) =>
+        booleanAttribute(first(point, chartNamespace, "delete")) !== true &&
+        first(point, chartNamespace, "tx") !== undefined,
+    );
+    if (!hasVisibleDataLabelItem(node) && !hasCustomPointLabel) {
       issue(
         errors,
         part,
         "invalid-data-label-leader-lines",
-        "showLeaderLines requires at least one visible sibling value, category, series name, or percent label",
+        "showLeaderLines requires at least one visible data label",
       );
     }
   }

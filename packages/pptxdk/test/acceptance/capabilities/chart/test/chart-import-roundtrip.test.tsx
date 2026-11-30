@@ -2219,7 +2219,7 @@ it("validates native leader lines against the effective labels of real series po
       {
         kind: "pie",
         data: { kind: "shared-categories", categories: ["A", "B"] },
-        series: [{ name: "Sales", values: [2, 3] }],
+        series: [{ name: "Sales", values: [null, 0] }],
       },
     ],
   });
@@ -2233,8 +2233,32 @@ it("validates native leader lines against the effective labels of real series po
     '<c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:fld id="{30CB9EAC-FD4D-4142-A0DD-E3F806906752}" type="VALUE"><a:t/></a:fld></a:p></c:rich></c:tx>';
   const staticText =
     "<c:tx><c:rich><a:p><a:r><a:t>Sales</a:t></a:r></a:p></c:rich></c:tx>";
-  for (const [group, series, count] of [
+  for (const [group, series, count, cacheValue = "0"] of [
     [lines, point.replace(automatic, dynamic), 0],
+    [lines, point.replace(automatic, dynamic), 1, ""],
+    [
+      lines,
+      point.replace(automatic, dynamic).replace('idx val="1"', 'idx val="0"'),
+      1,
+    ],
+    [lines, point.replace(automatic, dynamic.replace("VALUE", "XVALUE")), 1],
+    [lines, point.replace(automatic, dynamic.replace("VALUE", "CELLRANGE")), 1],
+    [
+      lines,
+      point.replace(automatic, dynamic.replace("VALUE", "PERCENTAGE")),
+      1,
+    ],
+    [
+      lines,
+      point.replace(automatic, dynamic.replace("VALUE", "CATEGORYNAME")),
+      0,
+    ],
+    [
+      lines,
+      point.replace(automatic, dynamic.replace("VALUE", "SERIESNAME")),
+      0,
+    ],
+    [lines, point.replace(automatic, dynamic.replace("VALUE", "UNKNOWN")), 1],
     [lines, point.replace(automatic, "<c:delete/>" + dynamic), 1],
     [lines, point.replace(automatic, staticText), 0],
     [lines, point.replace(automatic, staticText.replace("Sales", "")), 1],
@@ -2246,6 +2270,7 @@ it("validates native leader lines against the effective labels of real series po
     [point + lines, point.replace(automatic, '<c:showPercent val="0"/>'), 1],
   ] as const) {
     const xml = original
+      .replace("<c:v>0</c:v>", `<c:v>${cacheValue}</c:v>`)
       .replace(
         "<c:cat>",
         (series && `<c:dLbls>${series}</c:dLbls>`) + "<c:cat>",
@@ -2260,6 +2285,170 @@ it("validates native leader lines against the effective labels of real series po
       count,
     );
   }
+});
+
+it("inherits the ordinary category and range switches independently across native label levels", async () => {
+  const files = unzipSync(
+    await buildChartDeck({
+      style: { width: 600, height: 320 },
+      groups: [
+        {
+          kind: "doughnut",
+          data: { kind: "independent-categories" },
+          series: [
+            {
+              name: "Ring",
+              categories: ["A", "B"],
+              values: [1, 2],
+              dataLabels: { category: true },
+            },
+          ],
+        },
+      ],
+    }),
+  );
+  const part = "ppt/charts/chart1.xml";
+  const original = strFromU8(files[part]!);
+  const ordinary = '<c:showCatName val="1"/>';
+  const range = (on: boolean) =>
+    `<c:extLst><c:ext uri="{CE6537A1-D6FC-4f65-9D91-7224C49458BB}" xmlns:c15="http://schemas.microsoft.com/office/drawing/2012/chart"><c15:showDataLabelsRange val="${on ? 1 : 0}"/></c:ext></c:extLst>`;
+  const point = (flags: string) => `<c:dLbl><c:idx val="0"/>${flags}</c:dLbl>`;
+  const lines = '<c:showLeaderLines val="1"/>';
+  for (const [
+    source,
+    groupFlags,
+    seriesFlags,
+    expectedLevel,
+    firstCategory = "A",
+  ] of [
+    ["custom", lines, point(ordinary + range(false)), "point"],
+    ["custom", point(ordinary) + lines, point(range(false)), "point"],
+    ["custom", point(range(false)) + lines, point(ordinary), "point"],
+    ["custom", lines, ordinary + range(false), "series"],
+    ["custom", ordinary + lines, range(false), "group"],
+    ["custom", lines, point(range(true)), "point", "Custom A"],
+    [
+      "series-category",
+      point(range(true)) + lines,
+      point('<c:showCatName val="0"/>'),
+      "point",
+    ],
+    [
+      "series-category",
+      lines + range(true),
+      '<c:showCatName val="0"/>',
+      "group",
+    ],
+    [
+      "series-category",
+      point(range(true)) + lines,
+      point(range(false)),
+      "none",
+    ],
+  ] as const) {
+    let xml = original
+      .replace(/<c:dLbls>[\s\S]*?<\/c:dLbls>/gu, "")
+      .replace("<c:cat>", `<c:dLbls>${seriesFlags}</c:dLbls><c:cat>`)
+      .replace("</c:ser>", `</c:ser><c:dLbls>${groupFlags}</c:dLbls>`);
+    if (source === "custom") {
+      xml = xml
+        .replace(
+          "<c15:f>Sheet1!$A$2:$A$3</c15:f>",
+          "<c15:f>Sheet1!$D$2:$D$3</c15:f>",
+        )
+        .replace(
+          /<c15:dlblRangeCache>[\s\S]*?<\/c15:dlblRangeCache>/u,
+          (cache) =>
+            cache.replace(">A<", ">Custom A<").replace(">B<", ">Custom B<"),
+        );
+    }
+    const bytes = zipSync({ ...files, [part]: strToU8(xml) });
+    const file = await validatePptx(bytes);
+    assert.equal(
+      file.slides[0]?.objects[0]?.chart?.series[0]?.datalabelsRange?.source,
+      source,
+    );
+    const group = chartAt((await importPptx(bytes)).document, 0).props
+      .groups[0];
+    assert.equal(group?.kind, "doughnut");
+    const series = group.series[0]!;
+    if (source === "custom") {
+      const categories =
+        group.data.kind === "shared-categories"
+          ? group.data.categories
+          : "categories" in series && series.categories;
+      assert.deepEqual(structuredClone(categories), [firstCategory, "B"]);
+    }
+    const labels =
+      expectedLevel === "point"
+        ? series.points?.[0]?.dataLabels
+        : expectedLevel === "series"
+          ? series.dataLabels
+          : group.dataLabels;
+    assert.equal(
+      labels && labels.category,
+      expectedLevel === "none" ? undefined : true,
+    );
+    assert.equal(
+      group.dataLabels && group.dataLabels.leaderLines,
+      expectedLevel === "none" ? undefined : true,
+    );
+    assert.deepEqual(
+      file.errors.map(({ code }) => code),
+      expectedLevel === "none" ? ["invalid-data-label-leader-lines"] : [],
+    );
+  }
+});
+
+it("projects a group category switch against each ring's own range formula", async () => {
+  const parts = unzipSync(
+    await buildChartDeck({
+      style: { width: 600, height: 320 },
+      groups: [
+        {
+          kind: "doughnut",
+          data: { kind: "independent-categories" },
+          dataLabels: { category: true },
+          series: [
+            { name: "First", categories: ["A"], values: [1] },
+            { name: "Second", categories: ["B"], values: [2] },
+          ],
+        },
+      ],
+    }),
+  );
+  const part = "ppt/charts/chart1.xml";
+  const original = strFromU8(parts[part]!);
+  const rangeSwitch = original.match(
+    /<c:extLst><c:ext [^>]*><c15:showDataLabelsRange val="1"\/><\/c:ext><\/c:extLst>/u,
+  )![0];
+  const xml = original
+    .replace(/<c:dLbls>[\s\S]*?<\/c:dLbls>/gu, "")
+    .replace(
+      "<c15:f>Sheet1!$A$2:$A$2</c15:f>",
+      "<c15:f>Sheet1!$E$2:$E$2</c15:f>",
+    )
+    .replace(
+      "<c:firstSliceAng",
+      `<c:dLbls><c:showCatName val="1"/><c:showLeaderLines val="1"/>${rangeSwitch.replace('val="1"', 'val="0"')}</c:dLbls><c:firstSliceAng`,
+    );
+  const bytes = zipSync({ ...parts, [part]: strToU8(xml) });
+  const file = await validatePptx(bytes);
+  assert.deepEqual(
+    file.slides[0]?.objects[0]?.chart?.series.map(
+      (s) => s.datalabelsRange?.source,
+    ),
+    ["custom", "series-category"],
+  );
+  assert.deepEqual(file.errors, []);
+  const group = chartAt((await importPptx(bytes)).document, 0).props.groups[0];
+  assert.equal(group?.kind, "doughnut");
+  assert.equal(group.dataLabels && group.dataLabels.category, true);
+  assert.equal(group.series[0]?.dataLabels, undefined);
+  assert.deepEqual(structuredClone(group.series[1]?.dataLabels), {
+    category: false,
+    leaderLines: false,
+  });
 });
 
 it("validates independent ring leader lines against each ring's category range switch", async () => {

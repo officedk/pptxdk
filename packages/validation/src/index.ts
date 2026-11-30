@@ -4611,12 +4611,13 @@ function chartNumberCache(
     : elements(cache, chartNamespace, "pt")) {
     const index = integerAttribute(point, "idx");
     const text = first(point, chartNamespace, "v")?.textContent;
-    const value = text === undefined ? NaN : Number(text);
+    const value = text?.trim() ? Number(text) : null;
     if (
       index === undefined ||
       index < 0 ||
       index >= values.length ||
-      !Number.isFinite(value)
+      (value !== null && !Number.isFinite(value)) ||
+      text == null
     ) {
       issue(
         errors,
@@ -5944,22 +5945,17 @@ function readChartErrorBars(
   return bars;
 }
 
-// These native fields can display chart data even when the cached text is empty.
-const chartLabelFieldTypes = new Set([
-  "SERIESNAME",
-  "CATEGORYNAME",
-  "XVALUE",
-  "VALUE",
-  "YVALUE",
-  "PERCENTAGE",
-  "CELLRANGE",
-]);
-
 /** A group label has a separate point override for each series that contains that index. */
 function hasVisibleSeriesLabel(
   group: XmlElement | undefined,
   series: XmlElement | undefined,
-  pointCount: number,
+  data: {
+    readonly values: readonly (number | null)[];
+    readonly categories: readonly string[] | undefined;
+    readonly categoryRange: FileChartDataLabelRange | undefined;
+    readonly x: readonly (number | null)[] | undefined;
+    readonly circular: boolean;
+  },
 ): boolean {
   const deleted = (node: XmlElement) =>
     booleanAttribute(first(node, chartNamespace, "delete")) === true;
@@ -5979,41 +5975,70 @@ function hasVisibleSeriesLabel(
         first(point, chartNamespace, "idx"),
         "val",
       );
-      if (index === undefined || index < 0 || index >= pointCount) continue;
+      if (index === undefined || index < 0 || index >= data.values.length)
+        continue;
       if (deleted(point)) points.delete(index);
       else points.set(index, [...(points.get(index) ?? []), point]);
     }
   }
-  const hasAutomaticLabel = (nodes: readonly XmlElement[]) =>
-    ["showVal", "showCatName", "showSerName", "showPercent"].some((name) => {
-      for (const node of nodes) {
-        const categoryRange =
-          name === "showCatName"
-            ? chartExtensionChild(
-                node,
-                chartDataLabelRangeExtensionUri,
-                "showDataLabelsRange",
-              )
-            : undefined;
-        const value =
-          booleanAttribute(categoryRange) ??
-          booleanAttribute(first(node, chartNamespace, name));
-        if (value !== undefined) return value;
-      }
-      return false;
-    });
-  if (hasAutomaticLabel(levels.toReversed())) return true;
-  for (const point of points.values()) {
+  const hasAutomaticLabel = (nodes: readonly XmlElement[]) => {
+    const flag = (name: string) =>
+      nodes
+        .map((node) => booleanAttribute(first(node, chartNamespace, name)))
+        .find((value) => value !== undefined);
+    const range = nodes
+      .map((node) =>
+        booleanAttribute(
+          chartExtensionChild(
+            node,
+            chartDataLabelRangeExtensionUri,
+            "showDataLabelsRange",
+          ),
+        ),
+      )
+      .find((value) => value !== undefined);
+    const category =
+      data.categoryRange?.source === "series-category"
+        ? (range ?? flag("showCatName"))
+        : flag("showCatName") || range;
+    return (
+      category || flag("showVal") || flag("showSerName") || flag("showPercent")
+    );
+  };
+  const baseline = levels.toReversed();
+  if (hasAutomaticLabel(baseline)) return true;
+  const canShowPercent =
+    data.circular && data.values.some((value) => value !== null && value > 0);
+  for (const [index, point] of points) {
     const local = point.toReversed();
-    if (hasAutomaticLabel(local)) return true;
+    if (hasAutomaticLabel([...local, ...baseline])) return true;
     const tx = local
       .map((node) => first(node, chartNamespace, "tx"))
       .find((node) => node !== undefined);
     if (
       tx !== undefined &&
-      (descendantsByName(tx, drawingNamespace, "fld").some((field) =>
-        chartLabelFieldTypes.has(attribute(field, "type").toUpperCase()),
-      ) ||
+      (descendantsByName(tx, drawingNamespace, "fld").some((field) => {
+        switch (attribute(field, "type").toUpperCase()) {
+          // Unnamed series display their generated series name.
+          case "SERIESNAME":
+            return true;
+          case "CATEGORYNAME":
+            return data.x === undefined
+              ? Boolean(data.categories?.[index])
+              : data.x[index] != null;
+          case "XVALUE":
+            return data.x?.[index] != null;
+          case "VALUE":
+          case "YVALUE":
+            return data.values[index] != null;
+          case "PERCENTAGE":
+            return canShowPercent;
+          case "CELLRANGE":
+            return Boolean(data.categoryRange?.categories?.[index]);
+          default:
+            return false;
+        }
+      }) ||
         descendantsByName(tx, drawingNamespace, "t").some(
           (text) => !!text.textContent,
         ) ||
@@ -7222,7 +7247,15 @@ function validateChart(
         const visible = hasVisibleSeriesLabel(
           groupLabelsNode,
           seriesLabelsNode,
-          (scatterSeries ? yCache : valueCache)?.values.length ?? 0,
+          {
+            values: (scatterSeries ? yCache : valueCache)?.values ?? [],
+            x: xCache?.values,
+            categories: categoryCache?.values,
+            categoryRange: datalabelsRange,
+            circular:
+              typeNode.localName === "pieChart" ||
+              typeNode.localName === "doughnutChart",
+          },
         );
         hasVisibleGroupLabel ||= visible;
         if (seriesLines && !visible) {

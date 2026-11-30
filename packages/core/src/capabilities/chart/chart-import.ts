@@ -1172,7 +1172,30 @@ function readMarkerElement(
   };
 }
 
+type NativeCategoryFlags = {
+  readonly name?: boolean;
+  readonly range?: boolean;
+};
+
+/** Resolve the two inherited switches only after identifying the series category range. */
+function categoryLabelOverride(
+  local: NativeCategoryFlags,
+  parent: NativeCategoryFlags | undefined,
+  categoryRange: boolean,
+  inheritedCategory?: boolean,
+): boolean | undefined {
+  const range = local.range ?? parent?.range;
+  const name = local.name ?? parent?.name;
+  const useRange = categoryRange && range !== undefined;
+  const enabled = useRange ? range : name === true || range === true;
+  const localEnabled = useRange ? local.range : local.name || local.range;
+  return localEnabled || enabled !== (inheritedCategory === true)
+    ? enabled
+    : undefined;
+}
+
 type ImportedPointLabel = {
+  readonly categoryFlags?: NativeCategoryFlags;
   readonly settings: false | ChartDataLabelSettings;
   readonly source?: ImportedPointLabelText;
   readonly style?: NativeChartTextStyle;
@@ -1180,6 +1203,7 @@ type ImportedPointLabel = {
 };
 
 type ImportedDataLabelsResult = {
+  readonly categoryFlags?: NativeCategoryFlags;
   readonly dataLabels?: false | ChartDataLabelSettings;
   readonly pointLabels: ReadonlyMap<number, ImportedPointLabel>;
   readonly style?: NativeChartTextStyle;
@@ -1509,6 +1533,7 @@ function readDataLabelSettingsBody(
   isPointLevel: boolean,
 ): {
   readonly settings: ChartDataLabelSettings;
+  readonly categoryFlags?: NativeCategoryFlags;
   readonly rawStyle?: NativeChartTextStyle;
 } {
   const numFmtCursor = cursor.child(C_NS, "numFmt");
@@ -1618,8 +1643,6 @@ function readDataLabelSettingsBody(
     }
   }
 
-  const category =
-    kind === "scatter" ? undefined : (showDataLabelsRange ?? showCatName);
   const xValue = kind === "scatter" ? showCatName : undefined;
   const value = showVal;
   const percent =
@@ -1629,7 +1652,6 @@ function readDataLabelSettingsBody(
   const settings: ChartDataLabelSettings = {
     ...(value === undefined ? {} : { value }),
     ...(percent === undefined ? {} : { percent }),
-    ...(category === undefined ? {} : { category }),
     ...(xValue === undefined ? {} : { xValue }),
     ...(seriesName === undefined ? {} : { seriesName }),
     ...(separator === undefined ? {} : { separator }),
@@ -1642,6 +1664,16 @@ function readDataLabelSettingsBody(
       : undefined;
 
   return {
+    ...(kind === "scatter"
+      ? {}
+      : {
+          categoryFlags: {
+            ...(showCatName === undefined ? {} : { name: showCatName }),
+            ...(showDataLabelsRange === undefined
+              ? {}
+              : { range: showDataLabelsRange }),
+          },
+        }),
     settings: {
       ...settings,
       ...(leaderLines === undefined ? {} : { leaderLines }),
@@ -1657,14 +1689,23 @@ function readDataLabelsElement(
   inheritedChartStyle: NativeChartTextStyle | undefined,
   ctx: ChartImportContext,
   group?: ImportedDataLabelsResult,
+  categoryRange = false,
 ): ImportedDataLabelsResult {
   const pointLabels = new Map<number, ImportedPointLabel>();
   const inheritedLabels = group?.dataLabels;
   const del = readBoolVal(dLblsCursor.child(C_NS, "delete"), true);
-  const { settings, rawStyle }: ReturnType<typeof readDataLabelSettingsBody> =
-    del === true
-      ? { settings: {} }
-      : readDataLabelSettingsBody(dLblsCursor, kind, ctx, false);
+  const {
+    settings: body,
+    categoryFlags,
+    rawStyle,
+  }: ReturnType<typeof readDataLabelSettingsBody> = del === true
+    ? { settings: {} }
+    : readDataLabelSettingsBody(dLblsCursor, kind, ctx, false);
+  const category = isGroupLevel
+    ? categoryLabelOverride(categoryFlags ?? {}, undefined, categoryRange)
+    : undefined;
+  const settings = category === undefined ? body : { ...body, category };
+  const nativeCategory = categoryFlags === undefined ? {} : { categoryFlags };
   const dataLabelsStyle = diffNativeChartStyle(rawStyle, inheritedChartStyle);
   const style = rawStyle === undefined ? {} : { style: rawStyle };
 
@@ -1706,6 +1747,9 @@ function readDataLabelsElement(
     pointLabels.set(idx, {
       xpath: dLbl.xpath,
       settings: local.settings,
+      ...(local.categoryFlags === undefined
+        ? {}
+        : { categoryFlags: local.categoryFlags }),
       ...(local.rawStyle === undefined ? {} : { style: local.rawStyle }),
       ...(source === undefined ? {} : { source }),
     });
@@ -1732,7 +1776,7 @@ function readDataLabelsElement(
     dataLabelsStyle !== undefined;
 
   if (isGroupLevel && !hasAnyEnabledOrCustomized) {
-    return { pointLabels, ...style };
+    return { pointLabels, ...style, ...nativeCategory };
   }
 
   const flags: Partial<Record<ChartDataLabelField, boolean>> = {};
@@ -1763,6 +1807,7 @@ function readDataLabelsElement(
   return {
     ...(Object.keys(normalized).length > 0 ? { dataLabels: normalized } : {}),
     pointLabels,
+    ...nativeCategory,
     ...style,
   };
 }
@@ -1810,10 +1855,15 @@ function readEffectivePointLabels(
   seriesXpath: string,
   pointData: (index: number) => PointLabelData,
   ctx: ChartImportContext,
+  categoryRange = false,
 ): ReadonlyMap<number, false | ChartDataLabelSettings> {
   const result = new Map<number, false | ChartDataLabelSettings>();
   const baseline = mergeDataLabels(group?.dataLabels, series?.dataLabels);
   const useGroup = series?.dataLabels !== false && group?.dataLabels !== false;
+  const parentFlags = {
+    ...(useGroup ? group?.categoryFlags : {}),
+    ...series?.categoryFlags,
+  };
   const indexes = new Set([
     ...(useGroup ? (group?.pointLabels.keys() ?? []) : []),
     ...(series?.pointLabels.keys() ?? []),
@@ -1835,11 +1885,21 @@ function readEffectivePointLabels(
     const inRange = index >= 0 && index < pointCount;
     if (inRange) defaultCount -= 1;
     if (settings) {
+      const category = categoryLabelOverride(
+        { ...groupPoint?.categoryFlags, ...seriesPoint?.categoryFlags },
+        parentFlags,
+        categoryRange,
+        baseline ? baseline.category : undefined,
+      );
       const pointStyle = cascadeChartStyle(
         cascadeChartStyle(seriesStyle, groupPoint?.style),
         seriesPoint?.style,
       );
-      settings = { ...settings, style: projectChartStyle(pointStyle) };
+      settings = {
+        ...settings,
+        ...(category === undefined ? {} : { category }),
+        style: projectChartStyle(pointStyle),
+      };
       const source = seriesPoint?.source ?? groupPoint?.source;
       if (source !== undefined && inRange) {
         settings = applyPointLabelText(
@@ -2167,8 +2227,8 @@ type ImportedCategorySeriesDraft = {
 
 function readSeriesDataLabelRange(
   serCursor: XmlElementCursor,
-): readonly string[] | undefined {
-  let datalabelsRange: readonly string[] | undefined;
+): StringDataSourceResult | undefined {
+  let datalabelsRange: StringDataSourceResult | undefined;
   const extLst = serCursor.child(C_NS, "extLst");
   if (extLst !== undefined) {
     for (const ext of extLst.children(C_NS, "ext")) {
@@ -2177,10 +2237,14 @@ function readSeriesDataLabelRange(
         const range = ext.child(C15_NS, "datalabelsRange");
         if (range !== undefined) {
           const f = range.child(C15_NS, "f");
+          const formula = f?.textContent;
           if (f !== undefined) consumeSubtree(f);
           const cache = range.child(C15_NS, "dlblRangeCache");
           if (cache !== undefined) {
-            datalabelsRange = readStringCacheOrLit(cache);
+            datalabelsRange = {
+              ...(formula === undefined ? {} : { formula }),
+              values: readStringCacheOrLit(cache),
+            };
           }
           consumeSubtree(range);
         }
@@ -2193,10 +2257,24 @@ function readSeriesDataLabelRange(
   return datalabelsRange;
 }
 
+function readSeriesCategoryData(ser: XmlElementCursor) {
+  const catCursor = ser.child(C_NS, "cat");
+  const categories =
+    catCursor === undefined ? { values: [] } : readStringDataSource(catCursor);
+  const range = readSeriesDataLabelRange(ser);
+  return {
+    categories,
+    range,
+    categoryRange:
+      range?.formula !== undefined && range.formula === categories.formula,
+  };
+}
+
 function readCategorySeries(
   serCursor: XmlElementCursor,
   kind: Exclude<ChartKind, "scatter">,
   fallbackIndex: number,
+  source: ReturnType<typeof readSeriesCategoryData>,
   stacking: "stacked" | "percent" | undefined,
   inheritedChartStyle: NativeChartTextStyle | undefined,
   groupLabels: ImportedDataLabelsResult | undefined,
@@ -2271,7 +2349,7 @@ function readCategorySeries(
   }
 
   const dLblsCursor = serCursor.child(C_NS, "dLbls");
-  const dLblsResult =
+  let dLblsResult =
     dLblsCursor === undefined
       ? undefined
       : readDataLabelsElement(
@@ -2283,9 +2361,24 @@ function readCategorySeries(
           groupLabels,
         );
 
-  const catCursor = serCursor.child(C_NS, "cat");
-  const catData =
-    catCursor === undefined ? { values: [] } : readStringDataSource(catCursor);
+  if (dLblsResult?.dataLabels !== false) {
+    const groupSettings = groupLabels?.dataLabels || undefined;
+    const category = categoryLabelOverride(
+      dLblsResult?.categoryFlags ?? {},
+      groupLabels?.categoryFlags,
+      source.categoryRange,
+      groupSettings?.category,
+    );
+    if (category !== undefined) {
+      dLblsResult = {
+        ...dLblsResult,
+        pointLabels: dLblsResult?.pointLabels ?? new Map(),
+        dataLabels: { ...dLblsResult?.dataLabels, category },
+      };
+    }
+  }
+
+  const catData = source.categories;
 
   const valCursor = serCursor.child(C_NS, "val");
   const valData =
@@ -2308,11 +2401,39 @@ function readCategorySeries(
   );
   const errorBars = readCategoryErrorBars(serCursor, kind, valData.length, ctx);
 
-  const datalabelsRange = readSeriesDataLabelRange(serCursor);
+  const datalabelsRange = source.range?.values;
   const categories =
     catData.values.length === 0 && valData.length > 0
       ? Array.from({ length: valData.length }, (_, i) => String(i + 1))
       : catData.values;
+  // A doughnut ring has one editable category per point. A custom cell supplies
+  // that category only where its range is on and the ordinary name is off.
+  let ringCategories = source.categoryRange ? datalabelsRange : undefined;
+  if (
+    kind === "doughnut" &&
+    !source.categoryRange &&
+    datalabelsRange !== undefined
+  ) {
+    const group =
+      groupLabels?.dataLabels !== false && dLblsResult?.dataLabels !== false
+        ? groupLabels
+        : undefined;
+    const base = { ...group?.categoryFlags, ...dLblsResult?.categoryFlags };
+    ringCategories = categories.map((category, index) => {
+      const groupPoint = group?.pointLabels.get(index);
+      const seriesPoint = dLblsResult?.pointLabels.get(index);
+      const flags = {
+        ...base,
+        ...groupPoint?.categoryFlags,
+        ...seriesPoint?.categoryFlags,
+      };
+      return flags.range &&
+        !flags.name &&
+        (seriesPoint?.settings ?? groupPoint?.settings) !== false
+        ? (datalabelsRange[index] ?? category)
+        : category;
+    });
+  }
   const pointCount = Math.max(categories.length, valData.length);
   const total =
     kind === "pie" || kind === "doughnut"
@@ -2333,6 +2454,7 @@ function readCategorySeries(
       cellRange: datalabelsRange?.[index],
     }),
     ctx,
+    source.categoryRange,
   )) {
     pointsRecord[index] = { ...pointsRecord[index], dataLabels };
   }
@@ -2364,9 +2486,9 @@ function readCategorySeries(
       : { points: normalizedPoints }),
     ...(trendlines === undefined || pointCount === 0 ? {} : { trendlines }),
     ...(errorBars === undefined ? {} : { errorBars }),
-    ...(datalabelsRange === undefined || datalabelsRange.length === 0
+    ...(ringCategories === undefined || ringCategories.length === 0
       ? {}
-      : { datalabelsRange }),
+      : { datalabelsRange: ringCategories }),
   };
 }
 
@@ -2493,7 +2615,7 @@ function readScatterSeries(
       seriesName: name,
       xValue: x[index],
       value: y[index],
-      cellRange: datalabelsRange?.[index],
+      cellRange: datalabelsRange?.values[index],
     }),
     ctx,
   )) {
@@ -2919,6 +3041,9 @@ function readChartGroupElement(
     }
   }
 
+  const seriesSources = groupCursor
+    .children(C_NS, "ser")
+    .map((ser) => ({ ser, source: readSeriesCategoryData(ser) }));
   const dLblsCursor = groupCursor.child(C_NS, "dLbls");
   const groupLabelsResult =
     dLblsCursor === undefined
@@ -2929,6 +3054,8 @@ function readChartGroupElement(
           true,
           inheritedChartStyle,
           ctx,
+          undefined,
+          seriesSources.every(({ source }) => source.categoryRange),
         );
   const groupLabels = groupLabelsResult?.dataLabels;
   const seriesBaseStyle = cascadeChartStyle(
@@ -2936,13 +3063,13 @@ function readChartGroupElement(
     groupLabelsResult?.style,
   );
 
-  const rawSeries = groupCursor
-    .children(C_NS, "ser")
-    .map((ser, idx) =>
+  const rawSeries = seriesSources
+    .map(({ ser, source }, idx) =>
       readCategorySeries(
         ser,
         kind,
         idx,
+        source,
         stacking,
         seriesBaseStyle,
         groupLabelsResult,

@@ -12,7 +12,7 @@ import {
   table,
   text,
 } from "@pptxdk/core/document";
-import { CommonNode, isTheme } from "@pptxdk/core/kernel";
+import { CommonNode, DeckContainer, isTheme } from "@pptxdk/core/kernel";
 import {
   createCodegen,
   createImporter,
@@ -122,6 +122,7 @@ it("imports and rebuilds the list hierarchy in text boxes, table cells, and spea
     assert.ok(replaced, marker);
   }
   const result = await importPptx(zipSync(parts));
+  assert.ok(result.document instanceof DeckContainer);
   const slideNode = result.document.children.find(
     (node) => node instanceof CommonNode && node.type === "slide",
   );

@@ -468,16 +468,26 @@ function readSeriesSpPr(
 
 function readChartOuterShadow(
   rPrCursor: XmlElementCursor,
+  ctx: ChartImportContext,
 ): ChartTextStyle["textShadow"] {
+  // Only an empty list clears an inherited shadow.
+  if (rPrCursor.ignoreEmptyChild(A_NS, "effectLst")) return "none";
   const effectLst = rPrCursor.child(A_NS, "effectLst");
   if (effectLst === undefined) return undefined;
   const outerShdw = effectLst.child(A_NS, "outerShdw");
-  if (outerShdw === undefined) {
-    // An empty list explicitly clears an inherited text shadow.
-    const clearsShadow = effectLst.remainingElementChildren().length === 0;
-    consumeSubtree(effectLst);
-    return clearsShadow ? "none" : undefined;
+  for (const effect of effectLst.remainingElementChildren()) {
+    ctx.diagnostics.push({
+      code: "unconsumed-xml",
+      category: "unsupported",
+      disposition: "omitted",
+      location: { ...ctx.location, xpath: effect.xpath },
+      kind: "element",
+      namespaceUri: effect.namespaceUri,
+      localName: effect.localName,
+    });
+    effect.suppressUnconsumed();
   }
+  if (outerShdw === undefined) return undefined;
   const blurRadRaw = outerShdw.attr("blurRad");
   const distRaw = outerShdw.attr("dist");
   const dirRaw = outerShdw.attr("dir");
@@ -485,7 +495,6 @@ function readChartOuterShadow(
   outerShdw.consumeAttr("rotWithShape");
   const color = readSolidFillColor(outerShdw);
   consumeSubtree(outerShdw);
-  consumeSubtree(effectLst);
 
   const blurRad =
     blurRadRaw === undefined
@@ -513,7 +522,7 @@ function readChartOuterShadow(
 }
 
 type ChartImportContext = {
-  readonly reportedFieldFallbacks: WeakSet<XmlElementCursor>;
+  readonly reportedLabelFallbacks: Set<string>;
   readonly location: ImportLocation;
   readonly diagnostics: ImportDiagnostic[];
 };
@@ -536,7 +545,7 @@ function readChartRunProperties(
     ctx.location,
     ctx.diagnostics,
   );
-  const textShadow = readChartOuterShadow(rPrCursor);
+  const textShadow = readChartOuterShadow(rPrCursor, ctx);
 
   const { fontFamily, eastAsianFontFamily } = readRunFontSlots(rPrCursor);
   consumeSubtree(rPrCursor);
@@ -1167,10 +1176,14 @@ function readMarkerElement(
   };
 }
 
+type ImportedPointLabel = {
+  readonly settings: false | ChartDataLabelSettings;
+  readonly source?: PointLabelText;
+};
+
 type ImportedDataLabelsResult = {
   readonly dataLabels?: false | ChartDataLabelSettings;
-  readonly pointLabels: ReadonlyMap<number, false | ChartDataLabelSettings>;
-  readonly fieldText: ReadonlyMap<number, XmlElementCursor>;
+  readonly pointLabels: ReadonlyMap<number, ImportedPointLabel>;
 };
 
 type PointLabelData = {
@@ -1183,7 +1196,18 @@ type PointLabelData = {
 };
 
 type PointLabelField = ChartDataLabelField | "cellRange";
-type PointLabelToken = string | { readonly field: PointLabelField | undefined };
+type PointLabelToken = {
+  readonly text: string;
+  readonly field?: PointLabelField | undefined;
+  readonly style?: ChartTextStyle;
+};
+
+type PointLabelText = {
+  readonly xpath: string;
+  readonly bodyStyle?: ChartTextStyle;
+  readonly tokens: readonly PointLabelToken[];
+  readonly hasFields: boolean;
+};
 
 function readPointLabelField(
   nativeType: string | undefined,
@@ -1234,8 +1258,8 @@ function isAutomaticPointLabel(
   let index = 0;
   let literal = "";
   for (const token of tokens) {
-    if (typeof token === "string") {
-      literal += token;
+    if (!("field" in token)) {
+      literal += token.text;
     } else {
       if (
         literal !== (index === 0 ? "" : separator) ||
@@ -1251,44 +1275,41 @@ function isAutomaticPointLabel(
   return index === fields.length && literal === "";
 }
 
-/** Reads point text, retaining the first visible run's style when native styles vary. */
+/** Reads the XML once; group point labels may be evaluated for several series. */
 function readPointLabelText(
   tx: XmlElementCursor,
-  base: ChartTextStyle | undefined,
+  kind: ChartKind,
   ctx: ChartImportContext,
-  fields?: {
-    readonly point: PointLabelData;
-    readonly settings: ChartDataLabelSettings;
-  },
-): { readonly text?: string; readonly style?: ChartTextStyle } {
+): PointLabelText {
   const rich = tx.child(C_NS, "rich");
   if (rich === undefined) {
     const strRef = tx.child(C_NS, "strRef");
     const cache = strRef?.child(C_NS, "strCache");
-    const point = cache?.children(C_NS, "pt")[0];
-    const text = point?.child(C_NS, "v")?.textContent;
-    if (point !== undefined) consumeSubtree(point);
+    const first = cache?.child(C_NS, "pt");
+    const text = first?.child(C_NS, "v")?.textContent ?? "";
+    if (first !== undefined) consumeSubtree(first);
     if (cache !== undefined) consumeSubtree(cache);
     if (strRef !== undefined) consumeSubtree(strRef);
     consumeSubtree(tx);
-    return text === undefined || text === "" ? {} : { text };
+    return {
+      xpath: tx.xpath,
+      tokens: [{ text }],
+      hasFields: false,
+    };
   }
 
-  const paragraphs = rich.children(A_NS, "p");
   const body = readChartTextBodyStyle(rich);
   rich.ignoreEmptyChild(A_NS, "lstStyle");
-  let style: ChartTextStyle | undefined;
-  let mixedStyles = false;
   const tokens: PointLabelToken[] = [];
-  const lines = paragraphs.map((paragraph, index) => {
-    if (index > 0) tokens.push("\n");
+  let hasFields = false;
+  for (const [index, paragraph] of rich.children(A_NS, "p").entries()) {
+    if (index > 0) tokens.push({ text: "\n" });
     const paragraphStyle = readChartParagraphStyle(
       paragraph.child(A_NS, "pPr"),
       ctx,
     );
     const endParaRPr = paragraph.child(A_NS, "endParaRPr");
     if (endParaRPr !== undefined) consumeSubtree(endParaRPr);
-    const runs: string[] = [];
     const inlines = paragraph.matchingChildren(
       (child) =>
         child.namespaceURI === A_NS &&
@@ -1298,84 +1319,125 @@ function readPointLabelText(
     );
     for (const child of inlines) {
       if (child.localName === "br") {
-        runs.push("\n");
-        tokens.push("\n");
-        consumeSubtree(child);
-        continue;
+        tokens.push({ text: "\n" });
+      } else {
+        const textNode = child.child(A_NS, "t");
+        const text = textNode?.textContent ?? "";
+        if (textNode !== undefined) consumeSubtree(textNode);
+        const rPr = child.child(A_NS, "rPr");
+        const run = rPr === undefined ? {} : readChartRunProperties(rPr, ctx);
+        const style = { ...body, ...paragraphStyle, ...run };
+        if (child.localName === "fld") {
+          hasFields = true;
+          const field = readPointLabelField(
+            child.attr("type"),
+            kind === "scatter",
+          );
+          tokens.push({ text, style, field });
+        } else {
+          tokens.push({ text, style });
+        }
       }
-      const textNode = child.child(A_NS, "t");
-      let text = textNode?.textContent;
-      if (child.localName === "fld" && fields !== undefined) {
-        child.consumeAttr("id");
-        const field = readPointLabelField(
-          child.attr("type"),
-          fields.point.xValue !== undefined,
-        );
-        tokens.push({ field });
-        text =
-          formatPointLabelField(
-            field,
-            fields.point,
-            fields.settings.numberFormat,
-          ) ?? text;
-        const pPr = child.child(A_NS, "pPr");
-        if (pPr !== undefined) consumeSubtree(pPr);
-      } else if (text !== undefined) {
-        tokens.push(text);
-      }
-      if (textNode !== undefined) consumeSubtree(textNode);
-      const rPr = child.child(A_NS, "rPr");
-      const run = rPr === undefined ? {} : readChartRunProperties(rPr, ctx);
-      if (text === undefined || text === "") continue;
-      runs.push(text);
-      const local = { ...body, ...paragraphStyle, ...run };
-      if (style === undefined) {
-        style = local;
-      } else if (!mixedStyles) {
-        const effective = { ...base, ...local };
-        const retained = { ...base, ...style };
-        mixedStyles =
-          diffChartTextStyle(effective, retained) !== undefined ||
-          diffChartTextStyle(retained, effective) !== undefined;
-      }
+      consumeSubtree(child);
     }
-    return runs.join("");
-  });
-  if (mixedStyles) {
+    consumeSubtree(paragraph);
+  }
+  consumeSubtree(rich);
+  consumeSubtree(tx);
+  return { xpath: rich.xpath, bodyStyle: body, tokens, hasFields };
+}
+
+/** Resolves cached or dynamic text and retains the first visible run's style. */
+function resolvePointLabelText(
+  source: PointLabelText,
+  base: ChartTextStyle,
+  settings: ChartDataLabelSettings,
+  point?: PointLabelData,
+) {
+  let style: ChartTextStyle | undefined;
+  let mixedStyles = false;
+  let text = "";
+  for (const token of source.tokens) {
+    const value =
+      "field" in token && point !== undefined
+        ? (formatPointLabelField(token.field, point, settings.numberFormat) ??
+          token.text)
+        : token.text;
+    text += value;
+    if (value === "" || token.style === undefined) continue;
+    if (style === undefined) {
+      style = token.style;
+    } else if (!mixedStyles) {
+      const effective = { ...base, ...token.style };
+      const retained = { ...base, ...style };
+      mixedStyles =
+        diffChartTextStyle(effective, retained) !== undefined ||
+        diffChartTextStyle(retained, effective) !== undefined;
+    }
+  }
+  const automatic =
+    source.hasFields && isAutomaticPointLabel(source.tokens, settings);
+  if (text !== "" && !automatic) style ??= source.bodyStyle;
+  return {
+    ...(text === "" || automatic ? {} : { text }),
+    ...(style === undefined ? {} : { style }),
+    mixedStyles,
+    staticFieldFallback: source.hasFields && !automatic,
+  };
+}
+
+function applyPointLabelText(
+  source: PointLabelText,
+  settings: ChartDataLabelSettings,
+  inheritedStyle: ChartTextStyle | undefined,
+  baseline: ChartDataLabelSettings | false | undefined,
+  ctx: ChartImportContext,
+  point?: PointLabelData,
+): ChartDataLabelSettings {
+  const effective = mergeDataLabels(baseline, settings) || {};
+  const { text, style, mixedStyles, staticFieldFallback } =
+    resolvePointLabelText(
+      source,
+      { ...inheritedStyle, ...effective.style },
+      effective,
+      point,
+    );
+
+  function reportFallback(
+    preferredMechanism: string,
+    selectedFallback: string,
+    retainedAs: string,
+  ) {
+    const key = `${source.xpath}:${preferredMechanism}`;
+    if (ctx.reportedLabelFallbacks.has(key)) return;
+    ctx.reportedLabelFallbacks.add(key);
     ctx.diagnostics.push({
       code: "compatibility-fallback",
       category: "unsupported",
       disposition: "fallback",
-      location: { ...ctx.location, xpath: rich.xpath },
-      preferredMechanism: "mixed chart data label text styles",
-      selectedFallback: "first visible run style",
-      loss: {
-        lost: "native-mechanism",
-        retainedAs: "uniform chart data label style",
-      },
+      location: { ...ctx.location, xpath: source.xpath },
+      preferredMechanism,
+      selectedFallback,
+      loss: { lost: "native-mechanism", retainedAs },
     });
   }
-  const text = lines.join("\n");
-  if (fields !== undefined && isAutomaticPointLabel(tokens, fields.settings)) {
-    return style === undefined ? {} : { style };
-  }
-  if (fields !== undefined && !ctx.reportedFieldFallbacks.has(tx)) {
-    ctx.reportedFieldFallbacks.add(tx);
-    ctx.diagnostics.push({
-      code: "compatibility-fallback",
-      category: "unsupported",
-      disposition: "fallback",
-      location: { ...ctx.location, xpath: rich.xpath },
-      preferredMechanism: "dynamic chart data label fields",
-      selectedFallback: "static chart data label text",
-      loss: {
-        lost: "native-mechanism",
-        retainedAs: "static chart data label text",
-      },
-    });
-  }
-  if (text === "") return {};
-  return { text, style: style ?? body };
+  if (mixedStyles)
+    reportFallback(
+      "mixed chart data label text styles",
+      "first visible run style",
+      "uniform chart data label style",
+    );
+  if (staticFieldFallback)
+    reportFallback(
+      "dynamic chart data label fields",
+      "static chart data label text",
+      "static chart data label text",
+    );
+  return {
+    ...settings,
+    ...(text === undefined ? {} : { text }),
+    ...(style === undefined ? {} : { style: { ...settings.style, ...style } }),
+  };
 }
 
 function readDataLabelFlag(
@@ -1393,21 +1455,20 @@ function omitPointLabelLayout(
   layout: XmlElementCursor | undefined,
   ctx: ChartImportContext,
 ): void {
-  if (layout === undefined) return;
-  const children = layout.allElementChildren();
-  if (children.length > 0) {
-    ctx.diagnostics.push({
-      code: "unsupported-mechanism",
-      category: "unsupported",
-      disposition: "omitted",
-      location: { ...ctx.location, xpath: layout.xpath },
-      namespaceUri: layout.namespaceUri,
-      localName: "manualLayout",
-      mechanismHint: "manualLayout",
-    });
-  }
-  for (const child of children) consumeSubtree(child);
-  consumeAllAttributes(layout);
+  if (layout === undefined || layout.ignoreEmptyChild(C_NS, "manualLayout"))
+    return;
+  const manual = layout.child(C_NS, "manualLayout");
+  if (manual === undefined) return;
+  ctx.diagnostics.push({
+    code: "unsupported-mechanism",
+    category: "unsupported",
+    disposition: "omitted",
+    location: { ...ctx.location, xpath: manual.xpath },
+    namespaceUri: manual.namespaceUri,
+    localName: manual.localName,
+    mechanismHint: "manualLayout",
+  });
+  manual.suppressUnconsumed();
 }
 
 function readDataLabelSettingsBody(
@@ -1568,80 +1629,61 @@ function readDataLabelsElement(
   isGroupLevel: boolean,
   inheritedChartStyle: ChartTextStyle | undefined,
   ctx: ChartImportContext,
-  inheritedLabels?: false | ChartDataLabelSettings,
+  group?: ImportedDataLabelsResult,
 ): ImportedDataLabelsResult {
-  const pointLabels = new Map<number, false | ChartDataLabelSettings>();
-  const fieldText = new Map<number, XmlElementCursor>();
+  const pointLabels = new Map<number, ImportedPointLabel>();
+  const inheritedLabels = group?.dataLabels;
+  const del = readBoolVal(dLblsCursor.child(C_NS, "delete"));
+  const { settings, rawStyle }: ReturnType<typeof readDataLabelSettingsBody> =
+    del === true
+      ? { settings: {} }
+      : readDataLabelSettingsBody(dLblsCursor, kind, ctx, false);
+  const dataLabelsStyle = diffChartTextStyle(rawStyle, inheritedChartStyle);
+
   for (const dLbl of dLblsCursor.children(C_NS, "dLbl")) {
-    const layout = dLbl.child(C_NS, "layout");
-    omitPointLabelLayout(layout?.child(C_NS, "manualLayout"), ctx);
     const idx = readIntVal(dLbl.child(C_NS, "idx"));
-    const del = readBoolVal(dLbl.child(C_NS, "delete"));
-    if (idx !== undefined) {
-      if (del === true) {
-        pointLabels.set(idx, false);
-      } else {
-        const { settings, rawStyle } = readDataLabelSettingsBody(
-          dLbl,
-          kind,
-          ctx,
-          true,
-        );
-        const tx = dLbl.child(C_NS, "tx");
-        const rich = tx?.child(C_NS, "rich");
-        const hasFields = rich
-          ?.children(A_NS, "p")
-          .some(
-            (paragraph) =>
-              directElementChild(paragraph.element, A_NS, "fld") !== undefined,
-          );
-        if (tx !== undefined && hasFields) {
-          // The chart group is read before the series whose data its fields reference.
-          fieldText.set(idx, tx);
-          for (const paragraph of rich?.children(A_NS, "p") ?? [])
-            consumeSubtree(paragraph);
-          if (rich !== undefined) consumeSubtree(rich);
-          consumeSubtree(tx);
-        }
-        const custom =
-          tx === undefined || hasFields
-            ? {}
-            : readPointLabelText(
-                tx,
-                { ...inheritedChartStyle, ...rawStyle },
-                ctx,
-              );
-        const style =
-          custom.style === undefined
-            ? rawStyle
-            : { ...rawStyle, ...custom.style };
-        pointLabels.set(idx, {
-          ...settings,
-          ...(custom.text === undefined ? {} : { text: custom.text }),
-          ...(style === undefined ? {} : { style }),
-        });
-      }
+    if (idx === undefined) {
+      consumeSubtree(dLbl);
+      continue;
+    }
+    if (readBoolVal(dLbl.child(C_NS, "delete")) === true) {
+      pointLabels.set(idx, { settings: false });
+      consumeSubtree(dLbl);
+      continue;
+    }
+    omitPointLabelLayout(dLbl.child(C_NS, "layout"), ctx);
+    const local = readDataLabelSettingsBody(dLbl, kind, ctx, true);
+    const point = {
+      ...local.settings,
+      ...(local.rawStyle === undefined ? {} : { style: local.rawStyle }),
+    };
+    const tx = dLbl.child(C_NS, "tx");
+    const source =
+      tx === undefined ? undefined : readPointLabelText(tx, kind, ctx);
+    if (source === undefined) {
+      pointLabels.set(idx, { settings: point });
+    } else if (isGroupLevel || source.hasFields) {
+      // A group's source inherits each target series' settings and data.
+      pointLabels.set(idx, { settings: point, source });
+    } else {
+      const groupPoint =
+        del === true ? undefined : group?.pointLabels.get(idx)?.settings;
+      const style = {
+        ...inheritedChartStyle,
+        ...rawStyle,
+        ...(groupPoint && groupPoint.style),
+      };
+      pointLabels.set(idx, {
+        settings: applyPointLabelText(source, point, style, undefined, ctx),
+      });
     }
     consumeSubtree(dLbl);
   }
 
-  const del = readBoolVal(dLblsCursor.child(C_NS, "delete"));
   if (del === true) {
     consumeSubtree(dLblsCursor);
-    return {
-      dataLabels: false,
-      pointLabels,
-      fieldText,
-    };
+    return { dataLabels: false, pointLabels };
   }
-
-  const { settings, rawStyle } = readDataLabelSettingsBody(
-    dLblsCursor,
-    kind,
-    ctx,
-    false,
-  );
-  const dataLabelsStyle = diffChartTextStyle(rawStyle, inheritedChartStyle);
 
   // At group level, an all-false boilerplate <c:dLbls> (e.g. PowerPoint/WPS default)
   // represents no authored group dataLabels unless a visible flag or explicit format/position/style is set.
@@ -1658,7 +1700,7 @@ function readDataLabelsElement(
     dataLabelsStyle !== undefined;
 
   if (isGroupLevel && !hasAnyEnabledOrCustomized) {
-    return { pointLabels, fieldText };
+    return { pointLabels };
   }
 
   const flags: Partial<Record<ChartDataLabelField, boolean>> = {};
@@ -1689,7 +1731,6 @@ function readDataLabelsElement(
   return {
     ...(Object.keys(normalized).length > 0 ? { dataLabels: normalized } : {}),
     pointLabels,
-    fieldText,
   };
 }
 
@@ -1740,32 +1781,23 @@ function readEffectivePointLabels(
     )
       continue;
     // Native group point settings apply before the per-series point overrides.
-    let settings = mergeDataLabels(
-      useGroup ? group?.pointLabels.get(index) : undefined,
-      series?.pointLabels.get(index),
-    );
-    const seriesFieldText = series?.fieldText.get(index);
-    const tx =
-      seriesFieldText ??
-      (useGroup && (!settings || settings.text === undefined)
-        ? group?.fieldText.get(index)
+    const groupPoint = useGroup ? group?.pointLabels.get(index) : undefined;
+    const seriesPoint = series?.pointLabels.get(index);
+    let settings = mergeDataLabels(groupPoint?.settings, seriesPoint?.settings);
+    const source =
+      seriesPoint?.source ??
+      (settings && settings.text === undefined
+        ? groupPoint?.source
         : undefined);
-    if (settings && tx !== undefined && index >= 0 && index < pointCount) {
-      const effective = mergeDataLabels(baseline, settings) || {};
-      const custom = readPointLabelText(
-        tx,
-        { ...inheritedChartStyle, ...effective.style },
+    if (settings && source !== undefined && index >= 0 && index < pointCount) {
+      settings = applyPointLabelText(
+        source,
+        settings,
+        inheritedChartStyle,
+        baseline,
         ctx,
-        { point: pointData(index), settings: effective },
+        source.hasFields ? pointData(index) : undefined,
       );
-      const { text: _inheritedText, ...pointSettings } = settings;
-      settings = {
-        ...pointSettings,
-        ...(custom.text === undefined ? {} : { text: custom.text }),
-        ...(custom.style === undefined
-          ? {}
-          : { style: { ...settings.style, ...custom.style } }),
-      };
     }
     const point = diffPointDataLabels(settings, baseline, inheritedChartStyle);
     if (point !== undefined) result.set(index, point);
@@ -2182,7 +2214,7 @@ function readCategorySeries(
           false,
           inheritedChartStyle,
           ctx,
-          groupLabels?.dataLabels,
+          groupLabels,
         );
 
   const catCursor = serCursor.child(C_NS, "cat");
@@ -2341,7 +2373,7 @@ function readScatterSeries(
           false,
           inheritedChartStyle,
           ctx,
-          groupLabels?.dataLabels,
+          groupLabels,
         );
 
   const xCursor = serCursor.child(C_NS, "xVal");
@@ -3948,7 +3980,7 @@ export function readChartGraphicFrame(
     consumeChartAlternateContent(ac);
   }
   const chartCtx: ChartImportContext = {
-    reportedFieldFallbacks: new WeakSet(),
+    reportedLabelFallbacks: new Set(),
     location: { ...chartLocation, part: chartPartPath },
     diagnostics,
   };

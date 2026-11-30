@@ -1538,3 +1538,143 @@ it("claims the glyphs used by a custom point label without automatic fields", as
       error.diagnostics.some(({ code }) => code === "font-missing-glyph"),
   );
 });
+
+it("reports native manual offsets on individual point labels and rebuilds their remaining settings", async () => {
+  const pptx = await buildChartDeck({
+    style: { width: 600, height: 320 },
+    plotArea: { left: 20, top: 20, width: 250, height: 250 },
+    groups: [
+      {
+        kind: "pie",
+        data: {
+          kind: "shared-categories",
+          categories: ["First", "Second", "Third"],
+        },
+        series: [
+          {
+            name: "Series",
+            values: [1, 7, 3],
+            points: {
+              0: { dataLabels: { value: true, style: { color: "#C01957" } } },
+              1: { dataLabels: { percent: true } },
+              2: { dataLabels: { seriesName: true } },
+            },
+          },
+        ],
+      },
+    ],
+  });
+  const files = unzipSync(pptx);
+  const part = "ppt/charts/chart1.xml";
+  files[part] = strToU8(
+    strFromU8(files[part]!).replace(
+      /<c:dLbl><c:idx val="([012])"\/>/gu,
+      (head, index: string) => {
+        const offsets = [
+          '<c:manualLayout><c:x val="0.1"/><c:y val="-0.2"/></c:manualLayout>',
+          "",
+          "<c:manualLayout/>",
+        ];
+        return `${head}<c:layout>${offsets[Number(index)]}</c:layout>`;
+      },
+    ),
+  );
+
+  const imported = await importPptx(zipSync(files));
+  const diagnostics = imported.report.diagnostics.filter(
+    ({ location }) => location.part === part,
+  );
+  assert.equal(diagnostics.length, 1, JSON.stringify(diagnostics));
+  const [offset] = diagnostics;
+  assert.equal(offset?.code, "unsupported-mechanism");
+  assert.equal(offset.category, "unsupported");
+  assert.equal(offset.disposition, "omitted");
+  assert.equal(offset.localName, "manualLayout");
+  assert.equal(offset.mechanismHint, "manualLayout");
+  assert.match(
+    offset.location.xpath ?? "",
+    /c:dLbl\[1\]\/c:layout\/c:manualLayout$/u,
+  );
+
+  const { props } = chartAt(imported.document, 0);
+  assert.ok(props.plotArea);
+  assert.ok(Math.abs(props.plotArea.width - 250) < 0.001);
+  const group = props.groups[0];
+  assert.equal(group?.kind, "pie");
+  const series = group.series[0];
+  assert.deepEqual(series?.values, [1, 7, 3]);
+  assert.ok(series.points?.[0]?.dataLabels);
+  assert.equal(series.points[0].dataLabels.value, true);
+  assert.equal(series.points[0].dataLabels.style?.color, "#C01957");
+  assert.ok(series.points[1]?.dataLabels);
+  assert.equal(series.points[1].dataLabels.percent, true);
+  assert.ok(series.points[2]?.dataLabels);
+  assert.equal(series.points[2].dataLabels.seriesName, true);
+
+  const rebuilt = await emit(await resolveDocument(imported.document));
+  assert.deepEqual((await validatePptx(rebuilt.pptx)).errors, []);
+  const reimported = await importPptx(rebuilt.pptx);
+  assert.deepEqual(reimported.report.diagnostics, []);
+  assert.deepEqual(chartAt(reimported.document, 0).props.groups, props.groups);
+});
+
+it("reports extended point label layouts without discarding sibling label flags", async () => {
+  const pptx = await buildChartDeck({
+    style: { width: 600, height: 320 },
+    groups: [
+      {
+        kind: "pie",
+        data: { kind: "shared-categories", categories: ["First", "Second"] },
+        series: [
+          {
+            name: "Series",
+            values: [1, 7],
+            points: {
+              0: { dataLabels: { value: true } },
+              1: { dataLabels: { percent: true } },
+            },
+          },
+        ],
+      },
+    ],
+  });
+  const files = unzipSync(pptx);
+  const part = "ppt/charts/chart1.xml";
+  const extension =
+    '<c:extLst><c:ext uri="{CE6537A1-D6FC-4f65-9D91-7224C49458BB}" xmlns:c15="http://schemas.microsoft.com/office/drawing/2012/chart"><c15:layout><c:manualLayout><c:w val="0.3"/><c:h val="0.4"/></c:manualLayout></c15:layout><c15:showDataLabelsRange val="1"/></c:ext></c:extLst>';
+  files[part] = strToU8(
+    strFromU8(files[part]!).replace(
+      /(<c:dLbl><c:idx val="0"\/>[\s\S]*?)<\/c:dLbl>/u,
+      `$1${extension}</c:dLbl>`,
+    ),
+  );
+
+  const imported = await importPptx(zipSync(files));
+  const diagnostics = imported.report.diagnostics.filter(
+    ({ location }) => location.part === part,
+  );
+  assert.equal(diagnostics.length, 1, JSON.stringify(diagnostics));
+  const [offset] = diagnostics;
+  assert.equal(offset?.code, "unsupported-mechanism");
+  assert.equal(offset.category, "unsupported");
+  assert.equal(offset.disposition, "omitted");
+  assert.equal(offset.localName, "manualLayout");
+  assert.equal(offset.mechanismHint, "manualLayout");
+  assert.equal(
+    offset.namespaceUri,
+    "http://schemas.microsoft.com/office/drawing/2012/chart",
+  );
+  assert.match(
+    offset.location.xpath ?? "",
+    /c:dLbl\[1\]\/c:extLst\/c:ext\/\{.*\}layout$/u,
+  );
+
+  const group = chartAt(imported.document, 0).props.groups[0];
+  assert.equal(group?.kind, "pie");
+  const series = group.series[0];
+  assert.ok(series?.points?.[0]?.dataLabels);
+  assert.equal(series.points[0].dataLabels.value, true);
+  assert.equal(series.points[0].dataLabels.category, true);
+  assert.ok(series.points[1]?.dataLabels);
+  assert.equal(series.points[1].dataLabels.percent, true);
+});

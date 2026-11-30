@@ -2216,14 +2216,19 @@ it("reports extended point label layouts without discarding sibling label flags"
     groups: [
       {
         kind: "pie",
-        data: { kind: "shared-categories", categories: ["First", "Second"] },
+        data: {
+          kind: "shared-categories",
+          categories: ["First", "Second", "Third", "Fourth"],
+        },
         series: [
           {
             name: "Series",
-            values: [1, 7],
+            values: [1, 7, 3, 9],
             points: {
               0: { dataLabels: { value: true } },
               1: { dataLabels: { percent: true } },
+              2: { dataLabels: false },
+              3: { dataLabels: { value: true } },
             },
           },
         ],
@@ -2235,18 +2240,43 @@ it("reports extended point label layouts without discarding sibling label flags"
   const extension =
     '<c:extLst><c:ext uri="{CE6537A1-D6FC-4f65-9D91-7224C49458BB}" xmlns:c15="http://schemas.microsoft.com/office/drawing/2012/chart"><c15:layout><c:manualLayout><c:w val="0.3"/><c:h val="0.4"/></c:manualLayout></c15:layout><c15:showDataLabelsRange val="1"/></c:ext></c:extLst>';
   files[part] = strToU8(
-    strFromU8(files[part]!).replace(
-      /(<c:dLbl><c:idx val="0"\/>[\s\S]*?)<\/c:dLbl>/u,
-      `$1${extension}</c:dLbl>`,
-    ),
+    strFromU8(files[part]!)
+      .replace(
+        '<c:idx val="1"/>',
+        '<c:idx val="1"/>' +
+          extension.replace(
+            /<c:manualLayout>[\s\S]*?<\/c:manualLayout>/u,
+            "<c:manualLayout/>",
+          ),
+      )
+      .replace(
+        '<c:idx val="2"/>',
+        '<c:idx val="2"/><c:layout><c:manualLayout><c:x val="0.5"/></c:manualLayout></c:layout>' +
+          extension +
+          '<c:tx><c:rich><a:p><a:fld type="VALUE"><a:t>ignored</a:t></a:fld></a:p></c:rich></c:tx>',
+      )
+      .replace(
+        '<c:idx val="3"/>',
+        '<c:idx val="3"/><c:layout><c:manualLayout custom="1"/></c:layout>',
+      )
+      .replace(
+        /(<c:dLbl><c:idx val="0"\/>[\s\S]*?)<\/c:dLbl>/u,
+        `$1${extension}</c:dLbl>`,
+      ),
   );
 
   const imported = await importPptx(zipSync(files));
   const diagnostics = imported.report.diagnostics.filter(
     ({ location }) => location.part === part,
   );
-  assert.equal(diagnostics.length, 1, JSON.stringify(diagnostics));
-  const [offset] = diagnostics;
+  assert.equal(diagnostics.length, 2, JSON.stringify(diagnostics));
+  const [offset, attributeOnly] = diagnostics;
+  assert.equal(attributeOnly?.code, "unsupported-mechanism");
+  assert.equal(attributeOnly.localName, "manualLayout");
+  assert.match(
+    attributeOnly.location.xpath ?? "",
+    /c:dLbl\[4\]\/c:layout\/c:manualLayout$/u,
+  );
   assert.equal(offset?.code, "unsupported-mechanism");
   assert.equal(offset.category, "unsupported");
   assert.equal(offset.disposition, "omitted");
@@ -2254,11 +2284,11 @@ it("reports extended point label layouts without discarding sibling label flags"
   assert.equal(offset.mechanismHint, "manualLayout");
   assert.equal(
     offset.namespaceUri,
-    "http://schemas.microsoft.com/office/drawing/2012/chart",
+    "http://schemas.openxmlformats.org/drawingml/2006/chart",
   );
   assert.match(
     offset.location.xpath ?? "",
-    /c:dLbl\[1\]\/c:extLst\/c:ext\/\{.*\}layout$/u,
+    /c:dLbl\[1\]\/c:extLst\/c:ext\/\{.*\}layout\/c:manualLayout$/u,
   );
 
   const group = chartAt(imported.document, 0).props.groups[0];
@@ -2269,6 +2299,23 @@ it("reports extended point label layouts without discarding sibling label flags"
   assert.equal(series.points[0].dataLabels.category, true);
   assert.ok(series.points[1]?.dataLabels);
   assert.equal(series.points[1].dataLabels.percent, true);
+  assert.equal(series.points[2]?.dataLabels, false);
+  assert.ok(series.points[3]?.dataLabels);
+  assert.equal(series.points[3].dataLabels.value, true);
+
+  files[part] = strToU8(
+    strFromU8(files[part]!).replace(
+      /(<\/c:dLbl>)(?:(?!<c:dLbl>)[\s\S])*?<\/c:dLbls>/u,
+      '$1<c:delete val="1"/></c:dLbls>',
+    ),
+  );
+  const disabled = await importPptx(zipSync(files));
+  const disabledSeries = chartAt(disabled.document, 0).props.groups[0]
+    ?.series[0];
+  assert.equal(disabledSeries?.dataLabels, false);
+  assert.ok(disabledSeries?.points?.[0]?.dataLabels);
+  assert.equal(disabledSeries.points[0].dataLabels.value, true);
+  assert.equal(disabledSeries.points[2]?.dataLabels, false);
 });
 
 it("expands native fields in custom sample-size annotations from the chart data", async () => {
@@ -2545,5 +2592,124 @@ it("expands scatter X and Y coordinates, cell range caches, and pie percentages 
     assert.equal(diagnostics.length, 1);
     assert.equal(diagnostics[0]?.code, "compatibility-fallback");
     assert.equal(diagnostics[0]?.loss.lost, "native-mechanism");
+  }
+});
+
+it("evaluates shared point-label runs and fields with each series' data and label style", async () => {
+  const pptx = await buildChartDeck({
+    style: { width: 600, height: 320 },
+    groups: [
+      {
+        kind: "column",
+        data: { kind: "shared-categories", categories: ["One", "Two"] },
+        series: [
+          {
+            name: "Red",
+            values: [3, 4],
+            dataLabels: {
+              value: true,
+              style: {
+                color: "#C01957",
+                textShadow: { color: "#888888", distance: 2 },
+              },
+            },
+          },
+          {
+            name: "Blue",
+            values: [7, 8],
+            dataLabels: {
+              value: true,
+              style: {
+                color: "#134AAB",
+                textShadow: { color: "#888888", distance: 2 },
+              },
+            },
+          },
+        ],
+      },
+    ],
+  });
+  const files = unzipSync(pptx);
+  const part = "ppt/charts/chart1.xml";
+  const red = '<a:solidFill><a:srgbClr val="C01957"/></a:solidFill>';
+  const field =
+    '<a:fld type="VALUE"><a:rPr><a:effectLst><a:glow rad="1000"/></a:effectLst></a:rPr><a:t>cached</a:t></a:fld>';
+  const rich = (index: number, runs: string) =>
+    `<c:dLbl><c:idx val="${index}"/><c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p>${runs}</a:p></c:rich></c:tx></c:dLbl>`;
+  const text = (value: string, fill = "") =>
+    `<a:r><a:rPr>${fill}</a:rPr><a:t>${value}</a:t></a:r>`;
+  const shared =
+    rich(0, field + text(" items")) +
+    rich(1, text("Red", red) + text(" label"));
+  // The local runs match the red series' sibling txPr; the group label applies only to blue here.
+  files[part] = strToU8(
+    strFromU8(files[part]!)
+      .replace(
+        "<c:dLbls>",
+        "<c:dLbls>" + rich(1, text("Local", red) + text(" label")),
+      )
+      .replace(
+        /<\/c:ser>(?![\s\S]*<\/c:ser>)/u,
+        `</c:ser><c:dLbls>${shared}</c:dLbls>`,
+      ),
+  );
+  const imported = await importPptx(zipSync(files));
+  for (const [i, series] of chartAt(
+    imported.document,
+    0,
+  ).props.groups[0]!.series.entries()) {
+    const dynamic = series.points?.[0]?.dataLabels;
+    const fixed = series.points?.[1]?.dataLabels;
+    assert.ok(dynamic);
+    assert.ok(fixed);
+    assert.equal(dynamic.text, i === 0 ? "3 items" : "7 items");
+    assert.equal(dynamic.style, undefined);
+    assert.equal(fixed.text, i === 0 ? "Local label" : "Red label");
+    assert.deepEqual({ ...fixed.style }, i === 0 ? {} : { color: "#C01957" });
+  }
+  const diagnostics = imported.report.diagnostics.filter(
+    ({ location }) => location.part === part,
+  );
+  assert.equal(diagnostics.length, 3, JSON.stringify(diagnostics));
+  assert.ok(
+    diagnostics.some(
+      (d) =>
+        d.code === "unconsumed-xml" &&
+        d.localName === "glow" &&
+        d.location.xpath?.endsWith("/a:fld/a:rPr/a:effectLst/a:glow"),
+    ),
+  );
+  assert.ok(
+    diagnostics.some(
+      (d) =>
+        d.code === "compatibility-fallback" &&
+        d.preferredMechanism === "mixed chart data label text styles" &&
+        d.location.xpath?.endsWith("/c:barChart/c:dLbls/c:dLbl[2]/c:tx/c:rich"),
+    ),
+  );
+  assert.ok(
+    diagnostics.some(
+      (d) =>
+        d.code === "compatibility-fallback" &&
+        d.preferredMechanism === "dynamic chart data label fields",
+    ),
+  );
+  const rebuilt = await emit(await resolveDocument(imported.document));
+  const xml = strFromU8(unzipSync(rebuilt.pptx)[part]!);
+  for (const value of ["3 items", "7 items", "Local label", "Red label"]) {
+    assert.ok(xml.includes(`<a:t>${value}</a:t>`));
+  }
+  const reimported = await importPptx(rebuilt.pptx);
+  assert.deepEqual(reimported.report.diagnostics, []);
+  for (const [index, series] of chartAt(
+    reimported.document,
+    0,
+  ).props.groups[0]!.series.entries()) {
+    const label = series.points?.[1]?.dataLabels;
+    assert.ok(label);
+    assert.deepEqual(
+      { ...label.style },
+      index === 0 ? {} : { color: "#C01957" },
+    );
   }
 });

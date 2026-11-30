@@ -1599,7 +1599,9 @@ it("reports native manual offsets on individual point labels and rebuilds their 
   const { props } = chartAt(imported.document, 0);
   assert.ok(props.plotArea);
   assert.ok(Math.abs(props.plotArea.width - 250) < 0.001);
-  const series = props.groups[0]?.series[0];
+  const group = props.groups[0];
+  assert.equal(group?.kind, "pie");
+  const series = group.series[0];
   assert.deepEqual(series?.values, [1, 7, 3]);
   assert.ok(series.points?.[0]?.dataLabels);
   assert.equal(series.points[0].dataLabels.value, true);
@@ -1667,7 +1669,9 @@ it("reports extended point label layouts without discarding sibling label flags"
     /c:dLbl\[1\]\/c:extLst\/c:ext\/\{.*\}layout$/u,
   );
 
-  const series = chartAt(imported.document, 0).props.groups[0]?.series[0];
+  const group = chartAt(imported.document, 0).props.groups[0];
+  assert.equal(group?.kind, "pie");
+  const series = group.series[0];
   assert.ok(series?.points?.[0]?.dataLabels);
   assert.equal(series.points[0].dataLabels.value, true);
   assert.equal(series.points[0].dataLabels.category, true);

@@ -72,9 +72,18 @@ export function MlaMoeEfficiencyPage() {
                   values: [70.272, 327.68, 516.096],
                   color: colors.baseline,
                   points: {
-                    0: { color: colors.compute, labelColor: colors.compute },
-                    1: { color: colors.baseline, labelColor: colors.steel },
-                    2: { color: colors.baseline, labelColor: colors.steel },
+                    0: {
+                      color: colors.compute,
+                      dataLabels: { style: { color: colors.compute } },
+                    },
+                    1: {
+                      color: colors.baseline,
+                      dataLabels: { style: { color: colors.steel } },
+                    },
+                    2: {
+                      color: colors.baseline,
+                      dataLabels: { style: { color: colors.steel } },
+                    },
                   },
                 },
               ],
@@ -255,10 +264,22 @@ export function MlaMoeEfficiencyPage() {
                   values: [155, 250, 394, 2448],
                   color: colors.baseline,
                   points: {
-                    0: { color: colors.comm, labelColor: colors.commText },
-                    1: { color: colors.compute, labelColor: colors.compute },
-                    2: { color: colors.baseline, labelColor: colors.steel },
-                    3: { color: colors.copper, labelColor: colors.copperText },
+                    0: {
+                      color: colors.comm,
+                      dataLabels: { style: { color: colors.commText } },
+                    },
+                    1: {
+                      color: colors.compute,
+                      dataLabels: { style: { color: colors.compute } },
+                    },
+                    2: {
+                      color: colors.baseline,
+                      dataLabels: { style: { color: colors.steel } },
+                    },
+                    3: {
+                      color: colors.copper,
+                      dataLabels: { style: { color: colors.copperText } },
+                    },
                   },
                 },
               ],

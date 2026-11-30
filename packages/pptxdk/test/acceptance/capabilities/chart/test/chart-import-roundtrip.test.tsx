@@ -16,7 +16,7 @@ import {
   defineTheme,
   isTheme,
 } from "@pptxdk/core/kernel";
-import { createResolver } from "@pptxdk/core/stages";
+import { createCodegen, createResolver } from "@pptxdk/core/stages";
 import { emit } from "@pptxdk/core/stages";
 import { createImporter } from "@pptxdk/core/stages";
 import { validatePptx } from "@pptxdk/validation";
@@ -24,6 +24,7 @@ import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { describe, it } from "vitest";
 
 import { paint } from "../../../adapters.ts";
+import { verifyBatchGeneratedSourcesAndRelocatedRebuilds } from "../../../codegen-batch-acceptance.ts";
 
 const jostFont = font("Jost*", [
   {
@@ -514,6 +515,7 @@ describe("chart import, editing, and native-23-absent roundtrip", () => {
       const { node: colChart, props: colProps } = chartAt(imported.document, 0);
       const colGroup = colProps.groups[0]!;
       assert.ok(colGroup.kind === "column");
+      assert.equal(colGroup.stacking, undefined);
       colChart
         .set({
           ...bindChartFont(colProps),
@@ -796,11 +798,19 @@ describe("chart import, editing, and native-23-absent roundtrip", () => {
                   name: "Primary",
                   color: "#2563EB",
                   values: [20, 45, 65, 80],
+                  dataLabels: { style: { fontSize: "14pt", letterSpacing: 1 } },
                   points: {
                     1: {
                       color: "#DC2626",
-                      labelColor: "#FFFFFF",
-                      dataLabels: { position: "insideEnd" },
+                      dataLabels: {
+                        position: "insideEnd",
+                        style: {
+                          color: "#FFFFFF",
+                          fontWeight: "bold",
+                          textTransform: "uppercase",
+                          lang: "fr-FR",
+                        },
+                      },
                     },
                     3: { dataLabels: false },
                   },
@@ -948,7 +958,7 @@ describe("chart import, editing, and native-23-absent roundtrip", () => {
                     0: {
                       color: "#2563EB",
                       explosion: 18,
-                      labelColor: "#1E3A8A",
+                      dataLabels: { style: { color: "#1E3A8A" } },
                     },
                   },
                 },
@@ -990,15 +1000,28 @@ describe("chart import, editing, and native-23-absent roundtrip", () => {
 
     const colGroup = colLineProps.groups[0]!;
     assert.ok(colGroup.kind === "column");
+    assert.equal(colGroup.stacking, undefined);
     assert.equal(colGroup.gapWidth, 80);
     assert.equal(colGroup.overlap, -15);
-    assert.ok(
-      typeof colGroup.dataLabels === "object" &&
-        colGroup.dataLabels.style?.textDecoration === "underline",
-    );
+    assert.ok(colGroup.dataLabels);
+    assert.equal(colGroup.dataLabels.style?.textDecoration, "underline");
     const primarySeries = colGroup.series[0]!;
+    assert.ok(primarySeries.dataLabels);
+    assert.deepEqual(
+      { ...primarySeries.dataLabels.style },
+      {
+        fontSize: "14pt",
+        letterSpacing: 1,
+      },
+    );
+    const pointOverride = primarySeries.points?.[1]?.dataLabels;
+    assert.ok(pointOverride);
+    assert.equal(pointOverride.style?.fontWeight, "bold");
+    assert.equal(pointOverride.style?.textTransform, "uppercase");
+    assert.equal(pointOverride.style?.lang, "fr-FR");
+    assert.equal(pointOverride.style?.fontSize, undefined);
     assert.equal(primarySeries.points?.[1]?.color, "#DC2626");
-    assert.equal(primarySeries.points?.[1]?.labelColor, "#FFFFFF");
+    assert.equal(pointOverride.style?.color, "#FFFFFF");
     assert.equal(primarySeries.points?.[3]?.dataLabels, false);
     assert.equal(primarySeries.trendlines?.length, 1);
     assert.equal(primarySeries.trendlines?.[0]?.type, "polynomial");
@@ -1006,11 +1029,15 @@ describe("chart import, editing, and native-23-absent roundtrip", () => {
     assert.equal(primarySeries.errorBars?.endCap, false);
     assert.equal(colGroup.series[1]?.dataLabels, false);
 
-    // Edit one point override on Primary series and verify sibling series/group stay intact
+    // An inherited color follows edits to the group while the point keeps its own color.
     colLineNode.set({
       groups: [
         {
           ...colGroup,
+          dataLabels: {
+            ...colGroup.dataLabels,
+            style: { ...colGroup.dataLabels.style, color: "#421965" },
+          },
           series: [
             {
               ...primarySeries,
@@ -1054,6 +1081,31 @@ describe("chart import, editing, and native-23-absent roundtrip", () => {
     );
     assert.ok(chart1Xml.includes("<c:layout/>"));
     assert.ok(!chart1Xml.includes("<c:manualLayout>"));
+    const pointLabelsXml = [
+      ...chart1Xml.matchAll(/<c:dLbl>[\s\S]*?<\/c:dLbl>/gu),
+    ];
+    assert.match(pointLabelsXml[0]?.[0] ?? "", /sz="1400"/u);
+    assert.match(pointLabelsXml[0]?.[0] ?? "", /val="FFFFFF"/u);
+    assert.match(chart1Xml, /val="421965"/u);
+    assert.match(painted.pages[0]?.svg ?? "", /#421965/iu);
+
+    const generate = createCodegen(documentCapabilities);
+    await verifyBatchGeneratedSourcesAndRelocatedRebuilds(
+      (["vanilla", "react"] as const).map((target) => ({
+        scenarioId: "chart-label-style",
+        originLabel: "roundtrip-imported",
+        result: generate(imported.document, { target }),
+        assertRebuilt: (_validation, pptx) => {
+          const rebuilt = strFromU8(unzipSync(pptx)["ppt/charts/chart1.xml"]!);
+          assert.deepEqual(
+            rebuilt.match(/<c:dLbls>[\s\S]*?<\/c:dLbls>/gu),
+            chart1Xml.match(/<c:dLbls>[\s\S]*?<\/c:dLbls>/gu),
+          );
+        },
+      })),
+      ["chart-label-style"],
+      "roundtrip-imported",
+    );
 
     const fileColLine = validation.slides[0]?.objects[0]?.chart;
     assert.ok(fileColLine);

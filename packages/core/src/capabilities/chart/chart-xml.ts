@@ -792,7 +792,7 @@ function dataLabels(
   const pointBase = seriesLabels === false ? {} : seriesLabels;
   const pointLabels = Object.entries<ChartPoint>(series.points ?? {}).flatMap(
     ([pointIndex, point]) => {
-      if (point.dataLabels === undefined && point.labelColor === undefined) {
+      if (point.dataLabels === undefined) {
         return [];
       }
       const index = Number(pointIndex);
@@ -808,9 +808,6 @@ function dataLabels(
         ];
       }
       if (effective === undefined) return [];
-      if (point.dataLabels === undefined && !hasVisibleContent(effective)) {
-        return [];
-      }
       const style =
         textStyles.pointLabels?.get(`${series.seriesIndex}:${pointIndex}`) ??
         seriesStyle;
@@ -1325,6 +1322,12 @@ function chartGroup(
   channels: ErrorBarChannelMap,
   theme: ThemeContext,
 ): XmlElement {
+  // Keep authored group text defaults at their native level so that series
+  // can inherit future edits after import. Series and points emit effective
+  // styles for consumers that render those label records independently.
+  const groupStyle = textStyles.groupDataLabels?.get(groupIndex);
+  const groupLabels =
+    groupStyle === undefined ? undefined : el("c:dLbls", null, raw(groupStyle));
   const seriesCell = (seriesIndex: number): ChartSeriesCells => {
     const value = cells.series.get(seriesIndex);
     if (value === undefined) {
@@ -1353,6 +1356,7 @@ function chartGroup(
         el("c:scatterStyle", { val: scatterStyle(group) }),
         el("c:varyColors", { val: false }),
         items,
+        groupLabels,
         el("c:axId", { val: group.axes.x.id }),
         el("c:axId", { val: group.axes.y.id }),
       );
@@ -1381,6 +1385,7 @@ function chartGroup(
         el("c:grouping", { val: grouping(group.stacking) }),
         el("c:varyColors", { val: false }),
         items,
+        groupLabels,
         el("c:gapWidth", { val: Math.round(group.gapWidth) }),
         group.overlap !== undefined
           ? el("c:overlap", { val: Math.round(group.overlap) })
@@ -1412,6 +1417,7 @@ function chartGroup(
         el("c:grouping", { val: grouping(group.stacking) }),
         el("c:varyColors", { val: false }),
         items,
+        groupLabels,
         el("c:marker", { val: true }),
         axes,
       );
@@ -1438,6 +1444,7 @@ function chartGroup(
         el("c:grouping", { val: grouping(group.stacking) }),
         el("c:varyColors", { val: false }),
         items,
+        groupLabels,
         axes,
       );
     }
@@ -1459,6 +1466,7 @@ function chartGroup(
         null,
         el("c:varyColors", { val: true }),
         items,
+        groupLabels,
         el("c:firstSliceAng", { val: group.firstSliceAngle }),
         group.kind === "doughnut"
           ? el("c:holeSize", { val: group.holeSize })

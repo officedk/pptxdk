@@ -23,6 +23,7 @@ import type { TextStyle } from "#/capabilities/shared/text-service.ts";
 import {
   CapabilityError,
   parseCapabilityLayoutContract,
+  validateTextStyle,
   type BoundObjectCapability,
   type BoundObjectNativeCollaboration,
   type CapabilityFontUsageClaim,
@@ -30,7 +31,6 @@ import {
   type CapabilityLayoutMeasurement,
   type CapabilityLayoutRequest,
   type CapabilityParseContext,
-  validateTextStyle,
   type ColorValue,
   type EmitContext,
   type EmitOutput,
@@ -1748,20 +1748,29 @@ function pointDataLabelTexts(
   return texts;
 }
 
-function groupDataLabelTexts(group: ParsedChartGroup): string[] {
+function seriesDataLabelTexts(
+  group: ParsedChartGroup,
+  series: ParsedChartSeries | ParsedScatterSeries,
+): string[] {
+  const count = "x" in series ? series.x.length : series.values.length;
   const texts: string[] = [];
-  for (const series of group.series) {
-    const count =
-      group.kind === "scatter"
-        ? (series as ParsedScatterSeries).x.length
-        : (series as ParsedChartSeries).values.length;
-    for (let index = 0; index < count; index += 1) {
-      const labels = effectivePointLabels(group, series, index);
-      if (labels === undefined || labels === false) continue;
+  for (let index = 0; index < count; index += 1) {
+    const local = series.points?.[index]?.dataLabels;
+    // A point with local styling has its own font and glyph claims.
+    if (local === false || local?.style !== undefined) continue;
+    const labels = effectivePointLabels(group, series, index);
+    if (labels)
       texts.push(...pointDataLabelTexts(group, series, labels, index));
-    }
   }
   return texts;
+}
+
+function groupDataLabelTexts(group: ParsedChartGroup): string[] {
+  return group.series.flatMap((series) =>
+    series.dataLabels && series.dataLabels.style !== undefined
+      ? []
+      : seriesDataLabelTexts(group, series),
+  );
 }
 
 function mergeTextStyle(
@@ -1798,7 +1807,10 @@ function validateChartColors(parsed: ParsedChart, theme: ThemeContext): void {
   const checkLabels = (
     dataLabels: false | ChartDataLabelSettings | undefined,
   ) => {
-    if (typeof dataLabels === "object") checkLine(dataLabels.leaderLines);
+    if (!dataLabels) return;
+    checkLine(dataLabels.leaderLines);
+    if (dataLabels.style !== undefined)
+      validateTextStyle(dataLabels.style, theme);
   };
 
   const checkCommonSeries = (
@@ -1807,11 +1819,12 @@ function validateChartColors(parsed: ParsedChart, theme: ThemeContext): void {
     checkColor(series.color);
     checkLine(series.line);
     checkMarker(series.marker);
+    checkLabels(series.dataLabels);
     for (const point of Object.values(series.points ?? {})) {
       checkColor(point.color);
       checkLine(point.line);
       checkMarker(point.marker);
-      validateTextStyle({ color: point.labelColor }, theme);
+      checkLabels(point.dataLabels);
     }
     for (const trendline of series.trendlines ?? []) {
       checkLine(trendline.line);
@@ -1834,7 +1847,6 @@ function validateChartColors(parsed: ParsedChart, theme: ThemeContext): void {
     } else {
       for (const series of group.series) {
         checkCommonSeries(series);
-        checkLabels(series.dataLabels);
         checkLine(series.errorBars?.line);
       }
     }
@@ -2044,13 +2056,7 @@ function chartResourceClaims(
         localSeriesLabels.style !== undefined &&
         seriesLabels
       ) {
-        const pointCount =
-          group.kind === "scatter"
-            ? (series as ParsedScatterSeries).x.length
-            : (series as ParsedChartSeries).values.length;
-        const texts = Array.from({ length: pointCount }, (_, index) =>
-          pointDataLabelTexts(group, series, seriesLabels, index),
-        ).flat();
+        const texts = seriesDataLabelTexts(group, series);
         textStyles.seriesDataLabels ??= new Map();
         textStyles.seriesDataLabels.set(
           series.seriesIndex,
@@ -2062,11 +2068,7 @@ function chartResourceClaims(
         );
       }
       for (const [pointIndex, point] of Object.entries(series.points ?? {})) {
-        if (
-          point.labelColor === undefined &&
-          (!point.dataLabels || point.dataLabels.style === undefined)
-        )
-          continue;
+        if (!point.dataLabels || point.dataLabels.style === undefined) continue;
         const index = Number(pointIndex);
         const pointLabels = effectivePointLabels(group, series, index);
         if (pointLabels === undefined || pointLabels === false) continue;
@@ -2076,17 +2078,11 @@ function chartResourceClaims(
           pointLabels,
           index,
         );
-        if (pointText.length === 0) continue;
         textStyles.pointLabels ??= new Map();
         textStyles.pointLabels.set(
           `${series.seriesIndex}:${pointIndex}`,
           writeLabelStyle(
-            {
-              ...pointLabels.style,
-              ...(point.labelColor === undefined
-                ? {}
-                : { color: point.labelColor }),
-            },
+            pointLabels.style ?? {},
             pointText,
             "Chart.dataLabels.point.style",
           ),

@@ -883,8 +883,11 @@ describe("Chart static preview, layout parity, and textCapability isolation", ()
                     0: {
                       color: "#10B981",
                       explosion: 18,
-                      labelColor: "#FFFFFF",
-                      dataLabels: { position: "insideEnd", percent: true },
+                      dataLabels: {
+                        style: { color: "#FFFFFF" },
+                        position: "insideEnd",
+                        percent: true,
+                      },
                     },
                     1: {
                       color: "#F59E0B",

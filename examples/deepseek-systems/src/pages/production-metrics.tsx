@@ -199,8 +199,14 @@ export function ProductionMetricsPage() {
                   name: "输入 Token 占比 (%)",
                   values: [56.3, 43.7],
                   points: {
-                    0: { color: colors.comm, labelColor: "#FFFFFF" },
-                    1: { color: colors.baseline, labelColor: colors.ink },
+                    0: {
+                      color: colors.comm,
+                      dataLabels: { style: { color: "#FFFFFF" } },
+                    },
+                    1: {
+                      color: colors.baseline,
+                      dataLabels: { style: { color: colors.ink } },
+                    },
                   },
                 },
               ],
@@ -297,13 +303,25 @@ export function ProductionMetricsPage() {
                   values: costRevenueValues,
                   color: colors.compute,
                   points: {
-                    0: { color: colors.steel, labelColor: colors.steel },
-                    1: { color: colors.comm, labelColor: colors.commText },
-                    2: { color: colors.compute, labelColor: colors.compute },
-                    3: { color: colors.copper, labelColor: colors.copperText },
+                    0: {
+                      color: colors.steel,
+                      dataLabels: { style: { color: colors.steel } },
+                    },
+                    1: {
+                      color: colors.comm,
+                      dataLabels: { style: { color: colors.commText } },
+                    },
+                    2: {
+                      color: colors.compute,
+                      dataLabels: { style: { color: colors.compute } },
+                    },
+                    3: {
+                      color: colors.copper,
+                      dataLabels: { style: { color: colors.copperText } },
+                    },
                     4: {
                       color: colors.copperText,
-                      labelColor: colors.copperText,
+                      dataLabels: { style: { color: colors.copperText } },
                     },
                   },
                 },

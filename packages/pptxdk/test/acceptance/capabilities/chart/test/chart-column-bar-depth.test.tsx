@@ -108,7 +108,7 @@ describe("column and bar depth", () => {
                       0: {
                         color: "#FF6600",
                         line: { color: "#006600", width: 1.5, dash: "dot" },
-                        labelColor: "#FFFFFF",
+                        dataLabels: { style: { color: "#FFFFFF" } },
                       },
                     },
                   },

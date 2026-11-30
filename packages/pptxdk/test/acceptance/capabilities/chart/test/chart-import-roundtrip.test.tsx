@@ -598,6 +598,235 @@ describe("chart import, editing, and native-23-absent roundtrip", () => {
     }
   });
 
+  it("omits a chart that requires an unsupported date axis", async () => {
+    const pptx = await buildChartDeck({
+      style: {
+        position: "absolute",
+        left: 10,
+        top: 10,
+        width: 400,
+        height: 240,
+      },
+      groups: [
+        {
+          kind: "column",
+          data: { kind: "shared-categories", categories: ["A"] },
+          series: [{ name: "S", values: [5] }],
+        },
+      ],
+    });
+    const parts = unzipSync(pptx);
+    const part = "ppt/charts/chart1.xml";
+    parts[part] = strToU8(
+      strFromU8(parts[part]!).replaceAll("c:catAx", "c:dateAx"),
+    );
+    const { document, report } = await importPptx(zipSync(parts));
+    const diagnostics = report.diagnostics.filter(
+      (d) => d.location.part === part,
+    );
+    assert.deepEqual(
+      diagnostics.map((d) => [
+        d.code,
+        d.category,
+        d.disposition,
+        d.location.xpath,
+        "localName" in d ? d.localName : undefined,
+      ]),
+      [
+        [
+          "unsupported-mechanism",
+          "unsupported",
+          "omitted",
+          "/c:chartSpace/c:chart/c:plotArea/c:dateAx",
+          "dateAx",
+        ],
+      ],
+    );
+    assert.ok(
+      !slideAt(document, 0).children.some(
+        (node) => "kind" in node && node.kind === "chart",
+      ),
+    );
+  });
+
+  it.each(["dateAx", "serAx"])(
+    "keeps an independent chart group when another references %s",
+    async (axisTag) => {
+      const pptx = await buildChartDeck({
+        style: {
+          position: "absolute",
+          left: 10,
+          top: 10,
+          width: 400,
+          height: 240,
+        },
+        axes: {
+          period: { kind: "category" },
+          amount: { kind: "value" },
+          section: { kind: "category", position: "top" },
+          count: { kind: "value", position: "right" },
+        },
+        groups: [
+          {
+            kind: "column",
+            axes: { category: "period", value: "amount" },
+            data: { kind: "shared-categories", categories: ["A"] },
+            series: [{ name: "Amount", values: [5] }],
+          },
+          {
+            kind: "line",
+            axes: { category: "section", value: "count" },
+            data: { kind: "shared-categories", categories: ["B"] },
+            series: [{ name: "Count", values: [8] }],
+          },
+        ],
+      });
+      const parts = unzipSync(pptx);
+      const part = "ppt/charts/chart1.xml";
+      const originalXml = strFromU8(parts[part]!);
+      const plotPath = "/c:chartSpace/c:chart/c:plotArea";
+      const unsupportedAxis = originalXml.replace(
+        /<c:catAx>[^]*?<\/c:catAx>/u,
+        (axis) => axis.replaceAll("c:catAx", `c:${axisTag}`),
+      );
+      const damageIndependentReference = (xml: string) =>
+        xml.replace(/<c:barChart>[^]*?<\/c:barChart>/u, (group) =>
+          group.replace(
+            /<c:axId val="\d+"\/><\/c:barChart>$/u,
+            '<c:axId val="999"/></c:barChart>',
+          ),
+        );
+      const removeAxisDefinition = originalXml.replace(
+        /<c:catAx>[^]*?<\/c:catAx>/u,
+        "",
+      );
+      const removeAxisReference = unsupportedAxis.replace(
+        /<c:axId val="\d+"\/><\/c:barChart>/u,
+        "</c:barChart>",
+      );
+      const unsupported = [
+        "unsupported-mechanism",
+        "unsupported",
+        "omitted",
+        `${plotPath}/c:${axisTag}`,
+        axisTag,
+      ];
+      const corrupt = [
+        "corrupt-part",
+        "corrupt-input",
+        "omitted",
+        `${plotPath}/c:barChart`,
+        undefined,
+      ];
+
+      for (const [xml, expected] of [
+        [unsupportedAxis, [unsupported]],
+        [damageIndependentReference(unsupportedAxis), [unsupported, corrupt]],
+        [removeAxisReference, [unsupported, corrupt]],
+        [removeAxisDefinition, [corrupt]],
+      ] as const) {
+        parts[part] = strToU8(xml);
+        const { document, report } = await importPptx(zipSync(parts));
+        const diagnostics = report.diagnostics.filter(
+          (d) => d.location.part === part,
+        );
+        assert.deepEqual(
+          diagnostics.map((d) => [
+            d.code,
+            d.category,
+            d.disposition,
+            d.location.xpath,
+            "localName" in d ? d.localName : undefined,
+          ]),
+          expected,
+        );
+        const { node, props } = chartAt(document, 0);
+        assert.equal(props.groups.length, 1);
+        const group = props.groups[0];
+        assert.ok(group?.kind === "line" && group.axes !== undefined);
+        assert.equal(props.axes?.[group.axes.category]?.kind, "category");
+        assert.equal(props.axes?.[group.axes.value]?.kind, "value");
+        assert.deepEqual(
+          { ...group.data },
+          { kind: "shared-categories", categories: ["B"] },
+        );
+        assert.deepEqual(
+          group.series.map(({ name, values }) => ({ name, values })),
+          [{ name: "Count", values: [8] }],
+        );
+        node.set({
+          groups: [{ ...group, series: [{ name: "Count", values: [14] }] }],
+        });
+        const rebuilt = await emit(await resolveDocument(document));
+        const validation = await validatePptx(rebuilt.pptx);
+        assert.deepEqual(validation.errors, []);
+        const rebuiltChart = validation.slides[0]?.objects[0]?.chart;
+        assert.deepEqual(rebuiltChart?.types, ["lineChart"]);
+        assert.deepEqual(rebuiltChart?.series[0]?.values, [14]);
+      }
+    },
+  );
+
+  it.each([
+    "radarChart",
+    "bar3DChart",
+    "pie3DChart",
+    "surfaceChart",
+    "surface3DChart",
+  ])(
+    "reports only the unsupported mechanism when the only chart group is %s",
+    async (groupTag) => {
+      const pptx = await buildChartDeck({
+        style: {
+          position: "absolute",
+          left: 10,
+          top: 10,
+          width: 400,
+          height: 240,
+        },
+        groups: [
+          {
+            kind: "column",
+            data: { kind: "shared-categories", categories: ["A"] },
+            series: [{ name: "S", values: [5] }],
+          },
+        ],
+      });
+      const parts = unzipSync(pptx);
+      const part = "ppt/charts/chart1.xml";
+      const xml = strFromU8(parts[part]!);
+      parts[part] = strToU8(xml.replaceAll("c:barChart", `c:${groupTag}`));
+
+      const { document, report } = await importPptx(zipSync(parts));
+      const diagnostics = report.diagnostics.filter(
+        (d) => d.location.part === part,
+      );
+      assert.deepEqual(
+        diagnostics.map((d) => [
+          d.code,
+          d.category,
+          d.disposition,
+          d.location.xpath,
+          "localName" in d ? d.localName : undefined,
+        ]),
+        [
+          [
+            "unsupported-mechanism",
+            "unsupported",
+            "omitted",
+            `/c:chartSpace/c:chart/c:plotArea/c:${groupTag}`,
+            groupTag,
+          ],
+        ],
+      );
+      assert.ok(
+        !slideAt(document, 0).children.some(
+          (node) => "kind" in node && node.kind === "chart",
+        ),
+      );
+    },
+  );
+
   it("isolates missing/corrupt chart relationships and malformed chart XML while keeping sibling content", async () => {
     const basePptx = await buildChartDeck({
       id: "healthy",

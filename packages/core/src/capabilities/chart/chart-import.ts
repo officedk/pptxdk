@@ -2605,7 +2605,8 @@ function readAxisElement(
 type ImportedGroupDraft =
   | {
       readonly kind: Exclude<ChartKind, "scatter">;
-      readonly axisIds: readonly number[];
+      readonly xpath: string;
+      readonly axisIds: readonly (number | undefined)[];
       readonly series: readonly ImportedCategorySeriesDraft[];
       readonly dataLabels?: false | ChartDataLabelSettings;
       readonly stacking?: "stacked" | "percent";
@@ -2617,7 +2618,8 @@ type ImportedGroupDraft =
     }
   | {
       readonly kind: "scatter";
-      readonly axisIds: readonly number[];
+      readonly xpath: string;
+      readonly axisIds: readonly (number | undefined)[];
       readonly series: readonly ScatterChartSeries[];
       readonly dataLabels?: false | ScatterDataLabels;
       readonly line?: ScatterLine;
@@ -2723,11 +2725,11 @@ function readChartGroupElement(
 
     const axisIds = groupCursor
       .children(C_NS, "axId")
-      .map((c) => readIntVal(c))
-      .filter((v): v is number => v !== undefined);
+      .map((c) => readIntVal(c));
 
     return {
       kind: "scatter",
+      xpath: groupCursor.xpath,
       axisIds,
       series: rawSeries,
       markers,
@@ -2843,13 +2845,11 @@ function readChartGroupElement(
     }
   }
 
-  const axisIds = groupCursor
-    .children(C_NS, "axId")
-    .map((c) => readIntVal(c))
-    .filter((v): v is number => v !== undefined);
+  const axisIds = groupCursor.children(C_NS, "axId").map((c) => readIntVal(c));
 
   return {
     kind,
+    xpath: groupCursor.xpath,
     axisIds,
     series: rawSeries,
     ...(groupLabels === undefined ? {} : { dataLabels: groupLabels }),
@@ -3021,6 +3021,7 @@ function filterValidTrendlines(
 function buildChartAxesAndGroups(
   groupDrafts: readonly ImportedGroupDraft[],
   importedAxes: readonly ImportedAxisRecord[],
+  unsupportedAxisIds: ReadonlySet<number>,
   chartLocation: ImportLocation,
   diagnostics: ImportDiagnostic[],
 ): { readonly axes?: ChartAxes; readonly groups: readonly ChartGroup[] } {
@@ -3030,94 +3031,71 @@ function buildChartAxesAndGroups(
   const validGroupDrafts: ImportedGroupDraft[] = [];
 
   for (const group of groupDrafts) {
-    if (group.series.length === 0) {
+    const needsAxes = group.kind !== "pie" && group.kind !== "doughnut";
+    const [firstId, secondId] = group.axisIds;
+    const firstAxis = firstId === undefined ? undefined : axisById.get(firstId);
+    const secondAxis =
+      secondId === undefined ? undefined : axisById.get(secondId);
+    const firstUnsupported =
+      firstAxis === undefined &&
+      firstId !== undefined &&
+      unsupportedAxisIds.has(firstId);
+    const secondUnsupported =
+      secondAxis === undefined &&
+      secondId !== undefined &&
+      unsupportedAxisIds.has(secondId);
+    const firstKind = group.kind === "scatter" ? "value" : "category";
+    const firstDir = group.kind === "bar" ? "vertical" : "horizontal";
+    const secondDir = group.kind === "bar" ? "horizontal" : "vertical";
+    const brokenAxes =
+      group.axisIds.length !== 2 ||
+      firstId === secondId ||
+      (firstAxis === undefined
+        ? !firstUnsupported
+        : firstAxis.kind !== firstKind) ||
+      (secondAxis === undefined
+        ? !secondUnsupported
+        : secondAxis.kind !== "value");
+    if (group.series.length === 0 || (needsAxes && brokenAxes)) {
       diagnostics.push({
         code: "corrupt-part",
         category: "corrupt-input",
         disposition: "omitted",
-        location: chartLocation,
+        location: { ...chartLocation, xpath: group.xpath },
       });
       continue;
     }
-    if (group.kind === "pie" || group.kind === "doughnut") {
+    if (!needsAxes) {
       validGroupDrafts.push(group);
       continue;
     }
-    if (group.kind === "scatter") {
-      const [xId, yId] = group.axisIds;
-      const xAx = xId === undefined ? undefined : axisById.get(xId);
-      const yAx = yId === undefined ? undefined : axisById.get(yId);
-      const xDir = xId === undefined ? undefined : axisDirectionById.get(xId);
-      const yDir = yId === undefined ? undefined : axisDirectionById.get(yId);
-      const nextAxisCount =
-        referencedAxisIds.size +
-        (xId !== undefined && !referencedAxisIds.has(xId) ? 1 : 0) +
-        (yId !== undefined && yId !== xId && !referencedAxisIds.has(yId)
-          ? 1
-          : 0);
-      if (
-        xAx === undefined ||
-        yAx === undefined ||
-        xAx.id === yAx.id ||
-        xAx.kind !== "value" ||
-        yAx.kind !== "value" ||
-        (xDir !== undefined && xDir !== "horizontal") ||
-        (yDir !== undefined && yDir !== "vertical") ||
-        nextAxisCount > 4
-      ) {
-        diagnostics.push({
-          code: "corrupt-part",
-          category: "corrupt-input",
-          disposition: "omitted",
-          location: chartLocation,
-        });
-        continue;
-      }
-      axisDirectionById.set(xAx.id, "horizontal");
-      axisDirectionById.set(yAx.id, "vertical");
-      referencedAxisIds.add(xAx.id);
-      referencedAxisIds.add(yAx.id);
-      validGroupDrafts.push(group);
-      continue;
-    }
+    // Verify both references before cascading omission. An unsupported axis
+    // must not hide a dangling reference on the same group.
+    if (firstAxis === undefined || secondAxis === undefined) continue;
 
-    const [catId, valId] = group.axisIds;
-    const catAx = catId === undefined ? undefined : axisById.get(catId);
-    const valAx = valId === undefined ? undefined : axisById.get(valId);
-    const expectedCatDir = group.kind === "bar" ? "vertical" : "horizontal";
-    const expectedValDir = group.kind === "bar" ? "horizontal" : "vertical";
-    const catDir =
-      catId === undefined ? undefined : axisDirectionById.get(catId);
-    const valDir =
-      valId === undefined ? undefined : axisDirectionById.get(valId);
+    const firstExistingDir = axisDirectionById.get(firstAxis.id);
+    const secondExistingDir = axisDirectionById.get(secondAxis.id);
     const nextAxisCount =
       referencedAxisIds.size +
-      (catId !== undefined && !referencedAxisIds.has(catId) ? 1 : 0) +
-      (valId !== undefined && valId !== catId && !referencedAxisIds.has(valId)
-        ? 1
-        : 0);
+      Number(!referencedAxisIds.has(firstAxis.id)) +
+      Number(!referencedAxisIds.has(secondAxis.id));
     if (
-      catAx === undefined ||
-      valAx === undefined ||
-      catAx.id === valAx.id ||
-      catAx.kind !== "category" ||
-      valAx.kind !== "value" ||
-      (catDir !== undefined && catDir !== expectedCatDir) ||
-      (valDir !== undefined && valDir !== expectedValDir) ||
+      (firstExistingDir !== undefined && firstExistingDir !== firstDir) ||
+      (secondExistingDir !== undefined && secondExistingDir !== secondDir) ||
       nextAxisCount > 4
     ) {
       diagnostics.push({
         code: "corrupt-part",
         category: "corrupt-input",
         disposition: "omitted",
-        location: chartLocation,
+        location: { ...chartLocation, xpath: group.xpath },
       });
       continue;
     }
-    axisDirectionById.set(catAx.id, expectedCatDir);
-    axisDirectionById.set(valAx.id, expectedValDir);
-    referencedAxisIds.add(catAx.id);
-    referencedAxisIds.add(valAx.id);
+    axisDirectionById.set(firstAxis.id, firstDir);
+    axisDirectionById.set(secondAxis.id, secondDir);
+    referencedAxisIds.add(firstAxis.id);
+    referencedAxisIds.add(secondAxis.id);
     validGroupDrafts.push(group);
   }
 
@@ -3630,6 +3608,19 @@ function buildChartAxesAndGroups(
   };
 }
 
+const unsupportedChartGroups: ReadonlySet<string> = new Set([
+  "area3DChart",
+  "bar3DChart",
+  "bubbleChart",
+  "line3DChart",
+  "ofPieChart",
+  "pie3DChart",
+  "radarChart",
+  "stockChart",
+  "surfaceChart",
+  "surface3DChart",
+]);
+
 function consumeChartAlternateContent(ac: XmlElementCursor): boolean {
   const choice = ac.child(MC_NS, "Choice");
   const fallback = ac.child(MC_NS, "Fallback");
@@ -4077,6 +4068,8 @@ export function readChartGraphicFrame(
 
   const groupDrafts: ImportedGroupDraft[] = [];
   const importedAxes: ImportedAxisRecord[] = [];
+  const unsupportedAxisIds = new Set<number>();
+  let omittedUnsupportedGroup = false;
   for (const child of plotAreaEl.remainingElementChildren()) {
     if (child.namespaceUri !== C_NS) continue;
     if (child.localName === "catAx") {
@@ -4093,6 +4086,14 @@ export function readChartGraphicFrame(
     if (group !== undefined) {
       groupDrafts.push(group);
       continue;
+    }
+    if (child.localName === "dateAx" || child.localName === "serAx") {
+      const id = readIntVal(child.child(C_NS, "axId"));
+      if (id !== undefined) unsupportedAxisIds.add(id);
+      consumeSubtree(child);
+    } else if (unsupportedChartGroups.has(child.localName)) {
+      omittedUnsupportedGroup = true;
+      consumeSubtree(child);
     }
     diagnostics.push({
       code: "unsupported-mechanism",
@@ -4128,6 +4129,7 @@ export function readChartGraphicFrame(
   }
 
   if (groupDrafts.length === 0) {
+    if (omittedUnsupportedGroup) return { diagnostics };
     diagnostics.push({
       code: "corrupt-part",
       category: "corrupt-input",
@@ -4146,6 +4148,7 @@ export function readChartGraphicFrame(
   const { axes, groups } = buildChartAxesAndGroups(
     groupDrafts,
     importedAxes,
+    unsupportedAxisIds,
     {
       part: chartPartPath,
       xpath: plotAreaEl.xpath,

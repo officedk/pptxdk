@@ -2321,6 +2321,20 @@ it("inherits the ordinary category and range switches independently across nativ
     expectedLevel,
     firstCategory = "A",
   ] of [
+    ["series-category", lines + range(false), point(ordinary), "point"],
+    ["series-category", lines + range(true), point(ordinary), "point"],
+    ["series-category", lines, point(ordinary + range(false)), "none"],
+    ["series-category", point(range(false)) + lines, point(ordinary), "point"],
+    ["series-category", point(ordinary) + lines, point(range(false)), "point"],
+    ["series-category", lines + range(false), ordinary, "series"],
+    ["series-category", lines + range(true), ordinary, "series"],
+    ["series-category", ordinary + lines, range(false), "group"],
+    [
+      "series-category",
+      point(ordinary + range(false)) + lines,
+      point(range(false)),
+      "none",
+    ],
     ["custom", lines, point(ordinary + range(false)), "point"],
     ["custom", point(ordinary) + lines, point(range(false)), "point"],
     ["custom", point(range(false)) + lines, point(ordinary), "point"],
@@ -2368,8 +2382,9 @@ it("inherits the ordinary category and range switches independently across nativ
       file.slides[0]?.objects[0]?.chart?.series[0]?.datalabelsRange?.source,
       source,
     );
-    const group = chartAt((await importPptx(bytes)).document, 0).props
-      .groups[0];
+    const { document } = await importPptx(bytes);
+    const { node, props } = chartAt(document, 0);
+    const group = props.groups[0];
     assert.equal(group?.kind, "doughnut");
     const series = group.series[0]!;
     if (source === "custom") {
@@ -2397,6 +2412,22 @@ it("inherits the ordinary category and range switches independently across nativ
       file.errors.map(({ code }) => code),
       expectedLevel === "none" ? ["invalid-data-label-leader-lines"] : [],
     );
+    if (expectedLevel === "point" && groupFlags === lines + range(true)) {
+      assert.ok(group.dataLabels && group.dataLabels.category);
+      node.set({
+        groups: [
+          { ...group, dataLabels: { ...group.dataLabels, category: false } },
+        ],
+      });
+      const rebuilt = await validatePptx(
+        (await emit(await resolveDocument(document))).pptx,
+      );
+      assert.deepEqual(rebuilt.errors, []);
+      const chart = rebuilt.slides[0]?.objects[0]?.chart;
+      assert.deepEqual(chart?.series[0]?.pointShowDataLabelsRange, { 0: true });
+      const labels = chart?.seriesDataLabels?.[0]?.dataLabels;
+      assert.ok(labels && labels.leaderLines);
+    }
   }
 });
 

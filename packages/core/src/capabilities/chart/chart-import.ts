@@ -1177,19 +1177,31 @@ type NativeCategoryFlags = {
   readonly range?: boolean;
 };
 
-/** Resolve the two inherited switches only after identifying the series category range. */
+/** Resolve same-node category aliases before cascading the two independent switches. */
+function mergeCategoryFlags(
+  categoryRange: boolean,
+  ...levels: readonly (NativeCategoryFlags | undefined)[]
+): NativeCategoryFlags {
+  const flags: { name?: boolean; range?: boolean } = {};
+  for (const level of levels) {
+    if (level?.name !== undefined) {
+      // A name emitted alongside its own category-range switch is its compatibility fallback.
+      flags.name = level.name && !(categoryRange && level.range !== undefined);
+    }
+    if (level?.range !== undefined) flags.range = level.range;
+  }
+  return flags;
+}
+
 function categoryLabelOverride(
   local: NativeCategoryFlags,
-  parent: NativeCategoryFlags | undefined,
-  categoryRange: boolean,
+  parent?: NativeCategoryFlags,
   inheritedCategory?: boolean,
 ): boolean | undefined {
-  const range = local.range ?? parent?.range;
   const name = local.name ?? parent?.name;
-  const useRange = categoryRange && range !== undefined;
-  const enabled = useRange ? range : name === true || range === true;
-  const localEnabled = useRange ? local.range : local.name || local.range;
-  return localEnabled || enabled !== (inheritedCategory === true)
+  const range = local.range ?? parent?.range;
+  const enabled = name === true || range === true;
+  return local.name || local.range || enabled !== (inheritedCategory === true)
     ? enabled
     : undefined;
 }
@@ -1702,7 +1714,7 @@ function readDataLabelsElement(
     ? { settings: {} }
     : readDataLabelSettingsBody(dLblsCursor, kind, ctx, false);
   const category = isGroupLevel
-    ? categoryLabelOverride(categoryFlags ?? {}, undefined, categoryRange)
+    ? categoryLabelOverride(mergeCategoryFlags(categoryRange, categoryFlags))
     : undefined;
   const settings = category === undefined ? body : { ...body, category };
   const nativeCategory = categoryFlags === undefined ? {} : { categoryFlags };
@@ -1860,10 +1872,11 @@ function readEffectivePointLabels(
   const result = new Map<number, false | ChartDataLabelSettings>();
   const baseline = mergeDataLabels(group?.dataLabels, series?.dataLabels);
   const useGroup = series?.dataLabels !== false && group?.dataLabels !== false;
-  const parentFlags = {
-    ...(useGroup ? group?.categoryFlags : {}),
-    ...series?.categoryFlags,
-  };
+  const parentFlags = mergeCategoryFlags(
+    categoryRange,
+    useGroup ? group?.categoryFlags : undefined,
+    series?.categoryFlags,
+  );
   const indexes = new Set([
     ...(useGroup ? (group?.pointLabels.keys() ?? []) : []),
     ...(series?.pointLabels.keys() ?? []),
@@ -1886,9 +1899,12 @@ function readEffectivePointLabels(
     if (inRange) defaultCount -= 1;
     if (settings) {
       const category = categoryLabelOverride(
-        { ...groupPoint?.categoryFlags, ...seriesPoint?.categoryFlags },
+        mergeCategoryFlags(
+          categoryRange,
+          groupPoint?.categoryFlags,
+          seriesPoint?.categoryFlags,
+        ),
         parentFlags,
-        categoryRange,
         baseline ? baseline.category : undefined,
       );
       const pointStyle = cascadeChartStyle(
@@ -2364,9 +2380,8 @@ function readCategorySeries(
   if (dLblsResult?.dataLabels !== false) {
     const groupSettings = groupLabels?.dataLabels || undefined;
     const category = categoryLabelOverride(
-      dLblsResult?.categoryFlags ?? {},
-      groupLabels?.categoryFlags,
-      source.categoryRange,
+      mergeCategoryFlags(source.categoryRange, dLblsResult?.categoryFlags),
+      mergeCategoryFlags(source.categoryRange, groupLabels?.categoryFlags),
       groupSettings?.category,
     );
     if (category !== undefined) {

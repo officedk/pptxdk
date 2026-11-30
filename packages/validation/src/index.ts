@@ -5986,23 +5986,35 @@ function hasVisibleSeriesLabel(
       nodes
         .map((node) => booleanAttribute(first(node, chartNamespace, name)))
         .find((value) => value !== undefined);
-    const range = nodes
-      .map((node) =>
-        booleanAttribute(
-          chartExtensionChild(
-            node,
-            chartDataLabelRangeExtensionUri,
-            "showDataLabelsRange",
-          ),
+    // Nodes are most-specific first. Each switch inherits independently, except
+    // for a compatibility name paired with the same category source on its own node.
+    let name: boolean | undefined;
+    let range: boolean | undefined;
+    for (const node of nodes) {
+      const localRange = booleanAttribute(
+        chartExtensionChild(
+          node,
+          chartDataLabelRangeExtensionUri,
+          "showDataLabelsRange",
         ),
-      )
-      .find((value) => value !== undefined);
-    const category =
-      data.categoryRange?.source === "series-category"
-        ? (range ?? flag("showCatName"))
-        : flag("showCatName") || range;
+      );
+      range ??= localRange;
+      const localName = booleanAttribute(
+        first(node, chartNamespace, "showCatName"),
+      );
+      if (name === undefined && localName !== undefined) {
+        name =
+          localName &&
+          (data.categoryRange?.source !== "series-category" ||
+            localRange === undefined);
+      }
+    }
     return (
-      category || flag("showVal") || flag("showSerName") || flag("showPercent")
+      name ||
+      range ||
+      flag("showVal") ||
+      flag("showSerName") ||
+      flag("showPercent")
     );
   };
   const baseline = levels.toReversed();

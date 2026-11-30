@@ -457,7 +457,13 @@ export function readTextPlaceholderSp(
   const imported =
     txBody === undefined
       ? undefined
-      : readRichTextBody(txBody, location, diagnostics, "placeholder");
+      : readRichTextBody(
+          txBody,
+          location,
+          diagnostics,
+          "placeholder",
+          context.placeholderDecorations?.(nativeRef),
+        );
 
   if (!claim.bound) {
     const resolvedBox = resolveUnboundPlaceholderBox({

@@ -67,6 +67,7 @@ import {
 } from "#/kernel/capability.ts";
 import {
   pxToEmu,
+  textDecorationAttributes,
   textFillXml,
   textStrokeXml,
   xmlEscape,
@@ -1615,21 +1616,6 @@ function resolveListModel(
   }
 }
 
-function decorationAttribute(decoration: ResolvedTextDecoration): string[] {
-  switch (decoration) {
-    case "none":
-      return [];
-    case "underline":
-      return ['u="sng"'];
-    case "line-through":
-      return ['strike="sngStrike"'];
-    default: {
-      const exhaustive: never = decoration;
-      return exhaustive;
-    }
-  }
-}
-
 function transformAttribute(transform: ResolvedTextTransform): string[] {
   switch (transform) {
     case "none":
@@ -1755,11 +1741,7 @@ function runPropertiesXml(
     if (style.fontStyle !== undefined) {
       attributes.push(`i="${style.fontStyle === "italic" ? 1 : 0}"`);
     }
-    if (style.textDecoration !== undefined) {
-      attributes.push(
-        ...decorationAttribute(resolveDecoration(style.textDecoration)),
-      );
-    }
+    attributes.push(...textDecorationAttributes(style.textDecoration));
     if (includeKern && style.fontSize !== undefined) {
       attributes.push('kern="100"');
     }
@@ -1797,7 +1779,6 @@ function runPropertiesXml(
   const bold = outputBold(font);
   const strokeXml = textStrokeXml(theme, style.textStroke);
   const fontSlots = runFontSlotsXml(style);
-  const decoration = resolveDecoration(style.textDecoration);
   const transform = resolveTransform(style.textTransform);
   const baselineAttr =
     style.baselineShift === undefined
@@ -1813,13 +1794,7 @@ function runPropertiesXml(
     `sz="${centipoints(points)}"`,
     `b="${bold ? 1 : 0}"`,
     `i="${font.style === "italic" ? 1 : 0}"`,
-    ...decorationAttribute(decoration),
-    ...(chartDefault && style.textDecoration !== undefined
-      ? [
-          ...(decoration === "underline" ? [] : ['u="none"']),
-          ...(decoration === "line-through" ? [] : ['strike="noStrike"']),
-        ]
-      : []),
+    ...textDecorationAttributes(style.textDecoration),
     ...(includeKern ? ['kern="100"'] : []),
     ...transformAttribute(transform),
     ...(chartDefault && style.textTransform === "none" ? ['cap="none"'] : []),

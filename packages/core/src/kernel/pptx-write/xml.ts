@@ -463,6 +463,17 @@ export function textStrokeXml(
   return `<a:ln w="${pxToEmu(value.width ?? 1)}"><a:solidFill>${resolvedColorXml(theme.resolveColor(value.color))}</a:solidFill>${dash === undefined ? "" : `<a:prstDash val="${dash}"/>`}</a:ln>`;
 }
 
+/** A declared single-slot decoration replaces both inherited DrawingML axes. */
+export function textDecorationAttributes(
+  value: PlaceholderLevelStyle["textDecoration"],
+): string[] {
+  if (value === undefined) return [];
+  return [
+    value === "underline" ? 'u="sng"' : 'u="none"',
+    value === "line-through" ? 'strike="sngStrike"' : 'strike="noStrike"',
+  ];
+}
+
 function levelDefRPrXml(
   style: PlaceholderLevelStyle,
   themeContext: ThemeContext,
@@ -481,9 +492,7 @@ function levelDefRPrXml(
   if (style.fontStyle !== undefined) {
     attrs.push(`i="${style.fontStyle === "italic" ? 1 : 0}"`);
   }
-  if (style.textDecoration === "underline") attrs.push('u="sng"');
-  else if (style.textDecoration === "line-through")
-    attrs.push('strike="sngStrike"');
+  attrs.push(...textDecorationAttributes(style.textDecoration));
   if (style.textTransform === "uppercase") attrs.push('cap="all"');
   if (style.letterSpacing !== undefined) {
     attrs.push(`spc="${Math.round(style.letterSpacing * 75)}"`);

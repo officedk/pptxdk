@@ -40,6 +40,7 @@ import {
 import type {
   DeckImportHandler,
   DeferredSlideLink,
+  PlaceholderDecorationReader,
   ImportMechanismHandler,
   OmittedSlideObjectInfo,
   ShapeTreeImportHandler,
@@ -255,6 +256,7 @@ function readSlidePart(
     string,
     Readonly<Record<string, NativeColorSlot>>
   >,
+  decorationsByLayout: ReadonlyMap<string, PlaceholderDecorationReader>,
   handlers: RegisteredImportHandlers,
   registerDeferredSlideLink: (link: DeferredSlideLink) => void,
   morphScope: ReturnType<typeof createMorphScope>,
@@ -412,6 +414,10 @@ function readSlidePart(
   const masterTextStyles = layoutNode?.parent?.props["textStyles"] as
     | MasterTextStyles
     | undefined;
+  const placeholderDecorations =
+    resolvedLayoutPath === undefined
+      ? undefined
+      : decorationsByLayout.get(resolvedLayoutPath);
   const layoutClrMap =
     resolvedLayoutPath === undefined
       ? undefined
@@ -514,6 +520,9 @@ function readSlidePart(
       mediaTiming: mediaTiming.bySpid,
       slideDimensions,
       claimedPlaceholderKeys,
+      ...(placeholderDecorations === undefined
+        ? {}
+        : { placeholderDecorations }),
       ...(layoutPlaceholders === undefined ? {} : { layoutPlaceholders }),
       ...(masterPlaceholders === undefined ? {} : { masterPlaceholders }),
       ...(masterTextStyles === undefined ? {} : { masterTextStyles }),
@@ -585,6 +594,7 @@ async function importPackage(
   }
 
   const usedDeckIds = new Set<string>();
+  const decorationsByLayout = new Map<string, PlaceholderDecorationReader>();
   const clrMapByLayoutPartPath = new Map<
     string,
     Readonly<Record<string, NativeColorSlot>>
@@ -630,6 +640,7 @@ async function importPackage(
             clrMapByLayoutPartPath,
             visualReader,
             handlers.readsFooterPlaceholders,
+            decorationsByLayout,
           );
           for (const [partPath, layout] of layouts) {
             layoutNodeByPartPath.set(partPath, layout);
@@ -744,6 +755,7 @@ async function importPackage(
         usedDeckIds,
         layoutNodeByPartPath,
         clrMapByLayoutPartPath,
+        decorationsByLayout,
         handlers,
         registerDeferredSlideLink,
         morphScope,

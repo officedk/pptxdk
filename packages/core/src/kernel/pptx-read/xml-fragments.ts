@@ -90,7 +90,49 @@ export const ooxmlPositiveFixedAngleSchema = ooxmlIntSchema.refine(
   (value) => value >= 0 && value < 21_600_000,
 );
 
+/** Independent DrawingML run properties. An absent axis inherits through each layer. */
+export type OoxmlTextDecoration = {
+  readonly underline?: "none" | "underline";
+  readonly strike?: "none" | "line-through";
+};
+
+export function cascadeOoxmlTextDecoration(
+  inherited: OoxmlTextDecoration | undefined,
+  local: OoxmlTextDecoration | undefined,
+): OoxmlTextDecoration {
+  return { ...inherited, ...local };
+}
+
+/** Projects a fully cascaded pair into the single decoration supported by TextStyle. */
+export function projectOoxmlTextDecoration(
+  state: OoxmlTextDecoration | undefined,
+): TextStyle["textDecoration"] {
+  if (state?.underline === "underline") return "underline";
+  if (state?.strike === "line-through") return "line-through";
+  return state?.underline ?? state?.strike;
+}
+
+/** Report only at a materialized text position, after all lower layers have been applied. */
+export function reportOoxmlTextDecorationLoss(
+  state: OoxmlTextDecoration | undefined,
+  location: ImportLocation,
+  diagnostics: ImportDiagnostic[],
+): void {
+  if (state?.underline !== "underline" || state.strike !== "line-through")
+    return;
+  diagnostics.push({
+    code: "compatibility-fallback",
+    category: "unsupported",
+    disposition: "fallback",
+    location,
+    preferredMechanism: "underline-and-strike",
+    selectedFallback: "underline",
+    loss: { lost: "native-mechanism", retainedAs: "underline" },
+  });
+}
+
 export type OoxmlRunAttrStyleResult = {
+  readonly decoration?: OoxmlTextDecoration;
   readonly fontSize?: NonNullable<TextStyle["fontSize"]>;
   readonly sizePt?: number;
   readonly fontWeight?: NonNullable<TextStyle["fontWeight"]>;
@@ -120,6 +162,59 @@ function pushInvalidXmlAttrDiagnostic(
   });
 }
 
+/** Reads only the two decoration attributes, leaving unrelated run properties to their owner. */
+export function readOoxmlTextDecoration(
+  rPrCursor: XmlElementCursor,
+  location: ImportLocation,
+  diagnostics: ImportDiagnostic[],
+  diagnoseUnsupportedEnums = false,
+): OoxmlTextDecoration | undefined {
+  const rawU = rPrCursor.attr("u");
+  if (
+    rawU !== undefined &&
+    rawU !== "none" &&
+    rawU !== "sng" &&
+    diagnoseUnsupportedEnums
+  ) {
+    pushInvalidXmlAttrDiagnostic(
+      diagnostics,
+      location,
+      rPrCursor.xpath,
+      "u",
+      rawU,
+    );
+  }
+  const rawStrike = rPrCursor.attr("strike");
+  if (
+    rawStrike !== undefined &&
+    rawStrike !== "noStrike" &&
+    rawStrike !== "sngStrike" &&
+    diagnoseUnsupportedEnums
+  ) {
+    pushInvalidXmlAttrDiagnostic(
+      diagnostics,
+      location,
+      rPrCursor.xpath,
+      "strike",
+      rawStrike,
+    );
+  }
+  const underline =
+    rawU === "sng" ? "underline" : rawU === "none" ? "none" : undefined;
+  const strike =
+    rawStrike === "sngStrike"
+      ? "line-through"
+      : rawStrike === "noStrike"
+        ? "none"
+        : undefined;
+  return underline === undefined && strike === undefined
+    ? undefined
+    : {
+        ...(underline === undefined ? {} : { underline }),
+        ...(strike === undefined ? {} : { strike }),
+      };
+}
+
 /**
  * Parses `<a:rPr>`, `<a:defRPr>`, or `<a:endParaRPr>` scalar attributes independently so an
  * out-of-range or malformed attribute strips only itself (recording `invalid-xml-value`) while
@@ -139,8 +234,6 @@ export function readOoxmlRunAttrStyles(args: {
     "sz",
     "b",
     "i",
-    "u",
-    "strike",
     "cap",
     "spc",
     "kern",
@@ -214,46 +307,20 @@ export function readOoxmlRunAttrStyles(args: {
     }
   }
 
-  const rawU = raw["u"];
-  if (
-    rawU !== undefined &&
-    rawU !== "none" &&
-    rawU !== "sng" &&
-    args.diagnoseUnsupportedEnums === true
-  ) {
-    pushInvalidXmlAttrDiagnostic(
-      diagnostics,
-      location,
-      rPrCursor.xpath,
-      "u",
-      rawU,
-    );
-  }
-  const rawStrike = raw["strike"];
-  if (
-    rawStrike !== undefined &&
-    rawStrike !== "noStrike" &&
-    rawStrike !== "sngStrike" &&
-    args.diagnoseUnsupportedEnums === true
-  ) {
-    pushInvalidXmlAttrDiagnostic(
-      diagnostics,
-      location,
-      rPrCursor.xpath,
-      "strike",
-      rawStrike,
-    );
-  }
-  const textDecoration: NonNullable<TextStyle["textDecoration"]> | undefined =
-    rawU === "sng"
-      ? "underline"
-      : rawStrike === "sngStrike"
-        ? "line-through"
-        : args.allowNoneTextDecoration === true &&
-            rawU === "none" &&
-            rawStrike === "noStrike"
-          ? "none"
-          : undefined;
+  const decoration = readOoxmlTextDecoration(
+    rPrCursor,
+    location,
+    diagnostics,
+    args.diagnoseUnsupportedEnums,
+  );
+  const projected = projectOoxmlTextDecoration(decoration);
+  const textDecoration =
+    projected !== "none" ||
+    (args.allowNoneTextDecoration &&
+      decoration?.underline === "none" &&
+      decoration.strike === "none")
+      ? projected
+      : undefined;
 
   const rawCap = raw["cap"];
   if (
@@ -330,6 +397,7 @@ export function readOoxmlRunAttrStyles(args: {
     ...(sizePt === undefined ? {} : { sizePt }),
     ...(fontWeight === undefined ? {} : { fontWeight }),
     ...(fontStyle === undefined ? {} : { fontStyle }),
+    ...(decoration === undefined ? {} : { decoration }),
     ...(textDecoration === undefined ? {} : { textDecoration }),
     ...(textTransform === undefined ? {} : { textTransform }),
     ...(letterSpacing === undefined ? {} : { letterSpacing }),

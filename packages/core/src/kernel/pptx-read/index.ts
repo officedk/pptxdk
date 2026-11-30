@@ -186,7 +186,11 @@ export {
   ooxmlWritableInt32CoordEmuSchema,
   ooxmlWritablePositiveExtentEmuSchema,
   readOoxmlBoxInsets,
+  cascadeOoxmlTextDecoration,
+  projectOoxmlTextDecoration,
+  reportOoxmlTextDecorationLoss,
   readOoxmlRunAttrStyles,
+  readOoxmlTextDecoration,
   transformAttributesFragmentSchema,
 } from "#/kernel/pptx-read/xml-fragments.ts";
 export type {
@@ -195,6 +199,7 @@ export type {
   OffsetEmuFragment,
   OoxmlBoxInsetsResult,
   OoxmlRunAttrStyleResult,
+  OoxmlTextDecoration,
   TransformAttributesFragment,
 } from "#/kernel/pptx-read/xml-fragments.ts";
 export {

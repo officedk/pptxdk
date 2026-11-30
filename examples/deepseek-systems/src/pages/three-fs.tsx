@@ -252,10 +252,22 @@ export function ThreeFsPage() {
                   values: storageMeasured,
                   color: colors.comm,
                   points: {
-                    0: { color: colors.compute, labelColor: colors.compute },
-                    1: { color: colors.copper, labelColor: colors.copperText },
-                    2: { color: colors.comm, labelColor: colors.commText },
-                    3: { color: colors.baseline, labelColor: colors.steel },
+                    0: {
+                      color: colors.compute,
+                      dataLabels: { style: { color: colors.compute } },
+                    },
+                    1: {
+                      color: colors.copper,
+                      dataLabels: { style: { color: colors.copperText } },
+                    },
+                    2: {
+                      color: colors.comm,
+                      dataLabels: { style: { color: colors.commText } },
+                    },
+                    3: {
+                      color: colors.baseline,
+                      dataLabels: { style: { color: colors.steel } },
+                    },
                   },
                 },
               ],

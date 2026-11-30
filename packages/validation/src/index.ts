@@ -360,6 +360,7 @@ export type FileChartGroup = {
 };
 
 export type FileChart = {
+  readonly colorMapOverride?: Readonly<Record<string, string>>;
   readonly types: readonly string[];
   /** Native chart extensions actually observed in this chart part. */
   readonly extensions?: readonly ValidationExtension[];
@@ -6164,6 +6165,38 @@ function validateChart(
           boxEmu,
         };
   }
+  const override = first(chartXml, chartNamespace, "clrMapOvr");
+  let colorMapOverride: FileChart["colorMapOverride"];
+  if (override !== undefined) {
+    const startErrors = errors.length;
+    for (const slot of allSchemeColorSlots) {
+      const mapped = attribute(override, slot);
+      if (!(themeColorSlots as readonly string[]).includes(mapped)) {
+        issue(
+          errors,
+          chartPart,
+          "invalid-chart-color-map",
+          `Chart c:clrMapOvr must map ${slot} to a native theme color slot`,
+        );
+      }
+    }
+    for (const entry of Array.from(override.attributes)) {
+      if (
+        !entry.namespaceURI &&
+        !(allSchemeColorSlots as readonly string[]).includes(entry.name)
+      ) {
+        issue(
+          errors,
+          chartPart,
+          "invalid-chart-color-map",
+          `Chart c:clrMapOvr contains unknown slot ${entry.name}`,
+        );
+      }
+    }
+    if (startErrors === errors.length) {
+      colorMapOverride = readColorMapRecord(override);
+    }
+  }
   const chartLang = first(chartXml, chartNamespace, "lang");
   if (chartLang !== undefined) {
     const val = attribute(chartLang, "val");
@@ -7568,6 +7601,7 @@ function validateChart(
     );
   }
   const chartObservation: FileChart = {
+    ...(colorMapOverride === undefined ? {} : { colorMapOverride }),
     types,
     ...(containsChartExtensionNamespace(chartXml, c15Namespace)
       ? { extensions: ["c15" as const] }

@@ -5,6 +5,8 @@ import {
   boxCapability,
   build,
   BuildError,
+  type ChartPoint,
+  type ScatterChartPoint,
   createMorphScope,
   font,
   groupCapability,
@@ -14,6 +16,7 @@ import {
 } from "@officedk/pptxdk";
 import {
   Box,
+  Chart,
   Deck,
   Group,
   P,
@@ -1108,4 +1111,59 @@ describe("Object capability parse phase, container TextStyle validation, and Tex
       }
     });
   });
+});
+
+it("rejects the old labelColor field on category and scatter chart points", async () => {
+  const categoryPoint: ChartPoint = {
+    // @ts-expect-error -- use dataLabels.style.color
+    labelColor: "#FFFFFF",
+  };
+  const scatterPoint: ScatterChartPoint = {
+    // @ts-expect-error -- use dataLabels.style.color
+    labelColor: "#FFFFFF",
+  };
+  const categoryChart = (
+    <Chart
+      groups={[
+        {
+          kind: "pie",
+          data: { kind: "shared-categories", categories: ["A"] },
+          series: [
+            { name: "Series", values: [2], points: { 0: categoryPoint } },
+          ],
+        },
+      ]}
+    />
+  );
+  const scatterChart = (
+    <Chart
+      groups={[
+        {
+          kind: "scatter",
+          data: { kind: "xy" },
+          series: [
+            { name: "Series", x: [1], y: [2], points: { 0: scatterPoint } },
+          ],
+        },
+      ]}
+    />
+  );
+  for (const chart of [categoryChart, scatterChart]) {
+    await assert.rejects(
+      build(
+        <Deck width={960} height={540}>
+          <Slide id="slide-1">{chart}</Slide>
+        </Deck>,
+      ),
+      (error: unknown) => {
+        assert(error instanceof BuildError);
+        assert.equal(error.diagnostics[0]?.code, "unknown-prop");
+        assert.match(
+          error.diagnostics[0]?.message ?? "",
+          /points\.0.*labelColor/u,
+        );
+        return true;
+      },
+    );
+  }
 });

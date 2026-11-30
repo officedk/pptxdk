@@ -393,8 +393,10 @@ describe("line and area depth", () => {
                     points: {
                       2: {
                         line: { color: "#445566", width: 2 },
-                        labelColor: "#112233",
-                        dataLabels: { numberFormat: "0.00" },
+                        dataLabels: {
+                          style: { color: "#112233" },
+                          numberFormat: "0.00",
+                        },
                       },
                     },
                   },

@@ -564,8 +564,10 @@ const presentationComboProps = {
           points: {
             1: {
               color: "#DC2626" as const,
-              labelColor: "#FFFFFF" as const,
-              dataLabels: { position: "insideEnd" as const },
+              dataLabels: {
+                style: { color: "#FFFFFF" as const },
+                position: "insideEnd" as const,
+              },
             },
             3: { dataLabels: false as const },
           },
@@ -756,7 +758,7 @@ const presentationPieProps = {
             0: {
               color: "#2563EB" as const,
               explosion: 18,
-              labelColor: "#1E3A8A" as const,
+              dataLabels: { style: { color: "#1E3A8A" as const } },
             },
           },
         },

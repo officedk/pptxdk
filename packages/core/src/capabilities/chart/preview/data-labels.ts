@@ -440,11 +440,7 @@ export function renderDataLabelsSvg(options: {
     if (labelSegments.length === 0) continue;
 
     const text = labelSegments.join(pointMerged.separator ?? ", ");
-    const pointColor = series.points?.[anchor.pointIndex]?.labelColor;
-    const style = mergeChartTextStyle(
-      mergeChartTextStyle(baseChartTextStyle, pointMerged.style),
-      pointColor === undefined ? undefined : { color: pointColor },
-    );
+    const style = mergeChartTextStyle(baseChartTextStyle, pointMerged.style);
 
     const measured = measureChartText({
       text,

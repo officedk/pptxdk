@@ -32,6 +32,7 @@ import {
   codegenEntryNames,
   codegenOptionsSchema,
   expr,
+  parseCodegenSchemaProp,
   type CodegenContext,
   type CodegenDiagnostic,
   type CodegenDiagnosticCode,
@@ -60,6 +61,7 @@ import {
   sectionPropKeys,
 } from "#/kernel/document.ts";
 import {
+  colorMapOverrideSchema,
   isSlideLayoutDefinition,
   themeInputSchema,
   themeOverrideSchema,
@@ -230,54 +232,12 @@ function failAt(
   throw new CodegenError([diagnostic]);
 }
 
-function parseCoreSchemaProp<T>(
-  ownerPath: string,
-  propName: string,
-  value: unknown,
-  schema: {
-    readonly safeParse: (input: unknown) =>
-      | { readonly success: true; readonly data: T }
-      | {
-          readonly success: false;
-          readonly error: {
-            readonly issues: readonly {
-              readonly path: readonly PropertyKey[];
-              readonly message: string;
-              readonly code?: string;
-              readonly keys?: readonly string[];
-            }[];
-          };
-        };
-  },
-): T {
-  const parsed = schema.safeParse(value);
-  if (parsed.success) {
-    return parsed.data;
-  }
-  const issue = parsed.error.issues[0];
-  const segments = (issue?.path ?? []).map(String);
-  if (
-    issue?.code === "unrecognized_keys" &&
-    issue.keys !== undefined &&
-    issue.keys[0] !== undefined
-  ) {
-    segments.push(issue.keys[0]);
-  }
-  const subPath =
-    segments.length > 0 ? `@${propName}.${segments.join(".")}` : `@${propName}`;
-  return failAt(
-    `${ownerPath}${subPath}`,
-    "unexpressible-value",
-    issue?.message ?? `Invalid ${propName} declaration on ${ownerPath}`,
-  );
-}
-
 function validateCoreThemeProp(
-  ownerPath: string,
+  ctx: CodegenContext,
   value: unknown,
 ): Theme | ThemeInput {
   if (isTheme(value)) return value;
-  return parseCoreSchemaProp(ownerPath, "theme", value, themeInputSchema);
+  return parseCodegenSchemaProp(ctx, "theme", value, themeInputSchema);
 }
 
 function childPathLabel(node: CommonNode, index: number): string {
@@ -795,7 +755,7 @@ export function createCodegen(
       if (!isDefined(value)) continue;
       const field =
         key === "theme"
-          ? validateCoreThemeProp("deck", value)
+          ? validateCoreThemeProp(makeContext("deck"), value)
           : Object.hasOwn(containerCoreShapes.deck, key)
             ? value
             : registry.containerSlots.owners.deck.has(key)
@@ -860,7 +820,7 @@ export function createCodegen(
         if (key === "theme") {
           masterPropsEntries.push([
             key,
-            validateCoreThemeProp(masterPath, value),
+            validateCoreThemeProp(makeContext(masterPath), value),
           ]);
         } else if (Object.hasOwn(containerCoreShapes.master, key)) {
           masterPropsEntries.push([key, value]);
@@ -941,17 +901,28 @@ export function createCodegen(
           layoutIdentByDefinition.set(def, layoutIdent);
         }
 
+        const layoutCtx = makeContext(layoutPath);
         const layoutSpecEntries: [string, unknown][] = [];
         for (const [key, value] of Object.entries(effectiveLayoutProps)) {
           if (!isDefined(value)) continue;
           if (key === "themeOverride") {
             layoutSpecEntries.push([
               key,
-              parseCoreSchemaProp(
-                layoutPath,
+              parseCodegenSchemaProp(
+                layoutCtx,
                 "themeOverride",
                 value,
                 themeOverrideSchema,
+              ),
+            ]);
+          } else if (key === "colorMapOverride") {
+            layoutSpecEntries.push([
+              key,
+              parseCodegenSchemaProp(
+                layoutCtx,
+                key,
+                value,
+                colorMapOverrideSchema,
               ),
             ]);
           } else if (Object.hasOwn(containerCoreShapes.layout, key)) {
@@ -964,7 +935,6 @@ export function createCodegen(
           }
         }
 
-        const layoutCtx = makeContext(layoutPath);
         const specCode =
           layoutSpecEntries.length === 0
             ? "{}"
@@ -1087,11 +1057,21 @@ export function createCodegen(
         } else if (key === "themeOverride") {
           slidePropsEntries.push([
             key,
-            parseCoreSchemaProp(
-              slidePath,
+            parseCodegenSchemaProp(
+              makeContext(slidePath),
               "themeOverride",
               value,
               themeOverrideSchema,
+            ),
+          ]);
+        } else if (key === "colorMapOverride") {
+          slidePropsEntries.push([
+            key,
+            parseCodegenSchemaProp(
+              makeContext(slidePath),
+              key,
+              value,
+              colorMapOverrideSchema,
             ),
           ]);
         } else if (Object.hasOwn(containerCoreShapes.slide, key)) {

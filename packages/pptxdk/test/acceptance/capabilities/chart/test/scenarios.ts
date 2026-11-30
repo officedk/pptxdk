@@ -2400,8 +2400,11 @@ const pieDoughnutPage1Charts = [
               0: {
                 color: "#10B981",
                 explosion: 18,
-                labelColor: "#065F46",
-                dataLabels: { position: "insideEnd" as const, percent: true },
+                dataLabels: {
+                  style: { color: "#065F46" },
+                  position: "insideEnd" as const,
+                  percent: true,
+                },
               },
               1: {
                 color: "#F59E0B",

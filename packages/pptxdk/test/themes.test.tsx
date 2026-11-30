@@ -404,7 +404,10 @@ describe("public theme entry", () => {
                       values: [1],
                       color: "#C00000",
                       points: {
-                        0: { color: "accent1", labelColor: "#C00000" },
+                        0: {
+                          color: "accent1",
+                          dataLabels: { style: { color: "#C00000" } },
+                        },
                       },
                     },
                   ],

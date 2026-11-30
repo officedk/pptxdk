@@ -276,6 +276,49 @@ export function defineSlideCodegen(
   return Object.freeze(contribution);
 }
 
+/** Parses a property for source emission and attaches validation failures to its field path. */
+export function parseCodegenSchemaProp<T>(
+  ctx: Pick<CodegenContext, "path" | "fail">,
+  propName: string,
+  value: unknown,
+  schema: {
+    readonly safeParse: (input: unknown) =>
+      | { readonly success: true; readonly data: T }
+      | {
+          readonly success: false;
+          readonly error: {
+            readonly issues: readonly {
+              readonly path: readonly PropertyKey[];
+              readonly message: string;
+              readonly code?: string;
+              readonly keys?: readonly string[];
+            }[];
+          };
+        };
+  },
+): T {
+  const parsed = schema.safeParse(value);
+  if (parsed.success) {
+    return parsed.data;
+  }
+  const issue = parsed.error.issues[0];
+  const segments = (issue?.path ?? []).map(String);
+  if (
+    issue?.code === "unrecognized_keys" &&
+    issue.keys !== undefined &&
+    issue.keys[0] !== undefined
+  ) {
+    segments.push(issue.keys[0]);
+  }
+  const subPath =
+    segments.length > 0 ? `@${propName}.${segments.join(".")}` : `@${propName}`;
+  return ctx.fail(
+    "unexpressible-value",
+    issue?.message ?? `Invalid ${propName} declaration on ${ctx.path}`,
+    subPath,
+  );
+}
+
 /** Validates a container or object property value before emitting it as a TypeScript expression. */
 export function serializeValidatedValue(
   label: string,

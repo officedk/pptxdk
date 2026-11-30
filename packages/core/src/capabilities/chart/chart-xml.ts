@@ -1734,6 +1734,9 @@ export function chartPartXml(
       el("c:date1904", { val: false }),
       el("c:lang", { val: chartLang }),
       el("c:roundedCorners", { val: false }),
+      parsed.colorMapOverride === undefined
+        ? undefined
+        : el("c:clrMapOvr", parsed.colorMapOverride),
       el(
         "c:chart",
         null,

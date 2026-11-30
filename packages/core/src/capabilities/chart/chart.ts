@@ -22,6 +22,7 @@ import {
 import type { TextStyle } from "#/capabilities/shared/text-service.ts";
 import {
   CapabilityError,
+  colorMapSchema,
   parseCapabilityLayoutContract,
   validateTextStyle,
   type BoundObjectCapability,
@@ -914,6 +915,7 @@ type ResolvedChartModel = {
   readonly box: Rect;
   readonly name: string;
   readonly textStyles: ChartTextStyleXml;
+  readonly theme: ThemeContext;
   readonly fontUses: readonly FontEmbeddingUse[];
   readonly missingGlyphErrors: readonly MissingGlyphIssue[];
   readonly placeholder?: NativePlaceholderRef;
@@ -954,7 +956,7 @@ function emitChartModel(
         model.box,
         workbookRelationshipId,
         model.textStyles,
-        emitContext.theme,
+        model.theme,
       );
     },
     relatedParts: [
@@ -990,7 +992,10 @@ function paintChartModel(
   paintContext: PaintContext,
 ): PaintOutput {
   const paintBox = paintContext.box ?? model.box;
-  return drawChartPreview(model.parsed, paintBox, paintContext);
+  return drawChartPreview(model.parsed, paintBox, {
+    ...paintContext,
+    theme: model.theme,
+  });
 }
 
 function defineChartCanvasMechanism<const Key extends string>(key: Key) {
@@ -1301,7 +1306,21 @@ export const chartCapability: ObjectCapabilityModule<
     const title = parseChartTitleBySchema(input.props["title"], "Chart.title");
     const blanks = displayBlanksAs(input.props["displayBlanksAs"], drafts);
 
+    const colorMap = colorMapSchema
+      .optional()
+      .safeParse(input.props["colorMapOverride"]);
+    if (!colorMap.success) {
+      fail(
+        "invalid-prop",
+        "Chart.colorMapOverride must be a complete 12-slot color map",
+        "@colorMapOverride",
+      );
+    }
+
     const parsed: ParsedChart = {
+      ...(colorMap.data === undefined
+        ? {}
+        : { colorMapOverride: colorMap.data }),
       axes,
       hasExplicitAxes: input.props["axes"] !== undefined,
       groups,
@@ -1419,14 +1438,21 @@ export const chartCapability: ObjectCapabilityModule<
             "x" in item ? item.x.length : item.values.length,
           ),
         });
+        const theme =
+          parsed.colorMapOverride === undefined
+            ? resolveContext.theme
+            : resolveContext.theme.withNativeOverrides(
+                undefined,
+                parsed.colorMapOverride,
+              );
         const {
           textStyles,
           resourceClaims,
           fontUses,
           fontUsages,
           missingGlyphErrors,
-        } = chartResourceClaims(parsed, resolveContext.theme);
-        validateChartColors(parsed, resolveContext.theme);
+        } = chartResourceClaims(parsed, theme);
+        validateChartColors(parsed, theme);
         const usesCategoryLabelRange = chartUsesCategoryLabelRange(parsed);
 
         const primaryMechanism =
@@ -1438,6 +1464,7 @@ export const chartCapability: ObjectCapabilityModule<
           box,
           name,
           textStyles,
+          theme,
           fontUses,
           missingGlyphErrors,
           ...(placeholder === undefined

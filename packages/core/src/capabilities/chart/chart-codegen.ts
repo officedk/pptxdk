@@ -3,10 +3,12 @@ import type { z } from "zod";
 import { motionPropKeySet } from "#/capabilities/shared/motion-schemas.ts";
 import {
   CapabilityError,
+  colorMapSchema,
   readInternalDeclarationProps,
 } from "#/kernel/capability.ts";
 import {
   defineObjectCodegen,
+  parseCodegenSchemaProp,
   type CodegenContext,
   type CodegenExpr,
 } from "#/kernel/codegen.ts";
@@ -127,7 +129,12 @@ function collectChartProps(
       }
       continue;
     }
-    entries.push([key, value]);
+    entries.push([
+      key,
+      key === "colorMapOverride"
+        ? parseCodegenSchemaProp(ctx, key, value, colorMapSchema)
+        : value,
+    ]);
   }
 
   return entries;

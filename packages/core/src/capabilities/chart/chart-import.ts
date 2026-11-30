@@ -13,6 +13,7 @@ import {
   resolvePlaceholderImportClaim,
 } from "#/capabilities/shared/placeholder-import.ts";
 import {
+  colorMapSchema,
   schemeColorNameSchema,
   type ColorValue,
   type HexColor,
@@ -3523,13 +3524,7 @@ export function readChartGraphicFrame(
   );
   chartSpace.consumeAttr("lang", "http://www.w3.org/XML/1998/namespace");
 
-  for (const tag of [
-    "date1904",
-    "lang",
-    "roundedCorners",
-    "style",
-    "clrMapOvr",
-  ]) {
+  for (const tag of ["date1904", "lang", "roundedCorners", "style"]) {
     const el = chartSpace.child(C_NS, tag);
     if (el !== undefined) consumeSubtree(el);
   }
@@ -3540,6 +3535,37 @@ export function readChartGraphicFrame(
     location: { ...chartLocation, part: chartPartPath },
     diagnostics,
   };
+  const colorMapElement = chartSpace.child(C_NS, "clrMapOvr");
+  let colorMapOverride: ChartProps["colorMapOverride"];
+  if (colorMapElement !== undefined) {
+    const slotNames = Array.from(colorMapElement.element.attributes)
+      .filter((attribute) => !attribute.namespaceURI)
+      .map((attribute) => attribute.localName ?? attribute.name);
+    const attrs = colorMapElement.attrsObject(slotNames);
+    const parsed = colorMapSchema.safeParse(attrs);
+    if (parsed.success) {
+      colorMapOverride = parsed.data;
+    } else {
+      const badSlots = parsed.error.issues.flatMap((issue) =>
+        issue.code === "unrecognized_keys"
+          ? issue.keys
+          : [String(issue.path[0])],
+      );
+      for (const slot of badSlots) {
+        diagnostics.push({
+          code: "invalid-xml-value",
+          category: "corrupt-input",
+          disposition: "recovered",
+          location: {
+            ...chartCtx.location,
+            xpath: `${colorMapElement.xpath}/@${slot}`,
+          },
+          attributeOrElement: `@${slot}`,
+          rawValue: attrs[slot] ?? "",
+        });
+      }
+    }
+  }
   const chartTxPr = chartSpace.child(C_NS, "txPr");
   const rawChartStyle =
     chartTxPr === undefined
@@ -3807,6 +3833,7 @@ export function readChartGraphicFrame(
   }
 
   const props: ChartProps = {
+    ...(colorMapOverride === undefined ? {} : { colorMapOverride }),
     ...(objectName === undefined ? {} : { name: objectName }),
     ...(matchedKey === undefined ? {} : { placeholder: matchedKey }),
     ...(clickResult?.link === undefined ? {} : { link: clickResult.link }),

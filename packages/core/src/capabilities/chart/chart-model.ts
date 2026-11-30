@@ -177,6 +177,7 @@ export type ParsedChart = {
   readonly declaredHeight?: number;
   readonly axes: readonly ParsedChartAxis[];
   readonly hasExplicitAxes: boolean;
+  readonly colorMapOverride?: NonNullable<ChartProps["colorMapOverride"]>;
   readonly groups: readonly ParsedChartGroup[];
   /** Flattened series view with the same objects owned by their groups. */
   readonly series: readonly (ParsedChartSeries | ParsedScatterSeries)[];

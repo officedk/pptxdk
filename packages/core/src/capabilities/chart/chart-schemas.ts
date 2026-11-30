@@ -11,11 +11,13 @@ import {
 import {
   CapabilityError,
   authorIdSchema,
+  colorMapSchema,
   colorValueSchema,
   layoutStyleShape,
   linkTargetSchema,
   textStyleShape,
   type AuthorId,
+  type ColorMap,
   type ColorValue,
   type LayoutStyle,
   type LinkTarget,
@@ -2451,6 +2453,8 @@ export type ChartProps = MotionProps & {
    * ```
    */
   readonly groups: readonly ChartGroup[];
+  /** Maps all twelve scheme color slots for this chart within the page theme. */
+  readonly colorMapOverride?: ColorMap | undefined;
   readonly title?: ChartTitle | undefined;
   readonly displayBlanksAs?: ChartDisplayBlanksAs | undefined;
   readonly legend?: ChartLegend | undefined;
@@ -2473,6 +2477,7 @@ const chartPropsObjectSchema = z.strictObject({
   link: linkTargetSchema.optional(),
   axes: chartAxesSchema.optional(),
   groups: z.array(chartGroupSchema).min(1).readonly(),
+  colorMapOverride: colorMapSchema.optional(),
   title: rawChartTitleSchema.optional(),
   displayBlanksAs: rawChartDisplayBlanksAsSchema.optional(),
   legend: rawChartLegendSchema.optional(),

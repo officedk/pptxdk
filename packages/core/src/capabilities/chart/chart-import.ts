@@ -1773,22 +1773,6 @@ function readEffectivePointLabels(
   return result;
 }
 
-function hasCustomPointLabels(
-  points: Readonly<Record<number, ChartPoint>> | undefined,
-): boolean {
-  return Object.values(points ?? {}).some(
-    ({ dataLabels }) => dataLabels && dataLabels.text !== undefined,
-  );
-}
-
-function omitLeaderLines(
-  labels: false | ChartDataLabelSettings | undefined,
-): false | ChartDataLabelSettings | undefined {
-  if (!labels || labels.leaderLines === undefined) return labels;
-  const { leaderLines: _leaderLines, ...remaining } = labels;
-  return Object.keys(remaining).length === 0 ? undefined : remaining;
-}
-
 function readSeriesTrendlines(
   serCursor: XmlElementCursor,
   kind: ChartKind,
@@ -2260,14 +2244,7 @@ function readCategorySeries(
     }
   }
 
-  const rawLabels = dLblsResult?.dataLabels;
-  const effectiveLabels = mergeDataLabels(groupLabels?.dataLabels, rawLabels);
-  // Point fields may have resolved to custom text by this stage.
-  const seriesDataLabels =
-    (effectiveLabels && hasAutomaticDataLabels(effectiveLabels)) ||
-    hasCustomPointLabels(normalizedPoints)
-      ? rawLabels
-      : omitLeaderLines(rawLabels);
+  const seriesDataLabels = dLblsResult?.dataLabels;
   return {
     order,
     name,
@@ -2911,29 +2888,11 @@ function readChartGroupElement(
 
   const axisIds = groupCursor.children(C_NS, "axId").map((c) => readIntVal(c));
 
-  // A native group can enable leader lines while a series has no visible labels.
-  // Disable the inherited lines for that series so the remaining series keep them.
-  const series =
-    groupLabels && groupLabels.leaderLines
-      ? rawSeries.map((item) => {
-          const effective = mergeDataLabels(groupLabels, item.dataLabels);
-          return effective &&
-            effective.leaderLines &&
-            !hasAutomaticDataLabels(effective) &&
-            !hasCustomPointLabels(item.points)
-            ? {
-                ...item,
-                dataLabels: { ...item.dataLabels, leaderLines: false },
-              }
-            : item;
-        })
-      : rawSeries;
-
   return {
     kind,
     xpath: groupCursor.xpath,
     axisIds,
-    series,
+    series: rawSeries,
     ...(groupLabels === undefined ? {} : { dataLabels: groupLabels }),
     ...(stacking === undefined ? {} : { stacking }),
     ...(gapWidth === undefined ? {} : { gapWidth }),
@@ -3056,6 +3015,59 @@ function trimSeriesPointsToLength<T>(
     trimmed[idx] = value;
   }
   return Object.keys(trimmed).length === 0 ? undefined : trimmed;
+}
+
+/** Resolves leader-line visibility once the final point indexes are known. */
+function normalizeCircularLeaderLines<T extends ChartSeries>(
+  series: readonly T[],
+  groupLabels: false | ChartDataLabelSettings | undefined,
+) {
+  if (
+    (!groupLabels || groupLabels.leaderLines === undefined) &&
+    !series.some(
+      ({ dataLabels }) => dataLabels && dataLabels.leaderLines !== undefined,
+    )
+  ) {
+    return { series, dataLabels: groupLabels };
+  }
+  const withVisibility = series.map((item) => {
+    const labels = mergeDataLabels(groupLabels, item.dataLabels);
+    const visible =
+      labels !== undefined &&
+      labels !== false &&
+      (hasAutomaticDataLabels(labels) ||
+        Object.values(item.points ?? {}).some(
+          ({ dataLabels }) => dataLabels && dataLabels.text !== undefined,
+        ));
+    return { item, visible };
+  });
+  const dataLabels = withVisibility.some(({ visible }) => visible)
+    ? groupLabels
+    : omitLeaderLines(groupLabels);
+  const enabledGroupLines = dataLabels && dataLabels.leaderLines;
+  return {
+    dataLabels,
+    series: withVisibility.map(({ item, visible }) => {
+      const labels = item.dataLabels;
+      if (visible || labels === false) return item;
+      const normalized = enabledGroupLines
+        ? { ...labels, leaderLines: false }
+        : omitLeaderLines(labels);
+      if (normalized === labels) return item;
+      const { dataLabels: _labels, ...rest } = item;
+      return normalized === undefined
+        ? rest
+        : { ...rest, dataLabels: normalized };
+    }),
+  };
+}
+
+function omitLeaderLines(
+  labels: false | ChartDataLabelSettings | undefined,
+): false | ChartDataLabelSettings | undefined {
+  if (!labels || labels.leaderLines === undefined) return labels;
+  const { leaderLines: _leaderLines, ...remaining } = labels;
+  return Object.keys(remaining).length === 0 ? undefined : remaining;
 }
 
 function alignCustomErrorBars(
@@ -3477,11 +3489,18 @@ function buildChartAxesAndGroups(
             ...(trimmedPoints === undefined ? {} : { points: trimmedPoints }),
           };
         });
-        const indDoughnutLabels = narrowGroupDataLabels(group.dataLabels, []);
+        const normalized = normalizeCircularLeaderLines(
+          series,
+          group.dataLabels,
+        );
+        const indDoughnutLabels = narrowGroupDataLabels(
+          normalized.dataLabels,
+          [],
+        );
         return {
           kind: "doughnut",
           data: { kind: "independent-categories" },
-          series,
+          series: normalized.series,
           ...(group.firstSliceAngle === undefined
             ? {}
             : { firstSliceAngle: group.firstSliceAngle }),
@@ -3559,7 +3578,11 @@ function buildChartAxesAndGroups(
     });
 
     if (group.kind === "pie") {
-      const pieLabels = narrowGroupDataLabels(group.dataLabels, [
+      const normalized = normalizeCircularLeaderLines(
+        normalizedSeries,
+        group.dataLabels,
+      );
+      const pieLabels = narrowGroupDataLabels(normalized.dataLabels, [
         "center",
         "insideEnd",
         "outsideEnd",
@@ -3568,7 +3591,7 @@ function buildChartAxesAndGroups(
       return {
         kind: "pie",
         data: { kind: "shared-categories", categories: domain },
-        series: normalizedSeries,
+        series: normalized.series,
         ...(group.firstSliceAngle === undefined
           ? {}
           : { firstSliceAngle: group.firstSliceAngle }),
@@ -3577,11 +3600,15 @@ function buildChartAxesAndGroups(
     }
 
     if (group.kind === "doughnut") {
-      const doughnutLabels = narrowGroupDataLabels(group.dataLabels, []);
+      const normalized = normalizeCircularLeaderLines(
+        normalizedSeries,
+        group.dataLabels,
+      );
+      const doughnutLabels = narrowGroupDataLabels(normalized.dataLabels, []);
       return {
         kind: "doughnut",
         data: { kind: "shared-categories", categories: domain },
-        series: normalizedSeries,
+        series: normalized.series,
         ...(group.firstSliceAngle === undefined
           ? {}
           : { firstSliceAngle: group.firstSliceAngle }),

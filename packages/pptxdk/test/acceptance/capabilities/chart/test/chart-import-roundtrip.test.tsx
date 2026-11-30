@@ -1654,6 +1654,133 @@ it("keeps series leader lines for a custom pie label with a native value field",
   );
 });
 
+it("retains pie leader lines only when a custom point label survives index validation", async () => {
+  const pptx = await buildChartDeck({
+    style: { width: 600, height: 320 },
+    groups: [
+      {
+        kind: "pie",
+        data: { kind: "shared-categories", categories: ["First", "Second"] },
+        series: [
+          {
+            name: "Series",
+            values: [1, 7],
+            dataLabels: { leaderLines: true },
+            points: {
+              0: { dataLabels: { text: "Discarded" } },
+              1: { dataLabels: { text: "Retained" } },
+            },
+          },
+        ],
+      },
+    ],
+  });
+  const parts = unzipSync(pptx);
+  const part = "ppt/charts/chart1.xml";
+  const original = strFromU8(parts[part]!);
+  assert.match(original, /<c:dLbl><c:idx val="0"\/>/u);
+  assert.match(original, /<c:dLbl><c:idx val="1"\/>/u);
+  const invalidFirst = original.replace(
+    '<c:dLbl><c:idx val="0"/>',
+    '<c:dLbl><c:idx val="10"/>',
+  );
+  for (const scope of ["series", "group"]) {
+    for (const hasValidSibling of [false, true]) {
+      let xml = hasValidSibling
+        ? invalidFirst
+        : invalidFirst.replace(
+            '<c:dLbl><c:idx val="1"/>',
+            '<c:dLbl><c:idx val="11"/>',
+          );
+      if (scope === "group") {
+        const labels = /<c:dLbls>[\s\S]*?<\/c:dLbls>/u.exec(xml)?.[0];
+        assert.ok(labels);
+        assert.match(xml, /<\/c:ser><c:firstSliceAng/u);
+        xml = xml
+          .replace(labels, "")
+          .replace(
+            "</c:ser><c:firstSliceAng",
+            `</c:ser>${labels}<c:firstSliceAng`,
+          );
+      }
+      parts[part] = strToU8(xml);
+      const imported = await importPptx(zipSync(parts));
+      const indexes = imported.report.diagnostics.flatMap((diagnostic) =>
+        diagnostic.code === "invalid-xml-value" &&
+        diagnostic.location.part === part
+          ? [diagnostic.rawValue]
+          : [],
+      );
+      assert.deepEqual(indexes, hasValidSibling ? ["10"] : ["10", "11"]);
+      const group = chartAt(imported.document, 0).props.groups[0];
+      assert.equal(group?.kind, "pie");
+      const series = group.series[0];
+      const label = series?.points?.[1]?.dataLabels;
+      assert.equal(
+        label && label.text,
+        hasValidSibling ? "Retained" : undefined,
+      );
+      assert.equal(series?.points?.[10], undefined);
+      const rebuilt = await emit(await resolveDocument(imported.document));
+      const checked = await validatePptx(rebuilt.pptx);
+      assert.deepEqual(checked.errors, []);
+      const labels =
+        checked.slides[0]?.objects[0]?.chart?.seriesDataLabels?.[0]?.dataLabels;
+      assert.equal(
+        labels && labels.leaderLines,
+        hasValidSibling ? true : undefined,
+      );
+    }
+  }
+});
+
+it("prunes invalid scatter point-label indexes while retaining the valid custom label", async () => {
+  const pptx = await buildChartDeck({
+    style: { width: 600, height: 320 },
+    groups: [
+      {
+        kind: "scatter",
+        data: { kind: "xy" },
+        series: [
+          {
+            name: "Series",
+            x: [1, 7],
+            y: [2, 3],
+            points: {
+              0: { dataLabels: { text: "Discarded" } },
+              1: { dataLabels: { text: "Retained" } },
+            },
+          },
+        ],
+      },
+    ],
+  });
+  const parts = unzipSync(pptx);
+  const part = "ppt/charts/chart1.xml";
+  const original = strFromU8(parts[part]!);
+  assert.match(original, /<c:dLbl><c:idx val="0"\/>/u);
+  parts[part] = strToU8(
+    original.replace('<c:dLbl><c:idx val="0"/>', '<c:dLbl><c:idx val="10"/>'),
+  );
+  const imported = await importPptx(zipSync(parts));
+  assert.ok(
+    imported.report.diagnostics.some(
+      (diagnostic) =>
+        diagnostic.code === "invalid-xml-value" &&
+        diagnostic.location.part === part &&
+        diagnostic.rawValue === "10",
+    ),
+  );
+  const group = chartAt(imported.document, 0).props.groups[0];
+  assert.equal(group?.kind, "scatter");
+  const points = group.series[0]?.points;
+  assert.equal(points?.[10], undefined);
+  const label = points?.[1]?.dataLabels;
+  assert.equal(label && label.text, "Retained");
+  const rebuilt = await emit(await resolveDocument(imported.document));
+  assert.deepEqual((await validatePptx(rebuilt.pptx)).errors, []);
+});
+
 it("preserves inherited leader lines only for doughnut series with visible labels", async () => {
   const pptx = await buildChartDeck({
     style: { width: 600, height: 320 },

@@ -36,12 +36,9 @@ import {
   createTextNode,
   type TextDeclarationProps,
 } from "#/capabilities/shared/text-declaration.ts";
-import { isInlineTextFieldNodeType } from "#/capabilities/shared/text-schemas.ts";
 import {
-  paragraphStyleKeys,
-  paragraphStyleSchema,
+  isInlineTextFieldNodeType,
   textBoxStyleSchema,
-  type ParagraphStyle,
 } from "#/capabilities/shared/text-schemas.ts";
 import {
   hasVisibleBoxStyle,
@@ -461,7 +458,7 @@ export function readTextPlaceholderSp(
           txBody,
           location,
           diagnostics,
-          "placeholder",
+          claim.bound ? "placeholder" : "unbound-placeholder",
           context.placeholderDecorations?.(nativeRef),
         );
 
@@ -510,91 +507,32 @@ export function readTextPlaceholderSp(
       });
       return { diagnostics };
     }
-    const baseTextStyle = stripPlaceholderClearSentinels({
-      ...resolvePlaceholderBaseTextStyle(
+    const baseTextStyle = resolvePlaceholderBaseTextStyle(
+      claim.inheritanceContext,
+      imported?.boxStyle,
+    );
+
+    const freeParagraphs = (imported?.importedParagraphs ?? []).map((para) => {
+      const { list, ...inherited } = resolvePlaceholderLevelTextStyle(
         claim.inheritanceContext,
-        imported?.boxStyle,
-      ),
-    });
-
-    const pickParagraphStyle = (
-      source: Readonly<Record<string, unknown>>,
-    ): ParagraphStyle => {
-      const picked: Record<string, unknown> = {};
-      for (const [k, v] of Object.entries(source)) {
-        if (v !== undefined && paragraphStyleKeys.has(k)) {
-          picked[k] = v;
-        }
-      }
-      const cleaned = stripPlaceholderClearSentinels(picked);
-      const parsed = paragraphStyleSchema.safeParse(cleaned);
-      return parsed.success ? parsed.data : {};
-    };
-
-    const importedParagraphs = imported?.importedParagraphs ?? [];
-    const p0 =
-      importedParagraphs.length === 1 ? importedParagraphs[0]! : undefined;
-    const p0LevelRaw =
-      p0 === undefined
-        ? undefined
-        : resolvePlaceholderLevelTextStyle(
-            claim.inheritanceContext,
-            p0.level0 ?? 0,
-            p0.style,
-          );
-    const p0Level =
-      p0LevelRaw !== undefined && p0?.buNone
-        ? { ...p0LevelRaw, list: undefined }
-        : p0LevelRaw;
-
-    let freeSingleText: string | undefined;
-    let freeParagraphs: readonly ImportedParagraph[] | undefined;
-    let extraFlatStyle: Record<string, unknown> = {};
-
-    const singlePlainRun =
-      p0 !== undefined &&
-      p0.runs.length === 1 &&
-      p0.runs[0]!.kind === "text" &&
-      p0.runs[0]!.style.baselineShift === undefined
-        ? p0.runs[0]!
-        : undefined;
-
-    if (
-      p0 !== undefined &&
-      singlePlainRun !== undefined &&
-      p0Level?.list === undefined
-    ) {
-      const { baselineShift: _b, ...runRest } = singlePlainRun.style;
-      extraFlatStyle = {
-        ...pickParagraphStyle(p0Level ?? {}),
-        ...runRest,
+        para.level0 ?? 0,
+        undefined,
+      );
+      return {
+        ...para,
+        style: {
+          ...inherited,
+          ...(list === undefined || para.buNone ? {} : { list }),
+          ...para.style,
+        },
       };
-      freeSingleText = singlePlainRun.text;
-    } else if (
-      p0 !== undefined &&
-      p0.runs.length === 0 &&
-      p0Level?.list === undefined
-    ) {
-      extraFlatStyle = pickParagraphStyle(p0Level ?? {});
-    } else if (importedParagraphs.length > 0) {
-      freeParagraphs = importedParagraphs.map((para) => {
-        const rawLvl = resolvePlaceholderLevelTextStyle(
-          claim.inheritanceContext,
-          para.level0 ?? 0,
-          para.style,
-        );
-        const lvl = para.buNone ? { ...rawLvl, list: undefined } : rawLvl;
-        return {
-          runs: para.runs,
-          style: pickParagraphStyle(lvl),
-        };
-      });
-    }
+    });
+    const promoted = promoteSingleParagraph(freeParagraphs);
 
     const combinedFreeStyle: Record<string, unknown> =
       stripPlaceholderClearSentinels({
         ...baseTextStyle,
-        ...extraFlatStyle,
+        ...promoted?.style,
         ...freeVisualStyle,
         position: "absolute",
         left: resolvedBox.x,
@@ -633,9 +571,9 @@ export function readTextPlaceholderSp(
       ...(link === undefined ? {} : { link }),
       style: validatedFreeStyle,
     });
-    if (freeSingleText !== undefined) {
-      freeNode.content(freeSingleText);
-    } else if (freeParagraphs !== undefined) {
+    if (promoted?.text !== undefined) {
+      freeNode.content(promoted.text);
+    } else if (promoted === undefined) {
       populateRichTextNode(freeNode, freeParagraphs);
     }
     attachDeferredSlideLink(freeNode, deferredSlideLink, context);

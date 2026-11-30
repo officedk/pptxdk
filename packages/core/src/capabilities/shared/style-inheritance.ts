@@ -253,10 +253,11 @@ export function resolvePlaceholderLevelTextStyle(
   applyLayer(result, layoutPhLevel, "levelStyle");
   applyLayer(result, slideLocalStyle, "levelStyle");
 
-  const resolvedList =
-    layoutPhLevel?.list ?? masterPhLevel?.list ?? masterTxLevel?.list;
-  if (resolvedList !== undefined) {
-    result["list"] = resolvedList;
+  // These paragraph-only properties live on list levels, never on the placeholder box.
+  for (const key of ["list", "marginLeft", "indent"] as const) {
+    const value =
+      layoutPhLevel?.[key] ?? masterPhLevel?.[key] ?? masterTxLevel?.[key];
+    if (value !== undefined) result[key] = value;
   }
   return result;
 }

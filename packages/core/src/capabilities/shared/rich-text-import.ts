@@ -198,7 +198,7 @@ function readRunProperties(
 }
 
 type BodyLocation = ImportLocation & { readonly slideIndex: number };
-type BodyHost = "free" | "shape" | "placeholder";
+type BodyHost = "free" | "shape" | "placeholder" | "unbound-placeholder";
 
 function readInlineField(
   cursor: XmlElementCursor,
@@ -323,7 +323,9 @@ function readParagraph(
 ): ImportedParagraph {
   const pPr = pCursor.child(A_NS, "pPr");
   const allowInheritedShadowClear =
-    host === "placeholder" || listStyles !== undefined;
+    host === "placeholder" ||
+    host === "unbound-placeholder" ||
+    listStyles !== undefined;
 
   let hasDefaultRun = false;
   const readDefaultRun = (cursor: XmlElementCursor) => {

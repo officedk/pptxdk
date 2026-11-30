@@ -66,6 +66,66 @@ function readAttribute<T>(
   return undefined;
 }
 
+/** Reads the paragraph geometry shared by chart text and regular DrawingML text. */
+export function readDrawingParagraphLayout(
+  pPr: XmlElementCursor,
+  location: ImportLocation,
+  diagnostics: ImportDiagnostic[],
+): Pick<PlaceholderLevelStyle, "align" | "lineHeight" | "spacingAfter"> {
+  const alignValue = readAttribute(
+    pPr,
+    "algn",
+    z.enum(["l", "ctr", "r", "just"]),
+    location,
+    diagnostics,
+  );
+  const align = alignValue === undefined ? undefined : alignments[alignValue];
+  const line = pPr.child(A_NS, "lnSpc");
+  const linePoints = line?.child(A_NS, "spcPts");
+  const linePercent = line?.child(A_NS, "spcPct");
+  let lineHeight: PlaceholderLevelStyle["lineHeight"];
+  if (linePoints !== undefined) {
+    const points = readAttribute(
+      linePoints,
+      "val",
+      ooxmlLineSpacingPointsSchema,
+      location,
+      diagnostics,
+      true,
+    );
+    if (points !== undefined) lineHeight = `${points / 100}pt`;
+  } else if (linePercent !== undefined) {
+    const percent = readAttribute(
+      linePercent,
+      "val",
+      ooxmlLineSpacingPercentSchema,
+      location,
+      diagnostics,
+      true,
+    );
+    if (percent !== undefined) lineHeight = `${percent / 1000}%`;
+  }
+
+  const after = pPr.child(A_NS, "spcAft");
+  const afterPoints = after?.child(A_NS, "spcPts");
+  const pointsAfter =
+    afterPoints === undefined
+      ? undefined
+      : readAttribute(
+          afterPoints,
+          "val",
+          ooxmlParagraphSpacingPointsSchema,
+          location,
+          diagnostics,
+          true,
+        );
+  return {
+    ...(align === undefined ? {} : { align }),
+    ...(lineHeight === undefined ? {} : { lineHeight }),
+    ...(pointsAfter === undefined ? {} : { spacingAfter: pointsAfter / 75 }),
+  };
+}
+
 export function readDrawingParagraphProperties(
   pPr: XmlElementCursor,
   location: ImportLocation,
@@ -77,8 +137,7 @@ export function readDrawingParagraphProperties(
 ): DrawingParagraphProperties {
   const attr = <T>(name: string, schema: z.ZodType<T>): T | undefined =>
     readAttribute(pPr, name, schema, location, diagnostics);
-  const alignValue = attr("algn", z.enum(["l", "ctr", "r", "just"]));
-  const align = alignValue === undefined ? undefined : alignments[alignValue];
+  const layout = readDrawingParagraphLayout(pPr, location, diagnostics);
   const level = attr("lvl", ooxmlListLevelSchema);
   const marginEmu = attr(
     "marL",
@@ -173,46 +232,7 @@ export function readDrawingParagraphProperties(
     });
   }
 
-  const line = pPr.child(A_NS, "lnSpc");
-  const linePoints = line?.child(A_NS, "spcPts");
-  const linePercent = line?.child(A_NS, "spcPct");
-  let lineHeight: PlaceholderLevelStyle["lineHeight"];
-  if (linePoints !== undefined) {
-    const points = readAttribute(
-      linePoints,
-      "val",
-      ooxmlLineSpacingPointsSchema,
-      location,
-      diagnostics,
-      true,
-    );
-    if (points !== undefined) lineHeight = `${points / 100}pt`;
-  } else if (linePercent !== undefined) {
-    const percent = readAttribute(
-      linePercent,
-      "val",
-      ooxmlLineSpacingPercentSchema,
-      location,
-      diagnostics,
-      true,
-    );
-    if (percent !== undefined) lineHeight = `${percent / 1000}%`;
-  }
-
-  const after = pPr.child(A_NS, "spcAft");
-  const afterPoints = after?.child(A_NS, "spcPts");
-  const afterPercent = after?.child(A_NS, "spcPct");
-  const pointsAfter =
-    afterPoints === undefined
-      ? undefined
-      : readAttribute(
-          afterPoints,
-          "val",
-          ooxmlParagraphSpacingPointsSchema,
-          location,
-          diagnostics,
-          true,
-        );
+  const afterPercent = pPr.child(A_NS, "spcAft")?.child(A_NS, "spcPct");
   const percentAfter =
     afterPercent === undefined
       ? undefined
@@ -290,9 +310,7 @@ export function readDrawingParagraphProperties(
   const run = defRPr === undefined ? undefined : readRun(defRPr);
   const style: PlaceholderLevelStyle = {
     ...run?.style,
-    ...(align === undefined ? {} : { align }),
-    ...(lineHeight === undefined ? {} : { lineHeight }),
-    ...(pointsAfter === undefined ? {} : { spacingAfter: pointsAfter / 75 }),
+    ...layout,
     ...(before === undefined || !options?.placeholder
       ? {}
       : { spacingBefore: before / 75 }),
@@ -314,7 +332,7 @@ export function readDrawingParagraphProperties(
     ...(run?.decoration === undefined ? {} : { decoration: run.decoration }),
     ...(level === undefined ? {} : { level }),
     ...(buNone ? { buNone } : {}),
-    ...(pointsAfter === undefined &&
+    ...(layout.spacingAfter === undefined &&
     afterPercent !== undefined &&
     percentAfter !== undefined
       ? {

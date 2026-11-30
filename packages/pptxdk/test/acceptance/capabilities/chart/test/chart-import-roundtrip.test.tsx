@@ -77,6 +77,97 @@ function chartAt(
   return { node, props: node.props as unknown as ChartProps };
 }
 
+it("imports chart paragraph spacing with local diagnostics for malformed attributes", async () => {
+  const pptx = await buildChartDeck({
+    title: "Revenue",
+    style: { width: 600, height: 320, spacingAfter: 4 },
+    groups: [
+      {
+        kind: "pie",
+        data: { kind: "shared-categories", categories: ["A"] },
+        series: [{ name: "Sales", values: [7], dataLabels: { value: true } }],
+      },
+    ],
+  });
+  const parts = unzipSync(pptx);
+  const part = "ppt/charts/chart1.xml";
+  const source = strFromU8(parts[part]!);
+  const root = "/c:chartSpace/c:chart";
+  const titlePath = root + "/c:title/c:tx/c:rich/a:p/a:pPr";
+  const labelPath =
+    root + "/c:plotArea/c:pieChart/c:ser/c:dLbls/c:txPr/a:p/a:pPr";
+  for (const [points, percent, after, titleLine, labelLine, spacing] of [
+    ["1", "1", "0", "0.01pt", "0.001%", 0],
+    ["158400", "13200000", "158400", "1584pt", "13200%", 2112],
+    ["0", "0", "-1", undefined, undefined, undefined],
+    ["158401", "13200001", "150", undefined, undefined, 2],
+    ["1500", "120000", "158401", "15pt", "120%", undefined],
+    ["1.5", "1.5", "1.5", undefined, undefined, undefined],
+  ] as const) {
+    const afterXml = `<a:spcAft><a:spcPts val="${after}"/></a:spcAft>`;
+    const color =
+      '<a:defRPr><a:solidFill><a:srgbClr val="336699"/></a:solidFill></a:defRPr>';
+    const title = `<c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:pPr algn="ctr"><a:lnSpc><a:spcPts val="${points}"/></a:lnSpc>${afterXml}${color}</a:pPr><a:r><a:t>Revenue</a:t></a:r></a:p></c:rich></c:tx></c:title>`;
+    const label = `<c:dLbls><c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr algn="r"><a:lnSpc><a:spcPct val="${percent}"/></a:lnSpc>${afterXml}${color}</a:pPr></a:p></c:txPr><c:showVal val="1"/></c:dLbls>`;
+    const xml = source
+      .replace(/<c:title>.*?<\/c:title>/su, title)
+      .replace(/<c:dLbls>.*?<\/c:dLbls>/su, label);
+    const imported = await importPptx(
+      zipSync({ ...parts, [part]: strToU8(xml) }),
+    );
+    const diagnostics = imported.report.diagnostics.map((issue) => {
+      assert.equal(issue.code, "invalid-xml-value");
+      assert.equal(issue.disposition, "omitted");
+      assert.equal(issue.location.part, part);
+      assert.equal(issue.attributeOrElement, "@val");
+      return [issue.location.xpath, issue.rawValue];
+    });
+    const expected = [
+      ...(titleLine === undefined
+        ? [[titlePath + "/a:lnSpc/a:spcPts/@val", points]]
+        : []),
+      ...(labelLine === undefined
+        ? [[labelPath + "/a:lnSpc/a:spcPct/@val", percent]]
+        : []),
+      ...(spacing === undefined
+        ? [
+            [titlePath + "/a:spcAft/a:spcPts/@val", after],
+            [labelPath + "/a:spcAft/a:spcPts/@val", after],
+          ]
+        : []),
+    ];
+    assert.deepEqual(new Set(diagnostics), new Set(expected));
+    const { node, props } = chartAt(imported.document, 0);
+    assert.ok(typeof props.title === "object");
+    assert.equal(props.title.text, "Revenue");
+    assert.equal(props.title.style?.align, "center");
+    assert.equal(props.title.style?.color, "#336699");
+    assert.equal(props.title.style?.lineHeight, titleLine);
+    assert.equal(props.title.style?.spacingAfter, spacing);
+    const labels = props.groups[0]?.series[0]?.dataLabels;
+    assert.ok(labels);
+    assert.equal(labels.value, true);
+    assert.equal(labels.style?.align, "right");
+    assert.equal(labels.style?.color, "#336699");
+    assert.equal(labels.style?.lineHeight, labelLine);
+    assert.equal(labels.style?.spacingAfter, spacing);
+    if (points === "158401") {
+      node.style({ fontFamily: jostFont });
+      const resolved = await resolveDocument(imported.document);
+      const preview = await paint(resolved);
+      assert.deepEqual(preview.pages[0]?.errors, []);
+      assert.match(preview.pages[0]?.svg ?? "", /<path [^>]+fill="#336699"/iu);
+      const rebuilt = await emit(resolved);
+      assert.deepEqual((await validatePptx(rebuilt.pptx)).errors, []);
+      const roundtrip = await importPptx(rebuilt.pptx);
+      assert.deepEqual(roundtrip.report.diagnostics, []);
+      const chart = chartAt(roundtrip.document, 0).props;
+      assert.deepEqual(chart.title, props.title);
+      assert.deepEqual(chart.groups[0]?.series[0]?.dataLabels, labels);
+    }
+  }
+});
+
 describe("chart import, editing, and native-23-absent roundtrip", () => {
   it("imports, detaches, edits shared duplicate categories & secondary axes, and paints with regenerated workbook", async () => {
     const initialPptx = await buildChartDeck({

@@ -20,6 +20,7 @@ import {
   chartLegendPositions,
   chartLineDashValues,
   chartTrendlineTypeValues,
+  hasAutomaticDataLabels,
   mergeDataLabels,
 } from "./chart-labels.ts";
 import type {
@@ -653,7 +654,12 @@ export type ChartTextStyleXml = {
   readonly axisStyles?: ReadonlyMap<string, string>;
   readonly groupDataLabels?: ReadonlyMap<number, string>;
   readonly seriesDataLabels?: ReadonlyMap<number, string>;
-  readonly pointLabels?: ReadonlyMap<string, string>;
+  readonly pointLabels?: ReadonlyMap<string, PointLabelXml>;
+};
+
+export type PointLabelXml = {
+  readonly properties: string;
+  readonly customText?: string;
 };
 
 function categoryLabelFieldExtension(enabled: boolean): XmlElement {
@@ -713,19 +719,15 @@ function dataLabels(
     group.kind === "line" ||
     group.kind === "pie" ||
     group.kind === "scatter";
-  const hasVisibleContent = (labels: ChartDataLabelSettings) =>
-    labels.value === true ||
-    labels.percent === true ||
-    labels.category === true ||
-    labels.xValue === true ||
-    labels.seriesName === true;
   const leaderLineSettings = (labels: ChartDataLabelSettings) => {
     if (labels.leaderLines === undefined) return [];
-    const visible = hasVisibleContent(labels);
+    const visible =
+      hasAutomaticDataLabels(labels) ||
+      Object.values(series.points ?? {}).some(
+        ({ dataLabels }) => dataLabels && dataLabels.text !== undefined,
+      );
     if (labels.leaderLines === false) {
-      // Office requires a visible sibling whenever showLeaderLines is present, including
-      // the false value. Omitting the element keeps the labels disabled without the
-      // invalid empty display group.
+      // Keep the series display group valid when it contains no active labels.
       return visible ? [el("c:showLeaderLines", { val: false })] : [];
     }
     if (!visible) return [];
@@ -760,7 +762,12 @@ function dataLabels(
           val: chartDataLabelPositions[labels.position],
         }),
     el("c:showLegendKey", { val: false }),
-    el("c:showVal", { val: labels.value ?? false }),
+    el("c:showVal", {
+      // Desktop Office requires one display flag even when c:tx supplies the text.
+      val:
+        labels.value === true ||
+        (labels.text !== undefined && !hasAutomaticDataLabels(labels)),
+    }),
     // Scatter showCatName displays the horizontal X value; category charts keep category labels.
     el("c:showCatName", {
       val:
@@ -808,14 +815,16 @@ function dataLabels(
         ];
       }
       if (effective === undefined) return [];
-      const style =
-        textStyles.pointLabels?.get(`${series.seriesIndex}:${pointIndex}`) ??
-        seriesStyle;
+      const pointText = textStyles.pointLabels?.get(
+        `${series.seriesIndex}:${pointIndex}`,
+      );
+      const style = pointText?.properties ?? seriesStyle;
       return [
         el(
           "c:dLbl",
           null,
           el("c:idx", { val: index }),
+          raw(pointText?.customText),
           settings(effective, style, false, categoryRange !== undefined),
         ),
       ];

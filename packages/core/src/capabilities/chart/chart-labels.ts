@@ -137,3 +137,24 @@ export function mergeDataLabels(
       : { style: { ...base.style, ...style } }),
   };
 }
+
+/** Tests whether a label shows any automatic fields. */
+export function hasAutomaticDataLabels(
+  labels: ChartDataLabelSettings,
+): boolean {
+  return (
+    labels.value === true ||
+    labels.percent === true ||
+    labels.category === true ||
+    labels.xValue === true ||
+    labels.seriesName === true
+  );
+}
+
+export function hasVisibleDataLabels(
+  labels: false | ChartDataLabelSettings | undefined,
+): labels is ChartDataLabelSettings {
+  return (
+    !!labels && (labels.text !== undefined || hasAutomaticDataLabels(labels))
+  );
+}

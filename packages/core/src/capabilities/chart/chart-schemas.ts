@@ -383,6 +383,18 @@ const separatorStringSchema = z
     }
   });
 
+const pointLabelTextSchema = xmlStringSchema("text")
+  .superRefine((value, ctx) => {
+    if (value.length === 0) {
+      addChartIssue(
+        ctx,
+        "invalid-data-labels",
+        "text must be a non-empty string",
+      );
+    }
+  })
+  .optional();
+
 const dataLabelCommonFields = {
   value: z.boolean().optional(),
   percent: z.boolean().optional(),
@@ -422,6 +434,8 @@ export type ChartDataLabels<
 };
 
 export type ChartDataLabelOverride = {
+  /** Custom label text replaces the automatic fields. Newlines start separate lines. */
+  readonly text?: string | undefined;
   readonly value?: boolean | undefined;
   readonly percent?: boolean | undefined;
   readonly category?: boolean | undefined;
@@ -436,6 +450,7 @@ const rawChartDataLabelOverrideSchema = chartDataLabelsObjectSchema
     leaderLines: true,
     xValue: true,
   })
+  .extend({ text: pointLabelTextSchema })
   .readonly();
 export const chartDataLabelOverrideSchema: z.ZodType<ChartDataLabelOverride> =
   rawChartDataLabelOverrideSchema satisfies z.ZodType<
@@ -474,6 +489,7 @@ export const chartSeriesDataLabelOverrideSchema: z.ZodType<ChartSeriesDataLabelO
   >;
 
 export type ChartDataLabelSettings = {
+  readonly text?: string | undefined;
   readonly value?: boolean | undefined;
   readonly percent?: boolean | undefined;
   readonly category?: boolean | undefined;
@@ -485,7 +501,9 @@ export type ChartDataLabelSettings = {
   readonly style?: ChartTextStyle | undefined;
   readonly position?: ChartDataLabelPosition | undefined;
 };
-const rawChartDataLabelSettingsSchema = chartDataLabelsObjectSchema.readonly();
+const rawChartDataLabelSettingsSchema = chartDataLabelsObjectSchema
+  .extend({ text: pointLabelTextSchema })
+  .readonly();
 export const chartDataLabelSettingsSchema: z.ZodType<ChartDataLabelSettings> =
   rawChartDataLabelSettingsSchema satisfies z.ZodType<
     AssertExact<
@@ -530,6 +548,8 @@ export const scatterDataLabelsBaseSchema: z.ZodType<ScatterDataLabels> =
   >;
 
 export type ScatterDataLabelOverride = {
+  /** Custom label text replaces the automatic fields. Newlines start separate lines. */
+  readonly text?: string | undefined;
   readonly value?: boolean | undefined;
   readonly seriesName?: boolean | undefined;
   readonly xValue?: boolean | undefined;
@@ -550,6 +570,7 @@ const rawScatterDataLabelOverrideSchema = scatterDataLabelsObjectSchema
     category: true,
     leaderLines: true,
   })
+  .extend({ text: pointLabelTextSchema })
   .readonly();
 export const scatterDataLabelOverrideSchema: z.ZodType<ScatterDataLabelOverride> =
   rawScatterDataLabelOverrideSchema satisfies z.ZodType<
@@ -1066,7 +1087,7 @@ const ScatterChartSeriesRawSchema = z
     color: colorValueSchema.optional(),
     line: rawChartLineSchema.optional(),
     dataLabels: z
-      .union([z.literal(false), rawScatterDataLabelOverrideSchema])
+      .union([z.literal(false), rawScatterDataLabelsBaseSchema])
       .optional(),
     marker: rawChartMarkerOptionSchema.optional(),
     points: z
@@ -1084,7 +1105,7 @@ export type ScatterChartSeries = {
   readonly y: readonly (number | null)[];
   readonly color?: ColorValue | undefined;
   readonly line?: ChartLine | undefined;
-  readonly dataLabels?: false | ScatterDataLabelOverride | undefined;
+  readonly dataLabels?: false | ScatterDataLabels | undefined;
   readonly marker?: boolean | ChartMarker | undefined;
   readonly points?: Readonly<Record<number, ScatterChartPoint>> | undefined;
   readonly trendlines?: readonly ChartTrendline[] | undefined;

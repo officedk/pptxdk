@@ -44,12 +44,15 @@ const jostFont = font("Jost*", [
 const resolveDocument = createResolver(documentCapabilities);
 const importPptx = createImporter(documentCapabilities);
 
-async function buildChartDeck(props: ChartProps): Promise<Uint8Array> {
+async function buildChartDeck(
+  props: ChartProps,
+  options?: Parameters<typeof emit>[1],
+): Promise<Uint8Array> {
   const doc = deck({ width: 640, height: 360 }).append(
     slide({ id: "s1" }).append(chart(props)),
   );
   const resolution = await resolveDocument(doc);
-  return (await emit(resolution)).pptx;
+  return (await emit(resolution, options)).pptx;
 }
 
 function slideAt(document: CommonNode, index: number): CommonContainer {
@@ -1211,4 +1214,327 @@ describe("chart import, editing, and native-23-absent roundtrip", () => {
       ),
     );
   });
+});
+
+it("roundtrips visible custom point text without automatic label flags", async () => {
+  const pptx = await buildChartDeck(
+    {
+      style: { width: 600, height: 320, fontFamily: jostFont },
+      groups: [
+        {
+          kind: "pie",
+          data: { kind: "shared-categories", categories: ["First", "Second"] },
+          dataLabels: { leaderLines: true },
+          series: [
+            {
+              name: "Series",
+              values: [1, 7],
+              points: {
+                0: {
+                  dataLabels: {
+                    text: "<1%\nMeasured",
+                    numberFormat: "0%",
+                    style: { color: "#C01957", fontWeight: "bold" },
+                  },
+                },
+              },
+            },
+          ],
+        },
+      ],
+    },
+    { embedFonts: "subset" },
+  );
+  const xml = strFromU8(unzipSync(pptx)["ppt/charts/chart1.xml"]!);
+  assert.match(
+    xml,
+    /<c:dLbl><c:idx[^>]*\/><c:tx><c:rich>[\s\S]*?<a:p>[\s\S]*?&lt;1%<\/a:t>[\s\S]*?<\/a:p><a:p>[\s\S]*?Measured<\/a:t>[\s\S]*?<\/c:tx><c:numFmt[\s\S]*?<c:showVal val="1"\/>/u,
+  );
+  assert.match(xml, /<c:showLeaderLines val="1"\/>/u);
+  assert.deepEqual((await validatePptx(pptx)).errors, []);
+  const imported = await importPptx(pptx);
+  assert.deepEqual(imported.report.diagnostics, []);
+  const group = chartAt(imported.document, 0).props.groups[0]!;
+  assert.equal(group.kind, "pie");
+  const label = group.series[0]?.points?.[0]?.dataLabels;
+  assert.ok(label);
+  assert.equal(label.text, "<1%\nMeasured");
+  assert.equal(label.style?.color, "#C01957");
+  assert.equal(label.style?.fontWeight, "bold");
+  const labels = group.series[0]?.dataLabels;
+  assert.ok(labels);
+  assert.equal(labels.leaderLines, true);
+  const resolution = await resolveDocument(imported.document);
+  const painted = await paint(resolution);
+  assert.deepEqual(painted.pages[0]?.errors, []);
+  assert.match(painted.pages[0]?.svg ?? "", /#C01957/iu);
+
+  const reemitted = strFromU8(
+    unzipSync((await emit(resolution)).pptx)["ppt/charts/chart1.xml"]!,
+  );
+  const generate = createCodegen(documentCapabilities);
+  await verifyBatchGeneratedSourcesAndRelocatedRebuilds(
+    (["vanilla", "react"] as const).map((target) => ({
+      scenarioId: "custom-point-label",
+      originLabel: "roundtrip-imported",
+      result: generate(imported.document, { target }),
+      assertRebuilt: (_validation, rebuiltPptx) => {
+        const rebuilt = strFromU8(
+          unzipSync(rebuiltPptx)["ppt/charts/chart1.xml"]!,
+        );
+        assert.deepEqual(
+          rebuilt.match(/<c:dLbls>[\s\S]*?<\/c:dLbls>/gu),
+          reemitted.match(/<c:dLbls>[\s\S]*?<\/c:dLbls>/gu),
+        );
+      },
+    })),
+    ["custom-point-label"],
+    "roundtrip-imported",
+  );
+});
+
+it("imports paragraphs, soft breaks, and cached strings as custom point text", async () => {
+  const pptx = await buildChartDeck({
+    style: { width: 600, height: 320 },
+    groups: [
+      {
+        kind: "column",
+        data: { kind: "shared-categories", categories: ["First", "Second"] },
+        series: [
+          {
+            name: "Series",
+            values: [1, 7],
+            points: {
+              0: { dataLabels: { value: true } },
+              1: { dataLabels: { value: true } },
+            },
+          },
+        ],
+      },
+    ],
+  });
+  const files = unzipSync(pptx);
+  const part = "ppt/charts/chart1.xml";
+  const rich =
+    '<c:rich><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr b="1" lang="fr-FR"/><a:t>Première</a:t></a:r><a:br/><a:r><a:rPr i="1"/><a:t>deuxième</a:t></a:r></a:p><a:p><a:r><a:rPr b="1" lang="fr-FR"/><a:t>Troisième</a:t></a:r></a:p></c:rich>';
+  const cached =
+    '<c:strRef><c:f>Sheet1!$A$2</c:f><c:strCache><c:ptCount val="1"/><c:pt idx="0"><c:v>Cached &amp; editable</c:v></c:pt></c:strCache></c:strRef>';
+  files[part] = strToU8(
+    strFromU8(files[part]!).replace(
+      /<c:dLbl><c:idx val="([01])"\/>/gu,
+      (head, index: string) =>
+        `${head}<c:tx>${index === "0" ? rich : cached}</c:tx>`,
+    ),
+  );
+  const imported = await importPptx(zipSync(files));
+  const points = chartAt(imported.document, 0).props.groups[0]?.series[0]
+    ?.points;
+  assert.ok(points?.[0]?.dataLabels);
+  assert.equal(points[0].dataLabels.text, "Première\ndeuxième\nTroisième");
+  assert.equal(points[0].dataLabels.style?.fontWeight, "bold");
+  assert.equal(points[0].dataLabels.style?.lang, "fr-FR");
+  assert.ok(points[1]?.dataLabels);
+  assert.equal(points[1].dataLabels.text, "Cached & editable");
+  const diagnostics = imported.report.diagnostics.filter(
+    ({ location }) => location.part === part,
+  );
+  assert.equal(diagnostics.length, 1);
+  const [mixedStyle] = diagnostics;
+  assert.equal(mixedStyle?.code, "compatibility-fallback");
+  assert.equal(mixedStyle.loss.lost, "native-mechanism");
+  assert.match(mixedStyle.location.xpath ?? "", /c:dLbl\[1\]\/c:tx\/c:rich$/u);
+});
+
+it("renders custom text on separate lines and suppresses automatic fields in each chart class", async () => {
+  const point = {
+    dataLabels: { text: "A\nB", style: { color: "#C01957" as const } },
+  };
+  const points = { 0: point };
+  const data = {
+    kind: "shared-categories",
+    categories: ["First", "Second"],
+  } as const;
+  const groups: ChartProps["groups"] = [
+    {
+      kind: "column",
+      data,
+      dataLabels: { value: true },
+      series: [{ name: "Series", values: [1, 7], points }],
+    },
+    {
+      kind: "pie",
+      data,
+      dataLabels: { percent: true },
+      series: [{ name: "Series", values: [1, 7], points }],
+    },
+    {
+      kind: "doughnut",
+      data,
+      dataLabels: { category: true },
+      series: [{ name: "Series", values: [1, 7], points }],
+    },
+    {
+      kind: "scatter",
+      data: { kind: "xy" },
+      dataLabels: { xValue: true },
+      series: [{ name: "Series", x: [1, 7], y: [1, 3], points }],
+    },
+  ];
+  const doc = deck({ width: 640, height: 360 });
+  for (const group of groups) {
+    doc.append(
+      slide({ id: group.kind }).append(
+        chart({
+          style: { width: 600, height: 320, fontFamily: jostFont },
+          groups: [group],
+        }),
+      ),
+    );
+  }
+  const resolution = await resolveDocument(doc);
+  const painted = await paint(resolution);
+  assert.equal(painted.pages.length, groups.length);
+  for (const page of painted.pages) {
+    assert.deepEqual(page.errors, []);
+    const glyphs = [
+      ...(page.svg ?? "").matchAll(
+        /<path [^>]+fill="#c01957"[^>]+translate\([^ ]+ ([^)]+)\)/giu,
+      ),
+    ];
+    assert.equal(glyphs.length, 2, page.id);
+    assert.ok(Number(glyphs[1]?.[1]) > Number(glyphs[0]?.[1]), page.id);
+  }
+
+  const pptx = (await emit(resolution)).pptx;
+  assert.deepEqual((await validatePptx(pptx)).errors, []);
+  const imported = await importPptx(pptx);
+  for (const [index, originalGroup] of groups.entries()) {
+    const group = chartAt(imported.document, index).props.groups[0];
+    assert.equal(group?.kind, originalGroup.kind);
+    const label = group.series[0]?.points?.[0]?.dataLabels;
+    assert.ok(label);
+    assert.equal(label.text, "A\nB");
+  }
+});
+
+it("rejects empty or invalid XML point text and rejects group and series text", async () => {
+  const data = {
+    kind: "shared-categories",
+    categories: ["First", "Second"],
+  } as const;
+  const series = { name: "Series", values: [1, 7] };
+  const scatter = { name: "Series", x: [1, 7], y: [1, 3] };
+  const textAtWrongLevel = { value: true, text: "Only at points" };
+  const cases: readonly (readonly [ChartProps["groups"][number], string])[] = [
+    [
+      {
+        kind: "column",
+        data,
+        series: [{ ...series, points: { 0: { dataLabels: { text: "" } } } }],
+      },
+      "invalid-data-labels",
+    ],
+    [
+      {
+        kind: "pie",
+        data,
+        series: [
+          { ...series, points: { 0: { dataLabels: { text: "Label\u0001" } } } },
+        ],
+      },
+      "invalid-xml-character",
+    ],
+    [
+      { kind: "column", data, dataLabels: textAtWrongLevel, series: [series] },
+      "unknown-prop",
+    ],
+    [
+      {
+        kind: "doughnut",
+        data,
+        series: [{ ...series, dataLabels: textAtWrongLevel }],
+      },
+      "unknown-prop",
+    ],
+    [
+      {
+        kind: "scatter",
+        data: { kind: "xy" },
+        series: [{ ...scatter, dataLabels: textAtWrongLevel }],
+      },
+      "unknown-prop",
+    ],
+  ];
+  for (const [group, expectedCode] of cases) {
+    await assert.rejects(
+      buildChartDeck({ style: { width: 600, height: 320 }, groups: [group] }),
+      (error: unknown) => {
+        assert.ok(error instanceof BuildError);
+        assert.ok(
+          error.diagnostics.some((diagnostic) => {
+            if (expectedCode === "invalid-data-labels") {
+              return (
+                diagnostic.code === "invalid-prop" &&
+                diagnostic.reason === expectedCode
+              );
+            }
+            if (expectedCode === "invalid-xml-character") {
+              return (
+                diagnostic.code === "invalid-prop" &&
+                diagnostic.message.includes("not allowed in XML 1.0")
+              );
+            }
+            return diagnostic.code === expectedCode;
+          }),
+          error.message,
+        );
+        return true;
+      },
+    );
+  }
+});
+
+it("claims the glyphs used by a custom point label without automatic fields", async () => {
+  const doc = deck({ width: 640, height: 360 }).append(
+    slide({ id: "custom-glyphs" }).append(
+      chart({
+        style: { width: 600, height: 320, fontFamily: jostFont },
+        groups: [
+          {
+            kind: "column",
+            data: {
+              kind: "shared-categories",
+              categories: ["First", "Second"],
+            },
+            series: [
+              {
+                name: "Series",
+                values: [1, 7],
+                points: {
+                  0: {
+                    dataLabels: { text: "字", style: { fontWeight: "bold" } },
+                  },
+                },
+              },
+            ],
+          },
+        ],
+      }),
+    ),
+  );
+  const resolution = await resolveDocument(doc);
+  assert.ok(
+    resolution.report.fonts.some(
+      (usage) =>
+        usage.family === "Jost*" &&
+        usage.weight === 700 &&
+        usage.missingGlyphs?.includes("字"),
+    ),
+  );
+  await assert.rejects(
+    emit(resolution, { embedFonts: "subset" }),
+    (error: unknown) =>
+      error instanceof BuildError &&
+      error.diagnostics.some(({ code }) => code === "font-missing-glyph"),
+  );
 });

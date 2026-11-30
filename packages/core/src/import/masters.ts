@@ -486,6 +486,9 @@ function readPlaceholderSpList(
       (el.localName ?? el.tagName) === "sp" &&
       directPlaceholderChild(el),
   )) {
+    const backgroundFillDiagnostic = readShapeUseBgFill(sp, undefined);
+    if (backgroundFillDiagnostic !== undefined)
+      diagnostics.push(backgroundFillDiagnostic);
     const nvSpPr = sp.child(P_NS, "nvSpPr");
     const cNvPr = nvSpPr?.child(P_NS, "cNvPr");
     const rawId = cNvPr?.attr("id");
@@ -893,6 +896,45 @@ function matchShapeTreeHandler(
   );
 }
 
+/** Consumes the background fill flag independently of the editable shape it belongs to. */
+function readShapeUseBgFill(
+  cursor: XmlElementCursor,
+  slideIndex: number | undefined,
+): ImportDiagnostic | undefined {
+  if (cursor.namespaceUri !== P_NS || cursor.localName !== "sp")
+    return undefined;
+  const rawValue = cursor.attr("useBgFill");
+  if (rawValue === undefined) return undefined;
+  const parsed = ooxmlBoolSchema.safeParse(rawValue);
+  if (parsed.success && !parsed.data) return undefined;
+
+  const location: ImportLocation = {
+    part: cursor.part,
+    xpath: `${cursor.xpath}/@useBgFill`,
+    ...(slideIndex === undefined ? {} : { slideIndex }),
+    ...peekShapeTreeObjectIdentity(cursor.element),
+  };
+  if (!parsed.success) {
+    return {
+      code: "invalid-xml-value",
+      category: "corrupt-input",
+      disposition: "recovered",
+      location,
+      attributeOrElement: "@useBgFill",
+      rawValue,
+    };
+  }
+  return {
+    code: "unsupported-mechanism",
+    category: "unsupported",
+    disposition: "omitted",
+    location,
+    namespaceUri: P_NS,
+    localName: "useBgFill",
+    mechanismHint: "useBgFill",
+  };
+}
+
 function readSingleShapeTreeItem(
   itemCursor: XmlElementCursor,
   pkg: PptxPackage,
@@ -918,6 +960,9 @@ function readSingleShapeTreeItem(
   claimedPlaceholderKeys?: Set<string>,
   mediaTiming?: ShapeTreeImportContext["mediaTiming"],
 ): CommonNode | undefined {
+  const backgroundFillDiagnostic = readShapeUseBgFill(itemCursor, slideIndex);
+  if (backgroundFillDiagnostic !== undefined)
+    diagnostics.push(backgroundFillDiagnostic);
   const identity = peekShapeTreeObjectIdentity(itemCursor.element);
   const markerKind = mediaPictureKind(itemCursor.element);
   const mediaKind =
@@ -981,10 +1026,28 @@ function readSingleShapeTreeItem(
   }
   const outcome = match.read({
     cursor: itemCursor,
-    readGroupMember: (context) =>
-      matchShapeTreeHandler(context.cursor, shapeTreeHandlers, true)?.read(
-        context,
-      ),
+    readGroupMember: (context) => {
+      const memberHandler = matchShapeTreeHandler(
+        context.cursor,
+        shapeTreeHandlers,
+        true,
+      );
+      if (memberHandler === undefined) return undefined;
+      const backgroundFillDiagnostic = readShapeUseBgFill(
+        context.cursor,
+        slideIndex,
+      );
+      const member = memberHandler.read(context);
+      return backgroundFillDiagnostic === undefined
+        ? member
+        : {
+            ...member,
+            diagnostics: [
+              backgroundFillDiagnostic,
+              ...(member.diagnostics ?? []),
+            ],
+          };
+    },
     part: partPath,
     slideIndex: slideIndex ?? 0,
     package: pkg,

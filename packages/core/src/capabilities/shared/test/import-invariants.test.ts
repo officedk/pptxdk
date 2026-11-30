@@ -636,6 +636,250 @@ describe("importPptx postcondition invariants", () => {
     await assertCodegenAndEmitPass(imported.document, { attachJostFont: true });
   });
 
+  it("keeps shape, text box and placeholder content when useBgFill is present", async () => {
+    const hosts = [
+      { name: "Shape", kind: "shape", box: "", ph: "", text: "Shape text" },
+      {
+        name: "TextBox",
+        kind: "text",
+        box: ' txBox="1"',
+        ph: "",
+        text: "Box text",
+      },
+      {
+        name: "Title",
+        kind: "text",
+        box: "",
+        ph: '<p:ph type="title"/>',
+        text: "Title text",
+      },
+      {
+        name: "Empty",
+        kind: "placeholder",
+        box: "",
+        ph: '<p:ph idx="10"/>',
+        text: "",
+      },
+    ];
+    const layoutXml = `<p:sldLayout xmlns:a="${A_NS}" xmlns:p="${P_NS}" type="obj">
+      <p:cSld name="L1"><p:spTree>
+        ${hosts
+          .slice(2)
+          .map(
+            ({ name, ph }, index) =>
+              `<p:sp><p:nvSpPr><p:cNvPr id="${index + 2}" name="${name}"/><p:cNvSpPr/><p:nvPr>${ph}</p:nvPr></p:nvSpPr><p:spPr/></p:sp>`,
+          )
+          .join("")}
+      </p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>
+    </p:sldLayout>`;
+    const importHosts = (attribute: string) =>
+      importAll(
+        baseDeckFiles({
+          slideXml: `<p:sld xmlns:a="${A_NS}" xmlns:p="${P_NS}"><p:cSld><p:spTree>
+          ${hosts
+            .map(
+              ({ name, box, ph, text }, index) => `<p:sp${attribute}>
+            <p:nvSpPr><p:cNvPr id="${index + 2}" name="${name}"/><p:cNvSpPr${box}/><p:nvPr>${ph}</p:nvPr></p:nvSpPr>
+            <p:spPr>
+              <a:xfrm><a:off x="457200" y="274320"/><a:ext cx="1828800" cy="914400"/></a:xfrm>
+              <a:prstGeom prst="rect"><a:avLst/></a:prstGeom>
+              <a:ln w="9525"><a:solidFill><a:srgbClr val="334155"/></a:solidFill></a:ln>
+              <a:effectLst><a:outerShdw blurRad="19050" dist="28575" dir="5400000"><a:srgbClr val="000000"/></a:outerShdw></a:effectLst>
+            </p:spPr>
+            ${text === "" ? "" : `<p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:t>${text}</a:t></a:r></a:p></p:txBody>`}
+          </p:sp>`,
+            )
+            .join("")}
+        </p:spTree></p:cSld></p:sld>`,
+          extraFiles: { "ppt/slideLayouts/slideLayout1.xml": layoutXml },
+        }),
+      );
+    const control = await importHosts("");
+    const slideObjects = (result: Awaited<ReturnType<typeof importAll>>) => {
+      const slide = result.document.children.find(
+        (node) => node instanceof CommonNode && node.kind === "slide",
+      );
+      assert.ok(slide instanceof CommonNode);
+      return slide.children.filter((node) => node instanceof CommonNode);
+    };
+    const controlObjects = slideObjects(control);
+    assert.deepEqual(
+      controlObjects.map((node) => node.kind),
+      hosts.map(({ kind }) => kind),
+    );
+    assert.equal(controlObjects[2]?.props["placeholder"], "title");
+    assert.equal(controlObjects[3]?.props["placeholder"], "content");
+
+    assert.equal(controlObjects[0]?.props["geometry"], "rect");
+    for (const node of controlObjects) {
+      const style = node.props["style"] as Record<string, unknown>;
+      assert.deepEqual(
+        {
+          ...style,
+          border: { ...(style["border"] as object) },
+          boxShadow: { ...(style["boxShadow"] as object) },
+        },
+        {
+          position: "absolute",
+          left: 48,
+          top: 28.8,
+          width: 192,
+          height: 96,
+          border: { color: "#334155", width: 1 },
+          boxShadow: { color: "#000000", blur: 2, distance: 3, angle: 90 },
+        },
+      );
+    }
+    const controlSource = codegenAll(control.document, {
+      target: "vanilla",
+    }).files;
+    for (const { text } of hosts.slice(0, 3)) {
+      assert.ok(
+        Object.values(controlSource).some(
+          (source) => typeof source === "string" && source.includes(text),
+        ),
+        text,
+      );
+    }
+
+    for (const value of ["0", "false", "1", "true", "on"]) {
+      const result = await importHosts(` useBgFill="${value}"`);
+      const diagnostics = hosts.map(({ name }, index) => {
+        const location = {
+          part: "ppt/slides/slide1.xml",
+          xpath: `/p:sld/p:cSld/p:spTree/p:sp[${index + 1}]/@useBgFill`,
+          slideIndex: 0,
+          objectId: index + 2,
+          objectName: name,
+        };
+        return value === "on"
+          ? {
+              code: "invalid-xml-value",
+              category: "corrupt-input",
+              disposition: "recovered",
+              location,
+              attributeOrElement: "@useBgFill",
+              rawValue: value,
+            }
+          : {
+              code: "unsupported-mechanism",
+              category: "unsupported",
+              disposition: "omitted",
+              location,
+              namespaceUri: P_NS,
+              localName: "useBgFill",
+              mechanismHint: "useBgFill",
+            };
+      });
+      const isFalse = value === "0" || value === "false";
+      assert.deepEqual(
+        result.report.diagnostics.filter((diagnostic) =>
+          diagnostic.location.xpath?.endsWith("/@useBgFill"),
+        ),
+        isFalse ? [] : diagnostics,
+        value,
+      );
+      assert.deepEqual(
+        result.report.diagnostics.filter(
+          (diagnostic) => !diagnostic.location.xpath?.endsWith("/@useBgFill"),
+        ),
+        control.report.diagnostics,
+        value,
+      );
+      const objects = slideObjects(result);
+      assert.deepEqual(
+        objects.map(({ kind, props }) => ({ kind, props })),
+        controlObjects.map(({ kind, props }) => ({ kind, props })),
+        value,
+      );
+      assert.deepEqual(
+        codegenAll(result.document, { target: "vanilla" }).files,
+        controlSource,
+        value,
+      );
+    }
+  });
+
+  it("diagnoses useBgFill on master and layout placeholders and grouped shapes", async () => {
+    const shapeXml = (id: number, name: string, ph: string, flag: string) =>
+      `<p:sp${flag}><p:nvSpPr><p:cNvPr id="${id}" name="${name}"/><p:cNvSpPr/><p:nvPr>${ph}</p:nvPr></p:nvSpPr>
+      <p:spPr><a:xfrm><a:off x="95250" y="190500"/><a:ext cx="952500" cy="476250"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>
+      <p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:t>${name}</a:t></a:r></a:p></p:txBody></p:sp>`;
+    const master = "ppt/slideMasters/slideMaster1.xml";
+    const layout = "ppt/slideLayouts/slideLayout1.xml";
+    const slide = "ppt/slides/slide1.xml";
+    const controls = unzipSync(baseDeckFiles({ slideXml: "" }));
+    const importOwners = (flag: string) =>
+      importAll(
+        baseDeckFiles({
+          slideXml: `<p:sld xmlns:a="${A_NS}" xmlns:p="${P_NS}"><p:cSld><p:spTree><p:grpSp>
+          <p:nvGrpSpPr><p:cNvPr id="2" name="Group"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>
+          <p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1905000" cy="952500"/><a:chOff x="0" y="0"/><a:chExt cx="1905000" cy="952500"/></a:xfrm></p:grpSpPr>
+          ${shapeXml(3, "Group member", "", flag)}
+        </p:grpSp></p:spTree></p:cSld></p:sld>`,
+          extraFiles: {
+            [master]: strFromU8(controls[master]!).replace(
+              "</p:spTree>",
+              `${shapeXml(2, "Master title", '<p:ph type="title"/>', flag)}</p:spTree>`,
+            ),
+            [layout]: strFromU8(controls[layout]!).replace(
+              "</p:spTree>",
+              `${shapeXml(2, "Layout title", '<p:ph type="title"/>', flag)}</p:spTree>`,
+            ),
+          },
+        }),
+      );
+    const control = await importOwners("");
+    const result = await importOwners(' useBgFill="true"');
+    assert.deepEqual(
+      result.report.diagnostics.filter((diagnostic) =>
+        diagnostic.location.xpath?.endsWith("/@useBgFill"),
+      ),
+      [
+        {
+          part: master,
+          xpath: "/p:sldMaster/p:cSld/p:spTree/p:sp/@useBgFill",
+          objectId: 2,
+          objectName: "Master title",
+        },
+        {
+          part: layout,
+          xpath: "/p:sldLayout/p:cSld/p:spTree/p:sp/@useBgFill",
+          objectId: 2,
+          objectName: "Layout title",
+        },
+        {
+          part: slide,
+          xpath: "/p:sld/p:cSld/p:spTree/p:grpSp/p:sp/@useBgFill",
+          slideIndex: 0,
+          objectId: 3,
+          objectName: "Group member",
+        },
+      ].map((location) => ({
+        code: "unsupported-mechanism",
+        category: "unsupported",
+        disposition: "omitted",
+        location,
+        namespaceUri: P_NS,
+        localName: "useBgFill",
+        mechanismHint: "useBgFill",
+      })),
+    );
+    const files = codegenAll(result.document, { target: "vanilla" }).files;
+    assert.deepEqual(
+      files,
+      codegenAll(control.document, { target: "vanilla" }).files,
+    );
+    for (const name of ["Master title", "Layout title", "Group member"]) {
+      assert.ok(
+        Object.values(files).some(
+          (source) => typeof source === "string" && source.includes(name),
+        ),
+        name,
+      );
+    }
+  });
+
   it("preserves local offset or extent when materializing each kind of orphan placeholder", async () => {
     const layout = defineSlideLayout({
       id: "layout",

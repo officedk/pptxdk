@@ -1138,7 +1138,7 @@ describe("chart import, editing, and native-23-absent roundtrip", () => {
     assert.equal(fileScatter.series[0]?.errorBars?.length, 2);
   });
 
-  it("reports unconsumed-xml when plotArea, legend, or series spPr contains unsupported visual fills instead of swallowing them", async () => {
+  it("locates unsupported chart shape fills and retains chart data", async () => {
     const pptx = await buildChartDeck({
       id: "unconsumed-sppr",
       style: {
@@ -1163,55 +1163,142 @@ describe("chart import, editing, and native-23-absent roundtrip", () => {
     const gradFill =
       '<a:gradFill><a:gsLst><a:gs pos="0"><a:srgbClr val="FF0000"/></a:gs><a:gs pos="100000"><a:srgbClr val="0000FF"/></a:gs></a:gsLst></a:gradFill>';
 
-    const mutatedPlotArea = baseChartXml.replace(
-      "<c:plotArea>",
-      `<c:plotArea><c:spPr>${gradFill}</c:spPr>`,
+    const chartXml = baseChartXml
+      .replaceAll(
+        "<c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr>",
+        `<c:spPr>${gradFill}</c:spPr>`,
+      )
+      .replace("</c:legend>", `<c:spPr>${gradFill}</c:spPr></c:legend>`)
+      .replace("</c:ser>", `<c:spPr>${gradFill}</c:spPr></c:ser>`);
+    const { document, report } = await importPptx(
+      zipSync({ ...entries, "ppt/charts/chart1.xml": strToU8(chartXml) }),
     );
-    const importedPlotArea = await importPptx(
-      zipSync({
-        ...entries,
-        "ppt/charts/chart1.xml": strToU8(mutatedPlotArea),
-      }),
+    const chartDiagnostics = report.diagnostics.filter(
+      (diagnostic) => diagnostic.location.part === "ppt/charts/chart1.xml",
     );
-    assert.ok(
-      importedPlotArea.report.diagnostics.some(
-        (d) =>
-          d.code === "unconsumed-xml" &&
-          d.location.xpath?.includes("plotArea") &&
-          d.localName === "gradFill",
-      ),
+    assert.deepEqual(
+      chartDiagnostics
+        .map((diagnostic) => [
+          diagnostic.code,
+          "localName" in diagnostic ? diagnostic.localName : undefined,
+          "mechanismHint" in diagnostic ? diagnostic.mechanismHint : undefined,
+          diagnostic.location.xpath,
+        ])
+        .sort((a, b) => String(a[3]).localeCompare(String(b[3]))),
+      [
+        "/c:chartSpace/c:chart/c:legend/c:spPr/a:gradFill",
+        "/c:chartSpace/c:chart/c:plotArea/c:barChart/c:ser/c:spPr/a:gradFill",
+        "/c:chartSpace/c:chart/c:plotArea/c:spPr/a:gradFill",
+        "/c:chartSpace/c:spPr/a:gradFill",
+      ].map((xpath) => [
+        "unsupported-mechanism",
+        "gradFill",
+        "chart-shape-fill",
+        xpath,
+      ]),
     );
+    const group = chartAt(document, 0).props.groups[0];
+    assert.equal(group?.kind, "column");
+    assert.deepEqual(group.series[0]?.values, [1, 2]);
+  });
 
-    const mutatedLegend = baseChartXml.replace(
-      "</c:legend>",
-      `<c:spPr>${gradFill}</c:spPr></c:legend>`,
+  it("retains line and text effects while omitting point, marker and analysis fills", async () => {
+    const pptx = await buildChartDeck({
+      style: { width: 600, height: 320, fontFamily: jostFont },
+      title: {
+        text: "Report",
+        style: { color: "#112233", textStroke: { color: "#445566", width: 2 } },
+      },
+      groups: [
+        {
+          kind: "line",
+          data: { kind: "shared-categories", categories: ["A", "B", "C"] },
+          series: [
+            {
+              name: "Editable",
+              values: [2, 3, 5],
+              marker: { symbol: "diamond", line: { color: "#010101" } },
+              points: {
+                0: {
+                  line: { color: "#020202", dash: "dash" },
+                  marker: { symbol: "star", line: { color: "#030303" } },
+                },
+                1: { marker: { symbol: "circle", fill: "#AA7711" } },
+              },
+              trendlines: [{ type: "linear", line: { color: "#040404" } }],
+              errorBars: {
+                type: "fixed",
+                value: 0.5,
+                line: { color: "#050505" },
+              },
+            },
+          ],
+        },
+      ],
+    });
+    const entries = unzipSync(pptx);
+    const chartPart = "ppt/charts/chart1.xml";
+    const original = await importPptx(pptx);
+    const originalChart = chartAt(original.document, 0).props;
+    assert.deepEqual(
+      original.report.diagnostics.filter((d) => d.location.part === chartPart),
+      [],
     );
-    const importedLegend = await importPptx(
-      zipSync({ ...entries, "ppt/charts/chart1.xml": strToU8(mutatedLegend) }),
+    assert.ok(typeof originalChart.title === "object");
+    assert.equal(originalChart.title?.style?.color, "#112233");
+    assert.ok(typeof originalChart.title.style?.textStroke === "object");
+    assert.equal(originalChart.title?.style?.textStroke?.color, "#445566");
+    const image =
+      '<a:blipFill><a:blip r:embed="rId99"/><a:stretch><a:fillRect/></a:stretch></a:blipFill>';
+    const pattern =
+      '<a:pattFill prst="pct25"><a:fgClr><a:srgbClr val="FF0000"/></a:fgClr></a:pattFill>';
+    const cases = [
+      ["010101", image, "marker", "blipFill"],
+      ["020202", pattern, "dPt[1]", "pattFill"],
+      ["030303", image, "dPt[1]/c:marker", "blipFill"],
+      ["040404", pattern, "trendline", "pattFill"],
+      ["050505", pattern, "errBars", "pattFill"],
+    ] as const;
+    let xml = strFromU8(entries[chartPart]!);
+    for (const [color, fill] of cases) {
+      const line = `<a:ln w="9525"><a:solidFill><a:srgbClr val="${color}"/>`;
+      assert.ok(xml.includes(`<c:spPr>${line}`), color);
+      xml = xml.replace(`<c:spPr>${line}`, `<c:spPr>${fill}${line}`);
+    }
+    const { document, report } = await importPptx(
+      zipSync({ ...entries, [chartPart]: strToU8(xml) }),
     );
-    assert.ok(
-      importedLegend.report.diagnostics.some(
-        (d) =>
-          d.code === "unconsumed-xml" &&
-          d.location.xpath?.includes("legend") &&
-          (d.localName === "spPr" || d.localName === "gradFill"),
-      ),
+    const diagnostics = report.diagnostics.filter(
+      (d) => d.location.part === chartPart,
     );
-
-    const mutatedSeries = baseChartXml.replace(
-      "</c:ser>",
-      `<c:spPr>${gradFill}</c:spPr></c:ser>`,
+    const seriesPath = "/c:chartSpace/c:chart/c:plotArea/c:lineChart/c:ser";
+    assert.deepEqual(
+      diagnostics
+        .map((d) => ({
+          code: d.code,
+          namespaceUri: "namespaceUri" in d ? d.namespaceUri : undefined,
+          localName: "localName" in d ? d.localName : undefined,
+          mechanismHint: "mechanismHint" in d ? d.mechanismHint : undefined,
+          xpath: d.location.xpath,
+        }))
+        .sort((a, b) => String(a.xpath).localeCompare(String(b.xpath))),
+      cases
+        .map(([, , host, fill]) => ({
+          code: "unsupported-mechanism",
+          namespaceUri: "http://schemas.openxmlformats.org/drawingml/2006/main",
+          localName: fill,
+          mechanismHint: "chart-shape-fill",
+          xpath: `${seriesPath}/c:${host}/c:spPr/a:${fill}`,
+        }))
+        .sort((a, b) => a.xpath.localeCompare(b.xpath)),
     );
-    const importedSeries = await importPptx(
-      zipSync({ ...entries, "ppt/charts/chart1.xml": strToU8(mutatedSeries) }),
-    );
-    assert.ok(
-      importedSeries.report.diagnostics.some(
-        (d) =>
-          d.code === "unconsumed-xml" &&
-          d.location.xpath?.includes("ser") &&
-          d.localName === "gradFill",
-      ),
+    assert.deepEqual(chartAt(document, 0).props, originalChart);
+    const rebuilt = await emit(await resolveDocument(document));
+    const validation = await validatePptx(rebuilt.pptx);
+    assert.deepEqual(validation.errors, []);
+    assert.deepEqual(
+      validation.slides[0]?.objects[0]?.chart?.series[0]?.values,
+      [2, 3, 5],
     );
   });
 });

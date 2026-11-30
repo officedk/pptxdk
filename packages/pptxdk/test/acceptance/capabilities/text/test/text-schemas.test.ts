@@ -27,7 +27,7 @@ import { CommonNode, RichTextContainer } from "@pptxdk/core/kernel";
 import { BuildError } from "@pptxdk/core/kernel";
 import { createCodegen } from "@pptxdk/core/stages";
 import { createResolver } from "@pptxdk/core/stages";
-import { emit, pxToEmu } from "@pptxdk/core/stages";
+import { emit } from "@pptxdk/core/stages";
 import {
   createImporter,
   A_NS,
@@ -875,32 +875,19 @@ describe("Text & font public contract schemas", () => {
     const parts = unzipSync(emitted.pptx);
     const slideXml = strFromU8(parts["ppt/slides/slide1.xml"]!);
 
-    // For 18px font: hangingIndent = max(18 * 1.25, 20) = 22.5px, levelIndent = level * 27px.
-    const expectedL0MarL = pxToEmu(22.5);
-    const expectedL0Indent = pxToEmu(-22.5);
-    const expectedL1MarL = pxToEmu(27 + 22.5);
-    const expectedL1Indent = pxToEmu(-22.5);
-
+    // At 18px, the hanging indent is -22.5px and the level 0/1 margins are 22.5px and 49.5px.
+    // Each pixel is 9,525 EMU, and half units round away from zero.
     assert.match(
       slideXml,
-      new RegExp(
-        `<a:pPr[^>]*marL="${expectedL0MarL}"[^>]*indent="${expectedL0Indent}"[^>]*>[\\s\\S]*?<a:buChar char="•"\\/>`,
-        "u",
-      ),
+      /<a:pPr[^>]*marL="214313"[^>]*indent="-214313"[^>]*>[\s\S]*?<a:buChar char="•"\/>/u,
     );
     assert.match(
       slideXml,
-      new RegExp(
-        `<a:pPr[^>]*marL="${expectedL1MarL}"[^>]*indent="${expectedL1Indent}"[^>]*>[\\s\\S]*?<a:buAutoNum`,
-        "u",
-      ),
+      /<a:pPr[^>]*marL="471488"[^>]*indent="-214313"[^>]*>[\s\S]*?<a:buAutoNum/u,
     );
     assert.match(
       slideXml,
-      new RegExp(
-        `<a:pPr[^>]*marL="${expectedL0MarL}"[^>]*indent="${expectedL0Indent}"[^>]*>[\\s\\S]*?<a:buChar char="-"\\/>`,
-        "u",
-      ),
+      /<a:pPr[^>]*marL="214313"[^>]*indent="-214313"[^>]*>[\s\S]*?<a:buChar char="-"\/>/u,
     );
 
     // Placeholder paragraph keeps <a:buChar> without materialized marL/indent.

@@ -65,7 +65,7 @@ import {
   chartImportHandler,
   chartPlaceholderImportHandler,
 } from "./chart-import.ts";
-import { hasVisibleDataLabels, mergeDataLabels } from "./chart-labels.ts";
+import { hasVisibleSeriesDataLabels, mergeDataLabels } from "./chart-labels.ts";
 import {
   textOnlyChartStyle,
   type ParsedAxisCrossing,
@@ -150,6 +150,7 @@ type ParsedDraftSeries = ChartSeries & {
 };
 
 function hasLeaderLinesWithoutVisibleLabels(
+  kind: ChartKind,
   groupLabels: false | ChartDataLabelSettings | undefined,
   series: readonly ChartSeries[],
 ): boolean {
@@ -162,10 +163,7 @@ function hasLeaderLinesWithoutVisibleLabels(
       labels !== false &&
       labels.leaderLines !== undefined &&
       labels.leaderLines !== false &&
-      !hasVisibleDataLabels(labels) &&
-      !Object.values(item.points ?? {}).some(
-        ({ dataLabels }) => dataLabels && dataLabels.text !== undefined,
-      )
+      !hasVisibleSeriesDataLabels(kind, labels, item.points)
     );
   });
 }
@@ -232,7 +230,7 @@ function chartGroupDrafts(value: unknown): ParsedGroupDraft[] {
 
     if (
       (group.kind === "pie" || group.kind === "doughnut") &&
-      hasLeaderLinesWithoutVisibleLabels(group.dataLabels, series)
+      hasLeaderLinesWithoutVisibleLabels(group.kind, group.dataLabels, series)
     ) {
       fail(
         "invalid-data-labels",

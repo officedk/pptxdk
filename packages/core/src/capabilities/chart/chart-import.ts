@@ -59,7 +59,7 @@ import {
   chartLegendPositionFromNative,
   chartLineDashFromNative,
   chartTrendlineTypeFromNative,
-  hasAutomaticDataLabels,
+  hasVisibleSeriesDataLabels,
   mergeDataLabels,
 } from "./chart-labels.ts";
 import { formatChartNumber } from "./chart-number-format.ts";
@@ -3063,6 +3063,7 @@ function trimSeriesPointsToLength<T>(
 
 /** Resolves leader-line visibility once the final point indexes are known. */
 function normalizeCircularLeaderLines<T extends ChartSeries>(
+  kind: "pie" | "doughnut",
   series: readonly T[],
   groupLabels: false | ChartDataLabelSettings | undefined,
 ) {
@@ -3076,13 +3077,7 @@ function normalizeCircularLeaderLines<T extends ChartSeries>(
   }
   const withVisibility = series.map((item) => {
     const labels = mergeDataLabels(groupLabels, item.dataLabels);
-    const visible =
-      labels !== undefined &&
-      labels !== false &&
-      (hasAutomaticDataLabels(labels) ||
-        Object.values(item.points ?? {}).some(
-          ({ dataLabels }) => dataLabels && dataLabels.text !== undefined,
-        ));
+    const visible = hasVisibleSeriesDataLabels(kind, labels, item.points);
     return { item, visible };
   });
   const dataLabels = withVisibility.some(({ visible }) => visible)
@@ -3534,6 +3529,7 @@ function buildChartAxesAndGroups(
           };
         });
         const normalized = normalizeCircularLeaderLines(
+          group.kind,
           series,
           group.dataLabels,
         );
@@ -3623,6 +3619,7 @@ function buildChartAxesAndGroups(
 
     if (group.kind === "pie") {
       const normalized = normalizeCircularLeaderLines(
+        group.kind,
         normalizedSeries,
         group.dataLabels,
       );
@@ -3645,6 +3642,7 @@ function buildChartAxesAndGroups(
 
     if (group.kind === "doughnut") {
       const normalized = normalizeCircularLeaderLines(
+        group.kind,
         normalizedSeries,
         group.dataLabels,
       );

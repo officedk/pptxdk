@@ -87,7 +87,7 @@ function hasOutsideEndBarLabels(parsed: ParsedChart): {
           continue;
         const ptOverride = series.points?.[i]?.dataLabels;
         const eff = mergeDataLabels(serLabels, ptOverride);
-        if (!hasVisibleDataLabels(eff)) continue;
+        if (!hasVisibleDataLabels(group.kind, eff)) continue;
         const pos =
           eff.position ??
           (group.stacking === "clustered" ? "outsideEnd" : "center");
@@ -135,7 +135,7 @@ function hasPointDataLabels(parsed: ParsedChart): {
       for (let i = 0; i < count; i += 1) {
         const ptOverride = series.points?.[i]?.dataLabels;
         const eff = mergeDataLabels(serLabels, ptOverride);
-        if (!hasVisibleDataLabels(eff)) continue;
+        if (!hasVisibleDataLabels(group.kind, eff)) continue;
         const pos = eff.position ?? defaultPos;
         if (pos === "top") top = true;
         else if (pos === "bottom") bottom = true;

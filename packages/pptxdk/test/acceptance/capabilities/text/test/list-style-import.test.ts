@@ -5,6 +5,11 @@ import { documentCapabilities } from "@pptxdk/core";
 import {
   cell,
   deck,
+  defineSlideLayout,
+  paragraph,
+  slideLayout,
+  slideMaster,
+  span,
   font,
   notes,
   row,
@@ -566,4 +571,217 @@ it("promotes a single paragraph only when its host can express the effective sty
     "roundtrip-imported",
   );
   assert.equal(rebuilt.relocatedRebuildCount, 2);
+});
+
+const decorationFont = font(
+  "Jost*",
+  [
+    {
+      weight: 400,
+      data: readFileSync(
+        new URL("../../../../assets/fonts/Jost-400-Book.ttf", import.meta.url),
+      ),
+    },
+  ],
+  { substitute: true },
+);
+it("cascades underline and strike independently before projecting each run", async () => {
+  const source = deck({
+    theme: { fonts: { major: decorationFont, minor: decorationFont } },
+  }).append(
+    slide({ id: "decorations" }).append(
+      text("Seed", { style: { width: 240, height: 120 } }),
+    ),
+  );
+  const resolve = createResolver(documentCapabilities);
+  const importPptx = createImporter(documentCapabilities);
+  const parts = unzipSync((await emit(await resolve(source))).pptx);
+  const part = "ppt/slides/slide1.xml";
+  parts[part] = strToU8(
+    strFromU8(parts[part]!).replace(
+      /<a:lstStyle\/>[\s\S]*?(?=<\/p:txBody>)/u,
+      `<a:lstStyle><a:defPPr><a:defRPr u="sng"/></a:defPPr><a:lvl1pPr><a:defRPr strike="sngStrike"/></a:lvl1pPr></a:lstStyle>
+    <a:p><a:r><a:t>Both</a:t></a:r><a:r><a:rPr u="none"/><a:t>Strike</a:t></a:r></a:p>
+    <a:p><a:pPr><a:defRPr strike="noStrike"/></a:pPr><a:r><a:t>Underline</a:t></a:r><a:r><a:rPr u="none"/><a:t>Plain</a:t></a:r></a:p>`,
+    ),
+  );
+  const imported = await importPptx(zipSync(parts));
+  assert.ok(imported.document instanceof DeckContainer);
+  for (const master of imported.document.masters) {
+    if (isTheme(master.theme))
+      master.theme.set({
+        fonts: { major: decorationFont, minor: decorationFont },
+      });
+  }
+  const resolution = await resolve(imported.document);
+  const preview = await paint(resolution);
+  assert.deepEqual(preview.pages[0]!.errors, []);
+  // Three decorated text segments on the page, two at distinct heights on the first line.
+  const strokes = [
+    ...preview.pages[0]!.svg!.matchAll(
+      /<rect x="[^"]+" y="([^"]+)"[^>]*fill="#000000"/gu,
+    ),
+  ];
+  assert.equal(strokes.length, 3);
+  assert.ok(Number(strokes[1]![1]) < Number(strokes[0]![1]));
+  const verifyRuns = (pptx: Uint8Array) => {
+    const xml = strFromU8(unzipSync(pptx)[part]!);
+    const runAttrs = [
+      ...xml.matchAll(/<a:r><a:rPr ([^>]+)>[\s\S]*?<a:t[^>]*>([^<]+)<\/a:t>/gu),
+    ];
+    assert.deepEqual(
+      runAttrs.map(([, attrs, word]) => [
+        word,
+        /u="sng"/u.test(attrs!),
+        /strike="sngStrike"/u.test(attrs!),
+      ]),
+      [
+        ["Both", true, false],
+        ["Strike", false, true],
+        ["Underline", true, false],
+        ["Plain", false, false],
+      ],
+    );
+    assert.match(runAttrs[3]![1]!, /u="none"/u);
+    assert.match(runAttrs[3]![1]!, /strike="noStrike"/u);
+  };
+  const rebuilt = (await emit(resolution)).pptx;
+  verifyRuns(rebuilt);
+  const reimported = await importPptx(rebuilt);
+  verifyRuns((await emit(await resolve(reimported.document))).pptx);
+  const codegen = createCodegen(documentCapabilities);
+  const batch = await verifyBatchGeneratedSourcesAndRelocatedRebuilds(
+    (["vanilla", "react"] as const).map((target) => ({
+      scenarioId: "drawing-run-decoration",
+      originLabel: "roundtrip-imported",
+      result: codegen(imported.document, { target }),
+      assertRebuilt: (_validated, pptx) => verifyRuns(pptx),
+    })),
+    ["drawing-run-decoration"],
+    "roundtrip-imported",
+  );
+  assert.equal(batch.relocatedRebuildCount, 2);
+  assert.deepEqual(
+    imported.report.diagnostics
+      .filter((d) => d.code === "compatibility-fallback")
+      .map((d) => [d.location.part, d.location.xpath?.split("/").at(-1)]),
+    [[part, "a:r[1]"]],
+  );
+});
+
+it("keeps an inherited decoration distinct from an explicit clear across master, layout and slide placeholders", async () => {
+  const layout = defineSlideLayout({
+    name: "Decorated",
+    placeholders: {
+      title: {
+        type: "title",
+        style: { left: 10, top: 10, width: 360, height: 120 },
+        listStyles: { 1: { lang: "en-US" } },
+      },
+    },
+  });
+  const document = deck({
+    theme: { fonts: { major: decorationFont, minor: decorationFont } },
+  }).append(
+    slideMaster({
+      id: "master",
+      textStyles: { titleStyle: { 1: { textDecoration: "underline" } } },
+      placeholders: {
+        title: { type: "title", listStyles: { 1: { fontSize: 18 } } },
+      },
+    }).append(slideLayout(layout)),
+    slide({
+      id: "page",
+      layout,
+      placeholders: {
+        title: [
+          paragraph([
+            span("Inherited", { style: { color: "#135724" } }),
+            span("Clear", {
+              style: { textDecoration: "none", color: "#246813" },
+            }),
+          ]),
+        ],
+      },
+    }),
+  );
+  const resolve = createResolver(documentCapabilities);
+  const importPptx = createImporter(documentCapabilities);
+  const authored = await resolve(document);
+  const preview = await paint(authored);
+  assert.deepEqual(preview.pages[0]!.errors, []);
+  assert.match(preview.pages[0]!.svg!, /<rect [^>]*fill="#135724"/u);
+  assert.doesNotMatch(preview.pages[0]!.svg!, /<rect [^>]*fill="#246813"/u);
+  const parts = unzipSync((await emit(authored)).pptx);
+  const slidePart = "ppt/slides/slide1.xml";
+  const masterPart = "ppt/slideMasters/slideMaster1.xml";
+  const layoutPart = "ppt/slideLayouts/slideLayout1.xml";
+  assert.match(
+    strFromU8(parts[slidePart]!),
+    /<a:rPr[^>]*u="none"[^>]*strike="noStrike"/u,
+  );
+  // Keep the master underline, add an independent strike on its placeholder,
+  // then clear just the underline on the layout and just the strike on the slide.
+  parts[masterPart] = strToU8(
+    strFromU8(parts[masterPart]!).replace(
+      /<a:defRPr sz="/u,
+      '<a:defRPr strike="sngStrike" sz="',
+    ),
+  );
+  parts[layoutPart] = strToU8(
+    strFromU8(parts[layoutPart]!).replace(
+      /<a:defRPr lang="en-US"/u,
+      '<a:defRPr u="none" lang="en-US"',
+    ),
+  );
+  parts[slidePart] = strToU8(
+    strFromU8(parts[slidePart]!).replace(
+      'u="none" strike="noStrike"',
+      'strike="noStrike"',
+    ),
+  );
+  const imported = await importPptx(zipSync(parts));
+  assert.ok(imported.document instanceof DeckContainer);
+  for (const master of imported.document.masters)
+    if (isTheme(master.theme))
+      master.theme.set({
+        fonts: { major: decorationFont, minor: decorationFont },
+      });
+  const resolution = await resolve(imported.document);
+  const projected = await paint(resolution);
+  assert.deepEqual(projected.pages[0]!.errors, []);
+  const decorationY = /<rect [^>]* y="([\d.-]+)" [^>]*fill="#135724"/u;
+  assert.ok(
+    Number(decorationY.exec(projected.pages[0]!.svg!)?.[1]) <
+      Number(decorationY.exec(preview.pages[0]!.svg!)?.[1]),
+  );
+  assert.doesNotMatch(projected.pages[0]!.svg!, /<rect [^>]*fill="#246813"/u);
+  const verifyFiles = (pptx: Uint8Array) => {
+    const files = unzipSync(pptx);
+    assert.match(
+      strFromU8(files[layoutPart]!),
+      /<a:defRPr[^>]*strike="sngStrike"/u,
+    );
+    const slideXml = strFromU8(files[slidePart]!);
+    const [inherited, cleared] = [...slideXml.matchAll(/<a:r><a:rPr([^>]*)/gu)];
+    assert.ok(inherited && cleared);
+    assert.doesNotMatch(inherited[1]!, /(?:u|strike)="/u);
+    assert.match(cleared[1]!, /u="none" strike="noStrike"/u);
+  };
+  const rebuilt = (await emit(resolution)).pptx;
+  verifyFiles(rebuilt);
+  const reimported = await importPptx(rebuilt);
+  verifyFiles((await emit(await resolve(reimported.document))).pptx);
+  const codegen = createCodegen(documentCapabilities);
+  const batch = await verifyBatchGeneratedSourcesAndRelocatedRebuilds(
+    (["vanilla", "react"] as const).map((target) => ({
+      scenarioId: "placeholder-decoration",
+      originLabel: "roundtrip-imported",
+      result: codegen(imported.document, { target }),
+      assertRebuilt: (_validated, pptx) => verifyFiles(pptx),
+    })),
+    ["placeholder-decoration"],
+    "roundtrip-imported",
+  );
+  assert.equal(batch.relocatedRebuildCount, 2);
 });

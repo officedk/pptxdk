@@ -8,6 +8,8 @@ import {
 import type { ImportDiagnostic, ImportLocation } from "./diagnostics.ts";
 import { A_NS, emuToPx } from "./namespaces.ts";
 import {
+  cascadeOoxmlTextDecoration,
+  type OoxmlTextDecoration,
   normalizeBulletCharacter,
   ooxmlAutoNumStartAtSchema,
   ooxmlBoolSchema,
@@ -31,6 +33,7 @@ const alignments = {
 
 export type DrawingParagraphProperties = {
   readonly style: PlaceholderLevelStyle;
+  readonly decoration?: OoxmlTextDecoration;
   readonly level?: number;
   readonly buNone?: boolean;
   readonly spacingAfterPercent?: {
@@ -66,7 +69,9 @@ export function readDrawingParagraphProperties(
   pPr: XmlElementCursor,
   location: ImportLocation,
   diagnostics: ImportDiagnostic[],
-  readRun: (cursor: XmlElementCursor) => PlaceholderLevelStyle,
+  readRun: (
+    cursor: XmlElementCursor,
+  ) => Pick<DrawingParagraphProperties, "style" | "decoration">,
   options?: { readonly placeholder?: boolean; readonly listStyle?: boolean },
 ): DrawingParagraphProperties {
   const attr = <T>(name: string, schema: z.ZodType<T>): T | undefined =>
@@ -283,8 +288,9 @@ export function readDrawingParagraphProperties(
   }
 
   const defRPr = pPr.child(A_NS, "defRPr");
+  const run = defRPr === undefined ? undefined : readRun(defRPr);
   const style: PlaceholderLevelStyle = {
-    ...(defRPr === undefined ? {} : readRun(defRPr)),
+    ...run?.style,
     ...(align === undefined ? {} : { align }),
     ...(lineHeight === undefined ? {} : { lineHeight }),
     ...(pointsAfter === undefined ? {} : { spacingAfter: pointsAfter / 75 }),
@@ -306,6 +312,7 @@ export function readDrawingParagraphProperties(
       );
   return {
     style: sanitized,
+    ...(run?.decoration === undefined ? {} : { decoration: run.decoration }),
     ...(level === undefined ? {} : { level }),
     ...(buNone ? { buNone } : {}),
     ...(pointsAfter === undefined &&
@@ -323,7 +330,9 @@ export function readDrawingListStyles(
   container: XmlElementCursor | undefined,
   location: ImportLocation,
   diagnostics: ImportDiagnostic[],
-  readRun: (cursor: XmlElementCursor) => PlaceholderLevelStyle,
+  readRun: (
+    cursor: XmlElementCursor,
+  ) => Pick<DrawingParagraphProperties, "style" | "decoration">,
   placeholder = false,
 ): readonly DrawingParagraphProperties[] | undefined {
   if (container === undefined) return undefined;
@@ -366,6 +375,7 @@ export function readDrawingListStyles(
   }
   return levels.some(
     (level) =>
+      level.decoration !== undefined ||
       Object.keys(level.style).length > 0 ||
       level.buNone ||
       level.spacingAfterPercent !== undefined,
@@ -412,6 +422,14 @@ export function cascadeDrawingParagraphProperties(
         : { list: { ...list, ...(level === 0 ? {} : { level }) } }),
       ...(spacingAfter === undefined ? {} : { spacingAfter }),
     },
+    ...(base?.decoration === undefined && local?.decoration === undefined
+      ? {}
+      : {
+          decoration: cascadeOoxmlTextDecoration(
+            base?.decoration,
+            local?.decoration,
+          ),
+        }),
     ...(buNone ? { buNone } : {}),
     ...(spacingAfterPercent === undefined ? {} : { spacingAfterPercent }),
   };

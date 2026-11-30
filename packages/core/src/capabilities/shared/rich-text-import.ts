@@ -15,10 +15,15 @@ import {
 } from "#/kernel/pptx-read/drawing-list-import.ts";
 import {
   A_NS,
+  cascadeOoxmlTextDecoration,
+  projectOoxmlTextDecoration,
+  reportOoxmlTextDecorationLoss,
+  type OoxmlTextDecoration,
   ooxmlBoolSchema,
   readEffectList,
   readOoxmlBoxInsets,
   readOoxmlRunAttrStyles,
+  readOoxmlTextDecoration,
   readRunFillAndStroke,
   readRunFontSlots,
   XML_NS,
@@ -69,25 +74,37 @@ type ParsedRunStyle = NonNullable<SpanDeclarationProps["style"]>;
 
 type TextEffects = Pick<ParsedRunStyle, "color" | "textStroke">;
 
-/** Preserves placeholder body fills and strokes without materializing master-dependent styles. */
-function readPlaceholderListTextEffects(
+/** A bound slide keeps its native placeholder defaults. Consume the body-local overrides we can represent. */
+function readPlaceholderListOverrides(
   body: XmlElementCursor,
   location: ImportLocation,
   diagnostics: ImportDiagnostic[],
-): readonly TextEffects[] | undefined {
+): readonly DrawingParagraphProperties[] | undefined {
   if (body.ignoreEmptyChild(A_NS, "lstStyle")) return undefined;
   const list = body.child(A_NS, "lstStyle");
   if (list === undefined) return undefined;
-  const readEffects = (name: string): TextEffects => {
+  const read = (name: string): DrawingParagraphProperties | undefined => {
     const properties = list.child(A_NS, name)?.child(A_NS, "defRPr");
-    if (properties === undefined) return {};
-    return readRunFillAndStroke(properties, location, diagnostics);
+    if (properties === undefined) return undefined;
+    const decoration = readOoxmlTextDecoration(
+      properties,
+      location,
+      diagnostics,
+      true,
+    );
+    return {
+      style: readRunFillAndStroke(properties, location, diagnostics),
+      ...(decoration === undefined ? {} : { decoration }),
+    };
   };
-  const defaults = readEffects("defPPr");
-  return Array.from({ length: 9 }, (_, level) => ({
-    ...defaults,
-    ...readEffects(`lvl${level + 1}pPr`),
-  }));
+  const defaults = read("defPPr");
+  return Array.from({ length: 9 }, (_, level) =>
+    cascadeDrawingParagraphProperties(
+      defaults,
+      read(`lvl${level + 1}pPr`),
+      level,
+    ),
+  );
 }
 
 /** Folds inherited text effects into paragraph style while leaving each run's override intact. */
@@ -115,6 +132,7 @@ function readRunProperties(
   allowShadowNone = false,
 ): {
   readonly style: ParsedRunStyle;
+  readonly decoration?: OoxmlTextDecoration;
   readonly sizePt?: number;
   readonly inlineKind?: "sup" | "sub";
 } {
@@ -123,7 +141,6 @@ function readRunProperties(
     location,
     diagnostics,
     allowBaseline: true,
-    allowNoneTextDecoration: true,
     diagnoseUnsupportedEnums: true,
   });
 
@@ -163,9 +180,6 @@ function readRunProperties(
       ...(attrStyles.textTransform === undefined
         ? {}
         : { textTransform: attrStyles.textTransform }),
-      ...(attrStyles.textDecoration === undefined
-        ? {}
-        : { textDecoration: attrStyles.textDecoration }),
       ...(textShadow === undefined ? {} : { textShadow }),
       ...(textStroke === undefined ? {} : { textStroke }),
       ...(attrStyles.lang === undefined ? {} : { lang: attrStyles.lang }),
@@ -173,6 +187,9 @@ function readRunProperties(
         ? {}
         : { baselineShift: attrStyles.baselineShift }),
     },
+    ...(attrStyles.decoration === undefined
+      ? {}
+      : { decoration: attrStyles.decoration }),
     ...(attrStyles.sizePt === undefined ? {} : { sizePt: attrStyles.sizePt }),
     ...(attrStyles.inlineKind === undefined
       ? {}
@@ -301,7 +318,7 @@ function readParagraph(
   location: BodyLocation,
   diagnostics: ImportDiagnostic[],
   listStyles: readonly DrawingParagraphProperties[] | undefined,
-  listTextEffects: readonly TextEffects[] | undefined,
+  ancestorDecorations: readonly (OoxmlTextDecoration | undefined)[] | undefined,
   host: BodyHost,
 ): ImportedParagraph {
   const pPr = pCursor.child(A_NS, "pPr");
@@ -311,13 +328,16 @@ function readParagraph(
   let hasDefaultRun = false;
   const readDefaultRun = (cursor: XmlElementCursor) => {
     hasDefaultRun = true;
-    const { baselineShift: _baselineShift, ...style } = readRunProperties(
+    const {
+      style: { baselineShift: _baselineShift, ...style },
+      decoration,
+    } = readRunProperties(
       cursor,
       location,
       diagnostics,
       allowInheritedShadowClear,
-    ).style;
-    return style;
+    );
+    return { style, ...(decoration === undefined ? {} : { decoration }) };
   };
   const local =
     pPr === undefined
@@ -333,7 +353,7 @@ function readParagraph(
   const lvl = local?.level;
   const inherited = listStyles?.[lvl ?? 0];
   const effective = cascadeDrawingParagraphProperties(
-    inherited,
+    host === "placeholder" ? undefined : inherited,
     local,
     lvl ?? 0,
   );
@@ -343,16 +363,60 @@ function readParagraph(
       inherited.buNone ||
       inherited.spacingAfterPercent !== undefined);
 
+  const localDecoration = cascadeOoxmlTextDecoration(
+    inherited?.decoration,
+    local?.decoration,
+  );
+  const decoration = cascadeOoxmlTextDecoration(
+    ancestorDecorations?.[lvl ?? 0],
+    localDecoration,
+  );
+  const hasLocalDecoration =
+    inherited?.decoration !== undefined || local?.decoration !== undefined;
+  // A paragraph without a modeled list resolves against level one in the author document.
+  const needsLevelOverride =
+    lvl !== undefined &&
+    lvl > 0 &&
+    effective.style.list === undefined &&
+    projectOoxmlTextDecoration(ancestorDecorations?.[lvl]) !==
+      projectOoxmlTextDecoration(ancestorDecorations?.[0]);
+  const paragraphDecoration =
+    hasLocalDecoration || needsLevelOverride
+      ? (projectOoxmlTextDecoration(decoration) ?? "none")
+      : undefined;
+  const readInline = (
+    properties: XmlElementCursor | undefined,
+    position: XmlElementCursor,
+  ) => {
+    const parsed =
+      properties === undefined
+        ? { style: {} }
+        : readRunProperties(properties, location, diagnostics, readShadowClear);
+    const state = cascadeOoxmlTextDecoration(decoration, parsed.decoration);
+    reportOoxmlTextDecorationLoss(
+      state,
+      { ...location, xpath: position.xpath },
+      diagnostics,
+    );
+    const textDecoration = projectOoxmlTextDecoration(state);
+    return {
+      ...parsed,
+      style: {
+        ...parsed.style,
+        ...(parsed.decoration === undefined || textDecoration === undefined
+          ? {}
+          : { textDecoration }),
+      },
+    };
+  };
+
   const runs: ImportedRun[] = [];
   let endPara: ReturnType<typeof readRunProperties> | undefined;
 
   for (const child of pCursor.remainingElementChildren()) {
     if (child.namespaceUri === A_NS && child.localName === "r") {
       const rPr = child.child(A_NS, "rPr");
-      const parsedRPr =
-        rPr === undefined
-          ? { style: {} }
-          : readRunProperties(rPr, location, diagnostics, readShadowClear);
+      const parsedRPr = readInline(rPr, child);
       const t = child.child(A_NS, "t");
       if (t !== undefined) {
         t.consumeAttr("space", XML_NS);
@@ -369,10 +433,7 @@ function readParagraph(
     }
     if (child.namespaceUri === A_NS && child.localName === "br") {
       const rPr = child.child(A_NS, "rPr");
-      const parsedRPr =
-        rPr === undefined
-          ? { style: {} }
-          : readRunProperties(rPr, location, diagnostics, readShadowClear);
+      const parsedRPr = readInline(rPr, child);
       runs.push({
         kind: parsedRPr.inlineKind ?? "text",
         text: "\n",
@@ -385,15 +446,7 @@ function readParagraph(
       const outcome = readInlineField(child, location, host === "shape");
       diagnostics.push(...outcome.diagnostics);
       if (outcome.kind === "unsupported" && host !== "shape") continue;
-      const parsedRPr =
-        outcome.rPrCursor === undefined
-          ? { style: {} }
-          : readRunProperties(
-              outcome.rPrCursor,
-              location,
-              diagnostics,
-              readShadowClear,
-            );
+      const parsedRPr = readInline(outcome.rPrCursor, child);
       if (outcome.kind === "unsupported") {
         if (outcome.fallbackText !== "")
           runs.push({
@@ -452,17 +505,27 @@ function readParagraph(
     runs.find((run) => run.sizePt !== undefined)?.sizePt ?? endPara?.sizePt,
   );
   const { align, lineHeight, spacingAfter, list } = effectiveStyle;
+  const finalDecoration =
+    runs.length === 0
+      ? cascadeOoxmlTextDecoration(decoration, endPara?.decoration)
+      : decoration;
+  if (runs.length === 0)
+    reportOoxmlTextDecorationLoss(
+      finalDecoration,
+      { ...location, xpath: pCursor.xpath },
+      diagnostics,
+    );
+  const textDecoration =
+    runs.length === 0 && endPara?.decoration !== undefined
+      ? projectOoxmlTextDecoration(finalDecoration)
+      : paragraphDecoration;
 
   const { baselineShift: _endBaselineShift, ...endStyle } =
     endPara?.style ?? {};
   const style: ParagraphStyle =
     host === "placeholder"
       ? {
-          ...resolveParagraphTextEffects(
-            listTextEffects?.[lvl ?? 0],
-            local?.style,
-            runs,
-          ),
+          ...resolveParagraphTextEffects(inherited?.style, local?.style, runs),
           ...(align === undefined ? {} : { align }),
           ...(lineHeight === undefined ? {} : { lineHeight }),
           ...(spacingAfter === undefined ? {} : { spacingAfter }),
@@ -472,7 +535,10 @@ function readParagraph(
 
   return {
     runs,
-    style,
+    style: {
+      ...style,
+      ...(textDecoration === undefined ? {} : { textDecoration }),
+    },
     ...(lvl === undefined ? {} : { level0: lvl }),
     ...(materializeListStyle || hasDefaultRun ? { hasTextDefaults: true } : {}),
     ...(effective.buNone ? { buNone: true } : {}),
@@ -521,13 +587,11 @@ function readRichTextListStyles(
     location,
     diagnostics,
     (cursor) => {
-      const { baselineShift: _baselineShift, ...style } = readRunProperties(
-        cursor,
-        location,
-        diagnostics,
-        true,
-      ).style;
-      return style;
+      const {
+        style: { baselineShift: _baselineShift, ...style },
+        decoration,
+      } = readRunProperties(cursor, location, diagnostics, true);
+      return { style, ...(decoration === undefined ? {} : { decoration }) };
     },
   );
 }
@@ -545,6 +609,7 @@ export function readRichTextBody(
   location: BodyLocation,
   diagnostics: ImportDiagnostic[],
   host: BodyHost = "free",
+  ancestorDecorations?: readonly (OoxmlTextDecoration | undefined)[],
 ): ImportedRichTextBody {
   let paddingTop: number | undefined;
   let paddingRight: number | undefined;
@@ -608,13 +673,9 @@ export function readRichTextBody(
     normAutofit?.attrsObject(["fontScale", "lnSpcReduction"]);
   }
 
-  const listTextEffects =
-    host === "placeholder"
-      ? readPlaceholderListTextEffects(txBody, location, diagnostics)
-      : undefined;
   const listStyles =
     host === "placeholder"
-      ? undefined
+      ? readPlaceholderListOverrides(txBody, location, diagnostics)
       : readRichTextListStyles(txBody, location, diagnostics);
 
   const importedParagraphs = txBody
@@ -625,7 +686,7 @@ export function readRichTextBody(
         location,
         diagnostics,
         listStyles,
-        listTextEffects,
+        ancestorDecorations,
         host,
       ),
     );

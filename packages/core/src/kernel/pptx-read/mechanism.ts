@@ -3,6 +3,7 @@ import type {
   EmitContext,
   EmitOutput,
   Geometry,
+  NativePlaceholderRef,
   MasterPlaceholderMap,
   MasterTextStyles,
   NativeColorSlot,
@@ -31,6 +32,7 @@ import type {
   ParsedRelationshipEntry,
   PptxPackage,
 } from "#/kernel/pptx-read/opc.ts";
+import type { OoxmlTextDecoration } from "#/kernel/pptx-read/xml-fragments.ts";
 import type { XmlElementCursor } from "#/kernel/pptx-read/xml-reader.ts";
 
 export type DeferredSlideLink = {
@@ -64,7 +66,17 @@ export type ReadGroupMember = (
   context: ShapeTreeImportContext,
 ) => ShapeTreeImportOutcome | undefined;
 
+export type PlaceholderDecorationLevels = readonly (
+  | OoxmlTextDecoration
+  | undefined
+)[];
+/** Raw axes from the master and layout for the slide placeholder's nine text levels. */
+export type PlaceholderDecorationReader = (
+  ref: NativePlaceholderRef,
+) => PlaceholderDecorationLevels;
+
 export type ShapeTreeImportContext = {
+  readonly placeholderDecorations?: PlaceholderDecorationReader;
   readonly cursor: XmlElementCursor;
   readonly mapBox?: BoxCoordinateMapper;
   readonly readGroupMember?: ReadGroupMember;

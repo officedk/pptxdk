@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 
 import { documentCapabilities } from "@pptxdk/core";
 import {
+  type ChartDataLabelOverride,
   type ChartNode,
   type ChartProps,
   type DoughnutChartGroup,
@@ -1837,7 +1838,8 @@ it("drops only automatic field templates with the effective order, flags, and se
     "Series | E | 5",
   ];
   for (const [index, text] of expected.entries()) {
-    const label = group.series[0]?.points?.[index]?.dataLabels;
+    const label: false | ChartDataLabelOverride | undefined =
+      group.series[0]?.points?.[index]?.dataLabels;
     assert.ok(label);
     assert.equal(label.text, text);
     assert.equal(label.category, index >= 3 ? false : undefined);

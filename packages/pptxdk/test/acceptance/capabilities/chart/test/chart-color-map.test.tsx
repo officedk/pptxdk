@@ -306,22 +306,26 @@ it("keeps a chart theme local to its chart and preserves its independent package
     type: "blank",
     themeOverride: { colors: { accent6: "#8899AA" } },
   });
-  const empty = { ...unmapped, themeOverride: { colors: {}, fonts: {} } };
+  const empty = {
+    ...unmapped,
+    themeOverride: { colors: { accent1: undefined }, fonts: {} },
+  };
+  const pageOverride = {
+    colors: { accent1: "#224466", accent5: "#AABBCC" },
+  } as const;
   const expected = [
     ["#102030", "1"],
     ["#506070", "1"],
-    ...expectedColors.slice(2),
+    expectedColors[2],
+    ["#224466", "1"],
+    ...expectedColors.slice(4),
   ];
   const react = await expandDocument(
     <Deck width={420} height={220}>
       <SlideMaster id="brand" name="Brand">
         <SlideLayout layout={layout} />
       </SlideMaster>
-      <Slide
-        id="colors"
-        layout={layout}
-        themeOverride={{ colors: { accent5: "#AABBCC" } }}
-      >
+      <Slide id="colors" layout={layout} themeOverride={pageOverride}>
         <Chart {...local} />
         <Chart {...empty} />
       </Slide>
@@ -332,7 +336,7 @@ it("keeps a chart theme local to its chart and preserves its independent package
     slide({
       id: "colors",
       layout,
-      themeOverride: { colors: { accent5: "#AABBCC" } },
+      themeOverride: pageOverride,
     }).append(chart(local), chart(empty)),
   );
   for (const document of [vanilla, react]) {
@@ -434,13 +438,19 @@ it("embeds fonts from chart theme slots and restores their native weights after 
   ]);
   const themed = {
     style: { ...mapped.style, width: 320, height: 220 },
-    title: { text: "Market", style: { fontFamily: "major", fontWeight: 600 } },
+    title: {
+      text: "Market",
+      style: { fontFamily: "major", fontWeight: 600, color: "accent4" },
+    },
     legend: "right",
-    legendStyle: { eastAsianFontFamily: "major" },
+    legendStyle: { eastAsianFontFamily: "major", color: "accent6" },
     axes: {
       category: {
         kind: "category",
-        title: { text: "类别", style: { eastAsianFontFamily: "major" } },
+        title: {
+          text: "类别",
+          style: { eastAsianFontFamily: "major", color: "accent5" },
+        },
       },
       value: { kind: "value", style: { fontFamily: "minor" } },
     },
@@ -450,13 +460,34 @@ it("embeds fonts from chart theme slots and restores their native weights after 
         axes: { category: "category", value: "value" },
         data: { kind: "shared-categories", categories: ["中文"] },
         dataLabels: {
-          category: true,
-          style: { eastAsianFontFamily: "minor" },
+          value: true,
+          style: { eastAsianFontFamily: "minor", color: "accent3" },
         },
-        series: [{ name: "市场", values: [1] }],
+        series: [
+          {
+            name: "市场",
+            values: [1],
+            dataLabels: {
+              style: { fontFamily: "major", fontWeight: 600 },
+            },
+          },
+          {
+            name: "本季",
+            values: [2],
+            points: {
+              0: {
+                dataLabels: {
+                  style: { fontFamily: "major", fontWeight: 600 },
+                },
+              },
+            },
+          },
+        ],
       },
     ],
+    colorMapOverride: mapping,
     themeOverride: {
+      colors: { accent4: "#335577", accent5: "#447799", accent6: "#5588AA" },
       fonts: {
         major: semiBold,
         minor: jost,
@@ -494,6 +525,9 @@ it("embeds fonts from chart theme slots and restores their native weights after 
   );
   const preview = await paint(resolved);
   assert.deepEqual(preview.pages[0]?.errors, []);
+  for (const color of ["335577", "447799", "5588AA"]) {
+    assert.ok(preview.pages[0]?.svg?.includes(`fill="#${color}"`));
+  }
   const unavailableFont = await resolve(
     authorVanilla({
       ...themed,

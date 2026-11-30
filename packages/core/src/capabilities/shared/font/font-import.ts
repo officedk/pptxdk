@@ -578,6 +578,40 @@ function upgradeChartTextStyleContainer(
   };
 }
 
+function upgradeChartSeriesFonts(
+  series: unknown,
+  inherited: FontCascadeContext,
+  lookup: EmbeddedFontLookup,
+): unknown {
+  if (!isPlainRecord(series)) return series;
+  const labels = upgradeChartTextStyleContainer(
+    series["dataLabels"],
+    inherited,
+    lookup,
+  );
+  const patch: Record<string, unknown> = {};
+  if (labels.changed) patch["dataLabels"] = labels.value;
+  const rawPoints = series["points"];
+  if (isPlainRecord(rawPoints)) {
+    const changedPoints: Record<string, unknown> = {};
+    for (const [index, point] of Object.entries(rawPoints)) {
+      if (!isPlainRecord(point)) continue;
+      const pointLabels = upgradeChartTextStyleContainer(
+        point["dataLabels"],
+        labels.nextContext,
+        lookup,
+      );
+      if (pointLabels.changed) {
+        changedPoints[index] = { ...point, dataLabels: pointLabels.value };
+      }
+    }
+    if (Object.keys(changedPoints).length > 0) {
+      patch["points"] = { ...rawPoints, ...changedPoints };
+    }
+  }
+  return Object.keys(patch).length === 0 ? series : { ...series, ...patch };
+}
+
 function upgradeChartPropsFonts(
   node: CommonNode<string, Record<string, unknown>, Record<string, unknown>>,
   chartContext: FontCascadeContext,
@@ -650,11 +684,22 @@ function upgradeChartPropsFonts(
         chartContext,
         lookup,
       );
-      if (labelsUp.changed && labelsUp.value !== undefined) {
-        groupsChanged = true;
-        return { ...group, dataLabels: labelsUp.value };
-      }
-      return group;
+      const rawSeries = group["series"];
+      const series = Array.isArray(rawSeries)
+        ? rawSeries.map((entry) =>
+            upgradeChartSeriesFonts(entry, labelsUp.nextContext, lookup),
+          )
+        : [];
+      const seriesChanged =
+        Array.isArray(rawSeries) &&
+        series.some((entry, index) => entry !== rawSeries[index]);
+      if (!labelsUp.changed && !seriesChanged) return group;
+      groupsChanged = true;
+      return {
+        ...group,
+        ...(labelsUp.changed ? { dataLabels: labelsUp.value } : {}),
+        ...(seriesChanged ? { series } : {}),
+      };
     });
     if (groupsChanged) {
       patch["groups"] = nextGroups;

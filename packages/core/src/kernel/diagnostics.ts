@@ -661,6 +661,7 @@ export function toBuildDiagnostic(
     code: "invalid-prop",
     path,
     message,
+    ...(code === "invalid-data-labels" ? { reason: code } : {}),
     ...(resolvedField === undefined ? {} : { field: resolvedField }),
     ...(expected === undefined ? {} : { expected }),
   };

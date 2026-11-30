@@ -1067,7 +1067,7 @@ export function readThemePart(
   return theme;
 }
 
-/** Reads an optional `<a:themeOverride>` part referenced by a SlideLayout or Slide. */
+/** Reads an optional `<a:themeOverride>` part referenced by a layout, slide, or chart. */
 export function readThemeOverridePart(
   pkg: PptxPackage,
   overridePartPath: string,

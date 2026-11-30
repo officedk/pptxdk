@@ -35,6 +35,8 @@ import {
   readRunFillAndStroke,
   readRunFontSlots,
   REL_CHART,
+  REL_THEME_OVERRIDE,
+  readThemeOverridePart,
   R_NS,
   XmlElementCursor,
   emuToPx,
@@ -55,6 +57,7 @@ import {
   chartLegendPositionFromNative,
   chartLineDashFromNative,
   chartTrendlineTypeFromNative,
+  hasAutomaticDataLabels,
   mergeDataLabels,
 } from "./chart-labels.ts";
 import type {
@@ -532,12 +535,9 @@ function readChartRunProperties(
   };
 }
 
-function readChartTextProperties(
-  txPrCursor: XmlElementCursor,
-  ctx: ChartImportContext,
-): ChartTextStyle | undefined {
+function readChartTextBodyStyle(cursor: XmlElementCursor): ChartTextStyle {
   let verticalAlign: ChartTextStyle["verticalAlign"];
-  const bodyPr = txPrCursor.child(A_NS, "bodyPr");
+  const bodyPr = cursor.child(A_NS, "bodyPr");
   if (bodyPr !== undefined) {
     const anchor = bodyPr.attr("anchor");
     if (anchor === "t") verticalAlign = "top";
@@ -546,89 +546,98 @@ function readChartTextProperties(
     consumeSubtree(bodyPr);
   }
 
+  return verticalAlign === undefined ? {} : { verticalAlign };
+}
+
+function readChartParagraphStyle(
+  pPr: XmlElementCursor | undefined,
+  ctx: ChartImportContext,
+): ChartTextStyle {
   let align: ChartTextStyle["align"];
   let lineHeight: ChartTextStyle["lineHeight"];
   let spacingAfter: ChartTextStyle["spacingAfter"];
   let defStyle: ChartTextStyle = {};
-  let runStyle: ChartTextStyle = {};
-  let endLang: string | undefined;
+  if (pPr !== undefined) {
+    const algn = pPr.attr("algn");
+    if (algn === "l") align = "left";
+    else if (algn === "ctr") align = "center";
+    else if (algn === "r") align = "right";
+    else if (algn === "just") align = "justify";
 
+    const lnSpc = pPr.child(A_NS, "lnSpc");
+    if (lnSpc !== undefined) {
+      const spcPts = readIntVal(lnSpc.child(A_NS, "spcPts"));
+      const spcPct = readIntVal(lnSpc.child(A_NS, "spcPct"));
+      if (spcPts !== undefined && spcPts > 0 && spcPts <= 158_400) {
+        lineHeight = `${spcPts / 100}pt`;
+      } else if (spcPct !== undefined && spcPct > 0 && spcPct <= 13_200_000) {
+        lineHeight = `${spcPct / 1000}%`;
+      }
+      consumeSubtree(lnSpc);
+    }
+
+    const spcAft = pPr.child(A_NS, "spcAft");
+    if (spcAft !== undefined) {
+      const spcPts = readIntVal(spcAft.child(A_NS, "spcPts"));
+      if (spcPts !== undefined && spcPts >= 0 && spcPts <= 158_400) {
+        spacingAfter = spcPts / 75;
+      }
+      consumeSubtree(spcAft);
+    }
+
+    const defRPr = pPr.child(A_NS, "defRPr");
+    if (defRPr !== undefined) {
+      defStyle = readChartRunProperties(defRPr, ctx);
+    }
+    consumeSubtree(pPr);
+  }
+
+  return {
+    ...defStyle,
+    ...(align === undefined ? {} : { align }),
+    ...(lineHeight === undefined ? {} : { lineHeight }),
+    ...(spacingAfter === undefined ? {} : { spacingAfter }),
+  };
+}
+
+function readChartTextProperties(
+  txPrCursor: XmlElementCursor,
+  ctx: ChartImportContext,
+): ChartTextStyle | undefined {
+  const body = readChartTextBodyStyle(txPrCursor);
   const p = txPrCursor.child(A_NS, "p");
-  if (p !== undefined) {
-    const pPr = p.child(A_NS, "pPr");
-    if (pPr !== undefined) {
-      const algn = pPr.attr("algn");
-      if (algn === "l") align = "left";
-      else if (algn === "ctr") align = "center";
-      else if (algn === "r") align = "right";
-      else if (algn === "just") align = "justify";
-
-      const lnSpc = pPr.child(A_NS, "lnSpc");
-      if (lnSpc !== undefined) {
-        const spcPts = readIntVal(lnSpc.child(A_NS, "spcPts"));
-        const spcPct = readIntVal(lnSpc.child(A_NS, "spcPct"));
-        if (spcPts !== undefined && spcPts > 0 && spcPts <= 158_400) {
-          lineHeight = `${spcPts / 100}pt`;
-        } else if (spcPct !== undefined && spcPct > 0 && spcPct <= 13_200_000) {
-          lineHeight = `${spcPct / 1000}%`;
-        }
-        consumeSubtree(lnSpc);
-      }
-
-      const spcAft = pPr.child(A_NS, "spcAft");
-      if (spcAft !== undefined) {
-        const spcPts = readIntVal(spcAft.child(A_NS, "spcPts"));
-        if (spcPts !== undefined && spcPts >= 0 && spcPts <= 158_400) {
-          spacingAfter = spcPts / 75;
-        }
-        consumeSubtree(spcAft);
-      }
-
-      const defRPr = pPr.child(A_NS, "defRPr");
-      if (defRPr !== undefined) {
-        defStyle = readChartRunProperties(defRPr, ctx);
-      }
-      consumeSubtree(pPr);
-    }
-
-    const r = p.child(A_NS, "r");
-    if (r !== undefined) {
-      const rPr = r.child(A_NS, "rPr");
-      if (rPr !== undefined) {
-        runStyle = readChartRunProperties(rPr, ctx);
-      }
-      consumeSubtree(r);
-    }
-
-    const endParaRPr = p.child(A_NS, "endParaRPr");
-    if (endParaRPr !== undefined) {
-      const endAttrs = readOoxmlRunAttrStyles({
-        rPrCursor: endParaRPr,
-        location: ctx.location,
-        diagnostics: ctx.diagnostics,
-        allowBaseline: false,
-        allowNoneTextDecoration: true,
-        diagnoseUnsupportedEnums: true,
-      });
-      if (endAttrs.lang !== undefined) endLang = endAttrs.lang;
-      consumeSubtree(endParaRPr);
-    }
-    consumeSubtree(p);
+  if (p === undefined) {
+    consumeSubtree(txPrCursor);
+    return Object.keys(body).length === 0 ? undefined : body;
+  }
+  const defaults = readChartParagraphStyle(p.child(A_NS, "pPr"), ctx);
+  const rPr = p.child(A_NS, "r")?.child(A_NS, "rPr");
+  const runStyle = rPr === undefined ? {} : readChartRunProperties(rPr, ctx);
+  let endLang: string | undefined;
+  const endParaRPr = p.child(A_NS, "endParaRPr");
+  if (endParaRPr !== undefined) {
+    const endAttrs = readOoxmlRunAttrStyles({
+      rPrCursor: endParaRPr,
+      location: ctx.location,
+      diagnostics: ctx.diagnostics,
+      allowBaseline: false,
+      allowNoneTextDecoration: true,
+      diagnoseUnsupportedEnums: true,
+    });
+    if (endAttrs.lang !== undefined) endLang = endAttrs.lang;
+    consumeSubtree(endParaRPr);
   }
   consumeSubtree(txPrCursor);
 
   const merged: ChartTextStyle = {
-    ...defStyle,
+    ...body,
+    ...defaults,
     ...runStyle,
     ...(endLang !== undefined &&
-    defStyle.lang === undefined &&
+    defaults.lang === undefined &&
     runStyle.lang === undefined
       ? { lang: endLang }
       : {}),
-    ...(verticalAlign === undefined ? {} : { verticalAlign }),
-    ...(align === undefined ? {} : { align }),
-    ...(lineHeight === undefined ? {} : { lineHeight }),
-    ...(spacingAfter === undefined ? {} : { spacingAfter }),
   };
   return Object.keys(merged).length === 0 ? undefined : merged;
 }
@@ -1127,11 +1136,106 @@ type ImportedDataLabelsResult = {
   readonly showDataLabelsRange?: boolean;
 };
 
+/** Reads static point text, retaining the first visible run's style when native styles vary. */
+function readPointLabelText(
+  tx: XmlElementCursor,
+  base: ChartTextStyle | undefined,
+  ctx: ChartImportContext,
+): { readonly text?: string; readonly style?: ChartTextStyle } {
+  const rich = tx.child(C_NS, "rich");
+  if (rich === undefined) {
+    const strRef = tx.child(C_NS, "strRef");
+    const cache = strRef?.child(C_NS, "strCache");
+    const point = cache?.children(C_NS, "pt")[0];
+    const text = point?.child(C_NS, "v")?.textContent;
+    if (point !== undefined) consumeSubtree(point);
+    if (cache !== undefined) consumeSubtree(cache);
+    if (strRef !== undefined) consumeSubtree(strRef);
+    consumeSubtree(tx);
+    return text === undefined || text === "" ? {} : { text };
+  }
+
+  const paragraphs = rich.children(A_NS, "p");
+  // Dynamic fields need the associated point data before their text can be resolved.
+  if (
+    paragraphs.some(
+      (paragraph) =>
+        directElementChild(paragraph.element, A_NS, "fld") !== undefined,
+    )
+  ) {
+    for (const paragraph of paragraphs) consumeSubtree(paragraph);
+    consumeSubtree(rich);
+    return {};
+  }
+
+  const body = readChartTextBodyStyle(rich);
+  rich.ignoreEmptyChild(A_NS, "lstStyle");
+  let style: ChartTextStyle | undefined;
+  let mixedStyles = false;
+  const lines = paragraphs.map((paragraph) => {
+    const paragraphStyle = readChartParagraphStyle(
+      paragraph.child(A_NS, "pPr"),
+      ctx,
+    );
+    const endParaRPr = paragraph.child(A_NS, "endParaRPr");
+    if (endParaRPr !== undefined) consumeSubtree(endParaRPr);
+    const runs: string[] = [];
+    const inlines = paragraph.matchingChildren(
+      (child) =>
+        child.namespaceURI === A_NS &&
+        (child.localName === "r" || child.localName === "br"),
+    );
+    for (const child of inlines) {
+      if (child.localName === "br") {
+        runs.push("\n");
+        consumeSubtree(child);
+        continue;
+      }
+      const textNode = child.child(A_NS, "t");
+      const text = textNode?.textContent;
+      if (textNode !== undefined) consumeSubtree(textNode);
+      const rPr = child.child(A_NS, "rPr");
+      const run = rPr === undefined ? {} : readChartRunProperties(rPr, ctx);
+      if (text === undefined || text === "") continue;
+      runs.push(text);
+      const local = { ...body, ...paragraphStyle, ...run };
+      if (style === undefined) {
+        style = local;
+      } else if (!mixedStyles) {
+        const effective = { ...base, ...local };
+        const retained = { ...base, ...style };
+        mixedStyles =
+          diffChartTextStyle(effective, retained) !== undefined ||
+          diffChartTextStyle(retained, effective) !== undefined;
+      }
+    }
+    return runs.join("");
+  });
+  if (mixedStyles) {
+    ctx.diagnostics.push({
+      code: "compatibility-fallback",
+      category: "unsupported",
+      disposition: "fallback",
+      location: { ...ctx.location, xpath: rich.xpath },
+      preferredMechanism: "mixed chart data label text styles",
+      selectedFallback: "first visible run style",
+      loss: {
+        lost: "native-mechanism",
+        retainedAs: "uniform chart data label style",
+      },
+    });
+  }
+  const text = lines.join("\n");
+  if (text === "") return {};
+  return { text, style: style ?? body };
+}
+
 function readDataLabelSettingsBody(
   cursor: XmlElementCursor,
   kind: ChartKind,
   ctx: ChartImportContext,
-  isPointLevel = false,
+  isPointLevel: boolean,
+  pointLabels?: ReadonlyMap<number, false | ChartDataLabelSettings>,
 ): {
   readonly settings: ChartDataLabelSettings;
   readonly rawStyle?: ChartTextStyle;
@@ -1262,26 +1366,6 @@ function readDataLabelSettingsBody(
   const seriesName =
     showSerName === true ? true : showSerName === false ? false : undefined;
 
-  const hasVisibleContent =
-    value === true ||
-    percent === true ||
-    category === true ||
-    xValue === true ||
-    seriesName === true;
-
-  let leaderLines: boolean | ChartLine | undefined;
-  if (
-    !isPointLevel &&
-    (kind === "pie" || kind === "doughnut") &&
-    hasVisibleContent
-  ) {
-    if (leaderLineStyle !== undefined) {
-      leaderLines = leaderLineStyle;
-    } else if (showLeaderLines !== undefined) {
-      leaderLines = showLeaderLines;
-    }
-  }
-
   const settings: ChartDataLabelSettings = {
     ...(value === undefined ? {} : { value }),
     ...(percent === undefined ? {} : { percent }),
@@ -1291,11 +1375,23 @@ function readDataLabelSettingsBody(
     ...(separator === undefined ? {} : { separator }),
     ...(position === undefined ? {} : { position }),
     ...(numberFormat === undefined ? {} : { numberFormat }),
-    ...(leaderLines === undefined ? {} : { leaderLines }),
   };
+  const leaderLines =
+    !isPointLevel &&
+    (kind === "pie" || kind === "doughnut") &&
+    (hasAutomaticDataLabels(settings) ||
+      (pointLabels !== undefined &&
+        [...pointLabels.values()].some(
+          (point) => point && point.text !== undefined,
+        )))
+      ? (leaderLineStyle ?? showLeaderLines)
+      : undefined;
 
   return {
-    settings,
+    settings: {
+      ...settings,
+      ...(leaderLines === undefined ? {} : { leaderLines }),
+    },
     ...(rawStyle === undefined ? {} : { rawStyle }),
     ...(showDataLabelsRange === undefined ? {} : { showDataLabelsRange }),
   };
@@ -1322,9 +1418,23 @@ function readDataLabelsElement(
           ctx,
           true,
         );
+        const tx = dLbl.child(C_NS, "tx");
+        const custom =
+          tx === undefined
+            ? {}
+            : readPointLabelText(
+                tx,
+                { ...inheritedChartStyle, ...rawStyle },
+                ctx,
+              );
+        const style =
+          custom.style === undefined
+            ? rawStyle
+            : { ...rawStyle, ...custom.style };
         pointLabels.set(idx, {
           ...settings,
-          ...(rawStyle === undefined ? {} : { style: rawStyle }),
+          ...(custom.text === undefined ? {} : { text: custom.text }),
+          ...(style === undefined ? {} : { style }),
         });
       }
     }
@@ -1345,6 +1455,7 @@ function readDataLabelsElement(
     kind,
     ctx,
     false,
+    pointLabels,
   );
   const dataLabelsStyle = diffChartTextStyle(rawStyle, inheritedChartStyle);
 
@@ -3535,6 +3646,40 @@ export function readChartGraphicFrame(
     location: { ...chartLocation, part: chartPartPath },
     diagnostics,
   };
+  const chartRels = pkg.readRelationships(chartPartPath);
+  diagnostics.push(...chartRels.diagnostics);
+  const themeRel = chartRels.entries.find(
+    (entry) => entry.Type === REL_THEME_OVERRIDE,
+  );
+  let themeOverride: ChartProps["themeOverride"];
+  if (themeRel?.TargetMode === "External") {
+    diagnostics.push({
+      code: "broken-relationship",
+      category: "corrupt-input",
+      disposition: "omitted",
+      location: { ...chartCtx.location, xpath: themeRel.xpath },
+      relationshipId: themeRel.Id,
+    });
+  } else if (themeRel !== undefined) {
+    const target = resolvePartPath(chartPartPath, themeRel.Target);
+    if (target === undefined || !pkg.hasPart(target)) {
+      diagnostics.push({
+        code: "missing-target-part",
+        category: "corrupt-input",
+        disposition: "omitted",
+        location: { ...chartCtx.location, xpath: themeRel.xpath },
+        relationshipId: themeRel.Id,
+        targetPart: target ?? themeRel.Target,
+      });
+    } else {
+      themeOverride = readThemeOverridePart(
+        pkg,
+        target,
+        slideIndex,
+        diagnostics,
+      );
+    }
+  }
   const colorMapElement = chartSpace.child(C_NS, "clrMapOvr");
   let colorMapOverride: ChartProps["colorMapOverride"];
   if (colorMapElement !== undefined) {
@@ -3833,6 +3978,7 @@ export function readChartGraphicFrame(
   }
 
   const props: ChartProps = {
+    ...(themeOverride === undefined ? {} : { themeOverride }),
     ...(colorMapOverride === undefined ? {} : { colorMapOverride }),
     ...(objectName === undefined ? {} : { name: objectName }),
     ...(matchedKey === undefined ? {} : { placeholder: matchedKey }),

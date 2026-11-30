@@ -2,8 +2,12 @@ import type { TextStyle } from "#/capabilities/shared/text-service.ts";
 import type { Rect, ThemeContext } from "#/kernel/capability.ts";
 import { mergeDataLabels } from "#chart/chart-labels.ts";
 import type { ParsedChart } from "#chart/chart-model.ts";
-import type { ChartLine } from "#chart/chart-types.ts";
-import type { ChartDataLabelPosition } from "#chart/chart-types.ts";
+import type {
+  ChartDataLabelPosition,
+  ChartDataLabelSettings,
+  ChartKind,
+  ChartLine,
+} from "#chart/chart-types.ts";
 
 import { formatChartNumber } from "./number-format.ts";
 import { resolveChartLineStroke, strokeAttrs } from "./style.ts";
@@ -360,6 +364,44 @@ function sliceLabelBox(options: {
   };
 }
 
+function getDataLabelText(
+  pointMerged: ChartDataLabelSettings,
+  kind: ChartKind,
+  anchor: PlottedPointAnchor,
+): string | undefined {
+  if (pointMerged.text !== undefined) return pointMerged.text;
+  const labelSegments: string[] = [];
+  if (pointMerged.seriesName === true) {
+    labelSegments.push(anchor.seriesName);
+  }
+  if (kind === "scatter") {
+    if (
+      pointMerged.xValue === true &&
+      anchor.kind === "point" &&
+      anchor.xValue !== undefined
+    ) {
+      labelSegments.push(
+        formatChartNumber(anchor.xValue, pointMerged.numberFormat),
+      );
+    }
+  } else if (pointMerged.category === true && anchor.category !== undefined) {
+    labelSegments.push(anchor.category);
+  }
+  if (pointMerged.value === true) {
+    labelSegments.push(
+      formatChartNumber(anchor.value, pointMerged.numberFormat),
+    );
+  }
+  if (pointMerged.percent === true && anchor.percent !== undefined) {
+    labelSegments.push(
+      formatChartNumber(anchor.percent, pointMerged.numberFormat ?? "0%"),
+    );
+  }
+  return labelSegments.length === 0
+    ? undefined
+    : labelSegments.join(pointMerged.separator ?? ", ");
+}
+
 export function renderDataLabelsSvg(options: {
   readonly parsed: ParsedChart;
   readonly anchors: readonly PlottedPointAnchor[];
@@ -410,36 +452,8 @@ export function renderDataLabelsSvg(options: {
     );
     if (pointMerged === undefined || pointMerged === false) continue;
 
-    const labelSegments: string[] = [];
-    if (pointMerged.seriesName === true) {
-      labelSegments.push(anchor.seriesName);
-    }
-    if (group.kind === "scatter") {
-      if (
-        pointMerged.xValue === true &&
-        anchor.kind === "point" &&
-        anchor.xValue !== undefined
-      ) {
-        labelSegments.push(
-          formatChartNumber(anchor.xValue, pointMerged.numberFormat),
-        );
-      }
-    } else if (pointMerged.category === true && anchor.category !== undefined) {
-      labelSegments.push(anchor.category);
-    }
-    if (pointMerged.value === true) {
-      labelSegments.push(
-        formatChartNumber(anchor.value, pointMerged.numberFormat),
-      );
-    }
-    if (pointMerged.percent === true && anchor.percent !== undefined) {
-      labelSegments.push(
-        formatChartNumber(anchor.percent, pointMerged.numberFormat ?? "0%"),
-      );
-    }
-    if (labelSegments.length === 0) continue;
-
-    const text = labelSegments.join(pointMerged.separator ?? ", ");
+    const text = getDataLabelText(pointMerged, group.kind, anchor);
+    if (text === undefined) continue;
     const style = mergeChartTextStyle(baseChartTextStyle, pointMerged.style);
 
     const measured = measureChartText({

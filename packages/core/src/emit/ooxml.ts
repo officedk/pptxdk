@@ -16,6 +16,8 @@ import {
   namespaces,
   pxToEmu,
   themeOverrideXml,
+  themeOverrideContentType,
+  themeOverridePartTemplate,
   themeXml,
   xmlDocument,
   xmlEscape,
@@ -92,7 +94,7 @@ function contentTypes(
   masterCount: number,
   layoutCount: number,
   themeCount: number,
-  themeOverrideCount: number,
+  themeOverridePaths: readonly string[],
   slideCount: number,
   resources: readonly PptxPackageResource[],
   packageParts: readonly PptxPackagePart[],
@@ -115,10 +117,7 @@ function contentTypes(
       `/ppt/theme/theme${index + 1}.xml`,
       "application/vnd.openxmlformats-officedocument.theme+xml",
     ]),
-    ...Array.from({ length: themeOverrideCount }, (_, index) => [
-      `/ppt/theme/themeOverride${index + 1}.xml`,
-      "application/vnd.openxmlformats-officedocument.themeOverride+xml",
-    ]),
+    ...themeOverridePaths.map((path) => [`/${path}`, themeOverrideContentType]),
     ...Array.from({ length: slideCount }, (_, index) => [
       `/ppt/slides/slide${index + 1}.xml`,
       "application/vnd.openxmlformats-officedocument.presentationml.slide+xml",
@@ -204,6 +203,7 @@ export function countAllocatedMasterThemeParts(
 }
 
 export function pptxParts(
+  allocatePartPath: (template: string) => string,
   size: { readonly width: number; readonly height: number },
   slides: readonly {
     readonly id: string;
@@ -284,8 +284,7 @@ export function pptxParts(
     override: ThemeOverride,
     baseTheme: Theme,
   ): string => {
-    const overrideNumber = emittedThemeOverrideParts.length + 1;
-    const partPath = `ppt/theme/themeOverride${overrideNumber}.xml`;
+    const partPath = allocatePartPath(themeOverridePartTemplate);
     emittedThemeOverrideParts.push({
       partPath,
       xml:
@@ -293,7 +292,7 @@ export function pptxParts(
           ? mastersEmitDriver.emitThemeOverride(override, baseTheme)
           : themeOverrideXml(override, baseTheme),
     });
-    return `../theme/themeOverride${overrideNumber}.xml`;
+    return `../${partPath.slice("ppt/".length)}`;
   };
 
   const allocatedMasters = masters.map((spec, masterIndex) => {
@@ -404,7 +403,7 @@ export function pptxParts(
       allocatedMasters.length,
       globalLayoutNumber,
       emittedThemeParts.length,
-      emittedThemeOverrideParts.length,
+      emittedThemeOverrideParts.map(({ partPath }) => partPath),
       slides.length,
       resources,
       packageParts,

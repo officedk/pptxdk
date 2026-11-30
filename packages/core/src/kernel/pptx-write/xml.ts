@@ -838,19 +838,24 @@ export function effectiveThemeWithOverride(
   };
 }
 
+export const themeOverridePartTemplate = "ppt/theme/themeOverride{n}.xml";
+export const themeOverrideContentType =
+  "application/vnd.openxmlformats-officedocument.themeOverride+xml";
+
+function hasDeclaredThemeSlots(slots: object | undefined): boolean {
+  return (
+    slots !== undefined &&
+    Object.values(slots).some((value) => value !== undefined)
+  );
+}
+
 export function hasThemeOverrideContent(
   override: ThemeOverride | undefined,
 ): boolean {
-  if (override === undefined) return false;
   return (
-    (override.colors !== undefined &&
-      Object.keys(override.colors).length > 0) ||
-    (override.fonts !== undefined &&
-      (override.fonts.major !== undefined ||
-        override.fonts.minor !== undefined ||
-        override.fonts.majorEastAsian !== undefined ||
-        override.fonts.minorEastAsian !== undefined)) ||
-    override.formatScheme !== undefined
+    hasDeclaredThemeSlots(override?.colors) ||
+    hasDeclaredThemeSlots(override?.fonts) ||
+    override?.formatScheme !== undefined
   );
 }
 
@@ -859,23 +864,25 @@ export function themeOverrideXml(
   baseTheme: Theme,
 ): string {
   let colorsXml = "";
-  if (override.colors !== undefined) {
+  const colors = override.colors;
+  if (colors !== undefined && hasDeclaredThemeSlots(colors)) {
     const merged = {} as Record<NativeColorSlot, string>;
     for (const slot of nativeColorSlots) {
-      merged[slot] = override.colors[slot] ?? baseTheme.colors[slot];
+      merged[slot] = colors[slot] ?? baseTheme.colors[slot];
     }
     colorsXml = colorSchemeXml(baseTheme.name, merged);
   }
+  const fonts = override.fonts;
   const fontsXml =
-    override.fonts === undefined
-      ? ""
-      : fontSchemeXml(
+    fonts !== undefined && hasDeclaredThemeSlots(fonts)
+      ? fontSchemeXml(
           baseTheme.name,
-          override.fonts.major ?? baseTheme.fonts.major,
-          override.fonts.minor ?? baseTheme.fonts.minor,
-          override.fonts.majorEastAsian ?? baseTheme.fonts.majorEastAsian,
-          override.fonts.minorEastAsian ?? baseTheme.fonts.minorEastAsian,
-        );
+          fonts.major ?? baseTheme.fonts.major,
+          fonts.minor ?? baseTheme.fonts.minor,
+          fonts.majorEastAsian ?? baseTheme.fonts.majorEastAsian,
+          fonts.minorEastAsian ?? baseTheme.fonts.minorEastAsian,
+        )
+      : "";
   const formatXml =
     override.formatScheme === undefined
       ? ""

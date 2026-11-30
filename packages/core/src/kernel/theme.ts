@@ -1312,7 +1312,7 @@ export const themeInputSchema: z.ZodType<ThemeInput> =
       : never
   >;
 
-/** Native `<a:themeOverride>` partial override for a SlideLayout or Slide. */
+/** Native `<a:themeOverride>` partial override for a layout, slide, or chart. */
 export type ThemeOverride = {
   readonly colors?:
     | {
@@ -1372,7 +1372,7 @@ const rawThemeOverrideSchema = z
     formatScheme: rawFormatSchemeSchema.optional(),
   })
   .readonly();
-/** Native `<a:themeOverride>` partial override for a SlideLayout or Slide. */
+/** Native `<a:themeOverride>` partial override for a layout, slide, or chart. */
 export const themeOverrideSchema: z.ZodType<ThemeOverride> =
   rawThemeOverrideSchema satisfies z.ZodType<
     AssertExact<
@@ -1486,7 +1486,7 @@ export type ThemeContext = {
   with(style?: TextStyle): ThemeContext;
   /** Replaces the accumulated container text defaults while retaining the same theme and overrides. */
   withTextStyle(style: TextStyle): ThemeContext;
-  /** Derives a child context applying native `<a:themeOverride>` and/or `<p:clrMapOvr>` without mutating `theme`. */
+  /** Derives a child context applying native theme and color map overrides without mutating `theme`. */
   withNativeOverrides(
     themeOverride?: ThemeOverride,
     colorMapOverride?: ColorMapOverride,
@@ -1512,6 +1512,13 @@ const officeColors: Record<NativeColorSlot, HexColor> = {
 };
 
 const contextRecords = new WeakMap<ThemeContext, ThemeOverride>();
+
+/** Reads the combined native overrides for writers that need to materialize a complete scheme. */
+export function themeContextOverride(
+  context: ThemeContext,
+): ThemeOverride | undefined {
+  return contextRecords.get(context);
+}
 
 export const textStyleKeys = new Set(Object.keys(textStyleObjectSchema.shape));
 
@@ -2165,6 +2172,12 @@ function resolveColorValue(
   };
 }
 
+function definedThemeSlots(slots: object | undefined): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(slots ?? {}).filter(([, value]) => value !== undefined),
+  );
+}
+
 function mergeThemeOverrides(
   base: ThemeOverride | undefined,
   next: ThemeOverride | undefined,
@@ -2174,11 +2187,11 @@ function mergeThemeOverrides(
   const colors =
     base.colors === undefined && next.colors === undefined
       ? undefined
-      : { ...base.colors, ...next.colors };
+      : { ...base.colors, ...definedThemeSlots(next.colors) };
   const fonts =
     base.fonts === undefined && next.fonts === undefined
       ? undefined
-      : { ...base.fonts, ...next.fonts };
+      : { ...base.fonts, ...definedThemeSlots(next.fonts) };
   const formatScheme = next.formatScheme ?? base.formatScheme;
   return Object.freeze({
     ...(colors === undefined ? {} : { colors: Object.freeze(colors) }),

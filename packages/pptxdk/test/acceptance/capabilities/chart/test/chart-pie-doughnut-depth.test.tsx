@@ -815,7 +815,7 @@ describe("pie and doughnut depth", () => {
         id: "pie-leader-lines-without-labels",
         code: "invalid-prop",
         message:
-          "leaderLines requires at least one visible data label value, percent, or category",
+          "leaderLines requires at least one visible data label",
         props: {
           ...base,
           groups: [
@@ -832,7 +832,7 @@ describe("pie and doughnut depth", () => {
         id: "pie-leader-lines-series-hides-value",
         code: "invalid-prop",
         message:
-          "leaderLines requires at least one visible data label value, percent, or category",
+          "leaderLines requires at least one visible data label",
         props: {
           ...base,
           groups: [

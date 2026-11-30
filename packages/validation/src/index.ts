@@ -5944,6 +5944,17 @@ function readChartErrorBars(
   return bars;
 }
 
+// These native fields can display chart data even when the cached text is empty.
+const chartLabelFieldTypes = new Set([
+  "SERIESNAME",
+  "CATEGORYNAME",
+  "XVALUE",
+  "VALUE",
+  "YVALUE",
+  "PERCENTAGE",
+  "CELLRANGE",
+]);
+
 /** A group label has a separate point override for each series that contains that index. */
 function hasVisibleSeriesLabel(
   group: XmlElement | undefined,
@@ -5974,19 +5985,19 @@ function hasVisibleSeriesLabel(
     }
   }
   const hasAutomaticLabel = (nodes: readonly XmlElement[]) =>
-    [
-      "showVal",
-      "showCatName",
-      "showSerName",
-      "showPercent",
-      "showDataLabelsRange",
-    ].some((name) => {
+    ["showVal", "showCatName", "showSerName", "showPercent"].some((name) => {
       for (const node of nodes) {
-        const flag =
-          name === "showDataLabelsRange"
-            ? chartExtensionChild(node, chartDataLabelRangeExtensionUri, name)
-            : first(node, chartNamespace, name);
-        const value = booleanAttribute(flag);
+        const categoryRange =
+          name === "showCatName"
+            ? chartExtensionChild(
+                node,
+                chartDataLabelRangeExtensionUri,
+                "showDataLabelsRange",
+              )
+            : undefined;
+        const value =
+          booleanAttribute(categoryRange) ??
+          booleanAttribute(first(node, chartNamespace, name));
         if (value !== undefined) return value;
       }
       return false;
@@ -6000,9 +6011,12 @@ function hasVisibleSeriesLabel(
       .find((node) => node !== undefined);
     if (
       tx !== undefined &&
-      (descendantsByName(tx, drawingNamespace, "t").some(
-        (text) => !!text.textContent,
+      (descendantsByName(tx, drawingNamespace, "fld").some((field) =>
+        chartLabelFieldTypes.has(attribute(field, "type").toUpperCase()),
       ) ||
+        descendantsByName(tx, drawingNamespace, "t").some(
+          (text) => !!text.textContent,
+        ) ||
         descendantsByName(tx, chartNamespace, "v").some(
           (value) => !!value.textContent,
         ))

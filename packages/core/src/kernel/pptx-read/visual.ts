@@ -248,10 +248,10 @@ export function readDrawingColor(
 
   const baseColor: ColorValue | undefined =
     slot !== undefined
-      ? lumMod !== undefined
+      ? lumMod !== undefined || lumOff !== undefined
         ? {
             slot,
-            lumMod,
+            lumMod: lumMod ?? 1,
             ...(lumOff === undefined ? {} : { lumOff }),
           }
         : slot

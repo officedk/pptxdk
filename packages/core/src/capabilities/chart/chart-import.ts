@@ -513,8 +513,10 @@ function readChartOuterShadow(
   consumeSubtree(outerShdw);
   const geometry = chartShadowGeometrySchema.safeParse(attributes);
   if (!geometry.success) {
-    for (const issue of geometry.error.issues) {
-      const name = String(issue.path[0]);
+    const invalidAttributes = new Set(
+      geometry.error.issues.map((issue) => String(issue.path[0])),
+    );
+    for (const name of invalidAttributes) {
       ctx.diagnostics.push({
         code: "invalid-xml-value",
         category: "corrupt-input",
@@ -1617,11 +1619,7 @@ function readDataLabelSettingsBody(
   }
 
   const category =
-    kind === "scatter"
-      ? undefined
-      : showDataLabelsRange === true
-        ? true
-        : showCatName;
+    kind === "scatter" ? undefined : (showDataLabelsRange ?? showCatName);
   const xValue = kind === "scatter" ? showCatName : undefined;
   const value = showVal;
   const percent =

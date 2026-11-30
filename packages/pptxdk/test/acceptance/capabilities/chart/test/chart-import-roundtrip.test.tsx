@@ -2229,7 +2229,15 @@ it("validates native leader lines against the effective labels of real series po
   const lines = '<c:showLeaderLines val="1"/>';
   const automatic = '<c:showPercent val="1"/>';
   const point = '<c:dLbl><c:idx val="1"/>' + automatic + "</c:dLbl>";
+  const dynamic =
+    '<c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:fld id="{30CB9EAC-FD4D-4142-A0DD-E3F806906752}" type="VALUE"><a:t/></a:fld></a:p></c:rich></c:tx>';
+  const staticText =
+    "<c:tx><c:rich><a:p><a:r><a:t>Sales</a:t></a:r></a:p></c:rich></c:tx>";
   for (const [group, series, count] of [
+    [lines, point.replace(automatic, dynamic), 0],
+    [lines, point.replace(automatic, "<c:delete/>" + dynamic), 1],
+    [lines, point.replace(automatic, staticText), 0],
+    [lines, point.replace(automatic, staticText.replace("Sales", "")), 1],
     [lines, point, 0],
     [point, lines, 0],
     [automatic, lines, 0],
@@ -2274,6 +2282,9 @@ it("validates independent ring leader lines against each ring's category range s
             categories: ["C", "D"],
             values: [4, 5],
             dataLabels: { category: true },
+            points: {
+              0: { dataLabels: { category: false, numberFormat: "0.0" } },
+            },
           },
         ],
       },
@@ -2290,11 +2301,36 @@ it("validates independent ring leader lines against each ring's category range s
   assert.equal(original.split(enabled).length - 1, 2);
   assert.deepEqual((await validatePptx(pptx)).errors, []);
 
+  // A native range switch can override the series without a standard category switch.
+  const standardOff = '<c:showCatName val="0"/>';
+  for (const categoryFlag of [standardOff, ""]) {
+    const xml = original.replace(
+      /<c:dLbl><c:idx val="0"\/>[\s\S]*?<\/c:dLbl>/u,
+      (label) => label.replace(standardOff, categoryFlag),
+    );
+    if (categoryFlag === "") assert.notEqual(xml, original);
+    const bytes = zipSync({ ...parts, [part]: strToU8(xml) });
+    assert.deepEqual((await validatePptx(bytes)).errors, []);
+    const imported = await importPptx(bytes);
+    const group = chartAt(imported.document, 0).props.groups[0];
+    assert.equal(group?.kind, "doughnut");
+    const labels = group.series[1]!.points?.[0]?.dataLabels;
+    assert.ok(labels);
+    assert.equal(labels.category, false);
+    assert.equal(labels.numberFormat, "0.0");
+  }
+
   const point = '<c:dLbl><c:idx val="1"/>';
   const invalidPoint = original.replace(point, '<c:dLbl><c:idx val="12"/>');
   const disabled = '<c15:showDataLabelsRange val="0"/>';
   for (const [xml, invalidSeries] of [
     [original.replaceAll(enabled, disabled), 2],
+    [
+      original
+        .replaceAll(enabled, disabled)
+        .replace(standardOff, "<c:showCatName/>"),
+      2,
+    ],
     [original.replace(point, point + '<c:delete val="1"/>'), 1],
     [
       original
@@ -3432,7 +3468,7 @@ it("cascades chart point text-body list decorations before paragraph and run sty
   }
 });
 
-it("reports malformed chart shadow attributes and preserves native system colors", async () => {
+it("reports malformed chart shadow attributes and preserves native shadow colors", async () => {
   const pptx = await buildChartDeck({
     style: { width: 600, height: 320 },
     groups: [
@@ -3455,15 +3491,23 @@ it("reports malformed chart shadow attributes and preserves native system colors
   const parts = unzipSync(pptx);
   const part = "ppt/charts/chart1.xml";
   const original = strFromU8(parts[part]!);
-  for (const [attrs, invalid] of [
-    ['blurRad="-1"', "blurRad"],
-    ['dist="-1"', "dist"],
-    ['dir="21600000"', "dir"],
-    ['blurRad="9525"', undefined],
+  const systemColor = '<a:sysClr val="windowText" lastClr="FF0000"/>';
+  const offsetColor =
+    '<a:schemeClr val="accent1"><a:lumOff val="25000"/></a:schemeClr>';
+  for (const [attrs, invalid, color, expectedColor] of [
+    ['blurRad="-1" dist="-1"', ["blurRad", "dist"], systemColor, undefined],
+    ['dir="21600000"', ["dir"], systemColor, undefined],
+    ['blurRad="9525"', undefined, systemColor, "#FF0000"],
+    [
+      'blurRad="9525"',
+      undefined,
+      offsetColor,
+      { slot: "accent1", lumMod: 1, lumOff: 0.25 },
+    ],
   ] as const) {
     const xml = original.replace(
       /<a:outerShdw\b[^>]*>[\s\S]*?<\/a:outerShdw>/u,
-      `<a:outerShdw ${attrs}><a:sysClr val="windowText" lastClr="FF0000"/></a:outerShdw>`,
+      `<a:outerShdw ${attrs}>${color}</a:outerShdw>`,
     );
     assert.notEqual(xml, original);
     const imported = await importPptx(
@@ -3474,16 +3518,16 @@ it("reports malformed chart shadow attributes and preserves native system colors
     assert.ok(labels);
     if (invalid !== undefined) {
       assert.equal(labels.style?.textShadow, undefined);
-      assert.ok(
-        imported.report.diagnostics.some(
-          (issue) =>
-            issue.code === "invalid-xml-value" &&
-            issue.location.xpath?.endsWith(`/a:outerShdw/@${invalid}`),
-        ),
+      assert.deepEqual(
+        imported.report.diagnostics.map((issue) => [
+          issue.code,
+          issue.location.xpath?.split("/").at(-1),
+        ]),
+        invalid.map((name) => ["invalid-xml-value", `@${name}`]),
       );
     } else {
       assert.deepEqual(structuredClone(labels.style?.textShadow), {
-        color: "#FF0000",
+        color: expectedColor,
         blur: 1,
       });
       assert.deepEqual(imported.report.diagnostics, []);

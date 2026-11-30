@@ -685,14 +685,24 @@ export type ResolvedMotion = {
   readonly nativeProjections?: readonly MotionNativeProjection[];
 };
 
-function fail(code: string, message: string, field?: string): never {
-  throw new CapabilityError(code, message, undefined, { field });
+function fail(
+  code: string,
+  message: string,
+  field?: string,
+  path?: string,
+): never {
+  throw new CapabilityError(code, message, path, { field });
 }
 
 /** Validates the local motion enable flag during capability parsing. */
-export function validateMotionFlag(value: unknown): void {
+export function validateMotionFlag(value: unknown, path?: string): void {
   if (value !== undefined && typeof value !== "boolean") {
-    fail("invalid-motion", "motion must be a boolean", "motion");
+    throw new CapabilityError(
+      "invalid-motion",
+      "motion must be a boolean",
+      path,
+      { field: "motion" },
+    );
   }
 }
 
@@ -1158,6 +1168,7 @@ function validatedEffect(
 
 function stepDeclarationFromProps(
   props: Readonly<Record<string, unknown>>,
+  path?: string,
 ): StepDeclaration {
   const number = props["n"];
   if (number === undefined) {
@@ -1166,6 +1177,8 @@ function stepDeclarationFromProps(
       return fail(
         "invalid-step",
         "Automatic click step lacks instance identity",
+        undefined,
+        path,
       );
     }
     return Object.freeze({ mode: "automatic" as const, identity });
@@ -1176,6 +1189,7 @@ function stepDeclarationFromProps(
       "invalid-step",
       "Explicit click step number must be a positive integer",
       "n",
+      path,
     );
   }
   return Object.freeze({ mode: "explicit" as const, number: parsed.data.n });
@@ -1352,6 +1366,7 @@ export function motionScopeAnnotation(
 /** Validates a Step declaration wrapper and extracts its formal click-step trigger. */
 export function parseStepDeclarationProps(
   input: Readonly<Record<string, unknown>>,
+  path?: string,
 ): StepDeclaration {
   const unknown = Object.keys(input).find(
     (key) => !motionStepAllowedParameters.has(key),
@@ -1360,9 +1375,11 @@ export function parseStepDeclarationProps(
     return fail(
       "unknown-parameter",
       `Step contains unimplemented parameter ${unknown}`,
+      unknown,
+      path,
     );
   }
-  return stepDeclarationFromProps(input);
+  return stepDeclarationFromProps(input, path);
 }
 
 /** Validates Step wrapper parameters and emits a transparent step annotation resolved by tree order. */
@@ -1525,7 +1542,6 @@ export function motionParagraphAnnotations(
   for (const item of paragraphMotions) {
     let value: ReturnType<typeof localMotionValue>;
     try {
-      validateMotionFlag(item.props["motion"]);
       if (item.props["motion"] === false) continue;
       value = localMotionValue(
         item.props,

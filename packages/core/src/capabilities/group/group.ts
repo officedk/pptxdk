@@ -492,6 +492,13 @@ export const groupCapability: ObjectCapabilityModule<
           throw new CapabilityError(
             "invalid-group-geometry",
             "Group bounds exceed writable PresentationML dimensions",
+            undefined,
+            {
+              field:
+                outputEmu.width > maximumGroupExtentEmu
+                  ? "style.width"
+                  : "style.height",
+            },
           );
         }
         const name =

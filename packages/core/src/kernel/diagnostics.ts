@@ -721,7 +721,7 @@ export function zodIssueToBuildDiagnostic(
   pathPrefix?: string,
 ): BuildDiagnostic {
   const pathSegments = [
-    ...(pathPrefix === undefined ? [] : [pathPrefix]),
+    ...(pathPrefix === undefined ? [] : pathPrefix.split(".")),
     ...(issue === undefined ? [] : issue.path.map(String)),
   ];
   if (

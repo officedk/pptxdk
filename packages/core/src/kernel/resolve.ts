@@ -590,9 +590,8 @@ function readOwnerSlot<T>(
         path,
         code,
         "Invalid container declaration",
-        issue === undefined
-          ? undefined
-          : { ...issue, path: [...key.split("."), ...issue.path] },
+        issue,
+        key,
       ),
     ]);
   }

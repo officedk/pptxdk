@@ -28,6 +28,7 @@ import {
 import {
   parseStepDeclarationProps,
   pickMotionProps,
+  validateMotionFlag,
   type StepDeclaration,
 } from "#/capabilities/shared/motion-api.ts";
 import { motionPropKeySet } from "#/capabilities/shared/motion-schemas.ts";
@@ -2294,6 +2295,7 @@ function normalizeParagraphs(
     }
     if (allowParagraphMotion) {
       const motionProps = pickMotionProps(node.props);
+      validateMotionFlag(motionProps["motion"], path);
       if (Object.keys(motionProps).length > 0) {
         paragraphMotions.push({
           paragraphIndex: paragraphs.length,
@@ -2424,8 +2426,8 @@ function normalizeParagraphs(
         );
       }
       flushInline();
-      const step = parseStepDeclarationProps(child.props);
       const stepPath = componentLabel(child, index);
+      const step = parseStepDeclarationProps(child.props, stepPath);
       for (const [nestedIndex, nested] of child.children.entries()) {
         if (
           !hostChild(nested) ||

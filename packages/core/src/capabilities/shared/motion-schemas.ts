@@ -1034,6 +1034,28 @@ const rawOwnerMotionEffectSchema = z
     ]),
     range: rawMotionTargetRangeSchema.optional(),
   })
+  .superRefine(({ effect: declaration }, ctx) => {
+    const repeated = declaration.type === "repeated-effect";
+    const effect = repeated ? declaration.effect : declaration;
+    const path = repeated ? ["effect", "effect"] : ["effect"];
+    // Owner effects write these three values directly into native time nodes.
+    const duration = Math.round(effect.duration);
+    const behaviorDuration =
+      effect.preset === "breathe" ? Math.round(duration / 2) : duration;
+    for (const [field, value] of [
+      ["duration", behaviorDuration],
+      ["delay", Math.round(effect.delay)],
+      ["intervalMs", effect.intervalMs],
+    ] as const) {
+      if (value !== undefined && value > maximumTimeNodeValue) {
+        ctx.addIssue({
+          code: "custom",
+          path: [...path, field],
+          message: `Effect ${field} exceeds the native timing range`,
+        });
+      }
+    }
+  })
   .readonly();
 export const ownerMotionEffectSchema: z.ZodType<OwnerMotionEffect> =
   rawOwnerMotionEffectSchema satisfies z.ZodType<

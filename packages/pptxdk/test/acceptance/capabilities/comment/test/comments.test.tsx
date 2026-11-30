@@ -140,8 +140,8 @@ it("rejects non-string content, invalid author props, and nesting outside the sl
     );
   }
   const badProps = [
-    // @ts-expect-error -- JavaScript callers can pass a rich-text element.
     [
+      // @ts-expect-error -- JavaScript callers can pass a rich-text element.
       <Comment author="Ada">
         <Span>Rich</Span>
       </Comment>,
@@ -149,8 +149,8 @@ it("rejects non-string content, invalid author props, and nesting outside the sl
     ],
     // @ts-expect-error -- React would otherwise coerce a number to host text.
     [<Comment author="Ada">{42}</Comment>, "text"],
-    // @ts-expect-error -- A comment position must be atomic.
     [
+      // @ts-expect-error -- A comment position must be atomic.
       <Comment author="Ada" position={{ x: 24 }}>
         Missing y
       </Comment>,

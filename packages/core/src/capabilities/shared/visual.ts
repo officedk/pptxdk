@@ -296,13 +296,13 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function finite(value: unknown, label: string): number {
+function finite(
+  value: unknown,
+  label: string,
+  field = `style.${label}`,
+): number {
   if (typeof value !== "number" || !Number.isFinite(value)) {
-    invalid(
-      "invalid-visual-style",
-      `${label} must be a finite number`,
-      `style.${label}`,
-    );
+    invalid("invalid-visual-style", `${label} must be a finite number`, field);
   }
   return value;
 }
@@ -463,7 +463,7 @@ export function resolveGradientSpec(
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
     if (issue?.path[0] === "angle" && isRecord(image)) {
-      finite(image["angle"], "backgroundImage.angle");
+      finite(image["angle"], `${field}.angle`, `${field}.angle`);
     }
     if (
       issue?.path[0] === "stops" &&
@@ -474,7 +474,8 @@ export function resolveGradientSpec(
       if (idx !== undefined && issue.path[2] === "position") {
         const stop = image["stops"][idx];
         if (isRecord(stop)) {
-          finite(stop["position"], `backgroundImage.stops[${idx}].position`);
+          const positionField = `${field}.stops.${idx}.position`;
+          finite(stop["position"], positionField, positionField);
         }
       }
     }

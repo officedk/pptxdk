@@ -5,8 +5,6 @@ import {
   boxCapability,
   build,
   BuildError,
-  type ChartPoint,
-  type ScatterChartPoint,
   createMorphScope,
   font,
   groupCapability,
@@ -16,7 +14,6 @@ import {
 } from "@officedk/pptxdk";
 import {
   Box,
-  Chart,
   Deck,
   Group,
   P,

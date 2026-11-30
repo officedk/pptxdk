@@ -3,6 +3,7 @@ import { deflateSync } from "node:zlib";
 
 import {
   emit,
+  fade,
   resolve,
   BuildError,
   CodegenError,
@@ -64,6 +65,8 @@ import {
   defineSlideLayout,
   group,
   image,
+  line,
+  paragraph,
   notes,
   placeholder,
   row,
@@ -886,6 +889,64 @@ describe("typed stage errors & schemas — BuildDiagnostic discriminated union",
         message: "Legacy severity field must be rejected",
       }).success,
     ).toBe(false);
+  });
+
+  it("locates nested endpoint and motion properties on their author nodes", async () => {
+    const contents = [
+      [
+        line({
+          id: "wire",
+          from: { id: "card", port: false as never },
+          to: { x: 0, y: 0 },
+        }),
+        "line[wire]",
+        "from.port",
+      ],
+      [
+        text(paragraph("first").set({ enter: fade({ duration: 0 }) }), {
+          id: "copy",
+          style: { width: 80, height: 40 },
+        }),
+        "text[copy]/paragraph[1]",
+        "enter.duration",
+      ],
+    ] as const;
+    for (const [node, path, field] of contents) {
+      const diagnostic = await captureAsyncBuildDiagnostic(() =>
+        build(deck().append(slide({ id: "s1" }).append(node))),
+      );
+      expect(diagnostic).toMatchObject({
+        code: "invalid-prop",
+        path: `deck/slide[s1]/${path}`,
+        field,
+      });
+    }
+    const layout = defineSlideLayout({ name: "Default" });
+    const document = deck().append(
+      slideMaster({
+        id: "owner",
+        motion: {
+          steps: [
+            {
+              trigger: "click",
+              effects: [
+                {
+                  target: { spid: 2 },
+                  effect: fade({ duration: 4_294_967_296 }),
+                },
+              ],
+            },
+          ],
+        },
+      }).append(slideLayout(layout)),
+      slide({ id: "s1", layout }),
+    );
+    const diagnostic = await captureAsyncBuildDiagnostic(() => build(document));
+    expect(diagnostic).toMatchObject({
+      code: "invalid-prop",
+      path: "deck/slide-master[owner]",
+      field: "motion.steps.0.effects.0.effect.duration",
+    });
   });
 
   it("produces unknown-prop, invalid-prop, invalid-style, invalid-structure, duplicate-id, broken-reference, and invalid-continuity with field and branch payloads", async () => {

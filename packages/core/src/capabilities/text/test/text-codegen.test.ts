@@ -39,6 +39,8 @@ describe("text capability codegen", () => {
       [{ marginLeft: -0.00001 }, "marginLeft"],
       [{ marginLeft: 51_206_401 / 9525 }, "marginLeft"],
       [{ marginLeft: 10_600 }, "marginLeft"],
+      [{ indent: -51_206_400.5 / 9525 }, "indent"],
+      [{ indent: 51_206_400.5 / 9525 }, "indent"],
       [{ indent: -51_206_401 / 9525 }, "indent"],
       [{ indent: 51_206_401 / 9525 }, "indent"],
       [{ marginLeft: Infinity }, "marginLeft"],
@@ -145,18 +147,18 @@ describe("text capability codegen", () => {
       generate(doc, { target });
     const parts = unzipSync((await emit(await resolve(doc))).pptx);
     const slideXml = strFromU8(parts["ppt/slides/slide1.xml"]!);
-    assert.match(slideXml, /<a:pPr[^>]*marL="51206400" indent="-14287"/u);
+    assert.match(slideXml, /<a:pPr[^>]*marL="51206400" indent="-14288"/u);
     assert.match(slideXml, /<a:pPr[^>]*marL="0" indent="-51206400"/u);
     assert.match(slideXml, /<a:pPr[^>]*marL="51206400" indent="51206400"/u);
     assert.match(slideXml, /<a:pPr[^>]*indent="0"/u);
     assert.match(slideXml, /<a:pPr[^>]*marL="51206400" indent="-51206400"/u);
     const masterPart = "ppt/slideMasters/slideMaster1.xml";
     const masterXml = strFromU8(parts[masterPart]!);
-    assert.match(masterXml, /marL="76200" indent="-14287"/u);
+    assert.match(masterXml, /marL="76200" indent="-14288"/u);
 
     parts[masterPart] = strToU8(
       masterXml.replace(
-        'marL="76200" indent="-14287"',
+        'marL="76200" indent="-14288"',
         'marL="51206401" indent="-51206401"',
       ),
     );

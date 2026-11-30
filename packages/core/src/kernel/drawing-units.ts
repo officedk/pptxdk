@@ -8,3 +8,8 @@ export function emuToPx(emu: number): number {
 export function pxToEmu(value: number): number {
   return Math.round(value * EMU_PER_PX);
 }
+
+/** Rounds paragraph margins and indents to the nearest EMU, with ties away from zero. */
+export function paragraphIndentToEmu(px: number): number {
+  return Math.sign(px) * pxToEmu(Math.abs(px));
+}

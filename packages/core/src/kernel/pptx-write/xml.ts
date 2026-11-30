@@ -5,7 +5,7 @@ import {
   resolvePlaceholderBoxFromLayers,
   type NativePlaceholderRef,
 } from "#/kernel/capability.ts";
-import { pxToEmu } from "#/kernel/drawing-units.ts";
+import { paragraphIndentToEmu, pxToEmu } from "#/kernel/drawing-units.ts";
 import type {
   HeaderFooter,
   LayoutPlaceholderSpec,
@@ -46,7 +46,7 @@ import type {
   EmittedSlideMasterSpec,
 } from "#/kernel/types.ts";
 
-export { pxToEmu };
+export { paragraphIndentToEmu, pxToEmu };
 
 export function assertXml10Characters(value: string): void {
   for (const character of value) {
@@ -601,10 +601,10 @@ function levelParagraphPropertiesXml(
 ): string {
   const attrs: string[] = [];
   if (level.marginLeft !== undefined) {
-    attrs.push(`marL="${pxToEmu(level.marginLeft)}"`);
+    attrs.push(`marL="${paragraphIndentToEmu(level.marginLeft)}"`);
   }
   if (level.indent !== undefined) {
-    attrs.push(`indent="${pxToEmu(level.indent)}"`);
+    attrs.push(`indent="${paragraphIndentToEmu(level.indent)}"`);
   }
   if (level.align !== undefined) {
     attrs.push(`algn="${ooxmlAlign(level.align)}"`);

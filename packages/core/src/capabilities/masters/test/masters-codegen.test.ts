@@ -42,6 +42,8 @@ describe("masters capability codegen", () => {
       ["indent", 51_206_400 / 9525, true],
       ["indent", -51_206_400 / 9525, true],
       ["indent", -51_206_400.4 / 9525, true],
+      ["indent", -51_206_400.5 / 9525, false],
+      ["indent", 51_206_400.5 / 9525, false],
       ["indent", -51_206_401 / 9525, false],
       ["indent", 51_206_401 / 9525, false],
       ["indent", NaN, false],

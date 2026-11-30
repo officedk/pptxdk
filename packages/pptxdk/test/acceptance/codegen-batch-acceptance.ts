@@ -26,7 +26,7 @@ export type BatchCodegenCase = {
   readonly originLabel: "direct" | "roundtrip-imported";
   readonly result: CodegenResult;
   readonly assertRebuilt?:
-    | ((validation: ValidationResult, pptx: Uint8Array) => void)
+    | ((validation: ValidationResult, pptx: Uint8Array) => void | Promise<void>)
     | undefined;
 };
 
@@ -184,7 +184,7 @@ for (const entry of targets) {
         [],
         `Relocated rebuild validation errors for ${entry.scenarioId} (${entry.target})`,
       );
-      relocatedTargets[index]?.item.assertRebuilt?.(validated, pptx);
+      await relocatedTargets[index]?.item.assertRebuilt?.(validated, pptx);
     }
 
     return {

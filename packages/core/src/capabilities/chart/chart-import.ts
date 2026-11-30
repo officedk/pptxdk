@@ -1739,7 +1739,7 @@ function diffPointDataLabels(
   inheritedChartStyle: ChartTextStyle | undefined,
 ): false | ChartDataLabelSettings | undefined {
   if (!pointLabels) return pointLabels;
-  const { style, ...settings } = pointLabels;
+  const { style, text } = pointLabels;
   const seriesSettings = seriesLabels || undefined;
   const styleDiff = diffChartTextStyle(style, {
     ...inheritedChartStyle,
@@ -1747,12 +1747,25 @@ function diffPointDataLabels(
   });
   const out: Record<string, unknown> =
     styleDiff === undefined ? {} : { style: styleDiff };
-  for (const [key, value] of Object.entries(settings)) {
-    if (value === undefined) continue;
-    const baseVal = (seriesSettings as Record<string, unknown> | undefined)?.[
-      key
-    ];
-    if (!stableJsonEqual(value, baseVal)) out[key] = value;
+  // A native custom label supplies its own text even when Office requires a display flag.
+  if (text === undefined) {
+    for (const field of chartDataLabelFieldOrder) {
+      const enabled = pointLabels[field];
+      if (
+        enabled !== undefined &&
+        enabled !== (seriesSettings?.[field] ?? false)
+      ) {
+        out[field] = enabled;
+      }
+    }
+  } else {
+    out.text = text;
+  }
+  for (const field of ["position", "numberFormat", "separator"] as const) {
+    const value = pointLabels[field];
+    if (value !== undefined && value !== seriesSettings?.[field]) {
+      out[field] = value;
+    }
   }
   return Object.keys(out).length === 0 ? undefined : out;
 }

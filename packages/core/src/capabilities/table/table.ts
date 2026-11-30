@@ -490,7 +490,12 @@ function* prepareRows(
         parsedTextStyle = textResult.style;
       } catch (error) {
         if (error instanceof CapabilityError) {
-          fail(error.code, error.message, cellPath, error.details);
+          fail(
+            error.code,
+            error.message,
+            error.path === undefined ? cellPath : `${cellPath}/${error.path}`,
+            error.details,
+          );
         }
         throw error;
       }

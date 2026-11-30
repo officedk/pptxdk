@@ -7,6 +7,7 @@ import {
 } from "#/kernel/capability.ts";
 import {
   expr,
+  parseCodegenSchemaProp,
   type CodegenContext,
   type CodegenExpr,
   type DeclarationCodegenHandler,
@@ -56,19 +57,7 @@ export function serializeRichTextStyleProp(
           ? runStyleSchema
           : undefined;
   if (schema !== undefined) {
-    const parsed = schema.safeParse(style);
-    if (!parsed.success) {
-      const issue = parsed.error.issues[0];
-      const issuePath =
-        issue !== undefined && issue.path.length > 0
-          ? `@style.${issue.path.join(".")}`
-          : "@style";
-      ctx.fail(
-        "unexpressible-value",
-        issue?.message ?? `${nodeType}.style cannot be expressed`,
-        issuePath,
-      );
-    }
+    parseCodegenSchemaProp(ctx, "style", style, schema);
   }
   const entries: [string, unknown][] = [];
   for (const [key, entryValue] of Object.entries(style)) {

@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { emuToPx, pxToEmu } from "#/kernel/drawing-units.ts";
 import { geometrySchema, type Geometry } from "#/kernel/geometry-schemas.ts";
 import { resolvePercent } from "#/kernel/layout-protocol.ts";
 import {
@@ -16,6 +17,7 @@ import {
   type ThemeContext,
   type VisualStyle,
 } from "#/kernel/theme.ts";
+import { xml10StringSchema } from "#/kernel/xml-values.ts";
 
 type AssertExact<A, B> =
   (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2
@@ -35,7 +37,7 @@ export type TextList =
       readonly level?: number | undefined;
     };
 
-const singleUnicodeCharacterSchema = z.string().refine((character) => {
+const singleUnicodeCharacterSchema = xml10StringSchema.refine((character) => {
   const codePoint = character.codePointAt(0);
   return (
     codePoint !== undefined && String.fromCodePoint(codePoint) === character
@@ -144,6 +146,23 @@ export const placeholderOrientSchema: z.ZodType<PlaceholderOrient> =
       : never
   >;
 
+export const maximumParagraphIndentEmu = 51_206_400;
+export const maximumParagraphIndentPx = emuToPx(maximumParagraphIndentEmu);
+
+export const paragraphMarginLeftSchema = z
+  .number()
+  .nonnegative()
+  .refine(
+    (px) => pxToEmu(px) <= maximumParagraphIndentEmu,
+    "Left margin exceeds the DrawingML paragraph margin range",
+  );
+export const paragraphIndentSchema = z
+  .number()
+  .refine(
+    (px) => Math.abs(pxToEmu(px)) <= maximumParagraphIndentEmu,
+    "Indent exceeds the DrawingML paragraph indent range",
+  );
+
 export type PlaceholderLevelStyle = TextStyle & {
   readonly list?: TextList | undefined;
   readonly marginLeft?: number | undefined;
@@ -155,8 +174,8 @@ const rawPlaceholderLevelStyleSchema = z
   .strictObject({
     ...textStyleShape,
     list: rawTextListSchema.optional(),
-    marginLeft: z.number().finite().nonnegative().optional(),
-    indent: z.number().finite().optional(),
+    marginLeft: paragraphMarginLeftSchema.optional(),
+    indent: paragraphIndentSchema.optional(),
     spacingBefore: z.number().finite().nonnegative().optional(),
   })
   .readonly();

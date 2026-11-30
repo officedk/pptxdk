@@ -39,6 +39,7 @@ import {
   type ThemeInput,
   type ThemeOverride,
 } from "#/kernel/theme.ts";
+import { xml10StringSchema } from "#/kernel/xml-values.ts";
 
 type AssertExact<A, B> =
   (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2
@@ -49,24 +50,7 @@ const minimumSlideSizeEmu = 914_400;
 const maximumSlideSizeEmu = 51_206_400;
 const emuPerPx = 9525;
 
-export const xml10StringSchema = z.string().refine((value) => {
-  for (const character of value) {
-    const codePoint = character.codePointAt(0);
-    if (
-      codePoint !== undefined &&
-      codePoint !== 0x9 &&
-      codePoint !== 0xa &&
-      codePoint !== 0xd &&
-      (codePoint < 0x20 ||
-        (codePoint >= 0xd800 && codePoint <= 0xdfff) ||
-        codePoint === 0xfffe ||
-        codePoint === 0xffff)
-    ) {
-      return false;
-    }
-  }
-  return true;
-}, "String contains characters not allowed in XML 1.0");
+export { xml10StringSchema };
 
 export const slideDimensionSchema = z
   .number()

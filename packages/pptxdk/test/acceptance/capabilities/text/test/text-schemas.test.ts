@@ -51,6 +51,7 @@ import {
   SlideLayout,
   SlideMaster,
   expandDocument,
+  paint,
 } from "../../../adapters.ts";
 
 const jostBookBytes = new Uint8Array(
@@ -736,6 +737,46 @@ describe("Text & font public contract schemas", () => {
     );
   });
 
+  it("paints and writes the same bounded margin for an implicit level-eight list", async () => {
+    const doc = deck({ width: 480, height: 270 }).append(
+      slide({ id: "s" }).append(
+        text(
+          [
+            paragraph("A", {
+              style: { list: { type: "bullet", character: "-", level: 8 } },
+            }),
+          ],
+          {
+            style: {
+              position: "absolute",
+              top: -250,
+              left: -5300,
+              width: 12_000,
+              height: 1000,
+              padding: 0,
+              fontFamily: jostFont,
+              fontSize: "600pt",
+              color: "#1177AA",
+            },
+          },
+        ),
+      ),
+    );
+    const resolution = await resolveText(doc);
+    const page = (await paint(resolution)).pages[0]!;
+    assert.deepEqual(page.errors, []);
+    const glyphPositions = [
+      ...page.svg!.matchAll(
+        /fill="#1177AA"[^>]*transform="translate\(([\d.-]+)/gu,
+      ),
+    ].map((match) => Number(match[1]));
+    // Shift the text box left so the resolved margin lands on the slide.
+    assert.deepEqual(glyphPositions, [76]);
+    const { pptx } = await emit(resolution);
+    const xml = strFromU8(unzipSync(pptx)["ppt/slides/slide1.xml"]!);
+    assert.match(xml, /<a:pPr[^>]*marL="51206400"/u);
+  });
+
   it("materializes hanging list indents on non-placeholder Text/Shape/Cell without injecting defaults onto placeholders", async () => {
     const resolveAll = createResolver(documentCapabilities);
     const importAll = createImporter(documentCapabilities);
@@ -836,9 +877,9 @@ describe("Text & font public contract schemas", () => {
 
     // For 18px font: hangingIndent = max(18 * 1.25, 20) = 22.5px, levelIndent = level * 27px.
     const expectedL0MarL = pxToEmu(22.5);
-    const expectedL0Indent = -pxToEmu(22.5);
+    const expectedL0Indent = pxToEmu(-22.5);
     const expectedL1MarL = pxToEmu(27 + 22.5);
-    const expectedL1Indent = -pxToEmu(22.5);
+    const expectedL1Indent = pxToEmu(-22.5);
 
     assert.match(
       slideXml,

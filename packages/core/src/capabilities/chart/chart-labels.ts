@@ -138,17 +138,24 @@ export function mergeDataLabels(
   };
 }
 
+/** Display order of automatic fields in a chart data label. */
+export const chartDataLabelFieldOrder = [
+  "seriesName",
+  "category",
+  "xValue",
+  "value",
+  "percent",
+] as const;
+
+export type ChartDataLabelField = (typeof chartDataLabelFieldOrder)[number];
+
+export const defaultChartDataLabelSeparator = ", ";
+
 /** Tests whether a label shows any automatic fields. */
 export function hasAutomaticDataLabels(
   labels: ChartDataLabelSettings,
 ): boolean {
-  return (
-    labels.value === true ||
-    labels.percent === true ||
-    labels.category === true ||
-    labels.xValue === true ||
-    labels.seriesName === true
-  );
+  return chartDataLabelFieldOrder.some((field) => labels[field] === true);
 }
 
 export function hasVisibleDataLabels(

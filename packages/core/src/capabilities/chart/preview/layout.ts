@@ -4,12 +4,12 @@ import { hasVisibleDataLabels, mergeDataLabels } from "#chart/chart-labels.ts";
 import type { ParsedChart, ParsedChartAxis } from "#chart/chart-model.ts";
 import type { ChartTextStyle } from "#chart/chart-schemas.ts";
 
+import { formatChartNumber } from "../chart-number-format.ts";
 import {
   collectLegendEntries,
   measureLegend,
   type MeasuredLegend,
 } from "./legend.ts";
-import { formatChartNumber } from "./number-format.ts";
 import { resolveAxisCrossingNormalized } from "./scales.ts";
 import {
   measureChartText,

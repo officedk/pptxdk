@@ -1538,3 +1538,278 @@ it("claims the glyphs used by a custom point label without automatic fields", as
       error.diagnostics.some(({ code }) => code === "font-missing-glyph"),
   );
 });
+
+it("expands native fields in custom sample-size annotations from the chart data", async () => {
+  const pptx = await buildChartDeck(
+    {
+      style: { width: 600, height: 320, fontFamily: jostFont },
+      groups: [
+        {
+          kind: "pie",
+          data: { kind: "shared-categories", categories: ["Alive", "Dead"] },
+          series: [
+            {
+              name: "Percent",
+              values: [88.799898296465798, 11.200101703534198],
+              points: {
+                0: {
+                  dataLabels: {
+                    category: true,
+                    value: true,
+                    numberFormat: '#"%"',
+                    style: { color: "#C01957" },
+                  },
+                },
+                1: {
+                  dataLabels: {
+                    category: true,
+                    value: true,
+                    numberFormat: '#"%"',
+                    style: { color: "#C01957" },
+                  },
+                },
+              },
+            },
+          ],
+        },
+      ],
+    },
+    { embedFonts: "full" },
+  );
+  const files = unzipSync(pptx);
+  const part = "ppt/charts/chart1.xml";
+  files[part] = strToU8(
+    strFromU8(files[part]!).replace(
+      /<c:dLbl><c:idx val="([01])"\/>/gu,
+      (head, index: string) =>
+        `${head}<c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:fld id="{30CB9EAC-FD4D-4142-A0DD-E3F806906752}" type="CATEGORYNAME"><a:t>[CATEGORY NAME]</a:t></a:fld><a:r><a:t>, </a:t></a:r><a:fld id="{B4F8C2A1-661A-4635-BBC1-1BA045B36299}" type="VALUE"><a:t>[VALUE]</a:t></a:fld><a:r><a:t> (N=${index === "0" ? "6,985" : "881"})</a:t></a:r></a:p></c:rich></c:tx>`,
+    ),
+  );
+  const imported = await importPptx(zipSync(files));
+  const points = chartAt(imported.document, 0).props.groups[0]?.series[0]
+    ?.points;
+  const expected = ["Alive, 89% (N=6,985)", "Dead, 11% (N=881)"];
+  for (const [index, text] of expected.entries()) {
+    const label = points?.[index]?.dataLabels;
+    assert.ok(label);
+    assert.equal(label.text, text);
+  }
+  const fallbacks = imported.report.diagnostics.filter(
+    ({ location }) => location.part === part,
+  );
+  assert.equal(fallbacks.length, 2);
+  for (const [index, diagnostic] of fallbacks.entries()) {
+    assert.equal(diagnostic.code, "compatibility-fallback");
+    assert.equal(diagnostic.loss.lost, "native-mechanism");
+    assert.ok(
+      diagnostic.location.xpath?.endsWith(`/c:dLbl[${index + 1}]/c:tx/c:rich`),
+    );
+  }
+  const resolution = await resolveDocument(imported.document);
+  const painted = await paint(resolution);
+  assert.deepEqual(painted.pages[0]?.errors, []);
+  const glyphs = painted.pages[0]?.svg?.match(/<path [^>]+fill="#c01957"/giu);
+  assert.equal(glyphs?.length, expected.join("").replaceAll(" ", "").length);
+  const generated = createCodegen(documentCapabilities);
+  await verifyBatchGeneratedSourcesAndRelocatedRebuilds(
+    (["vanilla", "react"] as const).map((target) => ({
+      scenarioId: "dynamic-point-label",
+      originLabel: "roundtrip-imported",
+      result: generated(imported.document, { target }),
+      assertRebuilt: (_validation, rebuiltPptx) => {
+        const rebuilt = strFromU8(unzipSync(rebuiltPptx)[part]!);
+        for (const text of expected)
+          assert.ok(rebuilt.includes(`<a:t>${text}</a:t>`));
+      },
+    })),
+    ["dynamic-point-label"],
+    "roundtrip-imported",
+  );
+});
+
+it("drops only automatic field templates with the effective order, flags, and separator", async () => {
+  const pptx = await buildChartDeck({
+    style: { width: 600, height: 320 },
+    groups: [
+      {
+        kind: "pie",
+        data: {
+          kind: "shared-categories",
+          categories: ["A", "B", "C", "D", "E"],
+        },
+        series: [
+          {
+            name: "Series",
+            values: [1, 2, 3, 4, 5],
+            points: {
+              0: { dataLabels: { value: true, position: "center" } },
+              1: { dataLabels: { value: true, position: "center" } },
+              2: { dataLabels: { value: true, position: "center" } },
+              3: { dataLabels: { value: true, position: "center" } },
+              4: { dataLabels: { value: true, position: "center" } },
+            },
+          },
+        ],
+      },
+    ],
+  });
+  const field = (type: string) =>
+    `<a:fld id="{30CB9EAC-FD4D-4142-A0DD-E3F806906752}" type="${type}"><a:t>[cached]</a:t></a:fld>`;
+  const sep = "<a:r><a:t> | </a:t></a:r>";
+  const series = field("SERIESNAME");
+  const category = field("CATEGORYNAME");
+  const value = field("VALUE");
+  const inlines = [
+    [series, sep, category, sep, value],
+    [value, sep, category, sep, series],
+    [series, "<a:r><a:t>, </a:t></a:r>", category, sep, value],
+    [series, sep, value],
+    [series, sep, category, sep, value],
+  ];
+  const files = unzipSync(pptx);
+  const part = "ppt/charts/chart1.xml";
+  files[part] = strToU8(
+    strFromU8(files[part]!)
+      .replace(/<c:show(?:Val|CatName|SerName) val="[01]"\/>/gu, "")
+      .replace(
+        "</c:ser>",
+        '</c:ser><c:dLbls><c:showVal/><c:showCatName val="1"/><c:showSerName val="1"/><c:separator> | </c:separator></c:dLbls>',
+      )
+      .replace(
+        /(<c:dLbl><c:idx val="([0-4])"\/>)([\s\S]*?)(<\/c:dLbl>)/gu,
+        (_match, head: string, index: string, settings: string, end: string) =>
+          `${head}<c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p>${inlines[Number(index)]?.join("")}</a:p></c:rich></c:tx>${settings}${Number(index) >= 3 ? '<c:showCatName val="0"/>' : ""}${end}`,
+      ),
+  );
+  const imported = await importPptx(zipSync(files));
+  const group = chartAt(imported.document, 0).props.groups[0]!;
+  assert.ok(group.dataLabels);
+  assert.equal(group.dataLabels.value, true);
+  assert.equal(group.dataLabels.category, true);
+  assert.equal(group.dataLabels.seriesName, true);
+  assert.equal(group.dataLabels.separator, " | ");
+  const expected = [
+    undefined,
+    "2 | B | Series",
+    "Series, C | 3",
+    undefined,
+    "Series | E | 5",
+  ];
+  for (const [index, text] of expected.entries()) {
+    const label = group.series[0]?.points?.[index]?.dataLabels;
+    assert.ok(label);
+    assert.equal(label.text, text);
+    assert.equal(label.category, index >= 3 ? false : undefined);
+  }
+  const diagnostics = imported.report.diagnostics.filter(
+    ({ location }) => location.part === part,
+  );
+  assert.equal(diagnostics.length, 3);
+  for (const [diagnostic, index] of diagnostics.map(
+    (entry, index) => [entry, [2, 3, 5][index]] as const,
+  )) {
+    assert.equal(diagnostic.code, "compatibility-fallback");
+    assert.equal(diagnostic.loss.lost, "native-mechanism");
+    assert.ok(
+      diagnostic.location.xpath?.endsWith(`/c:dLbl[${index}]/c:tx/c:rich`),
+    );
+  }
+  const generate = createCodegen(documentCapabilities);
+  for (const target of ["vanilla", "react"] as const) {
+    const generated = generate(imported.document, { target });
+    assert.ok(
+      Object.values(generated.files).some(
+        (content) =>
+          typeof content === "string" && content.includes("Series, C | 3"),
+      ),
+    );
+    assert.ok(
+      Object.values(generated.files).every(
+        (content) =>
+          typeof content !== "string" ||
+          (!content.includes("[cached]") &&
+            !content.includes("Series | A | 1") &&
+            !content.includes("Series | 4")),
+      ),
+    );
+  }
+});
+
+it("expands scatter X and Y coordinates, cell range caches, and pie percentages independently", async () => {
+  const cases = [
+    {
+      group: {
+        kind: "scatter",
+        data: { kind: "xy" },
+        series: [
+          {
+            name: "Measurements",
+            x: [2.5, 3.4],
+            y: [8.6, 9.7],
+            points: {
+              1: { dataLabels: { value: true, numberFormat: "0.00" } },
+            },
+          },
+        ],
+      },
+      paragraphs: [["SERIESNAME", "XVALUE", "YVALUE"], ["CELLRANGE"]],
+      extension:
+        '<c:extLst><c:ext uri="{02D57815-91ED-43cb-92C2-25804820EDAC}" xmlns:c15="http://schemas.microsoft.com/office/drawing/2012/chart"><c15:datalabelsRange><c15:f>Sheet1!$D$2:$D$3</c15:f><c15:dlblRangeCache><c:ptCount val="2"/><c:pt idx="0"><c:v>Other sample</c:v></c:pt><c:pt idx="1"><c:v>Second sample</c:v></c:pt></c15:dlblRangeCache></c15:datalabelsRange></c:ext></c:extLst>',
+      expected: "Measurements\n3.40\n9.70\nSecond sample!",
+    },
+    {
+      group: {
+        kind: "pie",
+        data: { kind: "shared-categories", categories: ["First", "Second"] },
+        series: [
+          {
+            name: "Distribution",
+            values: [1, 3],
+            points: { 1: { dataLabels: { percent: true } } },
+          },
+        ],
+      },
+      paragraphs: [["CATEGORYNAME", "PERCENTAGE"], ["VALUE"]],
+      extension: "",
+      expected: "Second\n75%\n3!",
+    },
+  ] satisfies readonly {
+    readonly group: ChartProps["groups"][number];
+    readonly paragraphs: readonly (readonly string[])[];
+    readonly extension: string;
+    readonly expected: string;
+  }[];
+  for (const { group, paragraphs, extension, expected } of cases) {
+    const pptx = await buildChartDeck({
+      style: { width: 600, height: 320 },
+      groups: [group],
+    });
+    const files = unzipSync(pptx);
+    const part = "ppt/charts/chart1.xml";
+    const label = paragraphs
+      .map(
+        (fields, index) =>
+          `<a:p>${fields.map((type) => `<a:fld id="{30CB9EAC-FD4D-4142-A0DD-E3F806906752}" type="${type}"><a:t>[cached]</a:t></a:fld>`).join("<a:br/>")}${index === 1 ? "<a:r><a:t>!</a:t></a:r>" : ""}</a:p>`,
+      )
+      .join("");
+    files[part] = strToU8(
+      strFromU8(files[part]!)
+        .replace(
+          '<c:dLbl><c:idx val="1"/>',
+          `<c:dLbl><c:idx val="1"/><c:tx><c:rich><a:bodyPr/><a:lstStyle/>${label}</c:rich></c:tx>`,
+        )
+        .replace("</c:ser>", `${extension}</c:ser>`),
+    );
+    const imported = await importPptx(zipSync(files));
+    const actual = chartAt(imported.document, 0).props.groups[0]?.series[0]
+      ?.points?.[1]?.dataLabels;
+    assert.ok(actual);
+    assert.equal(actual.text, expected);
+    const diagnostics = imported.report.diagnostics.filter(
+      ({ location }) => location.part === part,
+    );
+    assert.equal(diagnostics.length, 1);
+    assert.equal(diagnostics[0]?.code, "compatibility-fallback");
+    assert.equal(diagnostics[0]?.loss.lost, "native-mechanism");
+  }
+});

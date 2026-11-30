@@ -1,6 +1,10 @@
 import type { TextStyle } from "#/capabilities/shared/text-service.ts";
 import type { Rect, ThemeContext } from "#/kernel/capability.ts";
-import { mergeDataLabels } from "#chart/chart-labels.ts";
+import {
+  chartDataLabelFieldOrder,
+  defaultChartDataLabelSeparator,
+  mergeDataLabels,
+} from "#chart/chart-labels.ts";
 import type { ParsedChart } from "#chart/chart-model.ts";
 import type {
   ChartDataLabelPosition,
@@ -9,7 +13,7 @@ import type {
   ChartLine,
 } from "#chart/chart-types.ts";
 
-import { formatChartNumber } from "./number-format.ts";
+import { formatChartNumber } from "../chart-number-format.ts";
 import { resolveChartLineStroke, strokeAttrs } from "./style.ts";
 import {
   measureChartText,
@@ -370,36 +374,26 @@ function getDataLabelText(
   anchor: PlottedPointAnchor,
 ): string | undefined {
   if (pointMerged.text !== undefined) return pointMerged.text;
-  const labelSegments: string[] = [];
-  if (pointMerged.seriesName === true) {
-    labelSegments.push(anchor.seriesName);
-  }
-  if (kind === "scatter") {
-    if (
-      pointMerged.xValue === true &&
-      anchor.kind === "point" &&
-      anchor.xValue !== undefined
-    ) {
-      labelSegments.push(
-        formatChartNumber(anchor.xValue, pointMerged.numberFormat),
-      );
-    }
-  } else if (pointMerged.category === true && anchor.category !== undefined) {
-    labelSegments.push(anchor.category);
-  }
-  if (pointMerged.value === true) {
-    labelSegments.push(
-      formatChartNumber(anchor.value, pointMerged.numberFormat),
-    );
-  }
-  if (pointMerged.percent === true && anchor.percent !== undefined) {
-    labelSegments.push(
-      formatChartNumber(anchor.percent, pointMerged.numberFormat ?? "0%"),
-    );
-  }
+  const fields = {
+    seriesName: anchor.seriesName,
+    category: kind === "scatter" ? undefined : anchor.category,
+    xValue:
+      kind === "scatter" && anchor.kind === "point" ? anchor.xValue : undefined,
+    value: anchor.value,
+    percent: anchor.percent,
+  };
+  const labelSegments = chartDataLabelFieldOrder.flatMap((field) => {
+    const value = fields[field];
+    if (pointMerged[field] !== true || value === undefined) return [];
+    const code =
+      pointMerged.numberFormat ?? (field === "percent" ? "0%" : undefined);
+    return [typeof value === "number" ? formatChartNumber(value, code) : value];
+  });
   return labelSegments.length === 0
     ? undefined
-    : labelSegments.join(pointMerged.separator ?? ", ");
+    : labelSegments.join(
+        pointMerged.separator ?? defaultChartDataLabelSeparator,
+      );
 }
 
 export function renderDataLabelsSvg(options: {

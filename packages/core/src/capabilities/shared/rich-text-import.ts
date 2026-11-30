@@ -5,15 +5,7 @@ import {
   type DateTimeFormat,
 } from "#/capabilities/shared/date-time.ts";
 import { type ParagraphStyle } from "#/capabilities/shared/text-schemas.ts";
-import {
-  schemeColorNameSchema,
-  type ColorValue,
-  type HexColor,
-  type NativeColorSlot,
-  type SchemeColorName,
-  type Shadow,
-  type TextStyle,
-} from "#/kernel/capability.ts";
+import { textStyleKeys, type TextStyle } from "#/kernel/capability.ts";
 import type { CommonNode } from "#/kernel/document.ts";
 import {
   cascadeDrawingParagraphProperties,
@@ -23,20 +15,15 @@ import {
 } from "#/kernel/pptx-read/drawing-list-import.ts";
 import {
   A_NS,
-  hexRgb6Schema,
   ooxmlBoolSchema,
-  ooxmlIntSchema,
-  ooxmlNonNegativeIntSchema,
-  ooxmlWritableExtentEmuSchema,
+  readEffectList,
   readOoxmlBoxInsets,
   readOoxmlRunAttrStyles,
   readRunFillAndStroke,
   readRunFontSlots,
   XML_NS,
-  emuToPx,
   type ImportDiagnostic,
   type ImportLocation,
-  type TextInlineImportContext,
   type TextInlineImportHandler,
   type XmlElementCursor,
 } from "#/kernel/pptx-read/index.ts";
@@ -68,17 +55,7 @@ const TextFieldXmlSchema = z.object({
   type: z.string().min(1),
 });
 
-const PercentModifierSchema = z.object({
-  val: ooxmlNonNegativeIntSchema,
-});
-
-const SrgbColorSchema = z.object({
-  val: hexRgb6Schema,
-});
-
-const SchemeColorSchema = z.object({
-  val: schemeColorNameSchema,
-});
+const shapeFieldXmlSchema = TextFieldXmlSchema.omit({ id: true });
 
 const anchorToVerticalAlign: Readonly<
   Record<"t" | "ctr" | "b", NonNullable<TextStyle["verticalAlign"]>>
@@ -88,86 +65,7 @@ const anchorToVerticalAlign: Readonly<
   b: "bottom",
 };
 
-// Metadata placeholders (`dt`, `ftr`, `sldNum`) are owned by `footerPlaceholderShapeImportHandler`.
-
-function readColorModifier(
-  colorCursor: XmlElementCursor,
-  localName: "alpha" | "lumMod" | "lumOff",
-): number | undefined {
-  const mod = colorCursor.child(A_NS, localName);
-  if (mod === undefined) return undefined;
-  const parsed = PercentModifierSchema.safeParse(mod.attrsObject(["val"]));
-  return parsed.success ? parsed.data.val / 100_000 : undefined;
-}
-
-export function readColorElement(
-  containerCursor: XmlElementCursor,
-  part: string,
-  slideIndex: number | undefined,
-  diagnostics: ImportDiagnostic[],
-): ColorValue | undefined {
-  const srgb = containerCursor.child(A_NS, "srgbClr");
-  const scheme =
-    srgb === undefined ? containerCursor.child(A_NS, "schemeClr") : undefined;
-  const colorCursor = srgb ?? scheme;
-  if (colorCursor === undefined) return undefined;
-
-  let baseString: HexColor | undefined;
-  let schemeSlot: SchemeColorName | undefined;
-
-  if (srgb !== undefined) {
-    const raw = srgb.attrsObject(["val"]);
-    const parsed = SrgbColorSchema.safeParse(raw);
-    if (!parsed.success) {
-      diagnostics.push({
-        code: "invalid-xml-value",
-        category: "corrupt-input",
-        disposition: "omitted",
-        location: { part, xpath: srgb.xpath, slideIndex },
-        attributeOrElement: "a:srgbClr/@val",
-        rawValue: raw["val"] ?? "",
-      });
-      return undefined;
-    }
-    baseString = `#${parsed.data.val.toUpperCase()}`;
-  } else if (scheme !== undefined) {
-    const raw = scheme.attrsObject(["val"]);
-    const parsed = SchemeColorSchema.safeParse(raw);
-    if (!parsed.success) {
-      diagnostics.push({
-        code: "invalid-xml-value",
-        category: "corrupt-input",
-        disposition: "omitted",
-        location: { part, xpath: scheme.xpath, slideIndex },
-        attributeOrElement: "a:schemeClr/@val",
-        rawValue: raw["val"] ?? "",
-      });
-      return undefined;
-    }
-    schemeSlot = parsed.data.val;
-  }
-
-  const lumMod = readColorModifier(colorCursor, "lumMod");
-  const lumOff = readColorModifier(colorCursor, "lumOff");
-  const alpha = readColorModifier(colorCursor, "alpha");
-
-  const baseColor: ColorValue | undefined =
-    schemeSlot !== undefined && lumMod !== undefined
-      ? {
-          slot: schemeSlot,
-          lumMod: Math.min(1, lumMod),
-          ...(lumOff === undefined ? {} : { lumOff: Math.min(1, lumOff) }),
-        }
-      : (schemeSlot ?? baseString);
-
-  if (baseColor === undefined) return undefined;
-  if (alpha !== undefined) {
-    return { color: baseColor, alpha: Math.min(1, alpha) };
-  }
-  return baseColor;
-}
-
-export type ParsedRunStyle = NonNullable<SpanDeclarationProps["style"]>;
+type ParsedRunStyle = NonNullable<SpanDeclarationProps["style"]>;
 
 type TextEffects = Pick<ParsedRunStyle, "color" | "textStroke">;
 
@@ -193,7 +91,7 @@ function readPlaceholderListTextEffects(
 }
 
 /** Folds inherited text effects into paragraph style while leaving each run's override intact. */
-export function resolveParagraphTextEffects(
+function resolveParagraphTextEffects(
   inherited: TextEffects | undefined,
   local: TextEffects | undefined,
   runs: readonly { readonly style: TextEffects }[],
@@ -212,8 +110,7 @@ export function resolveParagraphTextEffects(
 
 function readRunProperties(
   rPrCursor: XmlElementCursor,
-  part: string,
-  slideIndex: number | undefined,
+  location: ImportLocation,
   diagnostics: ImportDiagnostic[],
   allowShadowNone = false,
 ): {
@@ -223,7 +120,7 @@ function readRunProperties(
 } {
   const attrStyles = readOoxmlRunAttrStyles({
     rPrCursor,
-    location: { part, slideIndex },
+    location,
     diagnostics,
     allowBaseline: true,
     allowNoneTextDecoration: true,
@@ -232,17 +129,17 @@ function readRunProperties(
 
   const { color, textStroke } = readRunFillAndStroke(
     rPrCursor,
-    { part, slideIndex },
+    location,
     diagnostics,
-    (solidFill) => readColorElement(solidFill, part, slideIndex, diagnostics),
   );
-  const textShadow = readOuterShadow(
-    rPrCursor,
-    part,
-    slideIndex,
-    diagnostics,
-    allowShadowNone,
-  );
+  const effects = rPrCursor.child(A_NS, "effectLst");
+  const textShadow =
+    effects === undefined
+      ? undefined
+      : (readEffectList(effects, location, diagnostics, "text").boxShadow ??
+        (allowShadowNone && effects.element.children.length === 0
+          ? "none"
+          : undefined));
 
   const { fontFamily, eastAsianFontFamily } = readRunFontSlots(rPrCursor);
 
@@ -283,6 +180,75 @@ function readRunProperties(
   };
 }
 
+type BodyLocation = ImportLocation & { readonly slideIndex: number };
+type BodyHost = "free" | "shape" | "placeholder";
+
+function readInlineField(
+  cursor: XmlElementCursor,
+  location: BodyLocation,
+  shape: boolean,
+): ReturnType<TextInlineImportHandler["read"]> {
+  const diagnostics: ImportDiagnostic[] = [];
+  const rawField = cursor.attrsObject(["id", "type"]);
+  const parsedField = (
+    shape ? shapeFieldXmlSchema : TextFieldXmlSchema
+  ).safeParse(rawField);
+  const rPrCursor = cursor.child(A_NS, "rPr");
+  cursor.ignoreEmptyChild(A_NS, "pPr");
+  const tCursor = cursor.child(A_NS, "t");
+  if (tCursor !== undefined) {
+    tCursor.consumeAttr("space", XML_NS);
+  }
+  const fallbackText = tCursor?.textContent ?? "";
+
+  if (!parsedField.success) {
+    diagnostics.push({
+      code: "invalid-xml-value",
+      category: "corrupt-input",
+      disposition: "omitted",
+      location: { ...location, xpath: cursor.xpath },
+      attributeOrElement: "a:fld",
+      rawValue: JSON.stringify(rawField),
+    });
+    return {
+      kind: "unsupported",
+      fieldType: rawField["type"] ?? "",
+      ...(rPrCursor === undefined ? {} : { rPrCursor }),
+      fallbackText,
+      diagnostics,
+    };
+  }
+
+  const dateTime = dateTimeFormatSchema.safeParse(parsedField.data.type);
+  if (parsedField.data.type !== "slidenum" && !dateTime.success) {
+    diagnostics.push({
+      code: "unsupported-mechanism",
+      category: "unsupported",
+      disposition: "omitted",
+      location: { ...location, xpath: cursor.xpath },
+      namespaceUri: cursor.namespaceUri,
+      localName: cursor.localName,
+      mechanismHint: `${shape ? "field" : "text-field"}:${parsedField.data.type}`,
+    });
+    return {
+      kind: "unsupported",
+      fieldType: parsedField.data.type,
+      ...(rPrCursor === undefined ? {} : { rPrCursor }),
+      fallbackText,
+      diagnostics,
+    };
+  }
+
+  return {
+    ...(dateTime.success
+      ? { kind: "date-time" as const, fieldType: dateTime.data }
+      : { kind: "slide-number" as const, fieldType: "slidenum" as const }),
+    ...(rPrCursor === undefined ? {} : { rPrCursor }),
+    fallbackText,
+    diagnostics,
+  };
+}
+
 /**
  * Import handler for `<a:fld type="slidenum">` inline text fields (`text-field-slidenum`).
  */
@@ -292,65 +258,8 @@ export const textFieldSlideNumImportHandler: TextInlineImportHandler = {
   matches(cursor: XmlElementCursor): boolean {
     return cursor.element.getAttribute("type") === "slidenum";
   },
-  read(context: TextInlineImportContext) {
-    const { cursor, part, slideIndex } = context;
-    const diagnostics: ImportDiagnostic[] = [];
-    const rawField = cursor.attrsObject(["id", "type"]);
-    const parsedField = TextFieldXmlSchema.safeParse(rawField);
-    const rPrCursor = cursor.child(A_NS, "rPr");
-    cursor.ignoreEmptyChild(A_NS, "pPr");
-    const tCursor = cursor.child(A_NS, "t");
-    if (tCursor !== undefined) {
-      tCursor.consumeAttr("space", XML_NS);
-    }
-    const fallbackText = tCursor?.textContent ?? "";
-
-    if (!parsedField.success) {
-      diagnostics.push({
-        code: "invalid-xml-value",
-        category: "corrupt-input",
-        disposition: "omitted",
-        location: { part, xpath: cursor.xpath, slideIndex },
-        attributeOrElement: "a:fld",
-        rawValue: JSON.stringify(rawField),
-      });
-      return {
-        kind: "unsupported",
-        fieldType: rawField["type"] ?? "",
-        ...(rPrCursor === undefined ? {} : { rPrCursor }),
-        fallbackText,
-        diagnostics,
-      };
-    }
-
-    const dateTime = dateTimeFormatSchema.safeParse(parsedField.data.type);
-    if (parsedField.data.type !== "slidenum" && !dateTime.success) {
-      diagnostics.push({
-        code: "unsupported-mechanism",
-        category: "unsupported",
-        disposition: "omitted",
-        location: { part, xpath: cursor.xpath, slideIndex },
-        namespaceUri: cursor.namespaceUri,
-        localName: cursor.localName,
-        mechanismHint: `text-field:${parsedField.data.type}`,
-      });
-      return {
-        kind: "unsupported",
-        fieldType: parsedField.data.type,
-        ...(rPrCursor === undefined ? {} : { rPrCursor }),
-        fallbackText,
-        diagnostics,
-      };
-    }
-
-    return {
-      ...(dateTime.success
-        ? { kind: "date-time" as const, fieldType: dateTime.data }
-        : { kind: "slide-number" as const, fieldType: "slidenum" as const }),
-      ...(rPrCursor === undefined ? {} : { rPrCursor }),
-      fallbackText,
-      diagnostics,
-    };
+  read({ cursor, part, slideIndex }) {
+    return readInlineField(cursor, { part, slideIndex }, false);
   },
 };
 
@@ -383,31 +292,33 @@ export type ImportedParagraph = {
   readonly style: ParagraphStyle;
   readonly level0?: number;
   readonly buNone?: boolean;
+  /** A list style or paragraph run default gives an empty shape an editable text body. */
+  readonly hasTextDefaults?: boolean;
 };
 
 function readParagraph(
   pCursor: XmlElementCursor,
-  part: string,
-  slideIndex: number,
+  location: BodyLocation,
   diagnostics: ImportDiagnostic[],
   listStyles: readonly DrawingParagraphProperties[] | undefined,
   listTextEffects: readonly TextEffects[] | undefined,
-  allowShadowNone = false,
+  host: BodyHost,
 ): ImportedParagraph {
   const pPr = pCursor.child(A_NS, "pPr");
-  const readShadowClear = allowShadowNone || listStyles !== undefined;
+  const allowInheritedShadowClear =
+    host === "placeholder" || listStyles !== undefined;
 
+  let hasDefaultRun = false;
   const readDefaultRun = (cursor: XmlElementCursor) => {
+    hasDefaultRun = true;
     const { baselineShift: _baselineShift, ...style } = readRunProperties(
       cursor,
-      part,
-      slideIndex,
+      location,
       diagnostics,
-      readShadowClear,
+      allowInheritedShadowClear,
     ).style;
     return style;
   };
-  const location = { part, slideIndex };
   const local =
     pPr === undefined
       ? undefined
@@ -417,6 +328,8 @@ function readParagraph(
           diagnostics,
           readDefaultRun,
         );
+  const readShadowClear =
+    allowInheritedShadowClear || local?.style.textShadow !== undefined;
   const lvl = local?.level;
   const inherited = listStyles?.[lvl ?? 0];
   const effective = cascadeDrawingParagraphProperties(
@@ -439,13 +352,7 @@ function readParagraph(
       const parsedRPr =
         rPr === undefined
           ? { style: {} }
-          : readRunProperties(
-              rPr,
-              part,
-              slideIndex,
-              diagnostics,
-              readShadowClear,
-            );
+          : readRunProperties(rPr, location, diagnostics, readShadowClear);
       const t = child.child(A_NS, "t");
       if (t !== undefined) {
         t.consumeAttr("space", XML_NS);
@@ -465,13 +372,7 @@ function readParagraph(
       const parsedRPr =
         rPr === undefined
           ? { style: {} }
-          : readRunProperties(
-              rPr,
-              part,
-              slideIndex,
-              diagnostics,
-              readShadowClear,
-            );
+          : readRunProperties(rPr, location, diagnostics, readShadowClear);
       runs.push({
         kind: parsedRPr.inlineKind ?? "text",
         text: "\n",
@@ -481,23 +382,29 @@ function readParagraph(
       continue;
     }
     if (child.namespaceUri === A_NS && child.localName === "fld") {
-      const outcome = textFieldSlideNumImportHandler.read({
-        cursor: child,
-        part,
-        slideIndex,
-      });
+      const outcome = readInlineField(child, location, host === "shape");
       diagnostics.push(...outcome.diagnostics);
-      if (outcome.kind !== "unsupported") {
-        const parsedRPr =
-          outcome.rPrCursor === undefined
-            ? { style: {} }
-            : readRunProperties(
-                outcome.rPrCursor,
-                part,
-                slideIndex,
-                diagnostics,
-                readShadowClear,
-              );
+      if (outcome.kind === "unsupported" && host !== "shape") continue;
+      const parsedRPr =
+        outcome.rPrCursor === undefined
+          ? { style: {} }
+          : readRunProperties(
+              outcome.rPrCursor,
+              location,
+              diagnostics,
+              readShadowClear,
+            );
+      if (outcome.kind === "unsupported") {
+        if (outcome.fallbackText !== "")
+          runs.push({
+            kind: parsedRPr.inlineKind ?? "text",
+            text: outcome.fallbackText,
+            style: parsedRPr.style,
+            ...(parsedRPr.sizePt === undefined
+              ? {}
+              : { sizePt: parsedRPr.sizePt }),
+          });
+      } else {
         const fieldStyle: ParsedRunStyle =
           parsedRPr.inlineKind === undefined
             ? parsedRPr.style
@@ -520,8 +427,7 @@ function readParagraph(
     if (child.namespaceUri === A_NS && child.localName === "endParaRPr") {
       endPara = readRunProperties(
         child,
-        part,
-        slideIndex,
+        location,
         diagnostics,
         readShadowClear,
       );
@@ -533,7 +439,7 @@ function readParagraph(
       category: "unsupported",
       disposition: "omitted",
       kind: "element",
-      location: { part, xpath: child.xpath, slideIndex },
+      location: { ...location, xpath: child.xpath },
       namespaceUri: child.namespaceUri,
       localName: child.localName,
     });
@@ -545,40 +451,36 @@ function readParagraph(
     diagnostics,
     runs.find((run) => run.sizePt !== undefined)?.sizePt ?? endPara?.sizePt,
   );
-  const { align, lineHeight, spacingAfter, list, marginLeft, indent } =
-    effectiveStyle;
+  const { align, lineHeight, spacingAfter, list } = effectiveStyle;
 
   const { baselineShift: _endBaselineShift, ...endStyle } =
     endPara?.style ?? {};
-  const style: ParagraphStyle = {
-    ...(materializeListStyle ||
-    (!allowShadowNone &&
-      runs.length === 0 &&
-      Object.keys(local?.style ?? {}).length > 0)
-      ? { ...effectiveStyle, ...(runs.length === 0 ? endStyle : {}) }
-      : resolveParagraphTextEffects(
-          listTextEffects?.[lvl ?? 0],
-          local?.style,
-          runs,
-        )),
-    ...(align === undefined ? {} : { align }),
-    ...(lineHeight === undefined ? {} : { lineHeight }),
-    ...(spacingAfter === undefined ? {} : { spacingAfter }),
-    ...(list === undefined ? {} : { list }),
-    ...(allowShadowNone || marginLeft === undefined ? {} : { marginLeft }),
-    ...(allowShadowNone || indent === undefined ? {} : { indent }),
-  };
+  const style: ParagraphStyle =
+    host === "placeholder"
+      ? {
+          ...resolveParagraphTextEffects(
+            listTextEffects?.[lvl ?? 0],
+            local?.style,
+            runs,
+          ),
+          ...(align === undefined ? {} : { align }),
+          ...(lineHeight === undefined ? {} : { lineHeight }),
+          ...(spacingAfter === undefined ? {} : { spacingAfter }),
+          ...(list === undefined ? {} : { list }),
+        }
+      : { ...effectiveStyle, ...(runs.length === 0 ? endStyle : {}) };
 
   return {
     runs,
     style,
     ...(lvl === undefined ? {} : { level0: lvl }),
+    ...(materializeListStyle || hasDefaultRun ? { hasTextDefaults: true } : {}),
     ...(effective.buNone ? { buNone: true } : {}),
   };
 }
 
 /** Converts DrawingML percentage space-after using the effective text size. */
-export function materializeDrawingParagraphStyle(
+function materializeDrawingParagraphStyle(
   effective: DrawingParagraphProperties,
   location: ImportLocation,
   diagnostics: ImportDiagnostic[],
@@ -609,7 +511,7 @@ export function materializeDrawingParagraphStyle(
 }
 
 /** Reads the body-local DrawingML hierarchy for an unbound rich text host. */
-export function readRichTextListStyles(
+function readRichTextListStyles(
   txBody: XmlElementCursor,
   location: ImportLocation,
   diagnostics: ImportDiagnostic[],
@@ -621,8 +523,7 @@ export function readRichTextListStyles(
     (cursor) => {
       const { baselineShift: _baselineShift, ...style } = readRunProperties(
         cursor,
-        location.part,
-        location.slideIndex,
+        location,
         diagnostics,
         true,
       ).style;
@@ -641,11 +542,9 @@ export type ImportedRichTextBody = {
  */
 export function readRichTextBody(
   txBody: XmlElementCursor,
-  part: string,
-  slideIndex: number,
+  location: BodyLocation,
   diagnostics: ImportDiagnostic[],
-  _clrMap?: Readonly<Record<string, NativeColorSlot>>,
-  options?: { readonly allowShadowNone?: boolean },
+  host: BodyHost = "free",
 ): ImportedRichTextBody {
   let paddingTop: number | undefined;
   let paddingRight: number | undefined;
@@ -675,7 +574,7 @@ export function readRichTextBody(
         code: "invalid-xml-value",
         category: "corrupt-input",
         disposition: "recovered",
-        location: { part, xpath: bodyPr.xpath, slideIndex },
+        location: { ...location, xpath: bodyPr.xpath },
         attributeOrElement: "a:bodyPr",
         rawValue: JSON.stringify(rawBodyPr),
       });
@@ -696,7 +595,7 @@ export function readRichTextBody(
         bottom: "bIns",
       },
       elementXpath: bodyPr.xpath,
-      location: { part, slideIndex },
+      location,
       diagnostics,
     });
     paddingLeft = insets.paddingLeft;
@@ -709,24 +608,25 @@ export function readRichTextBody(
     normAutofit?.attrsObject(["fontScale", "lnSpcReduction"]);
   }
 
-  const listTextEffects = options?.allowShadowNone
-    ? readPlaceholderListTextEffects(txBody, { part, slideIndex }, diagnostics)
-    : undefined;
-  const listStyles = options?.allowShadowNone
-    ? undefined
-    : readRichTextListStyles(txBody, { part, slideIndex }, diagnostics);
+  const listTextEffects =
+    host === "placeholder"
+      ? readPlaceholderListTextEffects(txBody, location, diagnostics)
+      : undefined;
+  const listStyles =
+    host === "placeholder"
+      ? undefined
+      : readRichTextListStyles(txBody, location, diagnostics);
 
   const importedParagraphs = txBody
     .children(A_NS, "p")
     .map((pCursor) =>
       readParagraph(
         pCursor,
-        part,
-        slideIndex,
+        location,
         diagnostics,
         listStyles,
         listTextEffects,
-        options?.allowShadowNone === true,
+        host,
       ),
     );
 
@@ -740,6 +640,35 @@ export function readRichTextBody(
   };
 
   return { boxStyle, importedParagraphs };
+}
+
+/** Returns a flat TextStyle only when one whole paragraph can be expressed on the host. */
+export function promoteSingleParagraph(
+  paragraphs: readonly ImportedParagraph[],
+):
+  | {
+      readonly style: TextStyle;
+      readonly text?: string;
+    }
+  | undefined {
+  if (paragraphs.length !== 1) return undefined;
+  const paragraph = paragraphs[0]!;
+  const { list, marginLeft, indent } = paragraph.style;
+  if (list !== undefined || marginLeft !== undefined || indent !== undefined)
+    return undefined;
+  const run = paragraph.runs[0];
+  if (
+    paragraph.runs.length > 1 ||
+    (run !== undefined &&
+      (run.kind !== "text" || run.style.baselineShift !== undefined))
+  )
+    return undefined;
+  const style = Object.fromEntries(
+    Object.entries({ ...paragraph.style, ...run?.style }).filter(([key]) =>
+      textStyleKeys.has(key),
+    ),
+  );
+  return { style, ...(run === undefined ? {} : { text: run.text }) };
 }
 
 /** Populates a `RichTextContainer` (`TextNode`, `ShapeNode`, `CellNode`, `NotesNode`) from imported paragraphs. */
@@ -785,67 +714,4 @@ export function populateRichTextNode(
     return pNode;
   });
   target.content(...paragraphNodes);
-}
-
-const OuterShadowXmlSchema = z.object({
-  blurRad: ooxmlWritableExtentEmuSchema.optional(),
-  dist: ooxmlWritableExtentEmuSchema.optional(),
-  dir: ooxmlIntSchema.optional(),
-  algn: z.string().optional(),
-  rotWithShape: ooxmlBoolSchema.optional(),
-});
-
-function readOuterShadow(
-  rPrCursor: XmlElementCursor,
-  part: string,
-  slideIndex: number | undefined,
-  diagnostics: ImportDiagnostic[],
-  allowShadowNone = false,
-): Shadow | "none" | undefined {
-  const effectLst = rPrCursor.child(A_NS, "effectLst");
-  if (effectLst === undefined) return undefined;
-  const outerShdw = effectLst.child(A_NS, "outerShdw");
-  if (outerShdw === undefined) {
-    return allowShadowNone && effectLst.element.children.length === 0
-      ? "none"
-      : undefined;
-  }
-
-  const raw = outerShdw.attrsObject([
-    "blurRad",
-    "dist",
-    "dir",
-    "algn",
-    "rotWithShape",
-  ]);
-  const parsed = OuterShadowXmlSchema.safeParse(raw);
-  if (!parsed.success) {
-    diagnostics.push({
-      code: "invalid-xml-value",
-      category: "corrupt-input",
-      disposition: "omitted",
-      location: { part, xpath: outerShdw.xpath, slideIndex },
-      attributeOrElement: "a:outerShdw",
-      rawValue: JSON.stringify(raw),
-    });
-    outerShdw.suppressUnconsumed();
-    return undefined;
-  }
-
-  const color = readColorElement(outerShdw, part, slideIndex, diagnostics);
-  const blur =
-    parsed.data.blurRad === undefined
-      ? undefined
-      : emuToPx(parsed.data.blurRad);
-  const distance =
-    parsed.data.dist === undefined ? undefined : emuToPx(parsed.data.dist);
-  const angle =
-    parsed.data.dir === undefined ? undefined : parsed.data.dir / 60_000;
-
-  return {
-    ...(color === undefined ? {} : { color }),
-    ...(blur === undefined ? {} : { blur }),
-    ...(distance === undefined ? {} : { distance }),
-    ...(angle === undefined ? {} : { angle }),
-  };
 }

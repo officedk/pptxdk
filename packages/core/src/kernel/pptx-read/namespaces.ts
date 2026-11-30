@@ -75,12 +75,7 @@ export const STRICT_REL_OFFICE_DOCUMENT =
   "http://purl.oclc.org/ooxml/officeDocument/relationships/officeDocument";
 export const STRICT_P_NS = "http://purl.oclc.org/ooxml/presentationml/main";
 
-export const EMU_PER_PX = 9525;
-
-/** Converts DrawingML English Metric Units (EMU) to logical pixels (96 DPI). */
-export function emuToPx(emu: number): number {
-  return emu / EMU_PER_PX;
-}
+export { EMU_PER_PX, emuToPx } from "#/kernel/drawing-units.ts";
 
 const canonicalPrefixes: ReadonlyMap<string, string> = new Map([
   [P_NS, "p"],

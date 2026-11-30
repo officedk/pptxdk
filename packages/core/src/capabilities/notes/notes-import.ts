@@ -283,8 +283,7 @@ export const speakerNotesImportHandler: SlideImportHandler = {
             if (txBody !== undefined) {
               const { boxStyle, importedParagraphs } = readRichTextBody(
                 txBody,
-                notesPartPath,
-                slideIndex,
+                { part: notesPartPath, slideIndex },
                 diagnostics,
               );
               const notesStyle: Record<string, unknown> = {};

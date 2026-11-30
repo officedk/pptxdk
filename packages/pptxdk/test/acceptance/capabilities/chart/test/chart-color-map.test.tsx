@@ -606,6 +606,88 @@ it("embeds fonts from chart theme slots and restores their native weights after 
   assert.equal(batch.relocatedRebuildCount, 2);
 }, 60_000);
 
+it("recovers package theme overrides and locates broken relationships on layouts, slides, and charts", async () => {
+  const layout = defineSlideLayout({
+    id: "layout",
+    themeOverride: { colors: { accent1: "#224466" } },
+  });
+  const document = deck({ width: 420, height: 220 }).append(
+    slideMaster({ id: "master" }).append(slideLayout(layout)),
+    slide({
+      id: "colors",
+      layout,
+      themeOverride: { colors: { accent1: "#446688" } },
+    }).append(
+      chart({ ...pie, themeOverride: { colors: { accent1: "#6688AA" } } }),
+      chart(unmapped),
+    ),
+  );
+  const parts = unzipSync((await emit(await resolve(document))).pptx);
+  const owners = [
+    [
+      "ppt/slideLayouts/slideLayout1.xml",
+      "ppt/slideLayouts/_rels/slideLayout1.xml.rels",
+      undefined,
+    ],
+    ["ppt/slides/slide1.xml", "ppt/slides/_rels/slide1.xml.rels", 0],
+    [chartPath, "ppt/charts/_rels/chart1.xml.rels", 0],
+  ] as const;
+  const type =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/themeOverride";
+  const external = `<Relationship Id="bad" Type="${type}" TargetMode="External" Target="https://example.invalid/theme.xml"/>`;
+  const missing = `<Relationship Id="bad" Type="${type}" Target="../theme/absent.xml"/>`;
+
+  for (const [replacement, keepsTheme, missingPart] of [
+    [external + "$&", true, false],
+    ["$&" + external, true, false],
+    [external, false, false],
+    [missing, false, true],
+  ] as const) {
+    const modified = { ...parts };
+    for (const [, relsPart] of owners) {
+      const rels = strFromU8(parts[relsPart]!);
+      const internal =
+        /<Relationship [^>]*Type="[^"]+\/themeOverride"[^>]*\/>/u;
+      assert.match(rels, internal);
+      modified[relsPart] = strToU8(rels.replace(internal, replacement));
+    }
+    const imported = await importPptx(zipSync(modified));
+    for (const [part, , slideIndex] of owners) {
+      const diagnostic = imported.report.diagnostics.find(
+        (entry) =>
+          entry.location.part === part &&
+          "relationshipId" in entry &&
+          entry.relationshipId === "bad",
+      );
+      assert.equal(
+        diagnostic?.code,
+        missingPart ? "missing-target-part" : "broken-relationship",
+        part,
+      );
+      assert.equal(diagnostic.location.slideIndex, slideIndex);
+      assert.match(diagnostic.location.xpath ?? "", /Relationship\[\d+\]$/u);
+      if (diagnostic.code === "missing-target-part") {
+        assert.equal(diagnostic.targetPart, "ppt/theme/absent.xml");
+      }
+    }
+    const rebuilt = await validatePptx(
+      (await emit(await resolve(imported.document))).pptx,
+    );
+    assert.deepEqual(rebuilt.errors, []);
+    assert.equal(rebuilt.slides[0]?.objects.length, 2);
+    assert.deepEqual(
+      [
+        rebuilt.masters?.[0]?.layouts[0]?.themeOverride?.colors.accent1,
+        rebuilt.slides[0]?.themeOverride?.colors.accent1,
+        rebuilt.slides[0]?.objects[0]?.chart?.themeOverride?.colors.accent1,
+      ],
+      keepsTheme
+        ? ["#224466", "#446688", "#6688AA"]
+        : [undefined, undefined, undefined],
+    );
+  }
+});
+
 it("diagnoses a corrupt chart theme relationship without losing the editable chart", async () => {
   const themed: ChartProps = {
     ...mapped,

@@ -46,7 +46,6 @@ import {
   type SlideMasterCoreProps,
   type Theme,
   type ThemeColor,
-  type ThemeOverride,
 } from "#/kernel/index.ts";
 import { readAlternateContent } from "#/kernel/pptx-read/alternate-content.ts";
 import type {
@@ -79,7 +78,6 @@ import {
   REL_SLIDE_LAYOUT,
   REL_SLIDE_MASTER,
   REL_THEME,
-  REL_THEME_OVERRIDE,
   R_NS,
   XML_NS,
   emuToPx,
@@ -103,7 +101,7 @@ import {
   isNonDefaultColorMap,
   readColorMapElement,
   readColorMapOverride,
-  readThemeOverridePart,
+  readPartThemeOverride,
   readThemePart,
 } from "#/kernel/pptx-read/themes.ts";
 import {
@@ -1480,34 +1478,12 @@ function readSlideLayoutPart(
     }
   }
 
-  let themeOverride: ThemeOverride | undefined;
-  const themeOverrideRel = layoutRels.entries.find(
-    (entry) =>
-      entry.Type === REL_THEME_OVERRIDE && entry.TargetMode !== "External",
+  const themeOverride = readPartThemeOverride(
+    pkg,
+    layoutRels.entries,
+    { part: layoutPartPath },
+    diagnostics,
   );
-  if (themeOverrideRel !== undefined) {
-    const overridePart = resolvePartPath(
-      layoutPartPath,
-      themeOverrideRel.Target,
-    );
-    if (overridePart === undefined || !pkg.hasPart(overridePart)) {
-      diagnostics.push({
-        code: "missing-target-part",
-        category: "corrupt-input",
-        disposition: "omitted",
-        location: { part: layoutPartPath, xpath: themeOverrideRel.xpath },
-        relationshipId: themeOverrideRel.Id,
-        targetPart: overridePart ?? themeOverrideRel.Target,
-      });
-    } else {
-      themeOverride = readThemeOverridePart(
-        pkg,
-        overridePart,
-        undefined,
-        diagnostics,
-      );
-    }
-  }
 
   const layoutId = allocateScopedAuthorId(
     layoutName,

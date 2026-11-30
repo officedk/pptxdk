@@ -5945,8 +5945,17 @@ function readChartErrorBars(
 }
 
 function hasVisibleDataLabelItem(node: XmlElement): boolean {
-  return ["showVal", "showCatName", "showSerName", "showPercent"].some(
-    (name) => booleanAttribute(first(node, chartNamespace, name)) === true,
+  return (
+    ["showVal", "showCatName", "showSerName", "showPercent"].some(
+      (name) => booleanAttribute(first(node, chartNamespace, name)) === true,
+    ) ||
+    booleanAttribute(
+      chartExtensionChild(
+        node,
+        chartDataLabelRangeExtensionUri,
+        "showDataLabelsRange",
+      ),
+    ) === true
   );
 }
 
@@ -5956,6 +5965,7 @@ function readDataLabelSettings(
   part: string,
   errors: ValidationIssue[],
   theme: ThemeTextReader,
+  pointCount?: number,
 ): false | FileChartDataLabel | undefined {
   if (node === undefined) return undefined;
   const deleteNode = first(node, chartNamespace, "delete");
@@ -6037,12 +6047,34 @@ function readDataLabelSettings(
       );
     }
     // The Office constraint applies whenever the element is present, including false.
-    const hasCustomPointLabel = elements(node, chartNamespace, "dLbl").some(
-      (point) =>
-        booleanAttribute(first(point, chartNamespace, "delete")) !== true &&
-        first(point, chartNamespace, "tx") !== undefined,
+    const hasVisiblePointLabel = elements(node, chartNamespace, "dLbl").some(
+      (point) => {
+        const index = integerAttribute(
+          first(point, chartNamespace, "idx"),
+          "val",
+        );
+        if (
+          index === undefined ||
+          index < 0 ||
+          (pointCount !== undefined && index >= pointCount)
+        )
+          return false;
+        if (booleanAttribute(first(point, chartNamespace, "delete")) === true)
+          return false;
+        if (hasVisibleDataLabelItem(point)) return true;
+        const tx = first(point, chartNamespace, "tx");
+        if (tx === undefined) return false;
+        return (
+          descendantsByName(tx, drawingNamespace, "t").some(
+            (text) => !!text.textContent,
+          ) ||
+          descendantsByName(tx, chartNamespace, "v").some(
+            (value) => !!value.textContent,
+          )
+        );
+      },
     );
-    if (!hasVisibleDataLabelItem(node) && !hasCustomPointLabel) {
+    if (!hasVisibleDataLabelItem(node) && !hasVisiblePointLabel) {
       issue(
         errors,
         part,
@@ -7149,6 +7181,7 @@ function validateChart(
         chartPart,
         errors,
         textTheme,
+        (scatterSeries ? yCache : valueCache)?.values.length ?? 0,
       );
       if (!scatterSeries && categoryCache !== undefined) {
         const seriesRangeFieldNode = chartExtensionChild(

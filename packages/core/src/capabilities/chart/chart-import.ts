@@ -65,6 +65,7 @@ import {
   chartTrendlineTypeFromNative,
   hasAutomaticDataLabels,
   hasVisibleDataLabels,
+  hasVisibleSeriesDataLabels,
   mergeDataLabels,
 } from "./chart-labels.ts";
 import { formatChartNumber } from "./chart-number-format.ts";
@@ -1464,6 +1465,7 @@ function reportLabelDecoration(
 }
 
 function applyPointLabelText(
+  kind: ChartKind,
   source: ImportedPointLabelText,
   settings: ChartDataLabelSettings,
   baseStyle: NativeChartTextStyle,
@@ -1495,7 +1497,7 @@ function applyPointLabelText(
       loss: { lost: "native-mechanism", retainedAs },
     });
   }
-  if (text !== undefined || hasAutomaticDataLabels(effective)) {
+  if (text !== undefined || hasAutomaticDataLabels(kind, effective)) {
     if (decorations.length === 0)
       reportLabelDecoration(baseStyle.decoration, source.xpath, ctx);
     for (const { xpath, state } of decorations)
@@ -1855,6 +1857,7 @@ function diffPointDataLabels(
 }
 
 function readEffectivePointLabels(
+  kind: ChartKind,
   group: ImportedDataLabelsResult | undefined,
   series: ImportedDataLabelsResult | undefined,
   pointCount: number,
@@ -1895,6 +1898,7 @@ function readEffectivePointLabels(
       const source = seriesPoint?.source ?? groupPoint?.source;
       if (source !== undefined && inRange) {
         settings = applyPointLabelText(
+          kind,
           source,
           settings,
           pointStyle,
@@ -1904,7 +1908,7 @@ function readEffectivePointLabels(
         );
       } else if (
         inRange &&
-        hasVisibleDataLabels(mergeDataLabels(baseline, settings))
+        hasVisibleDataLabels(kind, mergeDataLabels(baseline, settings))
       ) {
         reportLabelDecoration(
           pointStyle.decoration,
@@ -1916,7 +1920,7 @@ function readEffectivePointLabels(
     const point = diffPointDataLabels(settings, baseline, publicSeriesStyle);
     if (point !== undefined) result.set(index, point);
   }
-  if (defaultCount > 0 && hasVisibleDataLabels(baseline)) {
+  if (defaultCount > 0 && hasVisibleDataLabels(kind, baseline)) {
     reportLabelDecoration(seriesStyle.decoration, seriesXpath, ctx);
   }
   return result;
@@ -2370,6 +2374,7 @@ function readCategorySeries(
       ? valData.reduce<number>((sum, value) => sum + Math.max(0, value ?? 0), 0)
       : 0;
   for (const [index, dataLabels] of readEffectivePointLabels(
+    kind,
     groupLabels,
     dLblsResult,
     pointCount,
@@ -2533,6 +2538,7 @@ function readScatterSeries(
 
   const datalabelsRange = readSeriesDataLabelRange(serCursor);
   for (const [index, dataLabels] of readEffectivePointLabels(
+    "scatter",
     groupLabels,
     dLblsResult,
     x.length,
@@ -3170,6 +3176,7 @@ function trimSeriesPointsToLength<T>(
 
 /** Resolves leader-line visibility once the final point indexes are known. */
 function normalizeCircularLeaderLines<T extends ChartSeries>(
+  kind: "pie" | "doughnut",
   series: readonly T[],
   groupLabels: false | ChartDataLabelSettings | undefined,
 ) {
@@ -3183,13 +3190,7 @@ function normalizeCircularLeaderLines<T extends ChartSeries>(
   }
   const withVisibility = series.map((item) => {
     const labels = mergeDataLabels(groupLabels, item.dataLabels);
-    const visible =
-      labels !== undefined &&
-      labels !== false &&
-      (hasAutomaticDataLabels(labels) ||
-        Object.values(item.points ?? {}).some(
-          ({ dataLabels }) => dataLabels && dataLabels.text !== undefined,
-        ));
+    const visible = hasVisibleSeriesDataLabels(kind, labels, item.points);
     return { item, visible };
   });
   const dataLabels = withVisibility.some(({ visible }) => visible)
@@ -3641,6 +3642,7 @@ function buildChartAxesAndGroups(
           };
         });
         const normalized = normalizeCircularLeaderLines(
+          group.kind,
           series,
           group.dataLabels,
         );
@@ -3730,6 +3732,7 @@ function buildChartAxesAndGroups(
 
     if (group.kind === "pie") {
       const normalized = normalizeCircularLeaderLines(
+        group.kind,
         normalizedSeries,
         group.dataLabels,
       );
@@ -3752,6 +3755,7 @@ function buildChartAxesAndGroups(
 
     if (group.kind === "doughnut") {
       const normalized = normalizeCircularLeaderLines(
+        group.kind,
         normalizedSeries,
         group.dataLabels,
       );

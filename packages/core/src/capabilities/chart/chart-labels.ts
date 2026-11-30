@@ -3,8 +3,10 @@ import type {
   ChartDataLabelPosition,
   ChartDataLabelSettings,
   ChartErrorBars,
+  ChartKind,
   ChartLegend,
   ChartLineDash,
+  ChartPoint,
   ChartTrendlineType,
 } from "./chart-types.ts";
 
@@ -151,17 +153,39 @@ export type ChartDataLabelField = (typeof chartDataLabelFieldOrder)[number];
 
 export const defaultChartDataLabelSeparator = ", ";
 
-/** Tests whether a label shows any automatic fields. */
+/** Tests the automatic fields that this chart kind can display. */
 export function hasAutomaticDataLabels(
+  kind: ChartKind,
   labels: ChartDataLabelSettings,
 ): boolean {
-  return chartDataLabelFieldOrder.some((field) => labels[field] === true);
+  return (
+    labels.value === true ||
+    labels.seriesName === true ||
+    (kind === "scatter" ? labels.xValue === true : labels.category === true) ||
+    ((kind === "pie" || kind === "doughnut") && labels.percent === true)
+  );
 }
 
 export function hasVisibleDataLabels(
+  kind: ChartKind,
   labels: false | ChartDataLabelSettings | undefined,
 ): labels is ChartDataLabelSettings {
+  return !!labels && (!!labels.text || hasAutomaticDataLabels(kind, labels));
+}
+
+/**
+ * A series can retain leader lines when all its current points hide their labels.
+ * Pass the merged group/series settings and the index-validated points of that series.
+ */
+export function hasVisibleSeriesDataLabels(
+  kind: ChartKind,
+  labels: false | ChartDataLabelSettings | undefined,
+  points: Readonly<Record<number, ChartPoint>> | undefined,
+): boolean {
   return (
-    !!labels && (labels.text !== undefined || hasAutomaticDataLabels(labels))
+    (!!labels && hasAutomaticDataLabels(kind, labels)) ||
+    Object.values(points ?? {}).some((point) =>
+      hasVisibleDataLabels(kind, mergeDataLabels(labels, point.dataLabels)),
+    )
   );
 }

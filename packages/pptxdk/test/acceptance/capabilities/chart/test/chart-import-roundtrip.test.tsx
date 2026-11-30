@@ -1735,6 +1735,206 @@ it("preserves label inheritance when editing imported point text and series flag
   assert.doesNotMatch(editedXml, /<c:tx><c:rich>/u);
 });
 
+it("roundtrips leader lines enabled by one automatic point label", async () => {
+  for (const chartKind of [{ kind: "pie" }, { kind: "doughnut" }] as const) {
+    const { kind } = chartKind;
+    const pointLabel = kind === "pie" ? { percent: true } : { value: true };
+    const pptx = await buildChartDeck(
+      {
+        style: { width: 600, height: 320, fontFamily: jostFont },
+        legend: false,
+        groups: [
+          {
+            ...chartKind,
+            data: { kind: "shared-categories", categories: ["A", "B"] },
+            dataLabels: {
+              value: true,
+              leaderLines: true,
+              style: { color: "#C01957" },
+            },
+            series: [
+              {
+                name: "Series",
+                values: [3, 9],
+                dataLabels: { value: false },
+                points: { 0: { dataLabels: pointLabel } },
+              },
+            ],
+          },
+        ],
+      },
+      { embedFonts: "subset" },
+    );
+    const imported = await importPptx(pptx);
+    assert.deepEqual(imported.report.diagnostics, []);
+    const group = chartAt(imported.document, 0).props.groups[0];
+    assert.equal(group?.kind, kind);
+    const series = group.series[0];
+    assert.deepEqual(
+      structuredClone(series?.points?.[0]?.dataLabels),
+      pointLabel,
+    );
+    assert.equal(series?.dataLabels && series.dataLabels.leaderLines, true);
+    const resolution = await resolveDocument(imported.document);
+    const preview = await paint(resolution);
+    assert.deepEqual(preview.pages[0]?.errors, []);
+    const svg = preview.pages[0]?.svg ?? "";
+    assert.equal(
+      [...svg.matchAll(/<path [^>]+fill="#C01957"[^>]+translate\(/giu)].length,
+      kind === "pie" ? 3 : 1,
+    );
+    if (kind === "pie") assert.match(svg, /<polyline\b/u);
+    for (const file of [pptx, (await emit(resolution)).pptx]) {
+      const validation = await validatePptx(file);
+      assert.deepEqual(validation.errors, []);
+      const labels =
+        validation.slides[0]?.objects[0]?.chart?.seriesDataLabels?.[0];
+      assert.equal(labels?.dataLabels && labels.dataLabels.leaderLines, true);
+    }
+  }
+});
+
+it("keeps series leader lines available after all pie point labels are hidden", async () => {
+  const pptx = await buildChartDeck(
+    {
+      style: { width: 600, height: 320, fontFamily: jostFont },
+      legend: false,
+      groups: [
+        {
+          kind: "pie",
+          data: { kind: "shared-categories", categories: ["A", "B"] },
+          series: [
+            {
+              name: "Series",
+              values: [3, 9],
+              dataLabels: {
+                value: true,
+                position: "outsideEnd",
+                leaderLines: true,
+              },
+              points: { 0: { dataLabels: false }, 1: { dataLabels: false } },
+            },
+          ],
+        },
+      ],
+    },
+    { embedFonts: "subset" },
+  );
+  const original = await validatePptx(pptx);
+  assert.deepEqual(original.errors, []);
+  const labels = original.slides[0]?.objects[0]?.chart?.seriesDataLabels?.[0];
+  assert.equal(labels?.dataLabels && labels.dataLabels.leaderLines, true);
+  assert.deepEqual(labels?.pointDataLabels, { 0: false, 1: false });
+  const imported = await importPptx(pptx);
+  assert.deepEqual(imported.report.diagnostics, []);
+  const { node, props } = chartAt(imported.document, 0);
+  const group = props.groups[0];
+  assert.equal(group?.kind, "pie");
+  const series = group.series[0]!;
+  assert.equal(series.dataLabels && series.dataLabels.leaderLines, true);
+  const hidden = await paint(await resolveDocument(imported.document));
+  assert.deepEqual(hidden.pages[0]?.errors, []);
+  assert.doesNotMatch(hidden.pages[0]!.svg!, /<polyline\b/u);
+  node
+    .set({
+      groups: [
+        {
+          ...group,
+          series: [{ ...series, points: { 1: { dataLabels: false } } }],
+        },
+      ],
+    })
+    .style({ fontFamily: jostFont });
+  const shown = await paint(await resolveDocument(imported.document));
+  assert.deepEqual(shown.pages[0]?.errors, []);
+  assert.equal(shown.pages[0]!.svg!.match(/<polyline\b/gu)?.length, 1);
+});
+
+it("validates independent ring leader lines against each ring's category range switch", async () => {
+  const pptx = await buildChartDeck({
+    style: { width: 600, height: 320 },
+    groups: [
+      {
+        kind: "doughnut",
+        data: { kind: "independent-categories" },
+        dataLabels: { leaderLines: true },
+        series: [
+          {
+            name: "Point labels",
+            categories: ["A", "B"],
+            values: [2, 3],
+            points: { 1: { dataLabels: { category: true } } },
+          },
+          {
+            name: "Series labels",
+            categories: ["C", "D"],
+            values: [4, 5],
+            dataLabels: { category: true },
+          },
+        ],
+      },
+    ],
+  });
+  const parts = unzipSync(pptx);
+  const part = "ppt/charts/chart1.xml";
+  const original = strFromU8(parts[part]!);
+  assert.doesNotMatch(
+    original,
+    /<c:(?:showVal|showCatName|showSerName|showPercent) val="1"/u,
+  );
+  const enabled = '<c15:showDataLabelsRange val="1"/>';
+  assert.equal(original.split(enabled).length - 1, 2);
+  assert.deepEqual((await validatePptx(pptx)).errors, []);
+
+  const point = '<c:dLbl><c:idx val="1"/>';
+  const invalidPoint = original.replace(point, '<c:dLbl><c:idx val="12"/>');
+  const disabled = '<c15:showDataLabelsRange val="0"/>';
+  for (const [xml, invalidSeries] of [
+    [original.replaceAll(enabled, disabled), 2],
+    [original.replace(point, point + '<c:delete val="1"/>'), 1],
+    [
+      original
+        .replace(enabled, disabled)
+        .replace(point, point + "<c:tx><c:rich><a:p/></c:rich></c:tx>"),
+      1,
+    ],
+    [invalidPoint, 1],
+  ] as const) {
+    const file = await validatePptx(
+      zipSync({ ...parts, [part]: strToU8(xml) }),
+    );
+    assert.equal(
+      file.errors.filter(
+        ({ code }) => code === "invalid-data-label-leader-lines",
+      ).length,
+      invalidSeries,
+    );
+  }
+  const imported = await importPptx(
+    zipSync({ ...parts, [part]: strToU8(invalidPoint) }),
+  );
+  assert.ok(
+    imported.report.diagnostics.some(
+      (issue) => issue.code === "invalid-xml-value" && issue.rawValue === "12",
+    ),
+  );
+  const group = chartAt(imported.document, 0).props.groups[0];
+  assert.equal(group?.kind, "doughnut");
+  assert.equal(group.series[0]?.points, undefined);
+  const rebuilt = await emit(await resolveDocument(imported.document));
+  const file = await validatePptx(rebuilt.pptx);
+  assert.deepEqual(file.errors, []);
+  assert.deepEqual(
+    file.slides[0]?.objects[0]?.chart?.seriesDataLabels?.map(
+      ({ seriesIndex, dataLabels }) => [
+        seriesIndex,
+        dataLabels && dataLabels.leaderLines,
+      ],
+    ),
+    [[1, true]],
+  );
+});
+
 it("keeps series leader lines for a custom pie label with a native value field", async () => {
   const pptx = await buildChartDeck({
     style: { width: 600, height: 320 },

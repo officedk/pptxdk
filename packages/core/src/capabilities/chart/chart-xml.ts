@@ -21,6 +21,7 @@ import {
   chartLineDashValues,
   chartTrendlineTypeValues,
   hasAutomaticDataLabels,
+  hasVisibleSeriesDataLabels,
   mergeDataLabels,
 } from "./chart-labels.ts";
 import type {
@@ -721,11 +722,11 @@ function dataLabels(
     group.kind === "scatter";
   const leaderLineSettings = (labels: ChartDataLabelSettings) => {
     if (labels.leaderLines === undefined) return [];
-    const visible =
-      hasAutomaticDataLabels(labels) ||
-      Object.values(series.points ?? {}).some(
-        ({ dataLabels }) => dataLabels && dataLabels.text !== undefined,
-      );
+    const visible = hasVisibleSeriesDataLabels(
+      group.kind,
+      labels,
+      series.points,
+    );
     if (labels.leaderLines === false) {
       // Keep the series display group valid when it contains no active labels.
       return visible ? [el("c:showLeaderLines", { val: false })] : [];
@@ -766,7 +767,8 @@ function dataLabels(
       // Desktop Office requires one display flag even when c:tx supplies the text.
       val:
         labels.value === true ||
-        (labels.text !== undefined && !hasAutomaticDataLabels(labels)),
+        (labels.text !== undefined &&
+          !hasAutomaticDataLabels(group.kind, labels)),
     }),
     // Scatter showCatName displays the horizontal X value; category charts keep category labels.
     el("c:showCatName", {

@@ -2911,30 +2911,30 @@ function readChartGroupElement(
 
   const axisIds = groupCursor.children(C_NS, "axId").map((c) => readIntVal(c));
 
-  const circularSeries = kind === "pie" ? rawSeries.slice(0, 1) : rawSeries;
-  const resolvedGroupLabels =
-    groupLabels &&
-    groupLabels.leaderLines !== undefined &&
-    circularSeries.some((series) => {
-      const effectiveLabels = mergeDataLabels(groupLabels, series.dataLabels);
-      return (
-        effectiveLabels &&
-        effectiveLabels.leaderLines !== false &&
-        !hasAutomaticDataLabels(effectiveLabels) &&
-        !hasCustomPointLabels(series.points)
-      );
-    })
-      ? omitLeaderLines(groupLabels)
-      : groupLabels;
+  // A native group can enable leader lines while a series has no visible labels.
+  // Disable the inherited lines for that series so the remaining series keep them.
+  const series =
+    groupLabels && groupLabels.leaderLines
+      ? rawSeries.map((item) => {
+          const effective = mergeDataLabels(groupLabels, item.dataLabels);
+          return effective &&
+            effective.leaderLines &&
+            !hasAutomaticDataLabels(effective) &&
+            !hasCustomPointLabels(item.points)
+            ? {
+                ...item,
+                dataLabels: { ...item.dataLabels, leaderLines: false },
+              }
+            : item;
+        })
+      : rawSeries;
 
   return {
     kind,
     xpath: groupCursor.xpath,
     axisIds,
-    series: rawSeries,
-    ...(resolvedGroupLabels === undefined
-      ? {}
-      : { dataLabels: resolvedGroupLabels }),
+    series,
+    ...(groupLabels === undefined ? {} : { dataLabels: groupLabels }),
     ...(stacking === undefined ? {} : { stacking }),
     ...(gapWidth === undefined ? {} : { gapWidth }),
     ...(overlap === undefined ? {} : { overlap }),

@@ -1654,6 +1654,65 @@ it("keeps series leader lines for a custom pie label with a native value field",
   );
 });
 
+it("preserves inherited leader lines only for doughnut series with visible labels", async () => {
+  const pptx = await buildChartDeck({
+    style: { width: 600, height: 320 },
+    groups: [
+      {
+        kind: "doughnut",
+        data: { kind: "shared-categories", categories: ["First", "Second"] },
+        series: [
+          {
+            name: "With a label",
+            values: [1, 7],
+            dataLabels: { value: false },
+            points: { 0: { dataLabels: { text: "Sample" } } },
+          },
+          {
+            name: "Without labels",
+            values: [2, 3],
+            dataLabels: { value: false },
+          },
+        ],
+      },
+    ],
+  });
+  const parts = unzipSync(pptx);
+  const part = "ppt/charts/chart1.xml";
+  const xml = strFromU8(parts[part]!);
+  assert.match(xml, /<\/c:ser><c:firstSliceAng/u);
+  assert.equal([...xml.matchAll(/<c:showVal val="0"\/>/gu)].length, 2);
+  parts[part] = strToU8(
+    xml.replace(
+      "</c:ser><c:firstSliceAng",
+      '</c:ser><c:dLbls><c:showVal val="1"/><c:showLeaderLines val="1"/></c:dLbls><c:firstSliceAng',
+    ),
+  );
+  const original = zipSync(parts);
+  assert.deepEqual((await validatePptx(original)).errors, []);
+  const imported = await importPptx(original);
+  const group = chartAt(imported.document, 0).props.groups[0];
+  assert.equal(group?.kind, "doughnut");
+  const [visible, hidden] = group.series;
+  const label = visible?.points?.[0]?.dataLabels;
+  assert.ok(label);
+  assert.equal(label.text, "Sample");
+  assert.equal(group.dataLabels && group.dataLabels.leaderLines, true);
+  assert.equal(
+    visible?.dataLabels && visible.dataLabels.leaderLines,
+    undefined,
+  );
+  assert.equal(hidden?.dataLabels && hidden.dataLabels.leaderLines, false);
+  const rebuilt = await emit(await resolveDocument(imported.document));
+  const validated = await validatePptx(rebuilt.pptx);
+  assert.deepEqual(validated.errors, []);
+  const series = validated.slides[0]?.objects[0]?.chart?.seriesDataLabels;
+  assert.ok(series?.[0]?.dataLabels);
+  assert.ok(series[1]?.dataLabels);
+  assert.equal(series[0].dataLabels.leaderLines, true);
+  assert.equal(series[1].dataLabels.leaderLines, undefined);
+});
+
 it("validates the font slots in rich chart point-label runs and paragraph endings", async () => {
   const pptx = await buildChartDeck({
     style: { width: 600, height: 320 },

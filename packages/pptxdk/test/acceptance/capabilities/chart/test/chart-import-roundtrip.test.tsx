@@ -9,10 +9,19 @@ import {
   type DoughnutChartGroup,
   type IndependentCategoryData,
 } from "@pptxdk/core/capabilities/chart";
-import { chart, deck, font, slide } from "@pptxdk/core/document";
-import type { CommonContainer, CommonNode } from "@pptxdk/core/kernel";
+import {
+  chart,
+  deck,
+  font,
+  paragraph,
+  slide,
+  span,
+  text,
+} from "@pptxdk/core/document";
+import type { CommonContainer } from "@pptxdk/core/kernel";
 import {
   BuildError,
+  CommonNode,
   DeckContainer,
   defineTheme,
   isTheme,
@@ -21,6 +30,7 @@ import { createCodegen, createResolver } from "@pptxdk/core/stages";
 import { emit } from "@pptxdk/core/stages";
 import { createImporter } from "@pptxdk/core/stages";
 import { validatePptx } from "@pptxdk/validation";
+import { DOMParser } from "@xmldom/xmldom";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { describe, it } from "vitest";
 
@@ -1713,6 +1723,185 @@ it("roundtrips visible custom point text without automatic label flags", async (
     ["custom-point-label"],
     "roundtrip-imported",
   );
+});
+
+it("keeps paragraph and pie label edits independent after rebuilding authored and imported slides", async () => {
+  const points = {
+    0: { dataLabels: { text: "<1%" } },
+    1: { dataLabels: { percent: true } },
+  };
+  const caption = paragraph(
+    [
+      span("Share", { style: { color: "#135724" } }),
+      span(" today", { style: { color: "#246813", textDecoration: "none" } }),
+    ],
+    { style: { marginLeft: 20, indent: -10, textDecoration: "underline" } },
+  );
+  const captionBox = text(caption, {
+    style: {
+      position: "absolute",
+      left: 40,
+      top: 20,
+      width: 300,
+      height: 60,
+      padding: 0,
+    },
+  });
+  const pie = chart({
+    style: { position: "absolute", left: 20, top: 90, width: 600, height: 320 },
+    legend: false,
+    groups: [
+      {
+        kind: "pie",
+        data: { kind: "shared-categories", categories: ["A", "B", "C"] },
+        series: [
+          {
+            name: "Share",
+            values: [1, 3, 6],
+            points,
+            dataLabels: { leaderLines: true },
+          },
+        ],
+      },
+    ],
+  });
+  const direct = deck({
+    width: 640,
+    height: 420,
+    theme: { fonts: { major: jostFont, minor: jostFont } },
+  }).append(slide({ id: "summary" }).append(captionBox, pie));
+  const authored = (await emit(await resolveDocument(direct))).pptx;
+  const files = unzipSync(authored);
+  const slidePart = "ppt/slides/slide1.xml";
+  const chartPart = "ppt/charts/chart1.xml";
+  // The external producer sets paragraph geometry and strike at list level, then clears only strike on one run.
+  files[slidePart] = strToU8(
+    strFromU8(files[slidePart]!).replace(
+      /<a:lstStyle\s*\/>[\s\S]*?<\/p:txBody>/u,
+      `<a:lstStyle><a:lvl1pPr marL="190500" indent="-95250"><a:defRPr strike="sngStrike"/></a:lvl1pPr></a:lstStyle>
+    <a:p><a:r><a:rPr><a:solidFill><a:srgbClr val="135724"/></a:solidFill></a:rPr><a:t>Share</a:t></a:r>
+    <a:r><a:rPr strike="noStrike"><a:solidFill><a:srgbClr val="246813"/></a:solidFill></a:rPr><a:t> today</a:t></a:r></a:p></p:txBody>`,
+    ),
+  );
+  // An explicit false matching the inactive series baseline must leave point 2 free to inherit a later edit.
+  files[chartPart] = strToU8(
+    strFromU8(files[chartPart]!).replace(
+      "</c:dLbl>",
+      '</c:dLbl><c:dLbl><c:idx val="2"/><c:showCatName val="0"/></c:dLbl>',
+    ),
+  );
+  const foreign = zipSync(files);
+  const externalFile = await validatePptx(foreign);
+  assert.deepEqual(externalFile.errors, []);
+  const extraLabel =
+    externalFile.slides[0]?.objects[1]?.chart?.seriesDataLabels?.[0]
+      ?.pointDataLabels?.[2];
+  assert.ok(extraLabel);
+  assert.equal(extraLabel.category, false);
+  const imported = await importPptx(foreign);
+  assert.deepEqual(imported.report.diagnostics, []);
+  assert.deepEqual(
+    structuredClone(
+      chartAt(imported.document, 0).props.groups[0]?.series[0]?.points,
+    ),
+    points,
+  );
+
+  async function verifyEdits(
+    bytes: Uint8Array,
+    decoration: readonly [string, string],
+  ) {
+    const rebuilt = await importPptx(bytes);
+    assert.deepEqual(rebuilt.report.diagnostics, []);
+    const box = slideAt(rebuilt.document, 0).children[0];
+    assert.ok(box instanceof CommonNode && box.kind === "text");
+    const para = box.children[0];
+    assert.ok(para instanceof CommonNode && para.kind === "paragraph");
+    const style = para.props["style"] as Record<string, unknown>;
+    assert.deepEqual([style["marginLeft"], style["indent"]], [20, -10]);
+    para.style({ indent: 5 });
+    const { node, props } = chartAt(rebuilt.document, 0);
+    const group = props.groups[0];
+    assert.equal(group?.kind, "pie");
+    const series = group.series[0]!;
+    assert.deepEqual(structuredClone(series.points), points);
+    assert.ok(series.dataLabels && series.dataLabels.leaderLines);
+    const dataLabels = { ...series.dataLabels, category: true };
+    node.set({ groups: [{ ...group, series: [{ ...series, dataLabels }] }] });
+    // Generated projects emit unembedded fonts by default; supply the same face for the preview.
+    assert.ok(rebuilt.document instanceof DeckContainer);
+    for (const master of rebuilt.document.masters) {
+      if (isTheme(master.theme))
+        master.theme.set({ fonts: { major: jostFont, minor: jostFont } });
+    }
+    const resolution = await resolveDocument(rebuilt.document);
+    const painted = await paint(resolution);
+    assert.deepEqual(painted.pages[0]?.errors, []);
+    const svg = painted.pages[0]!.svg!;
+    assert.match(svg, /fill="#135724"[^>]*transform="translate\(65 /u);
+    assert.match(svg, /<rect [^>]*fill="#135724"/u);
+    assert.doesNotMatch(svg, /<rect [^>]*fill="#246813"/u);
+    assert.equal(svg.match(/<polyline\b/gu)?.length, 3);
+    const edited = (await emit(resolution)).pptx;
+    const file = await validatePptx(edited);
+    assert.deepEqual(file.errors, []);
+    const objects = file.slides[0]!.objects;
+    assert.deepEqual(objects[0]?.boxEmu, {
+      x: 381000,
+      y: 190500,
+      width: 2857500,
+      height: 571500,
+    });
+    const labels = objects[1]?.chart?.seriesDataLabels?.[0];
+    assert.ok(
+      labels?.dataLabels &&
+        labels.dataLabels.category &&
+        labels.dataLabels.leaderLines,
+    );
+    assert.deepEqual(labels.pointDataLabels?.[1], {
+      value: false,
+      category: true,
+      percent: true,
+    });
+    const xml = new DOMParser().parseFromString(
+      strFromU8(unzipSync(edited)[slidePart]!),
+      "application/xml",
+    );
+    const pPr = xml.getElementsByTagName("a:pPr").item(0);
+    assert.deepEqual(
+      [pPr?.getAttribute("marL"), pPr?.getAttribute("indent")],
+      ["190500", "47625"],
+    );
+    const runs = Array.from(xml.getElementsByTagName("a:r"), (run) => {
+      const attrs = run.getElementsByTagName("a:rPr").item(0);
+      return [
+        run.getElementsByTagName("a:t").item(0)?.textContent,
+        attrs?.getAttribute("u"),
+        attrs?.getAttribute("strike"),
+      ];
+    });
+    assert.deepEqual(runs, [
+      ["Share", ...decoration],
+      [" today", "none", "noStrike"],
+    ]);
+  }
+
+  const generate = createCodegen(documentCapabilities);
+  for (const [originLabel, document, decoration] of [
+    ["direct", direct, ["sng", "noStrike"]],
+    ["roundtrip-imported", imported.document, ["none", "sngStrike"]],
+  ] as const) {
+    await verifyBatchGeneratedSourcesAndRelocatedRebuilds(
+      (["vanilla", "react"] as const).map((target) => ({
+        scenarioId: "editable-pie-summary",
+        originLabel,
+        result: generate(document, { target }),
+        assertRebuilt: (_file, bytes) => verifyEdits(bytes, decoration),
+      })),
+      ["editable-pie-summary"],
+      originLabel,
+    );
+  }
 });
 
 it("preserves label inheritance when editing imported point text and series flags", async () => {

@@ -2,6 +2,7 @@ import type { TextStyle } from "#/capabilities/shared/text-service.ts";
 import type { Rect, ThemeContext } from "#/kernel/capability.ts";
 import { hasVisibleDataLabels, mergeDataLabels } from "#chart/chart-labels.ts";
 import type { ParsedChart, ParsedChartAxis } from "#chart/chart-model.ts";
+import { formatChartNumber } from "#chart/chart-number-format.ts";
 import type { ChartTextStyle } from "#chart/chart-schemas.ts";
 
 import {
@@ -9,7 +10,6 @@ import {
   measureLegend,
   type MeasuredLegend,
 } from "./legend.ts";
-import { formatChartNumber } from "./number-format.ts";
 import { resolveAxisCrossingNormalized } from "./scales.ts";
 import {
   measureChartText,

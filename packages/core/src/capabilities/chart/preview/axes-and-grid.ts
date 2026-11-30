@@ -1,11 +1,11 @@
 import type { TextStyle } from "#/capabilities/shared/text-service.ts";
 import type { Rect, ThemeContext } from "#/kernel/capability.ts";
 import type { ParsedChart, ParsedChartAxis } from "#chart/chart-model.ts";
+import { formatChartNumber } from "#chart/chart-number-format.ts";
 import type { ChartTextStyle } from "#chart/chart-schemas.ts";
 import type { ChartLine, ChartTickMark } from "#chart/chart-types.ts";
 
 import { resolveAxisLabelSide, type ComputedChartLayout } from "./layout.ts";
-import { formatChartNumber } from "./number-format.ts";
 import { resolveAxisCrossingScreen } from "./scales.ts";
 import {
   resolveChartLineStroke,

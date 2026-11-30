@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { emuToPx, pxToEmu } from "#/kernel/drawing-units.ts";
+import { emuToPx, paragraphIndentToEmu } from "#/kernel/drawing-units.ts";
 import { geometrySchema, type Geometry } from "#/kernel/geometry-schemas.ts";
 import { resolvePercent } from "#/kernel/layout-protocol.ts";
 import {
@@ -153,13 +153,13 @@ export const paragraphMarginLeftSchema = z
   .number()
   .nonnegative()
   .refine(
-    (px) => pxToEmu(px) <= maximumParagraphIndentEmu,
+    (px) => paragraphIndentToEmu(px) <= maximumParagraphIndentEmu,
     "Left margin exceeds the DrawingML paragraph margin range",
   );
 export const paragraphIndentSchema = z
   .number()
   .refine(
-    (px) => Math.abs(pxToEmu(px)) <= maximumParagraphIndentEmu,
+    (px) => Math.abs(paragraphIndentToEmu(px)) <= maximumParagraphIndentEmu,
     "Indent exceeds the DrawingML paragraph indent range",
   );
 

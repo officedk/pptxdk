@@ -66,6 +66,7 @@ import {
   type UnmeasuredFontIssue,
 } from "#/kernel/capability.ts";
 import {
+  paragraphIndentToEmu,
   pxToEmu,
   textDecorationAttributes,
   textFillXml,
@@ -2093,14 +2094,14 @@ function paragraphXml(
   ) {
     const marginLeft =
       style.marginLeft ?? paragraph.resolvedListIndent!.marginLeft;
-    attributes.push(`marL="${pxToEmu(marginLeft)}"`);
+    attributes.push(`marL="${paragraphIndentToEmu(marginLeft)}"`);
   }
   if (
     style.indent !== undefined ||
     (!differential && paragraph.resolvedListIndent !== undefined)
   ) {
     const indent = style.indent ?? paragraph.resolvedListIndent!.indent;
-    attributes.push(`indent="${pxToEmu(indent)}"`);
+    attributes.push(`indent="${paragraphIndentToEmu(indent)}"`);
   }
   const lineSpacing = lineSpacingXml(style.lineHeight);
   const spacingAfter =

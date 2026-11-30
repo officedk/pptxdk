@@ -186,6 +186,8 @@ function flattenImportedTextBody(
   const singleTextRun =
     singleParagraph !== undefined &&
     singleParagraph.style.list === undefined &&
+    singleParagraph.style.marginLeft === undefined &&
+    singleParagraph.style.indent === undefined &&
     singleParagraph.runs.length === 1 &&
     singleParagraph.runs[0]!.kind === "text" &&
     singleParagraph.runs[0]!.style.baselineShift === undefined
@@ -194,6 +196,8 @@ function flattenImportedTextBody(
   const singleEmptyParagraph =
     singleParagraph !== undefined &&
     singleParagraph.style.list === undefined &&
+    singleParagraph.style.marginLeft === undefined &&
+    singleParagraph.style.indent === undefined &&
     singleParagraph.runs.length === 0;
 
   const flatParagraphStyle: Omit<ParagraphStyle, "list"> | undefined =
@@ -201,7 +205,12 @@ function flattenImportedTextBody(
     singleParagraph === undefined
       ? undefined
       : (() => {
-          const { list: _list, ...rest } = singleParagraph.style;
+          const {
+            list: _list,
+            marginLeft: _marginLeft,
+            indent: _indent,
+            ...rest
+          } = singleParagraph.style;
           return rest;
         })();
 

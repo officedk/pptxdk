@@ -51,6 +51,7 @@ import {
 import {
   graphicFrameLocksXmlSchema,
   nonVisualGraphicFrameIdSchema,
+  tableTextStyleSchema,
   tblCellPrXmlSchema,
   tblCellXmlSchema,
   tblGridColXmlSchema,
@@ -322,10 +323,10 @@ function readAnchorCell(
       singleParagraph.runs[0]!.style.baselineShift === undefined
         ? singleParagraph.runs[0]
         : undefined;
-    const isSingleEmptyParagraph =
-      singleParagraph !== undefined &&
-      !hasParagraphLevelStyle &&
-      singleParagraph.runs.length === 0;
+    const emptyCellStyle =
+      singleParagraph?.runs.length === 0
+        ? tableTextStyleSchema.safeParse(singleParagraph.style)
+        : undefined;
 
     if (singleTextRun !== undefined) {
       const {
@@ -360,7 +361,9 @@ function readAnchorCell(
         ...(lang === undefined ? {} : { lang }),
       };
       singleTextContent = singleTextRun.text;
-    } else if (!isSingleEmptyParagraph && importedParagraphs.length > 0) {
+    } else if (emptyCellStyle?.success) {
+      hoistedRunStyle = emptyCellStyle.data;
+    } else if (importedParagraphs.length > 0) {
       richParagraphs = importedParagraphs;
     }
   }

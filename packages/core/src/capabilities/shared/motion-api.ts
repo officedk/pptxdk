@@ -800,13 +800,6 @@ function validatedEffect(
         `${field}.${unknownRepeatField}`,
       );
     }
-    if (!isRecord(value["effect"]) || value["effect"]["type"] !== "effect") {
-      return fail(
-        "invalid-repeat",
-        "repeat must directly wrap a single effect declaration",
-        `${field}.effect`,
-      );
-    }
     repeatCount = value["count"] as RepeatCount;
     effectValue = value["effect"];
   }
@@ -820,8 +813,10 @@ function validatedEffect(
       exit: "exit must be an exit effect declaration such as fadeOut() or disappear()",
     } as const satisfies Readonly<Record<Effect["kind"], string>>;
     return fail(
-      "invalid-motion",
-      invalidEffectKindMessages[expected],
+      repeatDeclared ? "invalid-repeat" : "invalid-motion",
+      repeatDeclared
+        ? "repeat must directly wrap a single effect declaration"
+        : invalidEffectKindMessages[expected],
       isRecord(effectValue) ? `${effectField}.type` : effectField,
     );
   }

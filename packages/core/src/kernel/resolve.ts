@@ -815,20 +815,9 @@ function resolveSlides(
       const rawLayoutPath = `${masterPath}/slide-layout[${layoutIndex + 1}]`;
       const layoutProps = readInternalDeclarationProps(layoutNode);
       const rawLayoutDef = layoutProps["layout"];
-      let layoutDef: SlideLayoutDefinition | undefined;
-      if (rawLayoutDef !== undefined) {
-        if (!isSlideLayoutDefinition(rawLayoutDef)) {
-          throw new BuildError([
-            diagnostic(
-              `${masterPath}/slide-layout[${readAuthorId(layoutProps["id"], rawLayoutPath) ?? layoutIndex + 1}]`,
-              "invalid-slide-layout",
-              "SlideLayout.layout must be created by defineSlideLayout()",
-              { field: "layout" },
-            ),
-          ]);
-        }
-        layoutDef = rawLayoutDef;
-      }
+      const layoutDef = isSlideLayoutDefinition(rawLayoutDef)
+        ? rawLayoutDef
+        : undefined;
       const effectiveLayoutProps: Record<string, unknown> = {
         ...layoutDef?.props,
       };
@@ -842,6 +831,16 @@ function resolveSlides(
       );
       const layoutId = layoutAuthorId ?? `layout-${layoutIndex + 1}`;
       const layoutPath = `${masterPath}/slide-layout[${layoutAuthorId ?? layoutIndex + 1}]`;
+      if (rawLayoutDef !== undefined && layoutDef === undefined) {
+        throw new BuildError([
+          diagnostic(
+            layoutPath,
+            "invalid-slide-layout",
+            "SlideLayout.layout must be created by defineSlideLayout()",
+            { field: "layout" },
+          ),
+        ]);
+      }
       modules.containerSlots.validate(
         "layout",
         layoutPath,
@@ -1014,14 +1013,14 @@ function resolveSlides(
         readOwnerSlot(
           effectiveLayoutProps,
           "style.background",
-          rawLayoutPath,
+          layoutPath,
           "invalid-slide-layout",
           slideBackgroundSchema,
         ) ??
         readOwnerSlot(
           effectiveLayoutProps,
           "background",
-          rawLayoutPath,
+          layoutPath,
           "invalid-slide-layout",
           slideBackgroundSchema,
         );

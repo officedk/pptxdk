@@ -931,6 +931,7 @@ export function resolveGeometry(options: {
   } else {
     invalidGeometry(
       "geometry must be a preset name, preset(...), or custom path",
+      isRecord(value) ? "geometry.type" : "geometry",
     );
   }
 

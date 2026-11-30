@@ -4,6 +4,7 @@ import { deflateSync } from "node:zlib";
 import {
   emit,
   fade,
+  repeat,
   resolve,
   BuildError,
   CodegenError,
@@ -895,25 +896,52 @@ describe("typed stage errors & schemas — BuildDiagnostic discriminated union",
     const master = slideMaster({ id: "master" }).append(
       slideLayout({ id: "brand", layout: 17 } as never),
     );
-    for (const [doc, path, field] of [
+    for (const [doc, path, field, code] of [
       [
         deck().append(slide({ id: "s", footer: { text: 4 as never } })),
         "deck/slide[s]",
         "footer.text",
+        "invalid-prop",
       ],
       [
         deck().append(slide({ id: "s", slideNumber: { idx: -1 } })),
         "deck/slide[s]",
         "slideNumber.idx",
+        "invalid-prop",
       ],
       [
         deck().append(master, slide({ id: "s" })),
         "deck/slide-master[master]/slide-layout[brand]",
         "layout",
+        "invalid-prop",
+      ],
+      [
+        deck().append(
+          slideMaster({ id: "master" }).append(
+            slideLayout({ id: "brand", background: 17 as never }),
+          ),
+          slide({ id: "s" }),
+        ),
+        "deck/slide-master[master]/slide-layout[brand]",
+        "background",
+        "invalid-prop",
+      ],
+      [
+        deck().append(
+          slideMaster({ id: "master" }).append(
+            slideLayout(defineSlideLayout({ id: "brand" })).style({
+              background: 17 as never,
+            }),
+          ),
+          slide({ id: "s" }),
+        ),
+        "deck/slide-master[master]/slide-layout[brand]",
+        "style.background",
+        "invalid-style",
       ],
     ] as const) {
       expect(await captureAsyncBuildDiagnostic(() => build(doc))).toMatchObject(
-        { code: "invalid-prop", path, field },
+        { code, path, field },
       );
     }
   });
@@ -943,6 +971,15 @@ describe("typed stage errors & schemas — BuildDiagnostic discriminated union",
         "geometry.name",
       ],
       [
+        shape({
+          id: "fig",
+          style,
+          geometry: { type: "wrong", name: "rect" } as never,
+        }),
+        "shape[fig]",
+        "geometry.type",
+      ],
+      [
         errorBarChart({
           type: "custom",
           include: "plus",
@@ -960,6 +997,15 @@ describe("typed stage errors & schemas — BuildDiagnostic discriminated union",
         shape({ id: "fig", style, enter: { ...fade(), type: 3 as never } }),
         "shape[fig]",
         "enter.type",
+      ],
+      [
+        shape({
+          id: "fig",
+          style,
+          enter: repeat({ ...fade(), type: 4 as never }, 2),
+        }),
+        "shape[fig]",
+        "enter.effect.type",
       ],
     ] as const) {
       expect(

@@ -3167,6 +3167,7 @@ it("cascades independent underline and strike declarations through shared and lo
     );
     assert.equal(pointAttrs.length, 6);
     for (const [idx, attrs] of pointAttrs.entries()) {
+      assert.ok(attrs);
       const decoration = [
         "none",
         "underline",
@@ -3176,11 +3177,11 @@ it("cascades independent underline and strike declarations through shared and lo
         "underline",
       ][idx];
       assert.ok(
-        attrs?.includes(decoration === "underline" ? 'u="sng"' : 'u="none"'),
+        attrs.includes(decoration === "underline" ? 'u="sng"' : 'u="none"'),
         attrs,
       );
       assert.ok(
-        attrs?.includes(
+        attrs.includes(
           decoration === "line-through"
             ? 'strike="sngStrike"'
             : 'strike="noStrike"',

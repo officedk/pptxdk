@@ -539,8 +539,9 @@ it("embeds fonts from chart theme slots and restores their native weights after 
     (error) =>
       error instanceof BuildError &&
       error.diagnostics.some(
-        ({ code, reason }) =>
-          code === "font-unavailable" && reason === "missing-resource",
+        (diagnostic) =>
+          diagnostic.code === "font-unavailable" &&
+          diagnostic.reason === "missing-resource",
       ),
   );
   const { pptx } = await emit(resolved, { embedFonts: "full" });

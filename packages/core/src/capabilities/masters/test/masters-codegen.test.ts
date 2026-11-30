@@ -14,8 +14,10 @@ import {
   slideMaster,
   text,
 } from "#/document/document.ts";
+import { createResolver } from "#/document/stages.ts";
 import { createImporter } from "#/import/index.ts";
 import {
+  BuildError,
   DeckContainer,
   defaultTheme,
   defineTheme,
@@ -25,6 +27,82 @@ import {
 const importDocument = createImporter(documentCapabilities);
 
 describe("masters capability codegen", () => {
+  it("validates the writable EMU range on master and layout paragraph levels", async () => {
+    const resolve = createResolver(documentCapabilities);
+    const generate = createCodegen(documentCapabilities);
+    for (const [field, value, valid] of [
+      ["marginLeft", 0, true],
+      ["marginLeft", 51_206_400 / 9525, true],
+      ["marginLeft", 51_206_400.4 / 9525, true],
+      ["marginLeft", 51_206_401 / 9525, false],
+      ["marginLeft", -0.00001, false],
+      ["marginLeft", Infinity, false],
+      ["marginLeft", "20", false],
+      ["indent", 0, true],
+      ["indent", 51_206_400 / 9525, true],
+      ["indent", -51_206_400 / 9525, true],
+      ["indent", -51_206_400.4 / 9525, true],
+      ["indent", -51_206_401 / 9525, false],
+      ["indent", 51_206_401 / 9525, false],
+      ["indent", NaN, false],
+      ["indent", "20", false],
+    ] as const) {
+      const level = { [field]: value };
+      const placeholders = {
+        body: { type: "body", listStyles: { 1: level } },
+      } as const;
+      for (const owner of ["masterText", "masterSlot", "layoutSlot"] as const) {
+        const master = slideMaster({
+          id: "m",
+          ...(owner === "masterText"
+            ? { textStyles: { bodyStyle: { 1: level } } }
+            : {}),
+          ...(owner === "masterSlot" ? { placeholders } : {}),
+        }).append(
+          slideLayout({
+            id: "l",
+            ...(owner === "layoutSlot" ? { placeholders } : {}),
+          }),
+        );
+        const doc = deck({ width: 960, height: 540 }).append(
+          master,
+          slide({ id: "s" }),
+        );
+        const path =
+          "deck/slide-master[m]" +
+          (owner === "layoutSlot" ? "/slide-layout[l]" : "");
+        const prop =
+          owner === "masterText"
+            ? `textStyles.bodyStyle.1.${field}`
+            : `placeholders.body.listStyles.1.${field}`;
+        if (valid) {
+          await resolve(doc);
+          for (const target of ["vanilla", "react"] as const)
+            generate(doc, { target });
+        } else {
+          await assert.rejects(resolve(doc), (error: unknown) => {
+            assert(error instanceof BuildError);
+            const diagnostic = error.diagnostics[0];
+            assert.ok(diagnostic && "field" in diagnostic);
+            assert.equal(diagnostic.path, path);
+            assert.equal(diagnostic.field, prop);
+            return true;
+          });
+          for (const target of ["vanilla", "react"] as const) {
+            assert.throws(
+              () => generate(doc, { target }),
+              (error: unknown) => {
+                assert(error instanceof CodegenError);
+                assert.equal(error.diagnostics[0]?.path, `${path}@${prop}`);
+                return true;
+              },
+            );
+          }
+        }
+      }
+    }
+  });
+
   it("generates 4-section source for dual masters, unused layouts, headerFooter, footerPlaceholders, and equal explicit overrides", () => {
     const brandTheme = defineTheme({
       name: "Brand Theme",

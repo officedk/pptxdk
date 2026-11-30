@@ -1522,7 +1522,7 @@ export function themeContextOverride(
 
 export const textStyleKeys = new Set(Object.keys(textStyleObjectSchema.shape));
 
-function textStyleErrorForIssue(
+export function textStyleErrorForIssue(
   issue: z.core.$ZodIssue | undefined,
   rawStyle: Readonly<Record<string, unknown>>,
 ): CapabilityError {
@@ -1671,34 +1671,39 @@ export function validateTextStyle(
   if (!parsed.success) {
     throw textStyleErrorForIssue(parsed.error.issues[0], candidate);
   }
-  const validated = parsed.data;
-  if (theme !== undefined) {
-    if (typeof validated.fontFamily === "string") {
-      theme.resolveFont(validated.fontFamily);
-    }
-    if (typeof validated.eastAsianFontFamily === "string") {
-      theme.resolveEastAsianFont(validated.eastAsianFontFamily);
-    }
-    if (validated.color !== undefined) {
-      if (isTextGradient(validated.color)) {
-        for (const stop of validated.color.stops)
-          theme.resolveColor(stop.color);
-      } else {
-        theme.resolveColor(validated.color);
-      }
-    }
-    if (validated.textStroke !== undefined && validated.textStroke !== "none") {
-      theme.resolveColor(validated.textStroke.color);
-    }
-    if (
-      validated.textShadow !== undefined &&
-      validated.textShadow !== "none" &&
-      validated.textShadow.color !== undefined
-    ) {
-      theme.resolveColor(validated.textShadow.color);
+  validateTextStyleTheme(parsed.data, theme);
+  return style;
+}
+
+/** Checks references against the active theme after the host's text style schema has validated their shape. */
+export function validateTextStyleTheme(
+  style: TextStyle,
+  theme?: ThemeContext,
+): void {
+  if (theme === undefined) return;
+  if (typeof style.fontFamily === "string") {
+    theme.resolveFont(style.fontFamily);
+  }
+  if (typeof style.eastAsianFontFamily === "string") {
+    theme.resolveEastAsianFont(style.eastAsianFontFamily);
+  }
+  if (style.color !== undefined) {
+    if (isTextGradient(style.color)) {
+      for (const stop of style.color.stops) theme.resolveColor(stop.color);
+    } else {
+      theme.resolveColor(style.color);
     }
   }
-  return style;
+  if (style.textStroke !== undefined && style.textStroke !== "none") {
+    theme.resolveColor(style.textStroke.color);
+  }
+  if (
+    style.textShadow !== undefined &&
+    style.textShadow !== "none" &&
+    style.textShadow.color !== undefined
+  ) {
+    theme.resolveColor(style.textShadow.color);
+  }
 }
 
 /**

@@ -20,9 +20,20 @@ import {
   type Theme,
   type ThemeOverride,
 } from "#/kernel/index.ts";
-import type { ImportDiagnostic } from "#/kernel/pptx-read/diagnostics.ts";
-import { A_NS, P_NS } from "#/kernel/pptx-read/namespaces.ts";
-import type { PptxPackage } from "#/kernel/pptx-read/opc.ts";
+import type {
+  ImportDiagnostic,
+  ImportLocation,
+} from "#/kernel/pptx-read/diagnostics.ts";
+import {
+  A_NS,
+  P_NS,
+  REL_THEME_OVERRIDE,
+} from "#/kernel/pptx-read/namespaces.ts";
+import {
+  resolvePartPath,
+  type ParsedRelationshipEntry,
+  type PptxPackage,
+} from "#/kernel/pptx-read/opc.ts";
 import {
   hexRgb6Schema,
   ooxmlBoolSchema,
@@ -1067,8 +1078,50 @@ export function readThemePart(
   return theme;
 }
 
-/** Reads an optional `<a:themeOverride>` part referenced by a layout, slide, or chart. */
-export function readThemeOverridePart(
+/** Returns the first usable package theme override and reports broken relationships in either order. */
+export function readPartThemeOverride(
+  pkg: PptxPackage,
+  relationships: readonly ParsedRelationshipEntry[],
+  owner: ImportLocation,
+  diagnostics: ImportDiagnostic[],
+): ThemeOverride | undefined {
+  let override: ThemeOverride | undefined;
+  for (const relationship of relationships) {
+    if (relationship.Type !== REL_THEME_OVERRIDE) continue;
+    const location = { ...owner, xpath: relationship.xpath };
+    if (relationship.TargetMode === "External") {
+      diagnostics.push({
+        code: "broken-relationship",
+        category: "corrupt-input",
+        disposition: "omitted",
+        location,
+        relationshipId: relationship.Id,
+      });
+      continue;
+    }
+    const target = resolvePartPath(owner.part, relationship.Target);
+    if (target === undefined || !pkg.hasPart(target)) {
+      diagnostics.push({
+        code: "missing-target-part",
+        category: "corrupt-input",
+        disposition: "omitted",
+        location,
+        relationshipId: relationship.Id,
+        targetPart: target ?? relationship.Target,
+      });
+      continue;
+    }
+    override ??= readThemeOverridePart(
+      pkg,
+      target,
+      owner.slideIndex,
+      diagnostics,
+    );
+  }
+  return override;
+}
+
+function readThemeOverridePart(
   pkg: PptxPackage,
   overridePartPath: string,
   slideIndex: number | undefined,

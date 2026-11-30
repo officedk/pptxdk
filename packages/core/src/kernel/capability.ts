@@ -6,6 +6,7 @@ export {
 } from "#/kernel/resource-source.ts";
 export { authorIdSchema, readAuthorId } from "#/kernel/author-ids.ts";
 export type { AuthorId } from "#/kernel/author-ids.ts";
+export { componentLabel, type DeclarationNode } from "#/kernel/declaration.ts";
 export { readInternalDeclarationProps } from "#/kernel/document-internals.ts";
 export {
   backgroundRefSchema,
@@ -166,6 +167,8 @@ export {
   themeSchema,
   themeShadeSchema,
   unsealedFontSchema,
+  textStyleErrorForIssue,
+  validateTextStyleTheme,
   validateTextStyle,
   visualStyleSchema,
   visualStyleShape,
@@ -186,6 +189,9 @@ export {
   matchLayoutPlaceholderKey,
   matchMasterPlaceholderSpec,
   nativePlaceholderRefSchema,
+  maximumParagraphIndentPx,
+  paragraphIndentSchema,
+  paragraphMarginLeftSchema,
   placeholderLevelStyleSchema,
   placeholderListStylesSchema,
   placeholderMapSchema,

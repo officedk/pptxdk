@@ -831,9 +831,15 @@ function resolveSlides(
         if (key === "layout" || value === undefined) continue;
         effectiveLayoutProps[key] = value;
       }
+      const layoutAuthorId = readAuthorId(
+        effectiveLayoutProps["id"],
+        rawLayoutPath,
+      );
+      const layoutId = layoutAuthorId ?? `layout-${layoutIndex + 1}`;
+      const layoutPath = `${masterPath}/slide-layout[${layoutAuthorId ?? layoutIndex + 1}]`;
       modules.containerSlots.validate(
         "layout",
-        rawLayoutPath,
+        layoutPath,
         effectiveLayoutProps,
       );
       const parsedLayout = slideLayoutCoreDataPropsSchema.safeParse(
@@ -842,14 +848,14 @@ function resolveSlides(
       const layoutFooter = readOwnerSlot(
         effectiveLayoutProps,
         "footerPlaceholders",
-        rawLayoutPath,
+        layoutPath,
         "invalid-slide-layout",
         footerPlaceholdersSchema,
       );
       const layoutHeaderFooter = readOwnerSlot(
         effectiveLayoutProps,
         "headerFooter",
-        rawLayoutPath,
+        layoutPath,
         "invalid-slide-layout",
         headerFooterSchema,
       );
@@ -857,16 +863,13 @@ function resolveSlides(
         const firstIssue = parsedLayout.error.issues[0];
         throw new BuildError([
           zodIssueToBuildDiagnostic(
-            rawLayoutPath,
+            layoutPath,
             "invalid-slide-layout",
             "Invalid SlideLayout declaration",
             firstIssue,
           ),
         ]);
       }
-      const layoutAuthorId = readAuthorId(parsedLayout.data.id, rawLayoutPath);
-      const layoutId = layoutAuthorId ?? `layout-${layoutIndex + 1}`;
-      const layoutPath = `${masterPath}/slide-layout[${layoutAuthorId ?? layoutIndex + 1}]`;
       if (layoutAuthorId !== undefined) {
         if (masterLayoutIds.has(layoutAuthorId)) {
           throw new BuildError([
@@ -2716,11 +2719,7 @@ function collectOwnedContributions(
       } catch (error) {
         slide.diagnostics.push(
           error instanceof CapabilityError
-            ? diagnostic(
-                error.path === undefined ? path : `${path}/${error.path}`,
-                error.code,
-                error.message,
-              )
+            ? capabilityErrorToDiagnostic(error, path, true)
             : diagnostic(
                 path,
                 "capability-failure",

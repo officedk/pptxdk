@@ -18,7 +18,11 @@ import {
   textListNumberSchema,
   textListSchema,
   textStyleShape,
-  validateTextStyle,
+  textStyleErrorForIssue,
+  validateTextStyleTheme,
+  type ThemeContext,
+  paragraphMarginLeftSchema,
+  paragraphIndentSchema,
   visualStyleShape,
   type AuthorId,
   type LayoutStyle,
@@ -28,7 +32,7 @@ import {
   type TextStyle,
   type VisualStyle,
 } from "#/kernel/capability.ts";
-import { pxToEmu, xmlEscape } from "#/kernel/pptx-write/xml.ts";
+import { pxToEmu } from "#/kernel/pptx-write/xml.ts";
 
 import { optionalNameSchema } from "./identity.ts";
 import { morphKeySchema, type MorphKey } from "./morph-api.ts";
@@ -122,8 +126,9 @@ export const runStyleSchema: z.ZodType<RunTextStyle> =
 
 export type ParagraphStyle = Omit<RunTextStyle, "baselineShift"> &
   Pick<TextStyle, "lineHeight" | "align" | "spacingAfter"> & {
-    /** Left margin and first-line offset in logical pixels. */
+    /** Left margin of the paragraph in logical pixels. */
     readonly marginLeft?: number | undefined;
+    /** Offset of the first line from the paragraph margin in logical pixels. Negative values produce a hanging indent. */
     readonly indent?: number | undefined;
     readonly list?: TextList | undefined;
   };
@@ -135,16 +140,8 @@ const paragraphStyleObjectSchema = runStyleObjectSchema
     align: textStyleShape.align,
     spacingAfter: textStyleShape.spacingAfter,
     list: textListSchema.optional(),
-    marginLeft: z
-      .number()
-      .min(0)
-      .max(51_206_400 / 9525)
-      .optional(),
-    indent: z
-      .number()
-      .min(-51_206_400 / 9525)
-      .max(51_206_400 / 9525)
-      .optional(),
+    marginLeft: paragraphMarginLeftSchema.optional(),
+    indent: paragraphIndentSchema.optional(),
   });
 
 const rawParagraphStyleSchema = paragraphStyleObjectSchema.readonly();
@@ -159,7 +156,6 @@ export const paragraphStyleSchema: z.ZodType<ParagraphStyle> =
       : never
   >;
 
-export const runStyleKeys = new Set(Object.keys(runStyleObjectSchema.shape));
 export const paragraphStyleKeys = new Set(
   Object.keys(paragraphStyleObjectSchema.shape),
 );
@@ -412,125 +408,54 @@ export const subAuthorPropsKeys = spanAuthorPropsKeys;
 export const subAuthorPropsSchema: z.ZodType<SubDeclarationProps> =
   spanAuthorPropsSchema;
 
-/** Parses and validates a paragraph list declaration, preserving DrawingML error codes. */
-export function parseTextList(value: unknown): TextList {
-  if (
-    !isRecord(value) ||
-    (value["type"] !== "bullet" && value["type"] !== "number")
-  ) {
-    throw new CapabilityError(
-      "invalid-list",
-      "list.type must be bullet or number",
-    );
-  }
-  const parsed = textListSchema.safeParse(value);
-  if (!parsed.success) {
-    const issue = parsed.error.issues[0];
-    if (issue?.code === "unrecognized_keys") {
-      throw new CapabilityError(
-        "unknown-style-property",
-        `list contains unimplemented style ${issue.keys[0]}`,
-      );
-    }
-    const field = issue?.path[0];
-    if (field === "level") {
-      throw new CapabilityError(
-        "invalid-list",
-        "list.level must be an integer between 0 and 8",
-      );
-    }
-    if (field === "character") {
-      throw new CapabilityError(
-        "invalid-list",
-        "Bullet must be a single Unicode character",
-      );
-    }
-    if (field === "style") {
-      throw new CapabilityError(
-        "invalid-list",
-        "Numbering style currently only supports arabicPeriod",
-      );
-    }
-    if (field === "startAt") {
-      throw new CapabilityError(
-        "invalid-list",
-        "Numbering start value must be an integer between 1 and 32767",
-      );
-    }
-    throw new CapabilityError("invalid-list", issue?.message ?? "Invalid list");
-  }
-  if (parsed.data.type === "bullet") {
-    const character = parsed.data.character ?? "•";
-    try {
-      xmlEscape(character);
-    } catch {
-      throw new CapabilityError(
-        "invalid-xml-character",
-        "Bullet contains characters not allowed in XML 1.0",
-      );
-    }
-  }
-  return parsed.data;
-}
-
-function checkedStyleObject(
+function parseRichTextStyle<T extends TextStyle>(
+  schema: z.ZodType<T>,
   value: unknown,
-  allowedKeys: ReadonlySet<string>,
-  label: string,
-): Record<string, unknown> {
-  if (value === undefined) return {};
-  if (!isRecord(value)) {
-    throw new CapabilityError("invalid-style", `${label} must be an object`);
+  path: string,
+  theme?: ThemeContext,
+): T {
+  const result = schema.safeParse(value === undefined ? {} : value);
+  if (result.success) {
+    validateTextStyleTheme(result.data, theme);
+    return result.data;
   }
-  const unknown = Object.keys(value).find((key) => !allowedKeys.has(key));
-  if (unknown !== undefined) {
-    throw new CapabilityError(
-      "unknown-style-property",
-      `${label} contains unimplemented style ${unknown}`,
-    );
+  const issue = result.error.issues[0]!;
+  const prop = issue.code === "unrecognized_keys" ? issue.keys[0] : undefined;
+  const field = [
+    "style",
+    ...issue.path.map(String),
+    ...(prop === undefined ? [] : [prop]),
+  ].join(".");
+  if (prop !== undefined) {
+    throw new CapabilityError("unknown-style-property", issue.message, path, {
+      field,
+      prop,
+    });
   }
-  return value;
+  const error =
+    issue.code === "custom" &&
+    issue.params?.["code"] === "invalid-xml-character"
+      ? new CapabilityError("invalid-xml-character", issue.message)
+      : textStyleErrorForIssue(issue, isRecord(value) ? value : {});
+  throw new CapabilityError(error.code, error.message, path, { field });
 }
 
-/** Validates run-level style declarations using shared core text schemas. */
+/** Validates the author's inline run declaration and locates any issue at its source node. */
 export function parseRunStyle(
   value: unknown,
-  label = "Span.style",
+  path: string,
+  theme?: ThemeContext,
 ): RunTextStyle {
-  const props = checkedStyleObject(value, runStyleKeys, label);
-  const { baselineShift, ...textProps } = props;
-  validateTextStyle(textProps);
-  if (baselineShift !== undefined) {
-    const parsedShift = baselineShiftSchema.safeParse(baselineShift);
-    if (!parsedShift.success) {
-      throw new CapabilityError(
-        "invalid-baseline-shift",
-        "baselineShift must be a non-zero finite percentage string within DrawingML ST_Percentage range",
-        undefined,
-        { field: "style.baselineShift" },
-      );
-    }
-    return {
-      ...(textProps as Omit<RunTextStyle, "baselineShift">),
-      baselineShift: parsedShift.data,
-    };
-  }
-  return textProps;
+  return parseRichTextStyle(runStyleSchema, value, path, theme);
 }
 
-/** Validates paragraph-level style declarations including `list`. */
+/** Validates the author's paragraph declaration and locates any issue at its source node. */
 export function parseParagraphStyle(
   value: unknown,
-  label = "P.style",
+  path: string,
+  theme?: ThemeContext,
 ): ParagraphStyle {
-  const props = checkedStyleObject(value, paragraphStyleKeys, label);
-  const { list, ...textProps } = props;
-  validateTextStyle(textProps);
-  const parsedList = list === undefined ? undefined : parseTextList(list);
-  return {
-    ...(textProps as Omit<TextStyle, "verticalAlign" | "textWrap">),
-    ...(parsedList === undefined ? {} : { list: parsedList }),
-  };
+  return parseRichTextStyle(paragraphStyleSchema, value, path, theme);
 }
 
 /** Validates text box padding/inset declarations via Zod and converts edges to pixel numbers. */

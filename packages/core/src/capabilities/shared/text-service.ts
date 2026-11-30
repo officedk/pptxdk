@@ -34,6 +34,9 @@ import {
 import { motionPropKeySet } from "#/capabilities/shared/motion-schemas.ts";
 import {
   CapabilityError,
+  componentLabel,
+  maximumParagraphIndentPx,
+  type DeclarationNode,
   hasFontFaceBytes,
   isFont,
   isTextGradient,
@@ -174,11 +177,7 @@ export type TextLayoutMeasurement = {
 };
 
 type HostText = { readonly type: "#text"; readonly text: string };
-type HostElement = {
-  readonly type: string;
-  readonly props: Readonly<Record<string, unknown>>;
-  readonly children: readonly unknown[];
-};
+type HostElement = DeclarationNode;
 type TextChild = HostText | HostElement;
 type RunStyle = {
   readonly fontFamily?: FontReference | undefined;
@@ -1052,10 +1051,6 @@ function validateRunStyle(style: RunStyle): RunStyle {
   return style;
 }
 
-function readRunStyle(value: unknown, label = "Span.style"): RunStyle {
-  return parseRunStyle(value, label);
-}
-
 function mergeRunStyle(
   parent: RunStyle,
   child: RunStyle,
@@ -1388,19 +1383,17 @@ function readTextStyle(
   return result;
 }
 
-function paragraphStyle(value: unknown): ParagraphStyle {
-  return parseParagraphStyle(value, "P.style");
-}
-
 function collectRuns(
   children: readonly unknown[],
   style: RunStyle,
   runs: Run[],
   theme: ThemeContext,
   fields: TextFieldContext,
+  parentPath: string,
   localDeclared?: RunStyle,
+  firstIndex = 0,
 ): void {
-  for (const child of children) {
+  for (const [index, child] of children.entries()) {
     if (!hostChild(child)) {
       throw new CapabilityError(
         "invalid-text-child",
@@ -1436,17 +1429,9 @@ function collectRuns(
         `Span contains unimplemented parameter ${unknown}`,
       );
     }
-    const label =
-      child.type === "sup"
-        ? "Sup.style"
-        : child.type === "sub"
-          ? "Sub.style"
-          : child.type === "slide-number"
-            ? "SlideNumber.style"
-            : child.type === "date-time"
-              ? "DateTime.style"
-              : "Span.style";
-    const parsedSpanStyle = readRunStyle(child.props["style"], label);
+    const label = componentLabel(child, firstIndex + index);
+    const path = parentPath === "" ? label : `${parentPath}/${label}`;
+    const parsedSpanStyle = parseRunStyle(child.props["style"], path, theme);
     let spanStyle: RunStyle = parsedSpanStyle;
     if (child.type === "sup" || child.type === "sub") {
       const defaultShift: `${number}%` = child.type === "sup" ? "30%" : "-25%";
@@ -1550,6 +1535,7 @@ function collectRuns(
       runs,
       theme,
       fields,
+      path,
       nextLocalDeclared,
     );
   }
@@ -2107,18 +2093,14 @@ function paragraphXml(
   ) {
     const marginLeft =
       style.marginLeft ?? paragraph.resolvedListIndent!.marginLeft;
-    attributes.push(
-      `marL="${Math.min(51_206_400, Math.max(0, pxToEmu(marginLeft)))}"`,
-    );
+    attributes.push(`marL="${pxToEmu(marginLeft)}"`);
   }
   if (
     style.indent !== undefined ||
     (!differential && paragraph.resolvedListIndent !== undefined)
   ) {
     const indent = style.indent ?? paragraph.resolvedListIndent!.indent;
-    attributes.push(
-      `indent="${Math.min(51_206_400, Math.max(-51_206_400, Math.sign(indent) * pxToEmu(Math.abs(indent))))}"`,
-    );
+    attributes.push(`indent="${pxToEmu(indent)}"`);
   }
   const lineSpacing = lineSpacingXml(style.lineHeight);
   const spacingAfter =
@@ -2278,6 +2260,7 @@ function normalizeParagraphs(
 
   const appendParagraphNode = (
     node: HostElement,
+    path: string,
     currentStep?: StepDeclaration,
   ): void => {
     flushInline();
@@ -2310,7 +2293,12 @@ function normalizeParagraphs(
         });
       }
     }
-    const localPStyle = paragraphStyle(node.props["style"]);
+    const effectiveTheme = placeholder?.masterTheme ?? theme;
+    const localPStyle = parseParagraphStyle(
+      node.props["style"],
+      path,
+      effectiveTheme,
+    );
     const rawLevel = localPStyle.list?.level ?? 0;
     const levelBase =
       placeholder === undefined
@@ -2320,7 +2308,6 @@ function normalizeParagraphs(
             rawLevel,
             localSlideDeclaredStyle,
           );
-    const effectiveTheme = placeholder?.masterTheme ?? theme;
     const effectiveBaseP: ParagraphStyle =
       levelBase === undefined
         ? baseParagraphStyle
@@ -2382,6 +2369,7 @@ function normalizeParagraphs(
       runs,
       effectiveTheme,
       fields,
+      path,
       localPRunDeclared,
     );
     paragraphs.push({
@@ -2398,7 +2386,7 @@ function normalizeParagraphs(
     });
   };
 
-  for (const child of children) {
+  for (const [index, child] of children.entries()) {
     if (!hostChild(child)) {
       throw new CapabilityError(
         "invalid-text-child",
@@ -2412,7 +2400,9 @@ function normalizeParagraphs(
         inline,
         theme,
         fields,
+        "",
         localSlideRunDeclared,
+        index,
       );
       continue;
     }
@@ -2425,7 +2415,8 @@ function normalizeParagraphs(
       }
       flushInline();
       const step = parseStepDeclarationProps(child.props);
-      for (const nested of child.children) {
+      const stepPath = componentLabel(child, index);
+      for (const [nestedIndex, nested] of child.children.entries()) {
         if (
           !hostChild(nested) ||
           isHostText(nested) ||
@@ -2436,7 +2427,11 @@ function normalizeParagraphs(
             "Step inside Text or Shape can only contain P paragraphs",
           );
         }
-        appendParagraphNode(nested, step);
+        appendParagraphNode(
+          nested,
+          `${stepPath}/${componentLabel(nested, nestedIndex)}`,
+          step,
+        );
       }
       continue;
     }
@@ -2446,7 +2441,7 @@ function normalizeParagraphs(
         `${child.type} cannot be used directly in text box`,
       );
     }
-    appendParagraphNode(child);
+    appendParagraphNode(child, componentLabel(child, index));
   }
   flushInline();
   if (paragraphs.length === 0) {
@@ -2944,12 +2939,18 @@ function computeDefaultListIndentMetrics(paragraph: Paragraph):
   if (resolvedList === undefined) return undefined;
   const firstStyle = paragraph.runs[0]?.style ?? paragraph.endStyle;
   const baseFontPx = (fontSizePoints(firstStyle.fontSize) * 4) / 3;
-  const hangingIndent = Math.max(baseFontPx * 1.25, 20);
-  const levelIndent = resolvedList.level * (baseFontPx * 1.5);
+  const hangingIndent = Math.min(
+    maximumParagraphIndentPx,
+    Math.max(baseFontPx * 1.25, 20),
+  );
+  const contentIndent = Math.min(
+    maximumParagraphIndentPx,
+    resolvedList.level * (baseFontPx * 1.5) + hangingIndent,
+  );
   return {
-    levelIndent,
+    levelIndent: contentIndent - hangingIndent,
     hangingIndent,
-    contentIndent: levelIndent + hangingIndent,
+    contentIndent,
     baseFontPx,
   };
 }

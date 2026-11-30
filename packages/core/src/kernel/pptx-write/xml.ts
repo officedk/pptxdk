@@ -5,6 +5,7 @@ import {
   resolvePlaceholderBoxFromLayers,
   type NativePlaceholderRef,
 } from "#/kernel/capability.ts";
+import { pxToEmu } from "#/kernel/drawing-units.ts";
 import type {
   HeaderFooter,
   LayoutPlaceholderSpec,
@@ -45,9 +46,7 @@ import type {
   EmittedSlideMasterSpec,
 } from "#/kernel/types.ts";
 
-export function pxToEmu(value: number): number {
-  return Math.round(value * 9525);
-}
+export { pxToEmu };
 
 export function assertXml10Characters(value: string): void {
   for (const character of value) {

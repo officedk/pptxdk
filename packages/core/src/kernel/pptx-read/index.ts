@@ -49,7 +49,7 @@ export {
   isNonDefaultColorMap,
   readColorMapElement,
   readColorMapOverride,
-  readThemeOverridePart,
+  readPartThemeOverride,
   readThemePart,
 } from "#/kernel/pptx-read/themes.ts";
 export {

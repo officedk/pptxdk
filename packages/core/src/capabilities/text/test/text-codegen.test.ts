@@ -1,11 +1,16 @@
 import assert from "node:assert/strict";
 
-import { strFromU8, unzipSync } from "fflate";
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { describe, it } from "vitest";
 
 import { CodegenError, createCodegen } from "#/codegen/index.ts";
 import { documentCapabilities } from "#/document/all.ts";
 import {
+  cell,
+  notes,
+  row,
+  shape,
+  table,
   dateTime,
   deck,
   defineSlideLayout,
@@ -22,10 +27,158 @@ import {
   sup,
   text,
 } from "#/document/document.ts";
-import { createResolver, emit } from "#/document/stages.ts";
-import { CommonContainer } from "#/kernel/document.ts";
+import { createImporter, createResolver, emit } from "#/document/stages.ts";
+import { CommonContainer, DeckContainer } from "#/kernel/document.ts";
+import { BuildError, masterTextStylesSchema } from "#/kernel/index.ts";
 
 describe("text capability codegen", () => {
+  it("validates paragraph and run style fields at the author node in resolve and both codegen targets", async () => {
+    const resolve = createResolver(documentCapabilities);
+    const generate = createCodegen(documentCapabilities);
+    for (const [style, field] of [
+      [{ marginLeft: -0.00001 }, "marginLeft"],
+      [{ marginLeft: 51_206_401 / 9525 }, "marginLeft"],
+      [{ marginLeft: 10_600 }, "marginLeft"],
+      [{ indent: -51_206_401 / 9525 }, "indent"],
+      [{ indent: 51_206_401 / 9525 }, "indent"],
+      [{ marginLeft: Infinity }, "marginLeft"],
+      [{ indent: NaN }, "indent"],
+      [{ marginLeft: "20" }, "marginLeft"],
+      [{ indent: "20" }, "indent"],
+      [{ list: { type: "bullet", character: "\u0000" } }, "list.character"],
+      [{ baselineShift: "0%" }, "baselineShift"],
+    ] as const) {
+      const isRun = field === "baselineShift";
+      const p = isRun
+        ? paragraph(span("item", { id: "run", style: style as never }), {
+            id: "p",
+          })
+        : paragraph("item", { id: "p", style: style as never });
+      const doc = deck({ width: 960, height: 540 }).append(
+        slide({ id: "s" }).append(
+          text([p], { id: "t", style: { width: 200, height: 50 } }),
+        ),
+      );
+      const path =
+        "deck/slide[s]/text[t]/paragraph[p]" + (isRun ? "/span[run]" : "");
+      await assert.rejects(resolve(doc), (error: unknown) => {
+        assert(error instanceof BuildError);
+        const diagnostic = error.diagnostics[0];
+        assert.ok(diagnostic && "field" in diagnostic);
+        assert.equal(diagnostic.path, path);
+        assert.equal(diagnostic.field, `style.${field}`);
+        return true;
+      });
+      for (const target of ["react", "vanilla"] as const) {
+        assert.throws(
+          () => generate(doc, { target }),
+          (error: unknown) => {
+            assert(error instanceof CodegenError);
+            assert.equal(error.diagnostics[0]?.path, `${path}@style.${field}`);
+            return true;
+          },
+        );
+      }
+    }
+  });
+
+  it("locates invalid paragraph geometry inside shapes, table cells, and notes", async () => {
+    const resolve = createResolver(documentCapabilities);
+    const invalid = () =>
+      paragraph("item", { id: "p", style: { indent: Infinity } });
+    for (const [host, hostPath] of [
+      [
+        shape([invalid()], { id: "shape", style: { width: 200, height: 50 } }),
+        "shape[shape]",
+      ],
+      [
+        table({ id: "table", columns: [200] }).append(
+          row({ id: "r" }).append(cell([invalid()], { id: "c" })),
+        ),
+        "table[table]/row[r]/cell[c]",
+      ],
+      [notes([invalid()]), "notes[1]"],
+    ] as const) {
+      const doc = deck({ width: 960, height: 540 }).append(
+        slide({ id: "s" }).append(host),
+      );
+      await assert.rejects(resolve(doc), (error: unknown) => {
+        assert(error instanceof BuildError);
+        const diagnostic = error.diagnostics[0];
+        assert.ok(diagnostic && "field" in diagnostic);
+        assert.equal(diagnostic.path, `deck/slide[s]/${hostPath}/paragraph[p]`);
+        assert.equal(diagnostic.field, "style.indent");
+        return true;
+      });
+    }
+  });
+
+  it("writes legal paragraph bounds and the same rounded hanging indent on a paragraph and placeholder level", async () => {
+    const resolve = createResolver(documentCapabilities);
+    const generate = createCodegen(documentCapabilities);
+    const doc = deck({ width: 960, height: 540 }).append(
+      slideMaster({
+        textStyles: {
+          bodyStyle: { 1: { indent: -1.5, marginLeft: 8, align: "right" } },
+        },
+      }).append(slideLayout({})),
+      slide({ id: "s" }).append(
+        text(
+          [
+            paragraph("rounded", {
+              style: { marginLeft: 51_206_400.4 / 9525, indent: -1.5 },
+            }),
+            paragraph("minimum", {
+              style: { marginLeft: 0, indent: -51_206_400.4 / 9525 },
+            }),
+            paragraph("maximum", { style: { marginLeft: 5376, indent: 5376 } }),
+            paragraph("zero", { style: { indent: 0 } }),
+            paragraph("large", {
+              style: { list: { type: "number" }, fontSize: "4000pt" },
+            }),
+          ],
+          { style: { width: 200, height: 60 } },
+        ),
+      ),
+    );
+    for (const target of ["react", "vanilla"] as const)
+      generate(doc, { target });
+    const parts = unzipSync((await emit(await resolve(doc))).pptx);
+    const slideXml = strFromU8(parts["ppt/slides/slide1.xml"]!);
+    assert.match(slideXml, /<a:pPr[^>]*marL="51206400" indent="-14287"/u);
+    assert.match(slideXml, /<a:pPr[^>]*marL="0" indent="-51206400"/u);
+    assert.match(slideXml, /<a:pPr[^>]*marL="51206400" indent="51206400"/u);
+    assert.match(slideXml, /<a:pPr[^>]*indent="0"/u);
+    assert.match(slideXml, /<a:pPr[^>]*marL="51206400" indent="-51206400"/u);
+    const masterPart = "ppt/slideMasters/slideMaster1.xml";
+    const masterXml = strFromU8(parts[masterPart]!);
+    assert.match(masterXml, /marL="76200" indent="-14287"/u);
+
+    parts[masterPart] = strToU8(
+      masterXml.replace(
+        'marL="76200" indent="-14287"',
+        'marL="51206401" indent="-51206401"',
+      ),
+    );
+    const imported = await createImporter(documentCapabilities)(zipSync(parts));
+    const omitted = imported.report.diagnostics.filter(
+      (d) => d.code === "invalid-xml-value" && d.location.part === masterPart,
+    );
+    assert.deepEqual(
+      new Set(omitted.map((d) => d.location.xpath?.split("/").at(-1))),
+      new Set(["@indent", "@marL"]),
+    );
+    assert(imported.document instanceof DeckContainer);
+    const master = imported.document.masters[0]!;
+    assert.deepEqual(
+      masterTextStylesSchema.parse(master.props["textStyles"]).bodyStyle?.[1],
+      { align: "right" },
+    );
+    for (const target of ["react", "vanilla"] as const)
+      generate(imported.document, { target });
+    await emit(await resolve(imported.document));
+  });
+
   it("generates vanilla and react source for text, paragraph, span, and slide-number including lists, links, empty paragraphs, and whitespace", () => {
     const doc = deck({ width: 960, height: 540 }).append(
       section({ name: "Intro" }).append(

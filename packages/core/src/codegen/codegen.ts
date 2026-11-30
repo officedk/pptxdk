@@ -21,6 +21,8 @@ import {
   isMorphKey,
   isTheme,
   peekFontFaceResource,
+  masterTextStylesSchema,
+  placeholderMapSchema,
   readInternalDeclarationProps,
   type Font,
   type MorphKey,
@@ -822,6 +824,14 @@ export function createCodegen(
             key,
             validateCoreThemeProp(makeContext(masterPath), value),
           ]);
+        } else if (key === "textStyles" || key === "placeholders") {
+          const ctx = makeContext(masterPath);
+          masterPropsEntries.push([
+            key,
+            key === "textStyles"
+              ? parseCodegenSchemaProp(ctx, key, value, masterTextStylesSchema)
+              : parseCodegenSchemaProp(ctx, key, value, placeholderMapSchema),
+          ]);
         } else if (Object.hasOwn(containerCoreShapes.master, key)) {
           masterPropsEntries.push([key, value]);
         } else {
@@ -923,6 +933,16 @@ export function createCodegen(
                 key,
                 value,
                 colorMapOverrideSchema,
+              ),
+            ]);
+          } else if (key === "placeholders") {
+            layoutSpecEntries.push([
+              key,
+              parseCodegenSchemaProp(
+                layoutCtx,
+                key,
+                value,
+                placeholderMapSchema,
               ),
             ]);
           } else if (Object.hasOwn(containerCoreShapes.layout, key)) {

@@ -35,8 +35,7 @@ import {
   readRunFillAndStroke,
   readRunFontSlots,
   REL_CHART,
-  REL_THEME_OVERRIDE,
-  readThemeOverridePart,
+  readPartThemeOverride,
   R_NS,
   XmlElementCursor,
   emuToPx,
@@ -1740,7 +1739,7 @@ function diffPointDataLabels(
   inheritedChartStyle: ChartTextStyle | undefined,
 ): false | ChartDataLabelSettings | undefined {
   if (!pointLabels) return pointLabels;
-  const { style, ...settings } = pointLabels;
+  const { style, text } = pointLabels;
   const seriesSettings = seriesLabels || undefined;
   const styleDiff = diffChartTextStyle(style, {
     ...inheritedChartStyle,
@@ -1748,12 +1747,25 @@ function diffPointDataLabels(
   });
   const out: Record<string, unknown> =
     styleDiff === undefined ? {} : { style: styleDiff };
-  for (const [key, value] of Object.entries(settings)) {
-    if (value === undefined) continue;
-    const baseVal = (seriesSettings as Record<string, unknown> | undefined)?.[
-      key
-    ];
-    if (!stableJsonEqual(value, baseVal)) out[key] = value;
+  // A native custom label supplies its own text even when Office requires a display flag.
+  if (text === undefined) {
+    for (const field of chartDataLabelFieldOrder) {
+      const enabled = pointLabels[field];
+      if (
+        enabled !== undefined &&
+        enabled !== (seriesSettings?.[field] ?? false)
+      ) {
+        out[field] = enabled;
+      }
+    }
+  } else {
+    out.text = text;
+  }
+  for (const field of ["position", "numberFormat", "separator"] as const) {
+    const value = pointLabels[field];
+    if (value !== undefined && value !== seriesSettings?.[field]) {
+      out[field] = value;
+    }
   }
   return Object.keys(out).length === 0 ? undefined : out;
 }
@@ -3986,38 +3998,13 @@ export function readChartGraphicFrame(
   };
   const chartRels = pkg.readRelationships(chartPartPath);
   diagnostics.push(...chartRels.diagnostics);
-  const themeRel = chartRels.entries.find(
-    (entry) => entry.Type === REL_THEME_OVERRIDE,
+  const themeOverride = readPartThemeOverride(
+    pkg,
+    chartRels.entries,
+    chartCtx.location,
+    diagnostics,
   );
-  let themeOverride: ChartProps["themeOverride"];
-  if (themeRel?.TargetMode === "External") {
-    diagnostics.push({
-      code: "broken-relationship",
-      category: "corrupt-input",
-      disposition: "omitted",
-      location: { ...chartCtx.location, xpath: themeRel.xpath },
-      relationshipId: themeRel.Id,
-    });
-  } else if (themeRel !== undefined) {
-    const target = resolvePartPath(chartPartPath, themeRel.Target);
-    if (target === undefined || !pkg.hasPart(target)) {
-      diagnostics.push({
-        code: "missing-target-part",
-        category: "corrupt-input",
-        disposition: "omitted",
-        location: { ...chartCtx.location, xpath: themeRel.xpath },
-        relationshipId: themeRel.Id,
-        targetPart: target ?? themeRel.Target,
-      });
-    } else {
-      themeOverride = readThemeOverridePart(
-        pkg,
-        target,
-        slideIndex,
-        diagnostics,
-      );
-    }
-  }
+
   const colorMapElement = chartSpace.child(C_NS, "clrMapOvr");
   let colorMapOverride: ChartProps["colorMapOverride"];
   if (colorMapElement !== undefined) {

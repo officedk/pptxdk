@@ -30,7 +30,6 @@ import {
   createMorphScope,
   type ColorMapOverride,
   type MorphKey,
-  type ThemeOverride,
 } from "#/kernel/index.ts";
 import {
   importOptionsSchema,
@@ -51,7 +50,6 @@ import {
   P_NS,
   REL_SLIDE,
   REL_SLIDE_LAYOUT,
-  REL_THEME_OVERRIDE,
   R_NS,
   emuToPx,
 } from "#/kernel/pptx-read/namespaces.ts";
@@ -64,7 +62,7 @@ import {
 import { buildRelationshipIndex } from "#/kernel/pptx-read/resources.ts";
 import {
   readColorMapOverride,
-  readThemeOverridePart,
+  readPartThemeOverride,
 } from "#/kernel/pptx-read/themes.ts";
 import {
   extentEmuFragmentSchema,
@@ -439,38 +437,12 @@ function readSlidePart(
     }
   }
 
-  let themeOverride: ThemeOverride | undefined;
-  const themeOverrideRel = slideRels.entries.find(
-    (entry) =>
-      entry.Type === REL_THEME_OVERRIDE && entry.TargetMode !== "External",
+  const themeOverride = readPartThemeOverride(
+    pkg,
+    slideRels.entries,
+    { part: slidePartPath, slideIndex },
+    diagnostics,
   );
-  if (themeOverrideRel !== undefined) {
-    const overridePart = resolvePartPath(
-      slidePartPath,
-      themeOverrideRel.Target,
-    );
-    if (overridePart === undefined || !pkg.hasPart(overridePart)) {
-      diagnostics.push({
-        code: "missing-target-part",
-        category: "corrupt-input",
-        disposition: "omitted",
-        location: {
-          part: slidePartPath,
-          xpath: themeOverrideRel.xpath,
-          slideIndex,
-        },
-        relationshipId: themeOverrideRel.Id,
-        targetPart: overridePart ?? themeOverrideRel.Target,
-      });
-    } else {
-      themeOverride = readThemeOverridePart(
-        pkg,
-        overridePart,
-        slideIndex,
-        diagnostics,
-      );
-    }
-  }
 
   const rawSlideName = cSld.attr("name");
   const slideId = allocateScopedAuthorId(

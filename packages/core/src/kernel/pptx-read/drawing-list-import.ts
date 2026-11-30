@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import {
+  maximumParagraphIndentEmu,
   placeholderLevelStyleSchema,
   type PlaceholderLevelStyle,
 } from "#/kernel/placeholders.ts";
@@ -81,17 +82,15 @@ export function readDrawingParagraphProperties(
   const level = attr("lvl", ooxmlListLevelSchema);
   const marginEmu = attr(
     "marL",
-    options?.placeholder
-      ? ooxmlWritableExtentEmuSchema
-      : ooxmlWritableExtentEmuSchema.refine((value) => value <= 51_206_400),
+    ooxmlWritableExtentEmuSchema.refine(
+      (value) => value <= maximumParagraphIndentEmu,
+    ),
   );
   const indentEmu = attr(
     "indent",
-    options?.placeholder
-      ? ooxmlWritableInt32CoordEmuSchema
-      : ooxmlWritableInt32CoordEmuSchema.refine(
-          (value) => Math.abs(value) <= 51_206_400,
-        ),
+    ooxmlWritableInt32CoordEmuSchema.refine(
+      (value) => Math.abs(value) <= maximumParagraphIndentEmu,
+    ),
   );
   if (options?.listStyle && !options.placeholder) {
     const reportUnsupported = (name: string): void => {

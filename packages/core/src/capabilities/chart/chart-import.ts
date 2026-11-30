@@ -650,6 +650,11 @@ function readChartParagraphStyle(
   const defRPr = pPr.child(A_NS, "defRPr");
   const defStyle =
     defRPr === undefined ? {} : readChartRunProperties(defRPr, ctx);
+  // Chart text consumes other spacing forms, including percentage spacing after a paragraph.
+  for (const name of ["lnSpc", "spcAft"]) {
+    const spacing = pPr.child(A_NS, name);
+    if (spacing !== undefined) consumeSubtree(spacing);
+  }
   consumeSubtree(pPr);
   return { ...defStyle, ...layout };
 }

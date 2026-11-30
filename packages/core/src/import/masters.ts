@@ -44,8 +44,6 @@ import {
   type SchemeColorName,
   type SlideLayoutCoreProps,
   type SlideMasterCoreProps,
-  type TextAlignment,
-  type TextList,
   type Theme,
   type ThemeColor,
   type ThemeOverride,
@@ -55,6 +53,11 @@ import type {
   ImportDiagnostic,
   ImportLocation,
 } from "#/kernel/pptx-read/diagnostics.ts";
+import {
+  cascadeDrawingParagraphProperties,
+  readDrawingListStyles,
+  readDrawingParagraphProperties,
+} from "#/kernel/pptx-read/drawing-list-import.ts";
 import { readRunFontSlots } from "#/kernel/pptx-read/fonts.ts";
 import type {
   DeferredSlideLink,
@@ -109,17 +112,11 @@ import {
 } from "#/kernel/pptx-read/visual.ts";
 import {
   hexRgb6Schema,
-  normalizeBulletCharacter,
-  ooxmlAutoNumStartAtSchema,
   ooxmlBoolSchema,
   ooxmlIntSchema,
-  ooxmlLineSpacingPercentSchema,
-  ooxmlLineSpacingPointsSchema,
   ooxmlNonNegativeIntSchema,
   ooxmlPlaceholderRoleSchema,
-  ooxmlParagraphSpacingPointsSchema,
   ooxmlWritableExtentEmuSchema,
-  ooxmlWritableInt32CoordEmuSchema,
   readOoxmlBoxInsets,
   readOoxmlRunAttrStyles,
 } from "#/kernel/pptx-read/xml-fragments.ts";
@@ -355,231 +352,6 @@ function readDefRPr(
   };
 }
 
-function pushBoundedAttrDiagnostic(
-  diagnostics: ImportDiagnostic[],
-  partPath: string,
-  xpath: string,
-  attrName: string,
-  rawValue: string,
-): void {
-  diagnostics.push({
-    code: "invalid-xml-value",
-    category: "corrupt-input",
-    disposition: "omitted",
-    location: { part: partPath, xpath: `${xpath}/@${attrName}` },
-    attributeOrElement: `@${attrName}`,
-    rawValue,
-  });
-}
-
-function readLevelParagraphProperties(
-  pPr: XmlElementCursor,
-  levelIndex0: number,
-  clrMap: Readonly<Record<string, NativeColorSlot>>,
-  partPath: string,
-  diagnostics: ImportDiagnostic[],
-): PlaceholderLevelStyle {
-  const rawAttrs = pPr.attrsObject([
-    "marL",
-    "indent",
-    "algn",
-    "defTabSz",
-    "rtl",
-    "eaLnBrk",
-    "latinLnBrk",
-    "hangingPunct",
-    "fontAlgn",
-  ]);
-  let marginLeft: number | undefined;
-  if (rawAttrs["marL"] !== undefined) {
-    const marLParsed = ooxmlWritableExtentEmuSchema.safeParse(rawAttrs["marL"]);
-    if (marLParsed.success) {
-      marginLeft = emuToPx(marLParsed.data);
-    } else {
-      pushBoundedAttrDiagnostic(
-        diagnostics,
-        partPath,
-        pPr.xpath,
-        "marL",
-        rawAttrs["marL"],
-      );
-    }
-  }
-  let indent: number | undefined;
-  if (rawAttrs["indent"] !== undefined) {
-    const indentParsed = ooxmlWritableInt32CoordEmuSchema.safeParse(
-      rawAttrs["indent"],
-    );
-    if (indentParsed.success) {
-      indent = emuToPx(indentParsed.data);
-    } else {
-      pushBoundedAttrDiagnostic(
-        diagnostics,
-        partPath,
-        pPr.xpath,
-        "indent",
-        rawAttrs["indent"],
-      );
-    }
-  }
-  const algnMap: Readonly<Record<string, TextAlignment>> = {
-    l: "left",
-    ctr: "center",
-    r: "right",
-    just: "justify",
-  };
-  const align =
-    rawAttrs["algn"] === undefined ? undefined : algnMap[rawAttrs["algn"]];
-
-  const spcBef = pPr.child(A_NS, "spcBef");
-  const spcBefPts = spcBef?.child(A_NS, "spcPts");
-  const spcBefPct = spcBef?.child(A_NS, "spcPct");
-  spcBefPct?.consumeAttr("val");
-  let spacingBefore: number | undefined;
-  if (spcBefPts !== undefined) {
-    const rawVal = spcBefPts.attr("val");
-    const parsed = ooxmlParagraphSpacingPointsSchema.safeParse(rawVal);
-    if (parsed.success) {
-      spacingBefore = parsed.data / 75;
-    } else if (rawVal !== undefined) {
-      pushBoundedAttrDiagnostic(
-        diagnostics,
-        partPath,
-        spcBefPts.xpath,
-        "val",
-        rawVal,
-      );
-    }
-  }
-
-  const spcAft = pPr.child(A_NS, "spcAft");
-  const spcAftPts = spcAft?.child(A_NS, "spcPts");
-  const spcAftPct = spcAft?.child(A_NS, "spcPct");
-  spcAftPct?.consumeAttr("val");
-  let spacingAfter: number | undefined;
-  if (spcAftPts !== undefined) {
-    const rawVal = spcAftPts.attr("val");
-    const parsed = ooxmlParagraphSpacingPointsSchema.safeParse(rawVal);
-    if (parsed.success) {
-      spacingAfter = parsed.data / 75;
-    } else if (rawVal !== undefined) {
-      pushBoundedAttrDiagnostic(
-        diagnostics,
-        partPath,
-        spcAftPts.xpath,
-        "val",
-        rawVal,
-      );
-    }
-  }
-
-  const lnSpc = pPr.child(A_NS, "lnSpc");
-  const lnSpcPts = lnSpc?.child(A_NS, "spcPts");
-  const lnSpcPct = lnSpc?.child(A_NS, "spcPct");
-  let lineHeight: PlaceholderLevelStyle["lineHeight"];
-  if (lnSpcPts !== undefined) {
-    const rawVal = lnSpcPts.attr("val");
-    const parsed = ooxmlLineSpacingPointsSchema.safeParse(rawVal);
-    if (parsed.success) {
-      lineHeight = `${parsed.data / 100}pt`;
-    } else if (rawVal !== undefined) {
-      pushBoundedAttrDiagnostic(
-        diagnostics,
-        partPath,
-        lnSpcPts.xpath,
-        "val",
-        rawVal,
-      );
-    }
-  } else if (lnSpcPct !== undefined) {
-    const rawVal = lnSpcPct.attr("val");
-    const parsed = ooxmlLineSpacingPercentSchema.safeParse(rawVal);
-    if (parsed.success) {
-      lineHeight = `${parsed.data / 1000}%`;
-    } else if (rawVal !== undefined) {
-      pushBoundedAttrDiagnostic(
-        diagnostics,
-        partPath,
-        lnSpcPct.xpath,
-        "val",
-        rawVal,
-      );
-    }
-  }
-
-  pPr.ignoreEmptyChild(A_NS, "buNone");
-  const buFont = pPr.child(A_NS, "buFont");
-  if (buFont !== undefined) {
-    buFont.consumeAttr("typeface");
-    buFont.consumeAttr("pitchFamily");
-    buFont.consumeAttr("charset");
-    buFont.consumeAttr("panose");
-  }
-  const buChar = pPr.child(A_NS, "buChar");
-  const buAutoNum = pPr.child(A_NS, "buAutoNum");
-  let list: TextList | undefined;
-  if (buChar !== undefined) {
-    const rawChar = buChar.attr("char");
-    const normalized = normalizeBulletCharacter(rawChar);
-    if (normalized.recovered) {
-      diagnostics.push({
-        code: "invalid-xml-value",
-        category: "corrupt-input",
-        disposition: "recovered",
-        location: { part: partPath, xpath: `${buChar.xpath}/@char` },
-        attributeOrElement: "a:buChar/@char",
-        rawValue: rawChar ?? "",
-      });
-    }
-    list = {
-      type: "bullet",
-      character: normalized.character,
-      ...(levelIndex0 > 0 ? { level: levelIndex0 } : {}),
-    };
-  } else if (buAutoNum !== undefined) {
-    buAutoNum.consumeAttr("type");
-    const rawStartAt = buAutoNum.attr("startAt");
-    let startAt: number | undefined;
-    if (rawStartAt !== undefined) {
-      const startParsed = ooxmlAutoNumStartAtSchema.safeParse(rawStartAt);
-      if (startParsed.success) {
-        startAt = startParsed.data;
-      } else {
-        pushBoundedAttrDiagnostic(
-          diagnostics,
-          partPath,
-          buAutoNum.xpath,
-          "startAt",
-          rawStartAt,
-        );
-      }
-    }
-    list = {
-      type: "number",
-      style: "arabicPeriod",
-      ...(startAt === undefined ? {} : { startAt }),
-      ...(levelIndex0 > 0 ? { level: levelIndex0 } : {}),
-    };
-  }
-
-  const defRPr = pPr.child(A_NS, "defRPr");
-  const defStyle =
-    defRPr === undefined
-      ? {}
-      : readDefRPr(defRPr, clrMap, partPath, diagnostics);
-
-  return {
-    ...defStyle,
-    ...(list === undefined ? {} : { list }),
-    ...(marginLeft === undefined ? {} : { marginLeft }),
-    ...(indent === undefined ? {} : { indent }),
-    ...(spacingBefore === undefined ? {} : { spacingBefore }),
-    ...(align === undefined ? {} : { align }),
-    ...(lineHeight === undefined ? {} : { lineHeight }),
-    ...(spacingAfter === undefined ? {} : { spacingAfter }),
-  };
-}
-
 function sanitizeObjectBySchema<T extends Record<string, unknown>>(
   candidate: T,
   fullSchema: z.ZodType<T>,
@@ -604,31 +376,19 @@ function readPlaceholderListStyles(
   partPath: string,
   diagnostics: ImportDiagnostic[],
 ): PlaceholderListStyles | undefined {
-  if (container === undefined) return undefined;
+  const parsed = readDrawingListStyles(
+    container,
+    { part: partPath },
+    diagnostics,
+    (cursor) => readDefRPr(cursor, clrMap, partPath, diagnostics),
+    true,
+  );
+  if (parsed === undefined) return undefined;
   const levels: Record<number, PlaceholderLevelStyle> = {};
-  let count = 0;
-  for (const levelNum of [1, 2, 3, 4, 5, 6, 7, 8, 9] as const) {
-    const pPr = container.child(A_NS, `lvl${levelNum}pPr`);
-    if (pPr === undefined) continue;
-    const rawStyle = readLevelParagraphProperties(
-      pPr,
-      levelNum - 1,
-      clrMap,
-      partPath,
-      diagnostics,
-    );
-    const sanitized = sanitizeObjectBySchema<PlaceholderLevelStyle>(
-      rawStyle,
-      placeholderLevelStyleSchema,
-      (key, value) =>
-        placeholderLevelStyleSchema.safeParse({ [key]: value }).success,
-    );
-    if (sanitized !== undefined && Object.keys(sanitized).length > 0) {
-      levels[levelNum] = sanitized;
-      count += 1;
-    }
+  for (const [index, level] of parsed.entries()) {
+    if (Object.keys(level.style).length > 0) levels[index + 1] = level.style;
   }
-  return count === 0 ? undefined : levels;
+  return Object.keys(levels).length === 0 ? undefined : levels;
 }
 
 function readMasterTextStyles(
@@ -847,13 +607,17 @@ function readPlaceholderSpList(
         const pStyle =
           pPr === undefined
             ? undefined
-            : readLevelParagraphProperties(
-                pPr,
+            : cascadeDrawingParagraphProperties(
+                undefined,
+                readDrawingParagraphProperties(
+                  pPr,
+                  { part: partPath },
+                  diagnostics,
+                  (cursor) => readDefRPr(cursor, clrMap, partPath, diagnostics),
+                  { placeholder: true },
+                ),
                 0,
-                clrMap,
-                partPath,
-                diagnostics,
-              );
+              ).style;
         const runTexts: string[] = [];
         for (const r of p.children(A_NS, "r")) {
           const rPr = r.child(A_NS, "rPr");

@@ -11,6 +11,7 @@ import {
 } from "#/capabilities/shared/placeholder-import.ts";
 import {
   populateRichTextNode,
+  promoteSingleParagraph,
   readRichTextBody,
 } from "#/capabilities/shared/rich-text-import.ts";
 import {
@@ -285,92 +286,25 @@ function readAnchorCell(
   tcCursor: XmlElementCursor,
   colSpan: number,
   rowSpan: number,
-  cellLocation: ImportLocation,
-  part: string,
-  slideIndex: number,
+  cellLocation: ImportLocation & { readonly slideIndex: number },
   diagnostics: ImportDiagnostic[],
 ): CellNode {
   const txBody = tcCursor.child(A_NS, "txBody");
   const tcPr = tcCursor.child(A_NS, "tcPr");
   const cellPropsStyle = readCellProperties(tcPr, cellLocation, diagnostics);
 
-  let hoistedRunStyle: Partial<TableCellStyle> = {};
-  let singleTextContent: string | undefined;
-  let richParagraphs:
-    | ReturnType<typeof readRichTextBody>["importedParagraphs"]
-    | undefined;
-
-  if (txBody !== undefined) {
-    const { importedParagraphs } = readRichTextBody(
-      txBody,
-      part,
-      slideIndex,
-      diagnostics,
-    );
-    const singleParagraph =
-      importedParagraphs.length === 1 ? importedParagraphs[0] : undefined;
-    const singleParagraphExtraStyleKeys =
-      singleParagraph === undefined
-        ? []
-        : Object.keys(singleParagraph.style).filter((key) => key !== "align");
-    const hasParagraphLevelStyle =
-      singleParagraph !== undefined && singleParagraphExtraStyleKeys.length > 0;
-    const singleTextRun =
-      singleParagraph !== undefined &&
-      !hasParagraphLevelStyle &&
-      singleParagraph.runs.length === 1 &&
-      singleParagraph.runs[0]!.kind === "text" &&
-      singleParagraph.runs[0]!.style.baselineShift === undefined
-        ? singleParagraph.runs[0]
-        : undefined;
-    const emptyCellStyle =
-      singleParagraph?.runs.length === 0
-        ? tableTextStyleSchema.safeParse(singleParagraph.style)
-        : undefined;
-
-    if (singleTextRun !== undefined) {
-      const {
-        baselineShift: _baselineShift,
-        fontFamily,
-        eastAsianFontFamily,
-        fontSize,
-        fontWeight,
-        fontStyle,
-        color,
-        letterSpacing,
-        textTransform,
-        textDecoration,
-        textShadow,
-        textStroke,
-        lang,
-      } = singleTextRun.style;
-      const hoistedAlign = singleParagraph?.style.align;
-      hoistedRunStyle = {
-        ...(hoistedAlign === undefined ? {} : { align: hoistedAlign }),
-        ...(fontFamily === undefined ? {} : { fontFamily }),
-        ...(eastAsianFontFamily === undefined ? {} : { eastAsianFontFamily }),
-        ...(fontSize === undefined ? {} : { fontSize }),
-        ...(fontWeight === undefined ? {} : { fontWeight }),
-        ...(fontStyle === undefined ? {} : { fontStyle }),
-        ...(color === undefined ? {} : { color }),
-        ...(letterSpacing === undefined ? {} : { letterSpacing }),
-        ...(textTransform === undefined ? {} : { textTransform }),
-        ...(textDecoration === undefined ? {} : { textDecoration }),
-        ...(textShadow === undefined ? {} : { textShadow }),
-        ...(textStroke === undefined ? {} : { textStroke }),
-        ...(lang === undefined ? {} : { lang }),
-      };
-      singleTextContent = singleTextRun.text;
-    } else if (emptyCellStyle?.success) {
-      hoistedRunStyle = emptyCellStyle.data;
-    } else if (importedParagraphs.length > 0) {
-      richParagraphs = importedParagraphs;
-    }
-  }
-
+  const paragraphs =
+    txBody === undefined
+      ? []
+      : readRichTextBody(txBody, cellLocation, diagnostics).importedParagraphs;
+  const promoted = promoteSingleParagraph(paragraphs);
+  const cellTextStyle =
+    promoted === undefined
+      ? undefined
+      : tableTextStyleSchema.safeParse(promoted.style);
   const mergedStyle: TableCellStyle = {
     ...cellPropsStyle,
-    ...hoistedRunStyle,
+    ...(cellTextStyle?.success ? cellTextStyle.data : {}),
   };
 
   const cellProps: CellDeclarationProps = {
@@ -379,10 +313,10 @@ function readAnchorCell(
     ...(Object.keys(mergedStyle).length === 0 ? {} : { style: mergedStyle }),
   };
   const cellNode = createCellNode(cellProps);
-  if (singleTextContent !== undefined) {
-    cellNode.content(singleTextContent);
-  } else if (richParagraphs !== undefined) {
-    populateRichTextNode(cellNode, richParagraphs);
+  if (cellTextStyle?.success) {
+    if (promoted?.text !== undefined) cellNode.content(promoted.text);
+  } else if (paragraphs.length > 0) {
+    populateRichTextNode(cellNode, paragraphs);
   }
   return cellNode;
 }
@@ -772,9 +706,7 @@ export function readTableGraphicFrame(
         rawCell.cursor,
         colSpan,
         rowSpan,
-        { ...tableLocation, xpath: rawCell.cursor.xpath },
-        part,
-        slideIndex,
+        { ...tableLocation, slideIndex, xpath: rawCell.cursor.xpath },
         diagnostics,
       );
       rowNode.append(cellNode);

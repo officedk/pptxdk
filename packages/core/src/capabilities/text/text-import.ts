@@ -1,5 +1,6 @@
 import {
   populateRichTextNode,
+  promoteSingleParagraph,
   readRichTextBody,
   type ImportedParagraph,
   type ImportedRichTextBody,
@@ -181,53 +182,16 @@ function flattenImportedTextBody(
   readonly paragraphsToPopulate?: readonly ImportedParagraph[];
 } {
   const importedParagraphs = imported?.importedParagraphs ?? [];
-  const singleParagraph =
-    importedParagraphs.length === 1 ? importedParagraphs[0] : undefined;
-  const singleTextRun =
-    singleParagraph !== undefined &&
-    singleParagraph.style.list === undefined &&
-    singleParagraph.style.marginLeft === undefined &&
-    singleParagraph.style.indent === undefined &&
-    singleParagraph.runs.length === 1 &&
-    singleParagraph.runs[0]!.kind === "text" &&
-    singleParagraph.runs[0]!.style.baselineShift === undefined
-      ? singleParagraph.runs[0]
-      : undefined;
-  const singleEmptyParagraph =
-    singleParagraph !== undefined &&
-    singleParagraph.style.list === undefined &&
-    singleParagraph.style.marginLeft === undefined &&
-    singleParagraph.style.indent === undefined &&
-    singleParagraph.runs.length === 0;
-
-  const flatParagraphStyle: Omit<ParagraphStyle, "list"> | undefined =
-    (singleTextRun === undefined && !singleEmptyParagraph) ||
-    singleParagraph === undefined
-      ? undefined
-      : (() => {
-          const {
-            list: _list,
-            marginLeft: _marginLeft,
-            indent: _indent,
-            ...rest
-          } = singleParagraph.style;
-          return rest;
-        })();
-
-  const { baselineShift: _baselineShift, ...hoistableRunStyle } =
-    singleTextRun === undefined ? {} : singleTextRun.style;
-
-  const boxStyle: NonNullable<TextDeclarationProps["style"]> = {
+  const promoted = promoteSingleParagraph(importedParagraphs);
+  const boxStyle = {
     ...imported?.boxStyle,
     ...visualStyle,
-    ...flatParagraphStyle,
-    ...hoistableRunStyle,
+    ...promoted?.style,
   };
 
-  if (singleTextRun !== undefined) {
-    return { boxStyle, singleText: singleTextRun.text };
-  }
-  if (!singleEmptyParagraph && importedParagraphs.length > 0) {
+  if (promoted?.text !== undefined)
+    return { boxStyle, singleText: promoted.text };
+  if (promoted === undefined && importedParagraphs.length > 0) {
     return { boxStyle, paragraphsToPopulate: importedParagraphs };
   }
   return { boxStyle };
@@ -274,7 +238,7 @@ export function readTextBoxSp(
   }
   consumeNonPlaceholderNvPr(nvSpPr);
 
-  const location: ImportLocation = {
+  const location = {
     part,
     slideIndex,
     ...(objectId === undefined ? {} : { objectId }),
@@ -321,7 +285,7 @@ export function readTextBoxSp(
       : { border: rawBorder }),
   };
 
-  const imported = readRichTextBody(txBody, part, slideIndex, diagnostics);
+  const imported = readRichTextBody(txBody, location, diagnostics);
   const { boxStyle, singleText, paragraphsToPopulate } =
     flattenImportedTextBody(imported, visualStyle);
 
@@ -389,7 +353,7 @@ export function readTextPlaceholderSp(
     ]);
   }
 
-  const location: ImportLocation = {
+  const location = {
     part,
     slideIndex,
     ...(objectId === undefined ? {} : { objectId }),
@@ -493,9 +457,7 @@ export function readTextPlaceholderSp(
   const imported =
     txBody === undefined
       ? undefined
-      : readRichTextBody(txBody, part, slideIndex, diagnostics, undefined, {
-          allowShadowNone: true,
-        });
+      : readRichTextBody(txBody, location, diagnostics, "placeholder");
 
   if (!claim.bound) {
     const resolvedBox = resolveUnboundPlaceholderBox({

@@ -46,6 +46,53 @@ function findNodesByType(
 }
 
 describe("Shape OOXML import", () => {
+  it("preserves cached shape field text and leaves decorative empty text bodies unpainted", async () => {
+    const source = deck().append(slide({ id: "shape-fields" }));
+    const base = (await emit(await resolveDocument(source))).pptx;
+    const bodies = [
+      '<a:p><a:fld id="f" type="vendorField"><a:rPr><a:solidFill><a:sysClr val="windowText" lastClr="112233"/></a:solidFill><a:effectLst><a:outerShdw><a:srgbClr val="887766"/></a:outerShdw></a:effectLst></a:rPr><a:t>Cached label</a:t></a:fld></a:p>',
+      '<a:p><a:pPr algn="ctr"/><a:endParaRPr lang="en-US"/></a:p>',
+    ];
+    const shapes = bodies.map(
+      (body, index) => `<p:sp>
+      <p:nvSpPr><p:cNvPr id="${index + 2}" name="Shape ${index}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>
+      <p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="952500" cy="476250"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>
+      <p:txBody><a:bodyPr tIns="95250" anchor="b"/><a:lstStyle/>${body}</p:txBody>
+    </p:sp>`,
+    );
+    const imported = await importDocument(
+      replaceSlide1Xml(base, shapes.join("")),
+    );
+    const [label, decoration] = findNodesByType(imported.document, "shape");
+    assert.ok(label && decoration);
+    assert.deepEqual(label.children, [{ type: "#text", text: "Cached label" }]);
+    assert.equal(
+      (label.props["style"] as Record<string, unknown>)["color"],
+      "#112233",
+    );
+    assert.deepEqual(
+      { ...(label.props["style"] as { textShadow?: object }).textShadow },
+      { color: "#887766", blur: 0, distance: 0, angle: 0 },
+    );
+    assert.ok(
+      imported.report.diagnostics.some(
+        (item) =>
+          item.code === "unsupported-mechanism" &&
+          item.localName === "fld" &&
+          item.location.objectId === 2,
+      ),
+    );
+    assert.deepEqual(decoration.children, []);
+    assert.equal(
+      (decoration.props["style"] as Record<string, unknown>)["paddingTop"],
+      undefined,
+    );
+    assert.equal(
+      (decoration.props["style"] as Record<string, unknown>)["align"],
+      undefined,
+    );
+  });
+
   it("recovers editable geometry, supported visuals, and text while reporting localized diagnostics for unsupported visual attributes", async () => {
     const base = deck({ width: 640, height: 360 }).append(
       slide({ id: "partial-recovery" }).append(

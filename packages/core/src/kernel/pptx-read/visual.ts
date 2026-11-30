@@ -756,11 +756,12 @@ export function readLineBorder(
   };
 }
 
-/** Reads DrawingML `<a:effectLst>` outer shadow and soft edge while reporting unsupported effects cleanly. */
+/** Reads a DrawingML outer shadow. Object effects also support soft edges. */
 export function readEffectList(
   effectLstCursor: XmlElementCursor,
   location: ImportLocation,
   diagnostics: ImportDiagnostic[],
+  target: "object" | "text" = "object",
 ): {
   readonly boxShadow?: {
     readonly color?: ColorValue;
@@ -823,7 +824,7 @@ export function readEffectList(
           parsed.data.dist === undefined ? 0 : emuToPx(parsed.data.dist),
         angle: parsed.data.dir === undefined ? 0 : parsed.data.dir / 60_000,
       };
-    } else if (child.localName === "softEdge") {
+    } else if (child.localName === "softEdge" && target === "object") {
       const raw = child.attrsObject(["rad"]);
       const parsed = softEdgeAttrSchema.safeParse(raw);
       if (!parsed.success) {

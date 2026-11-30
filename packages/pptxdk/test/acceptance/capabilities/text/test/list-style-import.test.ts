@@ -339,6 +339,7 @@ it("imports and rebuilds the list hierarchy in text boxes, shapes, table cells, 
       node.includes("List Shape")
         ? node
             .replace('sz="1600"', 'sz="garbage"')
+            .replace('val="18750"', 'val="99999999"')
             .replace('rtl="0"', 'rtl="1"')
             .replace('fontAlgn="base"', 'fontAlgn="bogus"')
             .replace('eaLnBrk="1"', 'eaLnBrk="0"')
@@ -356,6 +357,16 @@ it("imports and rebuilds the list hierarchy in text boxes, shapes, table cells, 
     ),
   );
   const invalid = await importPptx(zipSync(parts));
+  assert.ok(
+    invalid.report.diagnostics.some(
+      (item) =>
+        item.code === "invalid-xml-value" &&
+        item.attributeOrElement === "a:spcPct/@val" &&
+        item.rawValue === "99999999" &&
+        item.location.objectName === "List Shape" &&
+        item.location.xpath?.endsWith("/a:lvl1pPr/a:spcAft/a:spcPct"),
+    ),
+  );
   for (const attribute of ["rtl", "eaLnBrk"]) {
     assert.ok(
       invalid.report.diagnostics.some(
@@ -414,4 +425,145 @@ it("imports and rebuilds the list hierarchy in text boxes, shapes, table cells, 
         diagnostic.location.xpath?.includes("lstStyle"),
     ),
   );
+});
+
+it("promotes a single paragraph only when its host can express the effective style", async () => {
+  const style = { width: 120, height: 60 };
+  const source = deck().append(
+    slide({ id: "single" }).append(
+      text("PlainText", { style }),
+      shape("PlainShape", { style }),
+      text("IndentedText", { style }),
+      shape("IndentedShape", { style }),
+      table({ columns: [120, 120, 120] }).append(
+        row({ style: { height: 60 } }).append(
+          cell("PlainCell"),
+          cell("SpacedCell"),
+          cell("EmptyCell"),
+        ),
+      ),
+      notes("NotesSeed"),
+    ),
+  );
+  const parts = unzipSync(
+    (await emit(await createResolver(documentCapabilities)(source))).pptx,
+  );
+  const plain =
+    '<a:p><a:pPr algn="r"><a:defRPr sz="2000"><a:effectLst><a:outerShdw dist="9525"/></a:effectLst></a:defRPr></a:pPr><a:r><a:rPr lang="fr-FR"><a:effectLst/></a:rPr><a:t>Single</a:t></a:r></a:p>';
+  const indented = plain.replace(
+    'algn="r"',
+    'algn="r" marL="190500" indent="-95250"',
+  );
+  const spaced = plain.replace(
+    "<a:defRPr",
+    '<a:spcAft><a:spcPts val="600"/></a:spcAft><a:defRPr',
+  );
+  const empty = '<a:p><a:endParaRPr sz="1800" lang="es-ES"/></a:p>';
+  const paragraphsByMarker = {
+    PlainText: plain,
+    PlainShape: plain,
+    PlainCell: plain,
+    NotesSeed: plain,
+    IndentedText: indented,
+    IndentedShape: indented,
+    SpacedCell: spaced,
+    EmptyCell: empty,
+  };
+  for (const part of [
+    "ppt/slides/slide1.xml",
+    "ppt/notesSlides/notesSlide1.xml",
+  ]) {
+    parts[part] = strToU8(
+      strFromU8(parts[part]!).replace(
+        /<([pa]):txBody>[\s\S]*?<\/\1:txBody>/gu,
+        (body, tag: string) => {
+          const entry = Object.entries(paragraphsByMarker).find(([marker]) =>
+            body.includes(`>${marker}</a:t>`),
+          );
+          if (entry === undefined) return body;
+          const [, paragraph] = entry;
+          return `<${tag}:txBody><a:bodyPr tIns="95250" anchor="ctr" wrap="none"/><a:lstStyle/>${paragraph}</${tag}:txBody>`;
+        },
+      ),
+    );
+  }
+  const imported = await createImporter(documentCapabilities)(zipSync(parts));
+  const page = imported.document.children.find(
+    (node) => node instanceof CommonNode && node.type === "slide",
+  );
+  assert.ok(page instanceof CommonNode);
+  const [plainText, plainShape, indentedText, indentedShape, tableNode, note] =
+    page.children;
+  assert.ok(tableNode instanceof CommonNode && note instanceof CommonNode);
+  const rowNode = tableNode.children[0];
+  assert.ok(rowNode instanceof CommonNode);
+  const [plainCell, spacedCell, emptyCell] = rowNode.children;
+  for (const node of [plainText, plainShape, plainCell]) {
+    assert.ok(node instanceof CommonNode);
+    assert.deepEqual(node.children, [{ type: "#text", text: "Single" }]);
+    assert.equal(
+      (node.props["style"] as Record<string, unknown>)["textShadow"],
+      "none",
+    );
+    assert.equal(
+      (node.props["style"] as Record<string, unknown>)["fontSize"],
+      "20pt",
+    );
+    assert.equal(
+      (node.props["style"] as Record<string, unknown>)["lang"],
+      "fr-FR",
+    );
+  }
+  for (const node of [plainText, plainShape, indentedText, indentedShape]) {
+    assert.ok(node instanceof CommonNode);
+    const style = node.props["style"] as Record<string, unknown>;
+    assert.equal(style["paddingTop"], 10);
+    assert.equal(style["verticalAlign"], "middle");
+    assert.equal(style["textWrap"], "nowrap");
+    assert.equal(style["marginLeft"], undefined);
+  }
+  for (const node of [indentedText, indentedShape, spacedCell, note]) {
+    assert.ok(node instanceof CommonNode);
+    const paragraph = node.children[0];
+    assert.ok(
+      paragraph instanceof CommonNode && paragraph.type === "paragraph",
+    );
+    const style = paragraph.props["style"] as Record<string, unknown>;
+    assert.equal(style["fontSize"], "20pt");
+    assert.equal(style["align"], "right");
+    if (node === spacedCell) assert.equal(style["spacingAfter"], 8);
+    if (node === indentedShape || node === indentedText) {
+      assert.equal(style["marginLeft"], 20);
+      assert.equal(style["indent"], -10);
+    }
+  }
+  assert.ok(emptyCell instanceof CommonNode);
+  assert.equal(
+    (emptyCell.props["style"] as Record<string, unknown>)["fontSize"],
+    "18pt",
+  );
+  assert.equal(
+    (emptyCell.props["style"] as Record<string, unknown>)["lang"],
+    "es-ES",
+  );
+
+  const generate = createCodegen(documentCapabilities);
+  const rebuilt = await verifyBatchGeneratedSourcesAndRelocatedRebuilds(
+    (["vanilla", "react"] as const).map((target) => ({
+      scenarioId: "single-rich-paragraph",
+      originLabel: "roundtrip-imported",
+      result: generate(imported.document, { target }),
+      assertRebuilt: (_validated, pptx) => {
+        const xml = strFromU8(unzipSync(pptx)["ppt/slides/slide1.xml"]!);
+        assert.equal(
+          [...xml.matchAll(/marL="190500" indent="-95250"/gu)].length,
+          2,
+        );
+        assert.match(xml, /<a:spcAft><a:spcPts val="600"\/><\/a:spcAft>/u);
+      },
+    })),
+    ["single-rich-paragraph"],
+    "roundtrip-imported",
+  );
+  assert.equal(rebuilt.relocatedRebuildCount, 2);
 });

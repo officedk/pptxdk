@@ -469,7 +469,7 @@ describe("importPptx postcondition invariants", () => {
       <p:sp>
         <p:nvSpPr><p:cNvPr id="3" name="MasterBody"/><p:cNvSpPr><p:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr><p:ph type="body" idx="1"/></p:nvPr></p:nvSpPr>
         <p:spPr><a:xfrm><a:off x="457200" y="1371600"/><a:ext cx="4000000" cy="2286000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>
-        <p:txBody><a:bodyPr/><a:lstStyle><a:lvl1pPr><a:lnSpc><a:spcPct val="135000"/></a:lnSpc><a:buChar char="•"/><a:defRPr sz="1600"><a:solidFill><a:srgbClr val="334155"/></a:solidFill><a:latin typeface="Jost*"/><a:ea typeface="+mj-ea"/></a:defRPr></a:lvl1pPr></a:lstStyle><a:p><a:r><a:t>Body</a:t></a:r></a:p></p:txBody>
+        <p:txBody><a:bodyPr/><a:lstStyle><a:lvl1pPr marL="190500" indent="-95250"><a:lnSpc><a:spcPct val="135000"/></a:lnSpc><a:buChar char="•"/><a:defRPr sz="1600"><a:solidFill><a:srgbClr val="334155"/></a:solidFill><a:latin typeface="Jost*"/><a:ea typeface="+mj-ea"/></a:defRPr></a:lvl1pPr></a:lstStyle><a:p><a:r><a:t>Body</a:t></a:r></a:p></p:txBody>
       </p:sp>
     </p:spTree>
   </p:cSld>
@@ -615,6 +615,8 @@ describe("importPptx postcondition invariants", () => {
     >;
     assert.equal(orphanParaStyle["eastAsianFontFamily"], "major");
     assert.equal(orphanParaStyle["lineHeight"], "135%");
+    assert.equal(orphanParaStyle["marginLeft"], 20);
+    assert.equal(orphanParaStyle["indent"], -10);
     assert.deepEqual(
       { ...(orphanParaStyle["list"] as Record<string, unknown>) },
       { type: "bullet", character: "•" },

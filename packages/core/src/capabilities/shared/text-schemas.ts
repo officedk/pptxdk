@@ -157,10 +157,6 @@ export const paragraphStyleSchema: z.ZodType<ParagraphStyle> =
       : never
   >;
 
-export const paragraphStyleKeys = new Set(
-  Object.keys(paragraphStyleObjectSchema.shape),
-);
-
 /** Coordinate bounds for text box `x` and `y` in logical pixels. */
 export const textCoordinateSchema = z
   .number()

@@ -785,3 +785,151 @@ it("keeps an inherited decoration distinct from an explicit clear across master,
   );
   assert.equal(batch.relocatedRebuildCount, 2);
 });
+
+it("keeps orphan placeholder paragraph indents editable independently of the text box", async () => {
+  const layout = defineSlideLayout({ name: "Blank", placeholders: {} });
+  const seed = deck({
+    theme: { fonts: { major: decorationFont, minor: decorationFont } },
+  }).append(
+    slideMaster({
+      id: "master",
+      textStyles: {
+        bodyStyle: {
+          2: {
+            marginLeft: 8,
+            indent: -4,
+            list: { type: "bullet" },
+            fontSize: "18pt",
+            color: "#245678",
+          },
+        },
+      },
+    }).append(slideLayout(layout)),
+    slide({ id: "page", layout }),
+  );
+  const resolve = createResolver(documentCapabilities);
+  const importPptx = createImporter(documentCapabilities);
+  const parts = unzipSync((await emit(await resolve(seed))).pptx);
+  const part = "ppt/slides/slide1.xml";
+  const bodies = [
+    [
+      "Local",
+      '<a:lvl2pPr marL="285750" indent="-142875"/>',
+      '<a:pPr lvl="1" marL="190500" indent="-95250"><a:buNone/></a:pPr>',
+    ],
+    [
+      "ListStyle",
+      '<a:lvl2pPr marL="285750" indent="-142875"><a:buNone/></a:lvl2pPr>',
+      '<a:pPr lvl="1"/>',
+    ],
+    ["Plain", "", ""],
+  ];
+  const shapes = bodies.map(
+    ([name, levels, pPr], index) => `<p:sp>
+    <p:nvSpPr><p:cNvPr id="${100 + index}" name="${name}"/><p:cNvSpPr/><p:nvPr><p:ph type="body" idx="${100 + index}"/></p:nvPr></p:nvSpPr>
+    <p:spPr><a:xfrm><a:off x="381000" y="${(index + 1) * 571500}"/><a:ext cx="2857500" cy="476250"/></a:xfrm></p:spPr>
+    <p:txBody><a:bodyPr lIns="0"/><a:lstStyle>${levels}</a:lstStyle><a:p>${pPr}<a:r><a:t>${name}</a:t></a:r></a:p></p:txBody>
+  </p:sp>`,
+  );
+  parts[part] = strToU8(
+    strFromU8(parts[part]!).replace(
+      "</p:spTree>",
+      shapes.join("") + "</p:spTree>",
+    ),
+  );
+  const imported = await importPptx(zipSync(parts));
+  assert.deepEqual(
+    imported.report.diagnostics
+      .filter((d) => d.location.part === part)
+      .map((d) => [
+        d.code,
+        d.location.objectName,
+        d.code === "compatibility-fallback" && d.loss,
+      ]),
+    ["Local", "ListStyle", "Plain"].map((name) => [
+      "compatibility-fallback",
+      name,
+      { lost: "master-layout-inheritance", retainedAs: "text" },
+    ]),
+  );
+
+  const checkText = (doc: CommonNode, localIndent: number) => {
+    const page = doc.children.find(
+      (child) => child instanceof CommonNode && child.kind === "slide",
+    );
+    assert.ok(page instanceof CommonNode);
+    const [local, fromList, plain] = page.children;
+    assert.ok(
+      local instanceof CommonNode &&
+        fromList instanceof CommonNode &&
+        plain instanceof CommonNode,
+    );
+    for (const [index, node] of [local, fromList, plain].entries()) {
+      assert.equal(node.kind, "text");
+      assert.equal(node.props["placeholder"], undefined);
+      const style = node.props["style"] as Record<string, unknown>;
+      assert.deepEqual(
+        [style["left"], style["top"], style["width"], style["height"]],
+        [40, (index + 1) * 60, 300, 50],
+      );
+      assert.equal(style["marginLeft"], undefined);
+      assert.equal(style["indent"], undefined);
+    }
+    assert.deepEqual(plain.children, [{ type: "#text", text: "Plain" }]);
+    for (const [node, margin, indent] of [
+      [local, 20, localIndent],
+      [fromList, 30, -15],
+    ] as const) {
+      const p = node.children[0];
+      assert.ok(p instanceof CommonNode && p.kind === "paragraph");
+      const style = p.props["style"] as Record<string, unknown>;
+      assert.deepEqual(
+        [style["marginLeft"], style["indent"], style["list"]],
+        [margin, indent, undefined],
+      );
+    }
+    const paragraphNode = local.children[0];
+    assert.ok(paragraphNode instanceof CommonNode);
+    return paragraphNode;
+  };
+  const localParagraph = checkText(imported.document, -10);
+  const style = localParagraph.props["style"] as Record<string, unknown>;
+  assert.deepEqual([style["fontSize"], style["color"]], ["18pt", "#245678"]);
+  assert.ok(imported.document instanceof DeckContainer);
+  for (const master of imported.document.masters)
+    if (isTheme(master.theme))
+      master.theme.set({
+        fonts: { major: decorationFont, minor: decorationFont },
+      });
+
+  for (const [indent, expectedX] of [
+    [-10, 50],
+    [5, 65],
+  ] as const) {
+    if (indent === 5) localParagraph.style({ indent });
+    const resolution = await resolve(imported.document);
+    const preview = await paint(resolution);
+    assert.deepEqual(preview.pages[0]!.errors, []);
+    const glyph = /fill="#245678"[^>]*transform="translate\(([\d.-]+) /u.exec(
+      preview.pages[0]!.svg!,
+    );
+    assert.ok(glyph);
+    assert.equal(Number(glyph[1]), expectedX);
+    const pptx = (await emit(resolution)).pptx;
+    checkText((await importPptx(pptx)).document, indent);
+  }
+  const codegen = createCodegen(documentCapabilities);
+  const batch = await verifyBatchGeneratedSourcesAndRelocatedRebuilds(
+    (["vanilla", "react"] as const).map((target) => ({
+      scenarioId: "orphan-placeholder-indent",
+      originLabel: "roundtrip-imported",
+      result: codegen(imported.document, { target }),
+      assertRebuilt: async (_validated, pptx) => {
+        checkText((await importPptx(pptx)).document, 5);
+      },
+    })),
+    ["orphan-placeholder-indent"],
+    "roundtrip-imported",
+  );
+  assert.equal(batch.relocatedRebuildCount, 2);
+});

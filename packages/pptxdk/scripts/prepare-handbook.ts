@@ -135,7 +135,6 @@ export type PrepareHandbookOptions = {
   readonly pagesDir?: string;
   readonly publicDir?: string;
   readonly buildPagesDir?: string;
-  readonly workspaceRoot?: string;
   readonly defaultLocale?: string;
   readonly localePrefixes?: Readonly<Record<string, string>>;
   readonly extraSources?: readonly HandbookSourceEntry[];
@@ -557,7 +556,7 @@ function formatCompatibilityTable(
 
 async function validateCompatibilityRowReferences(
   rows: readonly CompatibilityFactRow[],
-  workspaceRoot: string | undefined,
+  packageRoot: string,
   pagesByRoute: ReadonlyMap<
     string,
     { readonly anchors: ReadonlySet<string>; readonly sourcePath: string }
@@ -565,13 +564,13 @@ async function validateCompatibilityRowReferences(
   consumerSourcePath: string,
 ): Promise<void> {
   for (const row of rows) {
-    if (row.testPath !== undefined && workspaceRoot !== undefined) {
+    if (row.testPath !== undefined) {
       const normalizedTestPath = normalizeRelativePosixPath(
         row.testPath,
         `testPath for mechanism "${row.key}"`,
         consumerSourcePath,
       );
-      const resolvedTestPath = resolve(workspaceRoot, normalizedTestPath);
+      const resolvedTestPath = resolve(packageRoot, normalizedTestPath);
       try {
         const stats = await stat(resolvedTestPath);
         if (!stats.isFile()) {
@@ -866,7 +865,7 @@ export async function prepareHandbook(
     if (usedCompatibilityTable) {
       await validateCompatibilityRowReferences(
         validatedRows,
-        options.workspaceRoot,
+        packageRoot,
         pagesByRoute,
         entry.source.filePath,
       );

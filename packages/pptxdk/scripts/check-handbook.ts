@@ -11,7 +11,6 @@ const distDir = resolve(packageRoot, "handbook/.build/dist");
 
 const prepared = await prepareHandbook({
   clean: true,
-  workspaceRoot: resolve(packageRoot, "../.."),
 });
 execSync("pnpm exec vitepress build handbook", {
   cwd: packageRoot,

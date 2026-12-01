@@ -15,7 +15,7 @@ compatibilityTable:
     notApplicable: Not applicable
     notTested: Not tested
     verified: Verified
-    pending: Pending mechanism export
+    pending: Compatibility data unavailable
 ---
 
 # Mechanism Compatibility

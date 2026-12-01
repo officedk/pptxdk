@@ -27,6 +27,7 @@ jobs:
     outputs:
       version: ${{ steps.source.outputs.version }}
       commit: ${{ steps.source.outputs.source_commit }}
+      integrity: ${{ steps.source.outputs.integrity }}
     steps:
       - name: Checkout release verifier
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -50,7 +51,12 @@ jobs:
           SDK_TAG: ${{ inputs.tag }}
           RELEASE_COMMIT: ${{ inputs.release_commit }}
           HANDBOOK_REVISION: ${{ inputs.revision }}
-        run: pnpm run check:packed --handbook "$SDK_TAG" "$RELEASE_COMMIT" "$HANDBOOK_REVISION"
+        run: |
+          if [[ "$HANDBOOK_REVISION" =~ ^[a-f0-9]{40}$ ]] &&
+             ! git cat-file -e "$HANDBOOK_REVISION^{commit}"; then
+            git fetch --no-tags origin "$HANDBOOK_REVISION"
+          fi
+          pnpm run check:packed --handbook "$SDK_TAG" "$RELEASE_COMMIT" "$HANDBOOK_REVISION"
 
   build:
     name: Build the released handbook
@@ -59,6 +65,8 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
+    outputs:
+      artifact: ${{ steps.artifact.outputs.name }}
     steps:
       - name: Checkout the verified source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -76,13 +84,24 @@ jobs:
           cache: true
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+      - name: Verify the installed SDK with the release's consumer check
+        env:
+          SDK_VERSION: ${{ needs.source.outputs.version }}
+          SDK_INTEGRITY: ${{ needs.source.outputs.integrity }}
+        run: >-
+          pnpm --filter @officedk/pptxdk exec node scripts/check-consumer.ts
+          "@officedk/pptxdk@$SDK_VERSION" "$SDK_INTEGRITY"
       - name: Build the handbook
         env:
           PPTXDK_HANDBOOK_VERSION: ${{ needs.source.outputs.version }}
         run: pnpm --filter @officedk/pptxdk run check:handbook
+      - name: Name the artifact for this build attempt
+        id: artifact
+        run: echo "name=github-pages-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
       - name: Upload the Pages artifact
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
+          name: ${{ steps.artifact.outputs.name }}
           path: packages/pptxdk/handbook/.build/dist
 
   deploy:
@@ -113,3 +132,5 @@ jobs:
       - name: Deploy Pages
         id: pages
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        with:
+          artifact_name: ${{ needs.build.outputs.artifact }}

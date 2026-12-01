@@ -53,7 +53,7 @@ async function verifyRegistry(version: string, tarball?: string) {
   const info = metadataSchema.parse(JSON.parse(metadata));
   assert.equal(info.version, version);
   const integrity = info.dist.integrity;
-  assert.match(integrity, /^sha512-/);
+  assert.match(integrity, /^sha512-[A-Za-z0-9+/]+={0,2}$/u);
   const hash = Buffer.from(integrity.slice("sha512-".length), "base64");
   if (tarball) {
     assert.deepEqual(
@@ -145,10 +145,10 @@ async function verifyRegistry(version: string, tarball?: string) {
 }
 
 async function writeReleaseOutputs(
-  release: { version: string; tag: string; commit: string },
+  release: { version: string; tag: string; commit: string; integrity: string },
   sourceCommit = release.commit,
 ): Promise<void> {
-  const { version, tag, commit } = release;
+  const { version, tag, commit, integrity } = release;
   process.stdout.write(
     `Verified ${tag} at ${commit}, source ${sourceCommit}\n`,
   );
@@ -156,7 +156,7 @@ async function writeReleaseOutputs(
   if (output) {
     await appendFile(
       output,
-      `version=${version}\ntag=${tag}\ncommit=${commit}\nsource_commit=${sourceCommit}\n`,
+      `version=${version}\ntag=${tag}\ncommit=${commit}\nsource_commit=${sourceCommit}\nintegrity=${integrity}\n`,
     );
   }
 }
@@ -187,7 +187,6 @@ async function verifyHandbookRelease(): Promise<void> {
     release.commit,
     revision || undefined,
   );
-  checkConsumer(packageName + "@" + version, release.integrity);
   await writeReleaseOutputs(release, source);
 }
 

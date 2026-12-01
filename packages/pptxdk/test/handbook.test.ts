@@ -103,7 +103,6 @@ describe("handbook assembly", () => {
       await expect(
         prepareHandbook({
           buildPagesDir,
-          workspaceRoot,
           compatibilityRows: [
             { ...fact, testPath: "test/does-not-exist.test.ts" },
           ],

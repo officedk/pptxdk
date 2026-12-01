@@ -87,6 +87,7 @@ async function checkConsumer(consumer: string, node: string, spec: string) {
   );
   run("npm", [
     "install",
+    "--engine-strict",
     "--no-audit",
     "--no-fund",
     "--registry=https://registry.npmjs.org",
@@ -378,13 +379,13 @@ async function checkConsumer(consumer: string, node: string, spec: string) {
   ]);
 }
 
-// Resolve the candidate with pnpm's runtime installer independently of the workspace Node.
-const candidateVersion = "24.11.0";
-const candidateNode = execFileSync(
+// Install the minimum supported runtime independently of the workspace Node.
+const minimumVersion = "24.11.0";
+const minimumNode = execFileSync(
   "pnpm",
   [
     "--reporter=silent",
-    "--package=node@runtime:" + candidateVersion,
+    "--package=node@runtime:" + minimumVersion,
     "dlx",
     "node",
     "-p",
@@ -394,7 +395,7 @@ const candidateNode = execFileSync(
 ).trim();
 for (const [node, expected] of [
   [process.execPath, process.version],
-  [candidateNode, "v" + candidateVersion],
+  [minimumNode, "v" + minimumVersion],
 ] as const) {
   const version = execFileSync(node, ["--version"], {
     encoding: "utf8",

@@ -87,7 +87,7 @@
     "@boringparts/cli-contract": "catalog:",
     "@resvg/resvg-js": "catalog:",
     "@types/fontkit": "catalog:",
-    "@types/node": "catalog:",
+    "@types/node": "catalog:node-24",
     "@types/react": "catalog:",
     "@xmldom/xmldom": "catalog:",
     "esbuild": "catalog:",
@@ -123,6 +123,6 @@
     "yaml": "catalog:"
   },
   "engines": {
-    "node": "^26.13.0"
+    "node": ">=24.11.0"
   }
 }

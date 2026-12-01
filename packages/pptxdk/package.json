@@ -13,10 +13,12 @@
   },
   "files": [
     "dist",
-    "fonts"
+    "fonts",
+    "native"
   ],
   "type": "module",
   "imports": {
+    "#directwrite": "./native/directwrite.cs",
     "#fonts/*": "./fonts/*",
     "#default-codegen": {
       "source": "./src/default-codegen.ts",

@@ -2,7 +2,10 @@ import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { promisify } from "node:util";
 
-import type { FontStyleDescriptor } from "@pptxdk/core/kernel";
+import {
+  normalizeFontFamily,
+  type FontStyleDescriptor,
+} from "@pptxdk/core/kernel";
 import { matchSystemFontFace } from "@pptxdk/core/system-fonts";
 
 const run = promisify(execFile);
@@ -12,10 +15,7 @@ export async function queryLinuxFonts(
   signal?: AbortSignal,
 ): Promise<readonly Uint8Array[]> {
   // fc-list enumerates installed faces. Escape Fontconfig's family pattern syntax.
-  const family = face.family
-    .trim()
-    .replace(/\s+/gu, " ")
-    .replace(/[\\,:-]/gu, "\\$&");
+  const family = normalizeFontFamily(face.family).replace(/[\\,:-]/gu, "\\$&");
   const { stdout, stderr } = await run(
     "fc-list",
     ["--format", "%{index}\t%{file|shescape}\n", "--", family],

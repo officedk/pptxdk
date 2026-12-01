@@ -44,6 +44,8 @@
       "inputs": [
         "src/**",
         "test/**",
+        "fonts/**",
+        "native/**",
         "scripts/**",
         "handbook/pages/**",
         "handbook/public/**",
@@ -80,6 +82,8 @@
       "inputs": [
         "src/**",
         "test/acceptance/**",
+        "fonts/**",
+        "native/**",
         "test/assets/**",
         "test/fixtures/**",
         "package.json",

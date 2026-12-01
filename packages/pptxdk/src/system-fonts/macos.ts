@@ -2,7 +2,10 @@ import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { promisify } from "node:util";
 
-import type { FontStyleDescriptor } from "@pptxdk/core/kernel";
+import {
+  normalizeFontFamily,
+  type FontStyleDescriptor,
+} from "@pptxdk/core/kernel";
 import { matchSystemFontFace } from "@pptxdk/core/system-fonts";
 import { create } from "fontkit";
 import { z } from "zod";
@@ -60,7 +63,7 @@ export async function queryMacSystemFonts(
   discover = discoverDescriptors,
 ): Promise<readonly Uint8Array[]> {
   const descriptors = await discover(
-    requested.family.trim().replace(/\s+/gu, " "),
+    normalizeFontFamily(requested.family),
     signal,
   );
   const matches: Uint8Array[] = [];

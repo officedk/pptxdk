@@ -1,3 +1,4 @@
+export { normalizeFontFamily } from "#/kernel/font-environment.ts";
 export {
   dateTimeFormatSchema,
   type DateTimeFormat,
@@ -194,7 +195,10 @@ export {
   fontEmbeddingModeSchema,
   formatBaseline,
   formatBaselineSchema,
+  invalidPaintOptionsError,
   previewErrorSchema,
+  previewPageNumberSchema,
+  previewPagesSchema,
   previewPlaceholderSchema,
   resolveOptionsSchema,
   targetNameSchema,

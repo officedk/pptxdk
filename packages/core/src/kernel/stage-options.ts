@@ -675,6 +675,34 @@ export const previewPlaceholderSchema: z.ZodType<PreviewPlaceholder> =
       : never
   >;
 
+/** A one-based page number for selecting static previews. */
+export const previewPageNumberSchema: z.ZodType<number> = z.int().positive();
+export const previewPagesSchema: z.ZodType<readonly number[]> = z
+  .array(previewPageNumberSchema)
+  .readonly();
+
+/** Maps shared page selection, signal, and unknown-option issues to the preview API's errors. */
+export function invalidPaintOptionsError(
+  error: z.ZodError,
+): RangeError | TypeError {
+  const issue = error.issues[0];
+  if (issue === undefined) {
+    return new TypeError("Preview options must be an object");
+  }
+  if (issue.path[0] === "pages") {
+    return new RangeError("Preview page numbers must be positive integers");
+  }
+  if (issue.path[0] === "signal") {
+    return new TypeError("Preview options signal must be an AbortSignal");
+  }
+  if (issue.path.length === 0 && issue.code === "unrecognized_keys") {
+    return new TypeError(
+      `Preview options contain unknown parameter ${issue.keys[0]}`,
+    );
+  }
+  return new TypeError("Preview options must be an object");
+}
+
 /** Error thrown when requested preview page numbers exceed the resolved deck slide count. */
 export class PreviewPageRangeError extends RangeError {
   readonly requestedPages: readonly number[];

@@ -4,7 +4,10 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
-import type { FontStyleDescriptor } from "@pptxdk/core/kernel";
+import {
+  normalizeFontFamily,
+  type FontStyleDescriptor,
+} from "@pptxdk/core/kernel";
 import { matchSystemFontFace } from "@pptxdk/core/system-fonts";
 import { z } from "zod";
 
@@ -48,7 +51,7 @@ export async function queryWindowsFonts(
         PPTXDK_DIRECTWRITE_SOURCE: fileURLToPath(
           import.meta.resolve("#directwrite"),
         ),
-        PPTXDK_FONT_FAMILY: face.family,
+        PPTXDK_FONT_FAMILY: normalizeFontFamily(face.family),
         PPTXDK_FONT_WEIGHT: String(face.weight),
         PPTXDK_FONT_STYLE: face.style,
       },

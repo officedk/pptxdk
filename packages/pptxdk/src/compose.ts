@@ -19,7 +19,7 @@ import {
 } from "./select-capabilities.ts";
 
 export function prepareDocumentInput(
-  input: ReactNode | CommonNode,
+  input: ReactNode | CommonNode | DeclarationContainer,
 ): ReactNode | DeclarationContainer {
   return input instanceof CommonNode ? captureDeclaration(input) : input;
 }
@@ -34,8 +34,7 @@ export async function resolveDocumentInput(
   const { capabilities = officialCapabilityNames, ...coreOptions } = options;
   validateResolveOptions(coreOptions);
   coreOptions.signal?.throwIfAborted();
-  const captured =
-    input instanceof CommonNode ? captureDeclaration(input) : input;
+  const captured = prepareDocumentInput(input);
   const modules = await selectCapabilities(capabilities, {
     signal: coreOptions.signal,
   });

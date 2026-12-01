@@ -570,7 +570,7 @@ function isPlaceholderTextNode<T extends CommonNode>(
   return isPlaceholderRichTextNodeType(value.type);
 }
 
-/** Creates a Slide under Deck or Section. Append canvas objects, Notes, and Comment here. */
+/** Creates a Slide under Deck or Section. Append canvas objects, Notes, and Comment here. A direct Placeholder child binds to a slot in the selected SlideLayout. */
 export function slide<
   const L extends SlideLayoutSource | undefined = undefined,
 >(props: ImperativeSlideProps<L>): SlideNode {
@@ -608,7 +608,7 @@ export function section(props: SectionAuthorProps): SectionNode {
   return createSectionNode(props);
 }
 
-/** Creates a layout Box for canvas objects, nested containers, and motion declarations. */
+/** Creates a layout Box for canvas objects, nested containers, and motion declarations. Video and Audio can be direct children. */
 export function box(props: BoxAuthorProps = {}): BoxNode {
   return createBoxNode(props);
 }

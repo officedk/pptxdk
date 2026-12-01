@@ -1,6 +1,9 @@
 import {
   PreviewPageRangeError,
+  invalidPaintOptionsError,
   previewErrorSchema,
+  previewPageNumberSchema,
+  previewPagesSchema,
   previewPlaceholderSchema,
   resolveOptionsShape,
   type ResolveOptions,
@@ -9,7 +12,13 @@ import {
 } from "@pptxdk/core/kernel";
 import { z } from "zod";
 
-export { PreviewPageRangeError, previewErrorSchema, previewPlaceholderSchema };
+export {
+  PreviewPageRangeError,
+  previewErrorSchema,
+  previewPageNumberSchema,
+  previewPagesSchema,
+  previewPlaceholderSchema,
+};
 export type { PreviewError, PreviewPlaceholder };
 
 type AssertExact<A, B> =
@@ -40,17 +49,9 @@ export type ScreenGeometry = {
   };
 };
 
-const rawPreviewPageNumberSchema = z.int().positive();
-export const previewPageNumberSchema: z.ZodType<number> =
-  rawPreviewPageNumberSchema;
-
-const rawPreviewPagesSchema = z.array(rawPreviewPageNumberSchema).readonly();
-export const previewPagesSchema: z.ZodType<readonly number[]> =
-  rawPreviewPagesSchema;
-
 const paintOptionsShape = {
   /** 1-based page numbers to paint. Omit to draw all pages; an empty list draws none. */
-  pages: rawPreviewPagesSchema.optional(),
+  pages: previewPagesSchema.optional(),
   signal: z.instanceof(AbortSignal).optional(),
 };
 const rawPaintOptionsSchema = z.strictObject(paintOptionsShape).readonly();
@@ -112,20 +113,5 @@ export function validatePaintOptions(options: unknown = {}): PaintOptions {
   const parsed = paintOptionsSchema.safeParse(options);
   if (parsed.success) return parsed.data;
 
-  const issue = parsed.error.issues[0];
-  if (issue === undefined) {
-    throw new TypeError("Preview options must be an object");
-  }
-  if (issue.path[0] === "pages") {
-    throw new RangeError("Preview page numbers must be positive integers");
-  }
-  if (issue.path[0] === "signal") {
-    throw new TypeError("Preview options signal must be an AbortSignal");
-  }
-  if (issue.path.length === 0 && issue.code === "unrecognized_keys") {
-    throw new TypeError(
-      `Preview options contain unknown parameter ${issue.keys[0]}`,
-    );
-  }
-  throw new TypeError("Preview options must be an object");
+  throw invalidPaintOptionsError(parsed.error);
 }

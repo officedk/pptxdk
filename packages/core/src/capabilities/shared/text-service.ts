@@ -2055,24 +2055,6 @@ function textResourceClaims(
   };
 }
 
-/** Claims explicitly declared theme faces without attributing text characters to them. */
-export function declaredFontResourceClaims(
-  font: Font,
-): Pick<
-  ReturnType<typeof textResourceClaims>,
-  "resourceClaims" | "fontUses" | "fontUsages"
-> {
-  const faces = font.faces ?? [];
-  const normalized =
-    faces.length === 0
-      ? normalizedFontsForReference(font, undefined, undefined)
-      : faces.flatMap((face) => {
-          const { weight, style } = resolveDeclaredFaceSlot(face);
-          return normalizedFontsForReference(font, weight, style);
-        });
-  return textResourceClaims([], normalized);
-}
-
 function alignmentValue(value: TextAlignment | undefined): string | undefined {
   if (value === undefined) return undefined;
   switch (value) {

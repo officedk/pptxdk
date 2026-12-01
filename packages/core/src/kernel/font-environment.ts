@@ -8,6 +8,11 @@ import type { ResolveWork } from "#/kernel/resolve-work.ts";
 import type { Font, FontFace, ThemeContext } from "#/kernel/theme.ts";
 import type { FontStyleDescriptor } from "#/kernel/types.ts";
 
+/** Canonical spacing for both host family queries and SFNT name comparisons. */
+export function normalizeFontFamily(value: string): string {
+  return value.trim().replace(/\s+/gu, " ");
+}
+
 /** Returns exact static SFNT faces from the installed fonts, or an empty list for an absent face. */
 export type SystemFontQuery = (
   face: FontStyleDescriptor,
@@ -60,10 +65,9 @@ export function createFontEnvironment(
         declared.faces?.length)
     )
       return declared;
-    family = family.trim();
     const key = family.toLowerCase();
     const bundledFamilies = bundled.filter(
-      (font) => font.family.toLowerCase() === key,
+      (font) => normalizeFontFamily(font.family).toLowerCase() === key,
     );
     if (query === undefined && bundledFamilies.length === 0)
       return declared && declared.family !== family

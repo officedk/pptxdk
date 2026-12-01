@@ -253,6 +253,8 @@ async function checkConsumer(consumer: string, node: string, spec: string) {
     const project = snapshot.getDefaultProjectForFile(commandFile);
     assert(project);
     for (const [file, call, docs] of [
+      [commandFile, "slide({", /Placeholder.*SlideLayout/iu],
+      [commandFile, "box({", /Video.*Audio/iu],
       [commandFile, "table({", /direct.*Row/iu],
       [commandFile, "row().append", /Table.*Cell/iu],
       [commandFile, "cell(paragraph", /Row.*paragraph/iu],

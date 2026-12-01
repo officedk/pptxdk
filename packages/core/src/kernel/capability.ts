@@ -1,3 +1,4 @@
+export { normalizeFontFamily } from "#/kernel/font-environment.ts";
 export {
   externalResourceSourceSchema,
   resourceSourceSchema,

@@ -86,8 +86,8 @@ function assertUnmeasured(
 }
 
 describe("Ticket 01 Slice 1: Rect, tri-state TextMetrics & warning-free table cell clipping", () => {
-  it("matches a name-only font value and a string with surrounding whitespace", async () => {
-    for (const fontFamily of [" Noto Sans SC ", font(" Noto Sans SC ")]) {
+  it("matches a name-only font value and a string with surrounding and repeated internal whitespace", async () => {
+    for (const fontFamily of [" Noto  Sans\tSC ", font(" Noto  Sans\tSC ")]) {
       const result = await resolve(
         <Deck>
           <Slide id="page">

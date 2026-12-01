@@ -6,6 +6,7 @@ import {
   CapabilityError,
   computePitchFamilyFromPanose,
   formatPanoseHex,
+  normalizeFontFamily,
   peekFontFaceResource,
   type FontEmbeddingMode,
   type FontFaceStyle,
@@ -16,7 +17,7 @@ import { subsetFont } from "./font-subset.ts";
 
 /** Normalizes a font family name for case-insensitive, whitespace-collapsed lookup. */
 export function fontFamilyKey(value: string): string {
-  return value.trim().replace(/\s+/gu, " ").toLowerCase();
+  return normalizeFontFamily(value).toLowerCase();
 }
 
 type FontBinaryFormat = "TTF" | "CFF" | "WOFF" | "WOFF2";

@@ -783,67 +783,119 @@ it("rejects invalid chart theme overrides at resolution and at both codegen targ
   }
 });
 
-it("includes chart theme faces written to the font scheme even when no chart text selects them", async () => {
-  const minor = font("Jost*", [
-    {
-      weight: 400,
-      data: new Uint8Array(
-        readFileSync(
-          new URL(
-            "../../../../assets/fonts/Jost-400-Book.ttf",
-            import.meta.url,
-          ),
-        ),
-      ),
-    },
-  ]);
-  const majorFace = {
-    weight: 700,
-    data: new Uint8Array(
-      readFileSync(
-        new URL("../../../../assets/fonts/Jost-700-Bold.ttf", import.meta.url),
-      ),
-    ),
-  };
-  for (const embeddable of [false, true]) {
-    const major = font("Jost*", [majorFace], { embeddable });
-    const document = deck({ width: 420, height: 220 }).append(
-      slide({ id: "unused-theme-slot" }).append(
-        chart({ ...mapped, themeOverride: { fonts: { major, minor } } }),
+it("resolves name-only chart theme fonts from bundled and enabled system faces", async () => {
+  const data = readFileSync(
+    new URL("../../../../assets/fonts/Jost-400-Book.ttf", import.meta.url),
+  );
+  const explicit = font("Jost*", [{ data }]);
+  const chartDeck = (minor: string | typeof explicit) =>
+    deck().append(
+      slide({ id: "chart" }).append(
+        chart({
+          ...pie,
+          title: "Market",
+          themeOverride: { fonts: { minor } },
+        }),
       ),
     );
-    const resolved = await resolve(document);
-    const declared = resolved.report.fonts.find(
-      ({ family, weight }) => family === "Jost*" && weight === 700,
+  for (const useSystemFonts of [false, true]) {
+    const resolveNamed = createResolver(
+      documentCapabilities,
+      useSystemFonts
+        ? []
+        : [
+            {
+              family: "Jost*",
+              weight: 400,
+              style: "normal",
+              load: async () => explicit.faces![0]!,
+            },
+          ],
+      async () => [data],
     );
-    assert.equal(declared?.hasResource, true);
-    assert.equal(declared.embeddable, embeddable);
+    const named = await resolveNamed(chartDeck("Jost*"), { useSystemFonts });
+    const value = await resolveNamed(chartDeck(font("Jost*")), {
+      useSystemFonts,
+    });
+    assert.deepEqual(value.report.fonts, named.report.fonts);
     assert.ok(
-      declared.paths.some((path) =>
-        path.endsWith("Chart.themeOverride.fonts.major"),
+      value.report.fonts.some(
+        ({ family, hasResource }) => family === "Jost*" && hasResource,
       ),
     );
-    if (embeddable) {
-      const { pptx } = await emit(resolved, { embedFonts: "subset" });
-      const valid = await validatePptx(pptx);
-      assert.deepEqual(valid.errors, []);
-      const presentation = strFromU8(unzipSync(pptx)["ppt/presentation.xml"]!);
-      assert.match(
-        presentation,
-        /<p:embeddedFont><p:font typeface="Jost\*"[^>]*\/><p:regular[^>]*\/><p:bold[^>]*\/><\/p:embeddedFont>/u,
-      );
-    } else {
-      await assert.rejects(
-        emit(resolved, { embedFonts: "full" }),
-        (error) =>
-          error instanceof BuildError &&
-          error.diagnostics.some(
-            (diag) =>
-              diag.code === "font-unavailable" &&
-              diag.reason === "not-embeddable" &&
-              diag.font.weight === 700,
-          ),
+    for (const embedFonts of [undefined, "subset", "full"] as const) {
+      const fromName = await emit(named, { embedFonts });
+      const fromValue = await emit(value, { embedFonts });
+      assert.deepEqual(fromValue.pptx, fromName.pptx);
+      assert.equal(
+        Boolean(unzipSync(fromValue.pptx)["ppt/fonts/font1.fntdata"]),
+        embedFonts !== undefined,
       );
     }
   }
+});
+
+it("embeds only selected chart theme faces and honors their embedding permissions", async () => {
+  const regular = {
+    data: readFileSync(
+      new URL("../../../../assets/fonts/Jost-400-Book.ttf", import.meta.url),
+    ),
+  };
+  const bold = {
+    data: readFileSync(
+      new URL("../../../../assets/fonts/Jost-700-Bold.ttf", import.meta.url),
+    ),
+  };
+  const minor = font("Jost*", [regular, bold]);
+  const major = font("Jost*", [bold], { embeddable: false });
+  const chartDeck = (title: ChartProps["title"]) =>
+    deck().append(
+      slide({ id: "chart" }).append(
+        chart({ ...pie, title, themeOverride: { fonts: { major, minor } } }),
+      ),
+    );
+  const selected = await resolve(chartDeck("Market"));
+  assert.deepEqual(
+    selected.report.fonts.map(({ family, weight, hasResource }) => [
+      family,
+      weight,
+      hasResource,
+    ]),
+    [["Jost*", 400, true]],
+  );
+  for (const embedFonts of ["subset", "full"] as const) {
+    const { pptx } = await emit(selected, { embedFonts });
+    const entries = unzipSync(pptx);
+    assert.equal(
+      Object.keys(entries).filter((path) => path.endsWith(".fntdata")).length,
+      1,
+    );
+    assert.match(
+      strFromU8(entries["ppt/presentation.xml"]!),
+      /<p:embeddedFont><p:font typeface="Jost\*"[^>]*\/><p:regular[^>]*\/><\/p:embeddedFont>/u,
+    );
+  }
+  const restricted = await resolve(
+    chartDeck({
+      text: "Market",
+      style: { fontFamily: "major", fontWeight: 700 },
+    }),
+  );
+  assert.ok(
+    restricted.report.fonts.some(
+      ({ family, weight, embeddable }) =>
+        family === "Jost*" && weight === 700 && !embeddable,
+    ),
+  );
+  await assert.rejects(
+    emit(restricted, { embedFonts: "full" }),
+    (error) =>
+      error instanceof BuildError &&
+      error.diagnostics.some(
+        (diag) =>
+          diag.code === "font-unavailable" &&
+          diag.reason === "not-embeddable" &&
+          diag.font.weight === 700,
+      ),
+  );
 });

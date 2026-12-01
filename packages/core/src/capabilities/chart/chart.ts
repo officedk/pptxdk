@@ -14,7 +14,6 @@ import {
 import { compatiblePlaceholderRoles } from "#/capabilities/shared/placeholder-roles.ts";
 import { resolvePlaceholderGeometry } from "#/capabilities/shared/style-inheritance.ts";
 import {
-  declaredFontResourceClaims,
   writeChartTextProperties,
   writeChartTitle,
   type MissingGlyphIssue,
@@ -26,7 +25,6 @@ import {
   CapabilityError,
   colorMapSchema,
   themeOverrideSchema,
-  isFont,
   parseCapabilityLayoutContract,
   validateTextStyle,
   type BoundObjectCapability,
@@ -2047,18 +2045,6 @@ function* chartResourceClaims(
   }));
   const fontUsages: CapabilityFontUsageClaim[] = [...chart.fontUsages];
   const missingGlyphErrors: MissingGlyphIssue[] = [...chart.missingGlyphErrors];
-  for (const [slot, font] of Object.entries(
-    parsed.themeOverride?.fonts ?? {},
-  )) {
-    if (!isFont(font)) continue;
-    const declared = declaredFontResourceClaims(font);
-    const path = `Chart.themeOverride.fonts.${slot}`;
-    resourceClaims.push(...declared.resourceClaims);
-    fontUses.push(...declared.fontUses.map((use) => ({ ...use, path })));
-    fontUsages.push(
-      ...declared.fontUsages.map((usage) => ({ ...usage, path })),
-    );
-  }
   const textStyles: {
     chart: string;
     title?: string;

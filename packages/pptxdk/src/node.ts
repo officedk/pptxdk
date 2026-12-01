@@ -4,8 +4,13 @@ import { registerHooks } from "node:module";
 import { extname, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { toBuildDiagnostic, validateResolveOptions } from "@pptxdk/core/kernel";
-import { CommonNode } from "@pptxdk/core/kernel";
+import {
+  CommonNode,
+  invalidPaintOptionsError,
+  previewPagesSchema,
+  toBuildDiagnostic,
+  validateResolveOptions,
+} from "@pptxdk/core/kernel";
 import { validateOptions } from "@pptxdk/core/stages";
 import { transformSync, type Loader } from "esbuild";
 import type { ComponentType, ReactNode } from "react";
@@ -92,7 +97,7 @@ export type PreviewFromSourceOptions = PreviewOptions & {
 const rawPreviewFromSourceOptionsSchema = z
   .strictObject({
     ...resolveOptionsShape,
-    pages: z.array(z.int().positive()).readonly().optional(),
+    pages: previewPagesSchema.optional(),
     exportName: rawExportNameSchema.optional(),
   })
   .readonly();
@@ -476,31 +481,15 @@ export async function previewFromSource(
   }
   const parsed = previewFromSourceOptionsSchema.safeParse(options);
   if (!parsed.success) {
-    const issue = parsed.error.issues[0];
-    if (issue?.path[0] === "capabilities")
-      validateCapabilityNames(options.capabilities);
-    if (issue?.path[0] === "pages") {
-      throw new RangeError("Preview page numbers must be positive integers");
-    }
-    if (issue?.path[0] === "exportName") {
+    const field = parsed.error.issues[0]?.path[0];
+    if (field === "exportName")
       throw new TypeError(
         "Preview options exportName must be a non-empty string",
       );
-    }
-    if (
-      issue?.path[0] === "referenceDate" ||
-      issue?.path[0] === "useSystemFonts"
-    )
-      validateResolveOptions({ [issue.path[0]]: options[issue.path[0]] });
-    if (issue?.path[0] === "signal") {
-      throw new TypeError("Preview options signal must be an AbortSignal");
-    }
-    if (issue?.path.length === 0 && issue.code === "unrecognized_keys") {
-      throw new TypeError(
-        `Preview options contain unknown parameter ${issue.keys[0]}`,
-      );
-    }
-    throw new TypeError("Preview options must be an object");
+    if (field === "capabilities") validateCapabilityNames(options.capabilities);
+    if (field === "referenceDate" || field === "useSystemFonts")
+      validateResolveOptions({ [field]: options[field] });
+    throw invalidPaintOptionsError(parsed.error);
   }
   const { exportName = "default", ...previewOptions } = parsed.data;
 
@@ -531,58 +520,17 @@ export async function resolveFromSource(
       typeof options !== "object" ||
       options === null ||
       Array.isArray(options)
-    ) {
-      throw new BuildError([
-        toBuildDiagnostic(
-          "resolve",
-          "invalid-options",
-          "Resolve options must be an object",
-        ),
-      ]);
-    }
-    const issue = parsed.error.issues[0];
-    if (issue?.path[0] === "capabilities")
-      validateCapabilityNames(options.capabilities);
-    if (issue?.path.length === 0 && issue.code === "unrecognized_keys") {
-      throw new BuildError([
-        toBuildDiagnostic(
-          "resolve",
-          "unknown-parameter",
-          `Resolve options contain unknown parameter ${issue.keys[0]}`,
-          { prop: String(issue.keys[0]), scope: "options" },
-        ),
-      ]);
-    }
-    if (
-      issue?.path[0] === "referenceDate" ||
-      issue?.path[0] === "useSystemFonts"
     )
-      validateResolveOptions({ [issue.path[0]]: options[issue.path[0]] });
-    if (issue?.path[0] === "signal") {
-      throw new BuildError([
-        toBuildDiagnostic(
-          "resolve.signal",
-          "invalid-options",
-          "Resolve options signal must be an AbortSignal",
-          { field: "signal" },
-        ),
-      ]);
-    }
-    if (issue?.path[0] === "exportName") {
-      throw new BuildError([
-        toBuildDiagnostic(
-          "resolve.exportName",
-          "invalid-options",
-          "exportName must be a non-empty string",
-          { field: "exportName" },
-        ),
-      ]);
-    }
+      validateResolveOptions(options);
+    const { exportName: _exportName, capabilities, ...coreOptions } = options;
+    validateResolveOptions(coreOptions);
+    if (capabilities !== undefined) validateCapabilityNames(capabilities);
     throw new BuildError([
       toBuildDiagnostic(
-        "resolve",
+        "resolve.exportName",
         "invalid-options",
-        "Resolve options must be an object",
+        "exportName must be a non-empty string",
+        { field: "exportName" },
       ),
     ]);
   }

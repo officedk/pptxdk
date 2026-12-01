@@ -35,6 +35,7 @@ import {
 import { readInternalDeclarationProps } from "#/kernel/document-internals.ts";
 import {
   createFontEnvironment,
+  normalizeFontFamily,
   type SystemFontQuery,
   type BundledFontFace,
   type FontEnvironment,
@@ -1420,7 +1421,7 @@ function recordFontUsages(
   ownerPath: string,
 ): void {
   for (const claim of claims ?? []) {
-    const key = `${claim.family.trim().toLowerCase()}\u0000${claim.weight}\u0000${claim.style}`;
+    const key = `${normalizeFontFamily(claim.family).toLowerCase()}\u0000${claim.weight}\u0000${claim.style}`;
     const claimPath =
       claim.path === undefined
         ? ownerPath

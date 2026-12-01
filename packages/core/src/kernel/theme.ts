@@ -4,6 +4,7 @@ import { zodIssueField, CapabilityError } from "#/kernel/diagnostics.ts";
 import {
   bindFontEnvironment,
   createFontEnvironment,
+  normalizeFontFamily,
   type FontEnvironment,
 } from "#/kernel/font-environment.ts";
 import { isSealedFont } from "#/kernel/font-seal.ts";
@@ -2251,8 +2252,9 @@ function createContext(
         themeOverride?.fonts?.[themeFont] ??
         theme.fonts[themeFont];
     }
-    const family =
-      typeof declared === "string" ? declared.trim() : declared.family;
+    const family = normalizeFontFamily(
+      typeof declared === "string" ? declared : declared.family,
+    );
     const font = fontEnvironment.resolve(
       family,
       typeof declared === "string" ? undefined : declared,

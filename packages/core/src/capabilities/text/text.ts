@@ -33,6 +33,7 @@ import {
   emitTextFieldRunXml,
   emitTextBody,
   measureTextLayoutFromParagraphs,
+  prepareParagraphFonts,
   parseTextContent,
   renderTextOutlinesSvg,
   resolveTextBody,
@@ -435,6 +436,7 @@ export const textCapability: ObjectCapabilityModule<
       { allowParagraphMotion: true },
     );
 
+    yield* prepareParagraphFonts(context.theme, paragraphs);
     const rawSlideStyle = record(input.props["style"])
       ? input.props["style"]
       : undefined;
@@ -509,7 +511,7 @@ export const textCapability: ObjectCapabilityModule<
             request.purpose !== "baseline" &&
             error instanceof CapabilityError &&
             (error.code === "font-measurement-unavailable" ||
-              error.code === "font-missing-glyph")
+              error.code === "font-measurement-missing-glyph")
           ) {
             return {
               baseline: "unavailable",

@@ -156,6 +156,10 @@ try {
       /Positive numbers default to pixels \(`px`\) converted at `96 dpi`/u,
     ],
     ["Image src / SVG JSDoc", /\.svg` files are not\s+\*\s*supported/u],
+    [
+      "System font lookup defaults and conditions",
+      /Look up exact installed font faces during resolution[\s\S]*?Defaults to false/,
+    ],
     ["LayoutStyle.flex JSDoc", /minWidth: "auto"/u],
     [
       "FontFace metadata inference & Name ID 1 JSDoc",
@@ -245,12 +249,27 @@ try {
     run(process.execPath, ["capability-isolation.ts", capability]);
   }
   const cli = join(consumer, "node_modules", ".bin", "pptxdk");
+  run(cli, [
+    "preview",
+    "deck.ts",
+    "--use-system-fonts",
+    "--out-dir",
+    "installed-preview",
+    "--pages",
+    "1",
+  ]);
   for (const [target, entry] of [
     ["vanilla", "deck.ts"],
     ["react", "deck.tsx"],
   ] as const) {
     run(cli, ["codegen", "sdk.pptx", "--target", target, "--out-dir", target]);
-    run(cli, ["build", join(target, entry), "--out", target + ".pptx"]);
+    run(cli, [
+      "build",
+      join(target, entry),
+      "--use-system-fonts",
+      "--out",
+      target + ".pptx",
+    ]);
     const pptx = await readFile(join(consumer, target + ".pptx"));
     assert.equal(
       pptx.readUInt32LE(),

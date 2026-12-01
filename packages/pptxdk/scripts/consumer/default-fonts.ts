@@ -2,8 +2,15 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-import { codegen, emit, importPptx, resolve } from "@officedk/pptxdk";
-import { paint } from "@officedk/pptxdk/preview";
+import {
+  codegen,
+  emit,
+  importPptx,
+  resolve,
+  resolveOptionsSchema,
+  buildOptionsSchema,
+} from "@officedk/pptxdk";
+import { paint, previewOptionsSchema } from "@officedk/pptxdk/preview";
 import { deck, font, slide, text } from "@officedk/pptxdk/vanilla";
 import { strFromU8, unzipSync } from "fflate";
 import { PNG } from "pngjs";
@@ -24,7 +31,15 @@ const mixed = deck({ width: 480, height: 240 }).append(
     ),
   ),
 );
-const resolution = await resolve(mixed);
+for (const schema of [
+  resolveOptionsSchema,
+  buildOptionsSchema,
+  previewOptionsSchema,
+]) {
+  assert(schema.safeParse({ useSystemFonts: true }).success);
+  assert.equal(schema.safeParse({ useSystemFonts: "yes" }).success, false);
+}
+const resolution = await resolve(mixed, { useSystemFonts: true });
 assert.deepEqual(
   resolution.report.fonts.map(({ family, weight, hasResource }) => [
     family,

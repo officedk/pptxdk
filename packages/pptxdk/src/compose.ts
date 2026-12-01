@@ -56,7 +56,11 @@ export async function emitBuildResult(
   resolution: Resolution,
   options: BuildOptions = {},
 ): Promise<BuildResult> {
-  const { referenceDate: _referenceDate, ...emitOptions } = options;
+  const {
+    referenceDate: _referenceDate,
+    useSystemFonts: _useSystemFonts,
+    ...emitOptions
+  } = options;
   const emitted = await emit(resolution, emitOptions);
   const query = emittedBuildQuery(emitted.report, resolution);
   return Object.freeze({
@@ -80,8 +84,12 @@ export function createStagePipeline(resolveDeclaration: ResolveDeclaration) {
     options: BuildOptions = {},
   ): Promise<BuildResult> {
     validateOptions(options);
-    const { referenceDate, signal } = options;
-    const resolveOptions: ResolveOptions = { referenceDate, signal };
+    const { referenceDate, useSystemFonts, signal } = options;
+    const resolveOptions: ResolveOptions = {
+      referenceDate,
+      useSystemFonts,
+      signal,
+    };
     const resolution = await resolve(input, resolveOptions);
     return emitBuildResult(resolution, options);
   }

@@ -7,6 +7,7 @@ import {
 } from "#/capabilities/shared/date-time.ts";
 import {
   emitTextBody,
+  prepareParagraphFonts,
   parseTextContent,
   renderTextOutlinesSvg,
   resolveTextBody,
@@ -71,6 +72,7 @@ import {
   type XmlElementCursor,
 } from "#/kernel/pptx-read/index.ts";
 import { pxToEmu, xmlEscape } from "#/kernel/pptx-write/xml.ts";
+import type { ResolveWork } from "#/kernel/resolve-work.ts";
 
 import { footerPlaceholderCodegen } from "./footer-placeholder-codegen.ts";
 import {
@@ -221,7 +223,7 @@ type ResolvedFooterPlaceholderModel = {
   readonly items: readonly ResolvedFooterItem[];
 };
 
-function buildFooterTextBody(args: {
+function* buildFooterTextBody(args: {
   readonly slot: FooterPlaceholderSlotKey;
   readonly content: string | undefined;
   readonly format: DateTimeFormat | undefined;
@@ -230,7 +232,7 @@ function buildFooterTextBody(args: {
   readonly box: Rect;
   readonly theme: ThemeContext;
   readonly slideNumber: number;
-}): ResolvedTextBody {
+}): ResolveWork<ResolvedTextBody> {
   const {
     slot,
     content,
@@ -256,6 +258,7 @@ function buildFooterTextBody(args: {
     { slideNumber, referenceDate },
     `footerPlaceholders.${slot}.style`,
   );
+  yield* prepareParagraphFonts(theme, parsed.paragraphs);
   return resolveTextBody(
     parsed.paragraphs,
     parsed.style,
@@ -395,14 +398,14 @@ const slideFooterOverrides = z.object({
   dateTime: slideDateTimeValueSchema.optional(),
 });
 
-function resolveSlideFooterModel(args: {
+function* resolveSlideFooterModel(args: {
   readonly slideProps: Readonly<Record<string, unknown>>;
   readonly inheritance?: SlideMasterInheritanceContext;
   readonly dimensions: { readonly width: number; readonly height: number };
   readonly theme: ThemeContext;
   readonly slideNumber: number;
   readonly referenceDate: Date | string | undefined;
-}): ResolvedFooterPlaceholderModel {
+}): ResolveWork<ResolvedFooterPlaceholderModel> {
   const {
     slideProps,
     inheritance,
@@ -509,7 +512,7 @@ function resolveSlideFooterModel(args: {
       layoutSpec?.size ??
       masterSpec?.size ??
       defaults.size;
-    const text = buildFooterTextBody({
+    const text = yield* buildFooterTextBody({
       slot,
       content,
       format,
@@ -536,13 +539,13 @@ function resolveSlideFooterModel(args: {
   return { items };
 }
 
-function resolveContainerFooterModel(args: {
+function* resolveContainerFooterModel(args: {
   readonly targetType: "slide-master" | "slide-layout";
   readonly footerPlaceholders: FooterPlaceholders;
   readonly dimensions: { readonly width: number; readonly height: number };
   readonly theme: ThemeContext;
   readonly referenceDate: Date | string | undefined;
-}): ResolvedFooterPlaceholderModel {
+}): ResolveWork<ResolvedFooterPlaceholderModel> {
   const { targetType, footerPlaceholders, dimensions, theme, referenceDate } =
     args;
   const items: ResolvedFooterItem[] = [];
@@ -555,7 +558,7 @@ function resolveContainerFooterModel(args: {
     const size = spec.size ?? defaults.size;
     const format =
       slot === "dateTime" ? footerPlaceholders.dateTime?.format : undefined;
-    const text = buildFooterTextBody({
+    const text = yield* buildFooterTextBody({
       slot,
       content: spec.text,
       format,
@@ -1164,13 +1167,13 @@ export const footerPlaceholderCapability: SlideCapabilityModule<
   mechanisms: [footerPlaceholderMechanism, printHeaderFooterMechanism] as const,
   codegen: footerPlaceholderCodegen,
   bindDeck: bindPrintHeaderFooter,
-  bindSlide(
+  *bindSlide(
     input: CapabilityInput,
     context: SlideCapabilityParseContext,
-  ): BoundSlideCapability {
+  ): ResolveWork<BoundSlideCapability> {
     const model =
       input.type === "slide-master" || input.type === "slide-layout"
-        ? resolveContainerFooterModel({
+        ? yield* resolveContainerFooterModel({
             targetType: input.type,
             footerPlaceholders: footerPlaceholdersSchema.parse(
               input.props["footerPlaceholders"] ?? {},
@@ -1179,7 +1182,7 @@ export const footerPlaceholderCapability: SlideCapabilityModule<
             theme: context.theme,
             referenceDate: context.options.referenceDate,
           })
-        : resolveSlideFooterModel({
+        : yield* resolveSlideFooterModel({
             slideProps: input.props,
             ...(context.inheritance === undefined
               ? {}

@@ -206,6 +206,13 @@ function mapBuildOptionsIssue(
       { field: "embedFonts", mechanism: "embedFonts" },
     );
   }
+  if (head === "useSystemFonts")
+    return diagnostic(
+      "build.useSystemFonts",
+      "invalid-options",
+      "useSystemFonts must be a boolean",
+      { field: "useSystemFonts", expected: "boolean" },
+    );
   if (head === "referenceDate") {
     return diagnostic(
       "build.referenceDate",

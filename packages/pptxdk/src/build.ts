@@ -170,8 +170,12 @@ export async function resolve(
     ]);
   }
   const capabilities = validateCapabilityNames(parsed.data.capabilities);
-  const { referenceDate, signal } = parsed.data;
-  return resolveSelected(input, capabilities, { referenceDate, signal });
+  const { referenceDate, useSystemFonts, signal } = parsed.data;
+  return resolveSelected(input, capabilities, {
+    referenceDate,
+    useSystemFonts,
+    signal,
+  });
 }
 
 /**
@@ -212,9 +216,10 @@ export async function build(
   }
   const capabilities = validateCapabilityNames(parsed.data.capabilities);
   const { capabilities: _capabilities, ...buildOptions } = parsed.data;
-  const { referenceDate, signal } = buildOptions;
+  const { referenceDate, useSystemFonts, signal } = buildOptions;
   const resolution = await resolveSelected(input, capabilities, {
     referenceDate,
+    useSystemFonts,
     signal,
   });
   return emitBuildResult(resolution, buildOptions);

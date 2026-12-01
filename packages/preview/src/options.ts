@@ -23,8 +23,7 @@ export type PaintOptions = {
   readonly signal?: AbortSignal | undefined;
 };
 
-export type PreviewOptions = PaintOptions &
-  Pick<ResolveOptions, "referenceDate">;
+export type PreviewOptions = PaintOptions & ResolveOptions;
 
 export type ScreenPoint = {
   readonly x: number;
@@ -68,7 +67,7 @@ export const paintOptionsSchema: z.ZodType<PaintOptions> =
 export const previewOptionsSchema: z.ZodType<PreviewOptions> = z
   .strictObject({
     ...paintOptionsShape,
-    referenceDate: resolveOptionsShape.referenceDate,
+    ...resolveOptionsShape,
   })
   .readonly();
 

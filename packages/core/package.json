@@ -39,6 +39,11 @@
       "types": "./dist/document/document.d.ts",
       "default": "./dist/document/document.js"
     },
+    "./system-fonts": {
+      "source": "./src/capabilities/shared/font/font-engine.ts",
+      "types": "./dist/capabilities/shared/font/font-engine.d.ts",
+      "default": "./dist/capabilities/shared/font/font-engine.js"
+    },
     "./stages": {
       "source": "./src/document/stages.ts",
       "types": "./dist/document/stages.d.ts",

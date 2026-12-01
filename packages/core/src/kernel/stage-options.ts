@@ -119,12 +119,15 @@ const referenceDateSchema = z
   .refine((value) => Number.isFinite(referenceDateTimestamp(value)));
 
 export type ResolveOptions = {
+  /** Look up exact installed font faces during resolution when a family name has no bundled face. Defaults to false. */
+  readonly useSystemFonts?: boolean | undefined;
   /** UTC instant used for dynamic date text. ISO strings without a zone are interpreted as UTC. */
   readonly referenceDate?: Date | string | undefined;
   readonly signal?: AbortSignal | undefined;
 };
 
 const resolveOptionsObjectSchema = z.strictObject({
+  useSystemFonts: z.boolean().optional(),
   referenceDate: referenceDateSchema.optional(),
   signal: z.instanceof(AbortSignal).optional(),
 });
@@ -150,7 +153,7 @@ export type EmitOptions = {
    */
   readonly signal?: AbortSignal | undefined;
 };
-export type BuildOptions = EmitOptions & Pick<ResolveOptions, "referenceDate">;
+export type BuildOptions = EmitOptions & ResolveOptions;
 
 const emitOptionsObjectSchema = z.strictObject({
   signal: resolveOptionsShape.signal,
@@ -159,6 +162,7 @@ const emitOptionsObjectSchema = z.strictObject({
   target: rawTargetSchema.optional(),
 });
 const buildOptionsObjectSchema = emitOptionsObjectSchema.extend({
+  useSystemFonts: resolveOptionsShape.useSystemFonts,
   referenceDate: resolveOptionsShape.referenceDate,
 });
 export const buildOptionsShape = buildOptionsObjectSchema.shape;
@@ -179,6 +183,8 @@ export const emitOptionsSchema: z.ZodType<EmitOptions> =
 const diagnosticFontStyleSchema = z.enum(["normal", "italic"]);
 
 export type BuildDiagnosticFontUnavailableReason =
+  | "missing-glyphs"
+  | "system-query-failed"
   | "missing-resource"
   | "missing-face"
   | "family-mismatch"
@@ -192,6 +198,8 @@ export type BuildDiagnosticFontUnavailableReason =
   | "subsetting-failed";
 
 const rawBuildDiagnosticFontUnavailableReasonSchema = z.enum([
+  "missing-glyphs",
+  "system-query-failed",
   "missing-resource",
   "missing-face",
   "family-mismatch",
@@ -311,6 +319,8 @@ export type BuildDiagnostic =
         style?: "normal" | "italic" | undefined;
       };
       reason: BuildDiagnosticFontUnavailableReason;
+      /** Missing visible characters when measurement requires glyph coverage. */
+      characters?: readonly string[] | undefined;
     }
   | {
       code: "font-resource-conflict";
@@ -462,6 +472,7 @@ const rawBuildDiagnosticSchema = z.discriminatedUnion("code", [
       style: diagnosticFontStyleSchema.optional(),
     }),
     reason: rawBuildDiagnosticFontUnavailableReasonSchema,
+    characters: z.array(z.string()).readonly().optional(),
   }),
   z.strictObject({
     code: z.literal("font-resource-conflict"),

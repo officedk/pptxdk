@@ -10,6 +10,7 @@ import {
 } from "#/capabilities/shared/print-xml.ts";
 import {
   emitTextBody,
+  prepareParagraphFonts,
   parseTextContent,
   resolveTextBody,
   type Paragraph,
@@ -249,7 +250,7 @@ export const notesCapability: SlideCapabilityModule<
       },
     },
   ],
-  bindSlide(_input: CapabilityInput, parseContext) {
+  *bindSlide(_input: CapabilityInput, parseContext) {
     const contributions = parseContext.contributions.filter(
       (contribution) => contribution.capability === "notes",
     );
@@ -285,6 +286,7 @@ export const notesCapability: SlideCapabilityModule<
       );
     }
 
+    yield* prepareParagraphFonts(entry.theme, entry.paragraphs);
     return {
       resolveSlide(): SlideResolution {
         const resolvedBody = resolveTextBody(

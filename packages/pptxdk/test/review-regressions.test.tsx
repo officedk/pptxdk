@@ -126,8 +126,8 @@ describe("two-axis code review regressions", () => {
       (error: unknown) => {
         assert(error instanceof BuildError);
         const diag = error.diagnostics[0];
-        assert.equal(diag?.code, "font-missing-glyph");
-        if (diag?.code === "font-missing-glyph") {
+        assert.equal(diag?.code, "font-unavailable");
+        if (diag?.code === "font-unavailable") {
           assert.deepEqual(diag.font, {
             family: "Jost",
             weight: 400,

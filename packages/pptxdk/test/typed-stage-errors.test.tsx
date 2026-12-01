@@ -1454,7 +1454,7 @@ describe("typed stage errors & schemas — BuildDiagnostic discriminated union",
       );
     }
 
-    // 3. font-missing-glyph in content-sized resolve
+    // 3. font-unavailable in content-sized resolve
     const resolveMissingGlyph = await captureAsyncBuildDiagnostic(() =>
       resolve(
         deck({ width: 320, height: 180 }).append(
@@ -1467,17 +1467,18 @@ describe("typed stage errors & schemas — BuildDiagnostic discriminated union",
         ),
       ),
     );
-    if (resolveMissingGlyph.code === "font-missing-glyph") {
+    if (resolveMissingGlyph.code === "font-unavailable") {
       expect(resolveMissingGlyph.path).toBe("deck/slide[s1]/text[t-cjk]");
       expect(resolveMissingGlyph.font).toEqual({
         family: "Jost*",
         weight: 400,
         style: "normal",
       });
+      expect(resolveMissingGlyph.reason).toBe("missing-glyphs");
       expect(resolveMissingGlyph.characters).toEqual(["汉", "字"]);
     } else {
       expect.unreachable(
-        `Expected font-missing-glyph, got ${resolveMissingGlyph.code}`,
+        `Expected font-unavailable, got ${resolveMissingGlyph.code}`,
       );
     }
 

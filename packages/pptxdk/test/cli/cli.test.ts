@@ -717,7 +717,7 @@ describe("pptxdk CLI build", () => {
       expect(missingGlyph.stdout).toBe("");
       expect(missingGlyph.stderr).toContain("Build failed:");
       expect(missingGlyph.stderr).toContain(
-        "deck/slide[missing-glyph]/text[glyph-text] [font-missing-glyph]:",
+        "deck/slide[missing-glyph]/text[glyph-text] [font-unavailable]:",
       );
       expect(missingGlyph.stderr).toContain("Jost 400 normal");
       expect(missingGlyph.stderr).toContain("汉");
@@ -1828,7 +1828,7 @@ describe("pptxdk CLI preview", () => {
       expect(missingGlyph.stdout).toBe("");
       expect(missingGlyph.stderr).toContain("Build failed:");
       expect(missingGlyph.stderr).toContain(
-        "deck/slide[missing-glyph]/text[glyph-text] [font-missing-glyph]:",
+        "deck/slide[missing-glyph]/text[glyph-text] [font-unavailable]:",
       );
       expect(missingGlyph.stderr).toContain("Jost 400 normal");
       expect(missingGlyph.stderr).toContain("汉");

@@ -252,7 +252,7 @@ describe("tableCapability resolved contract", () => {
         error instanceof BuildError &&
         error.diagnostics.some(
           ({ code, path }) =>
-            code === "font-missing-glyph" &&
+            code === "font-unavailable" &&
             path === "deck/slide[cover]/table[tbl-auto]/row[r1]/cell[c1]",
         ),
     );

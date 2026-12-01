@@ -2831,7 +2831,7 @@ describe("public build entry", () => {
         error instanceof BuildError &&
         error.diagnostics.some(
           ({ code, path }) =>
-            code === "font-missing-glyph" &&
+            code === "font-unavailable" &&
             path === "deck/slide[cover]/text[content-sized-missing-glyph]",
         ),
     );
@@ -2888,7 +2888,7 @@ describe("public build entry", () => {
       ),
       (error: unknown) =>
         error instanceof BuildError &&
-        error.diagnostics.some(({ code }) => code === "font-missing-glyph"),
+        error.diagnostics.some(({ code }) => code === "font-unavailable"),
     );
 
     await assert.rejects(
@@ -2912,7 +2912,7 @@ describe("public build entry", () => {
       ),
       (error: unknown) =>
         error instanceof BuildError &&
-        error.diagnostics.some(({ code }) => code === "font-missing-glyph"),
+        error.diagnostics.some(({ code }) => code === "font-unavailable"),
     );
   });
 
@@ -3164,7 +3164,7 @@ describe("public build entry", () => {
           error instanceof BuildError &&
           error.diagnostics.some(
             ({ code, path }) =>
-              code === "font-missing-glyph" &&
+              code === "font-unavailable" &&
               path ===
                 "deck/slide[cover]/table[table-auto-missing-glyph]/row[r1]/cell[c1]",
           ),

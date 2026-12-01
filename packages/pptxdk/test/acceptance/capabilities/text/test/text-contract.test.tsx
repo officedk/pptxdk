@@ -234,7 +234,7 @@ describe("textCapability resolved contract", () => {
         error.diagnostics.some(({ code }) => code === "font-missing-glyph"),
     );
 
-    // Content-sized missing glyph throws BuildError(font-missing-glyph) directly during resolve.
+    // Content-sized missing glyph throws BuildError(font-unavailable) directly during resolve.
     const autoHeightMissingDoc = await expandDocument(
       createElement(
         Deck,
@@ -265,7 +265,7 @@ describe("textCapability resolved contract", () => {
       async () => resolve(autoHeightMissingDoc),
       (error: unknown) =>
         error instanceof BuildError &&
-        error.diagnostics.some(({ code }) => code === "font-missing-glyph"),
+        error.diagnostics.some(({ code }) => code === "font-unavailable"),
     );
   });
 

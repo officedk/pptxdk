@@ -210,7 +210,7 @@ describe("native Cartesian charts", () => {
       ),
       (error: unknown) => {
         assert.ok(error instanceof BuildError);
-        assert.equal(error.diagnostics[0]?.code, "duplicate-id");
+        assert.equal(error.diagnostics[0]?.code, "font-resource-conflict");
         assert.match(
           error.diagnostics[0]?.path ?? "",
           /chart\[value-axis-font-conflict\]/u,

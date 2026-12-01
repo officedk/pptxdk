@@ -650,6 +650,12 @@ export type CapabilitySharedPackagePart = {
   readonly content: (relationshipIds: readonly string[]) => string | Uint8Array;
 };
 
+type CapabilityConflictDiagnostic = {
+  readonly code: string;
+  readonly message: string;
+  readonly details?: Readonly<Record<string, unknown>>;
+};
+
 /** A resource item within a presentation-level XML record, with part and relationship IDs assigned uniformly by core. */
 export type CapabilityPresentationContribution = {
   readonly collection: string;
@@ -680,11 +686,7 @@ export type CapabilityPresentationContribution = {
     ) => Uint8Array | Promise<Uint8Array>;
     readonly content: (relationshipId: string) => string;
     /** Optional domain-specific diagnostic emitted instead of the generic presentation-item conflict error when this item conflicts with an existing item under the same record. */
-    readonly onConflict?: {
-      readonly code: string;
-      readonly message: string;
-      readonly details?: Readonly<Record<string, unknown>>;
-    };
+    readonly onConflict?: CapabilityConflictDiagnostic;
   };
 };
 
@@ -798,6 +800,8 @@ export type CapabilityResourceClaim = {
   readonly kind: string;
   readonly key: string;
   readonly identity: string;
+  /** Diagnostic for a different identity claiming this key. Core adds the first claimant's path. */
+  readonly onConflict?: CapabilityConflictDiagnostic;
   /** Actual output text from the shared text service, used for subsequent font resource processing. */
   readonly characters?: string;
 };

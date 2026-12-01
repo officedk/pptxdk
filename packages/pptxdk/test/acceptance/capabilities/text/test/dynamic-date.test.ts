@@ -318,7 +318,7 @@ it("roundtrips a dynamic footer date with gradient fill and text stroke", async 
 
 it("keeps a master date placeholder rebuildable when the footer capability is trimmed", async () => {
   const { createImporter, selectCapabilities } =
-    await import("@officedk/pptxdk/build");
+    await import("@officedk/pptxdk/capabilities");
   const layout = defineSlideLayout({ id: "date-layout", name: "Date layout" });
   const { pptx } = await build(
     deck().append(

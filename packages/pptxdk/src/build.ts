@@ -20,19 +20,16 @@ import {
   toBuildDiagnostic,
   type BuildOptions,
   type BuildResult,
-  type CapabilityModule,
   type Resolution,
   type ResolveOptions,
 } from "@pptxdk/core/kernel";
 import type { CommonNode } from "@pptxdk/core/kernel";
-import { officialCapabilityNames } from "@pptxdk/core/stages";
 import {
   CodegenError,
   codegenDiagnosticCodeSchema,
   codegenDiagnosticSchema,
   codegenOptionsSchema,
   codegenTargetSchema,
-  createCodegen,
   type CodegenDiagnostic,
   type CodegenDiagnosticCode,
   type CodegenEntryName,
@@ -46,7 +43,6 @@ import { emit, validateOptions } from "@pptxdk/core/stages";
 import {
   ImportError,
   cascadedOmissionSchema,
-  createImporter,
   editabilityLossSchema,
   fatalImportIssueSchema,
   importDiagnosticSchema,
@@ -63,93 +59,17 @@ import {
   resolveDocumentInput,
   throwIfInvalidReferenceDateOption,
 } from "./compose.ts";
+import {
+  capabilitiesSelectionSchema,
+  selectCapabilities,
+  validateCapabilityNames,
+  type OfficialCapabilityName,
+} from "./select-capabilities.ts";
 
 type AssertExact<A, B> =
   (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2
     ? true
     : never;
-
-export { officialCapabilityNames };
-
-/** Official capability module names accepted by `@officedk/pptxdk/build`. */
-export type OfficialCapabilityName =
-  | "audio"
-  | "box"
-  | "chart"
-  | "comment"
-  | "footer-placeholder"
-  | "group"
-  | "image"
-  | "line"
-  | "masters"
-  | "motion"
-  | "notes"
-  | "placeholder"
-  | "shape"
-  | "slide-background"
-  | "table"
-  | "text"
-  | "transition"
-  | "video";
-
-const rawOfficialCapabilityNameSchema = z.enum(officialCapabilityNames);
-export const officialCapabilityNameSchema: z.ZodType<OfficialCapabilityName> =
-  rawOfficialCapabilityNameSchema satisfies z.ZodType<
-    AssertExact<
-      OfficialCapabilityName,
-      z.infer<typeof rawOfficialCapabilityNameSchema>
-    > extends true
-      ? OfficialCapabilityName
-      : never
-  >;
-
-const capabilitiesSelectionSchema = z
-  .array(rawOfficialCapabilityNameSchema)
-  .readonly();
-
-const capabilityLoaders: Readonly<
-  Record<OfficialCapabilityName, () => Promise<CapabilityModule>>
-> = {
-  audio: async () =>
-    (await import("@pptxdk/core/capabilities/audio")).audioCapability,
-  box: async () =>
-    (await import("@pptxdk/core/capabilities/box")).boxCapability,
-  chart: async () =>
-    (await import("@pptxdk/core/capabilities/chart")).chartCapability,
-  comment: async () =>
-    (await import("@pptxdk/core/capabilities/comment")).commentCapability,
-  "footer-placeholder": async () =>
-    (await import("@pptxdk/core/capabilities/footer-placeholder"))
-      .footerPlaceholderCapability,
-  group: async () =>
-    (await import("@pptxdk/core/capabilities/group")).groupCapability,
-  image: async () =>
-    (await import("@pptxdk/core/capabilities/image")).imageCapability,
-  line: async () =>
-    (await import("@pptxdk/core/capabilities/line")).lineCapability,
-  masters: async () =>
-    (await import("@pptxdk/core/capabilities/masters")).mastersCapability,
-  motion: async () =>
-    (await import("@pptxdk/core/capabilities/motion")).motionCapability,
-  notes: async () =>
-    (await import("@pptxdk/core/capabilities/notes")).notesCapability,
-  placeholder: async () =>
-    (await import("@pptxdk/core/capabilities/placeholder"))
-      .placeholderCapability,
-  shape: async () =>
-    (await import("@pptxdk/core/capabilities/shape")).shapeCapability,
-  "slide-background": async () =>
-    (await import("@pptxdk/core/capabilities/slide-background"))
-      .slideBackgroundCapability,
-  table: async () =>
-    (await import("@pptxdk/core/capabilities/table")).tableCapability,
-  text: async () =>
-    (await import("@pptxdk/core/capabilities/text")).textCapability,
-  video: async () =>
-    (await import("@pptxdk/core/capabilities/video")).videoCapability,
-  transition: async () =>
-    (await import("@pptxdk/core/capabilities/transition")).transitionCapability,
-};
 
 export type TrimmedResolveOptions = ResolveOptions & {
   readonly capabilities: readonly OfficialCapabilityName[];
@@ -190,59 +110,6 @@ export const trimmedBuildOptionsSchema: z.ZodType<TrimmedBuildOptions> =
       ? TrimmedBuildOptions
       : never
   >;
-
-function validateCapabilityNames(
-  names: unknown,
-): readonly OfficialCapabilityName[] {
-  const parsed = capabilitiesSelectionSchema.safeParse(names);
-  if (!parsed.success) {
-    const issue = parsed.error.issues[0];
-    if (issue !== undefined && issue.path.length > 0) {
-      const index = Number(issue.path[0]);
-      const badName = Array.isArray(names) ? names[index] : undefined;
-      throw new BuildError([
-        toBuildDiagnostic(
-          `build.capabilities[${index}]`,
-          "unknown-capability",
-          `Unknown official capability ${JSON.stringify(badName)}`,
-          {
-            capability: typeof badName === "string" ? badName : String(badName),
-            field: "capabilities",
-          },
-        ),
-      ]);
-    }
-    throw new BuildError([
-      toBuildDiagnostic(
-        "build.capabilities",
-        "invalid-capability-selection",
-        "capabilities must be an array of official capability names",
-        { field: "capabilities" },
-      ),
-    ]);
-  }
-  return [...new Set(parsed.data)];
-}
-
-/**
- * Dynamically loads only the requested official capability modules in deduplicated first-seen order.
- */
-export async function selectCapabilities(
-  names: readonly OfficialCapabilityName[],
-  options: { readonly signal?: AbortSignal } = {},
-): Promise<readonly CapabilityModule[]> {
-  const orderedNames = validateCapabilityNames(names);
-  if (options.signal?.aborted) {
-    throw options.signal.reason;
-  }
-  const modules = await Promise.all(
-    orderedNames.map((name) => capabilityLoaders[name]()),
-  );
-  if (options.signal?.aborted) {
-    throw options.signal.reason;
-  }
-  return Object.freeze(modules);
-}
 
 async function resolveSelected(
   input: ReactNode | CommonNode,
@@ -366,9 +233,6 @@ export {
   codegenDiagnosticSchema,
   codegenOptionsSchema,
   codegenTargetSchema,
-  createCodegen,
-  createImporter,
-  createResolver,
   editabilityLossSchema,
   emit,
   emitOptionsSchema,

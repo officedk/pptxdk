@@ -9,17 +9,18 @@ import {
   emit,
   build,
   BuildError,
-  boxCapability,
   createMorphScope,
   font,
-  shapeCapability,
   targets,
   transitions,
   type EmitOptions,
   type FontSize,
   type ResolveOptions,
 } from "@officedk/pptxdk";
-import { createResolver } from "@officedk/pptxdk/build";
+import {
+  selectCapabilities,
+  createResolver,
+} from "@officedk/pptxdk/capabilities";
 import {
   Box,
   Cell,
@@ -56,6 +57,13 @@ import {
   type ComponentType,
 } from "react";
 import { describe, it } from "vitest";
+
+const [boxCapability, shapeCapability] = await selectCapabilities([
+  "box",
+  "shape",
+]);
+assert(boxCapability);
+assert(shapeCapability && "bind" in shapeCapability);
 
 function deck(shape: ReturnType<typeof createElement>) {
   return createElement(
@@ -901,7 +909,8 @@ describe("public build entry", () => {
     const observedShapeCapability: BoundObjectCapabilityModule = {
       declaration: shapeCapability.declaration,
       *bind(input, context) {
-        const bound = yield* shapeCapability.bind(input, context);
+        const binding = shapeCapability.bind(input, context);
+        const bound = "next" in binding ? yield* binding : binding;
         return {
           ...bound,
           resolve(resolveContext) {
@@ -4776,7 +4785,8 @@ describe("public build entry", () => {
       declaration: shapeCapability.declaration,
       *bind(input, context) {
         cleanupSeenAtParse.push(cleaned);
-        const bound = yield* shapeCapability.bind(input, context);
+        const binding = shapeCapability.bind(input, context);
+        const bound = "next" in binding ? yield* binding : binding;
         return {
           ...bound,
           resolve(resolveContext) {
@@ -4842,7 +4852,8 @@ describe("public build entry", () => {
       declaration: shapeCapability.declaration,
       *bind(input, context) {
         parseOptions.push(context.options);
-        const bound = yield* shapeCapability.bind(input, context);
+        const binding = shapeCapability.bind(input, context);
+        const bound = "next" in binding ? yield* binding : binding;
         return {
           ...bound,
           resolve(resolveContext) {

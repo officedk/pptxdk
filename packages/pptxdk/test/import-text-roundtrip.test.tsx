@@ -13,7 +13,10 @@ import {
   build,
   font,
 } from "@officedk/pptxdk";
-import { createImporter, selectCapabilities } from "@officedk/pptxdk/build";
+import {
+  createImporter,
+  selectCapabilities,
+} from "@officedk/pptxdk/capabilities";
 import { importPptxFile } from "@officedk/pptxdk/node";
 import { preview } from "@officedk/pptxdk/preview";
 import { Deck, Slide, Text } from "@officedk/pptxdk/react";
@@ -136,7 +139,7 @@ describe("pptxdk import -> edit -> resolve/preview/emit/build roundtrip", () => 
     await assert.rejects(pending, (error: unknown) => error === reason);
   });
 
-  it("supports selective capability import via @officedk/pptxdk/build without loading unselected modules, React, or preview", async () => {
+  it("supports selective capability import via @officedk/pptxdk/capabilities without loading unselected modules, React, or preview", async () => {
     const sample = await build(
       createElement(
         Deck,

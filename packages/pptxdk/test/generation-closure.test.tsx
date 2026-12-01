@@ -9,7 +9,7 @@ import {
   motionSchedule,
   transitions,
 } from "@officedk/pptxdk";
-import { createResolver } from "@officedk/pptxdk/build";
+import { createResolver } from "@officedk/pptxdk/capabilities";
 import {
   Box,
   Cell,

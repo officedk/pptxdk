@@ -2,16 +2,13 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 import {
-  boxCapability,
   build,
   BuildError,
   createMorphScope,
   font,
-  groupCapability,
-  shapeCapability,
-  textCapability,
   transitions,
 } from "@officedk/pptxdk";
+import { selectCapabilities } from "@officedk/pptxdk/capabilities";
 import {
   Box,
   Deck,
@@ -25,6 +22,13 @@ import {
 import { validatePptx } from "@pptxdk/validation";
 import { strFromU8, unzipSync } from "fflate";
 import { describe, it, vi } from "vitest";
+
+const [boxCapability, groupCapability, shapeCapability, textCapability] =
+  await selectCapabilities(["box", "group", "shape", "text"]);
+assert(boxCapability && "bind" in boxCapability);
+assert(groupCapability && "bind" in groupCapability);
+assert(shapeCapability && "bind" in shapeCapability);
+assert(textCapability && "bind" in textCapability);
 
 const notoFont = font("Noto Sans CJK SC", [
   {

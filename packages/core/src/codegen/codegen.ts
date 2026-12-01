@@ -327,7 +327,7 @@ function isDefined(value: unknown): boolean {
 }
 
 /**
- * Creates a synchronous source code generator wired with the provided capability modules.
+ * Creates a reusable synchronous source code generator bound to the provided capability modules.
  */
 export function createCodegen(
   capabilities: readonly RegisteredCapabilityModule[],

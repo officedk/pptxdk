@@ -12,11 +12,13 @@ import {
   font,
 } from "@officedk/pptxdk";
 import {
-  createResolver,
   emit as buildEmit,
-  selectCapabilities,
   type DeclarationNode,
 } from "@officedk/pptxdk/build";
+import {
+  createResolver,
+  selectCapabilities,
+} from "@officedk/pptxdk/capabilities";
 import { paint } from "@officedk/pptxdk/preview";
 import {
   Cell,

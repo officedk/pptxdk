@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 
 import { importPptx, CodegenError, build, codegen } from "@officedk/pptxdk";
-import { createCodegen } from "@officedk/pptxdk/build";
+import { createCodegen } from "@officedk/pptxdk/capabilities";
 import {
   Deck,
   P,

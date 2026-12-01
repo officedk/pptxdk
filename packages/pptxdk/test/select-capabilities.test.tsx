@@ -12,15 +12,17 @@ import {
   transitions,
 } from "@officedk/pptxdk";
 import {
-  createImporter,
-  createResolver,
   emit,
   BuildError,
   build as buildTrimmed,
-  officialCapabilityNames,
   resolve as resolveTrimmed,
-  selectCapabilities,
 } from "@officedk/pptxdk/build";
+import {
+  createImporter,
+  createResolver,
+  officialCapabilityNames,
+  selectCapabilities,
+} from "@officedk/pptxdk/capabilities";
 import { paint } from "@officedk/pptxdk/preview";
 import {
   Deck,
@@ -202,8 +204,15 @@ describe("@officedk/pptxdk/build capability selection", () => {
     assert.ok(officialCapabilityNames.includes("masters"));
     assert.ok(officialCapabilityNames.includes("placeholder"));
 
-    const modules = await selectCapabilities(["shape", "shape", "transition"]);
-    assert.equal(modules.length, 2);
+    const modules = await selectCapabilities([
+      "transition",
+      "shape",
+      "transition",
+    ]);
+    assert.deepEqual(
+      modules.map((module) => module.declaration),
+      ["transition", "shape"],
+    );
 
     await assert.rejects(
       () =>

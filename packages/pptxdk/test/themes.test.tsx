@@ -25,7 +25,10 @@ import {
   type ThemeInput,
   type ThemeOverride,
 } from "@officedk/pptxdk";
-import { createImporter, selectCapabilities } from "@officedk/pptxdk/build";
+import {
+  createImporter,
+  selectCapabilities,
+} from "@officedk/pptxdk/capabilities";
 import {
   Box,
   Chart,

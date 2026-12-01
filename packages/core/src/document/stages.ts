@@ -2,6 +2,7 @@ import { officialContainerSlots } from "#/capabilities/shared/container-slots.ts
 import { createResolver as createKernelResolver } from "#/kernel/resolve.ts";
 import type { CapabilityModule } from "#/kernel/types.ts";
 
+/** Creates a reusable resolver bound to the selected official and custom modules. */
 export function createResolver(modules: readonly CapabilityModule[]) {
   return createKernelResolver(modules, officialContainerSlots);
 }

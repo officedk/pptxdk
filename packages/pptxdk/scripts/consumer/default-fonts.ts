@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
@@ -9,8 +10,21 @@ import {
   resolve,
   resolveOptionsSchema,
   buildOptionsSchema,
+  build,
+  BuildError,
+  preview as rootPreview,
+  type ResolveOptions,
 } from "@officedk/pptxdk";
-import { paint, previewOptionsSchema } from "@officedk/pptxdk/preview";
+import {
+  createResolver,
+  selectCapabilities,
+} from "@officedk/pptxdk/capabilities";
+import {
+  buildFromSource,
+  previewFromSource,
+  resolveFromSource,
+} from "@officedk/pptxdk/node";
+import { paint, preview, previewOptionsSchema } from "@officedk/pptxdk/preview";
 import { deck, font, slide, text } from "@officedk/pptxdk/vanilla";
 import { strFromU8, unzipSync } from "fflate";
 import { PNG } from "pngjs";
@@ -174,3 +188,58 @@ assert.deepEqual(
   heading.report.fonts.map(({ family }) => family),
   ["Noto Sans SC"],
 );
+
+// This consumer runs without a discoverable Fontconfig service.
+if (process.platform === "linux") {
+  const { namedFace } = await import("./deck.ts");
+  const extension = createResolver(await selectCapabilities(["text"]));
+  for (const useSystemFonts of [false, true]) {
+    const options: ResolveOptions = { useSystemFonts };
+    const reason = options.useSystemFonts
+      ? "system-query-failed"
+      : "missing-resource";
+    const source = { ...options, exportName: "namedFace" };
+    for (const invoke of [
+      () => resolve(namedFace, options),
+      () => build(namedFace, options),
+      () => rootPreview(namedFace, options),
+      () => preview(namedFace, options),
+      () => extension(namedFace, options),
+      () => resolveFromSource("deck.ts", source),
+      () => buildFromSource("deck.ts", source),
+      () => previewFromSource("deck.ts", source),
+    ]) {
+      await assert.rejects(
+        invoke(),
+        (err: unknown) =>
+          err instanceof BuildError &&
+          err.diagnostics.some(
+            (d) =>
+              d.code === "font-unavailable" &&
+              d.font.family === "Arial" &&
+              d.reason === reason,
+          ),
+      );
+    }
+    for (const command of ["build", "preview"]) {
+      const cli = spawnSync(
+        process.execPath,
+        [
+          "node_modules/@officedk/pptxdk/dist/cli.js",
+          command,
+          "deck.ts",
+          "--export",
+          "namedFace",
+          "--output",
+          "structured",
+          ...(useSystemFonts ? ["--use-system-fonts"] : []),
+        ],
+        { encoding: "utf8" },
+      );
+      assert.equal(cli.status, 1, cli.stderr);
+      const failure = JSON.parse(cli.stderr);
+      assert.equal(failure.variant, "buildFailed");
+      assert.equal(failure.data.diagnostics[0].reason, reason);
+    }
+  }
+}

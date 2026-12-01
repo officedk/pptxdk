@@ -160,10 +160,6 @@ try {
       /Positive numbers default to pixels \(`px`\) converted at `96 dpi`/u,
     ],
     ["Image src / SVG JSDoc", /\.svg` files are not\s+\*\s*supported/u],
-    [
-      "System font lookup defaults and conditions",
-      /Look up exact installed font faces during resolution[\s\S]*?Defaults to false/,
-    ],
     ["LayoutStyle.flex JSDoc", /minWidth: "auto"/u],
     [
       "FontFace metadata inference & Name ID 1 JSDoc",
@@ -243,7 +239,8 @@ try {
   try {
     const file = join(consumer, "deck.ts");
     const source = await readFile(file, "utf8");
-    using snapshot = api.updateSnapshot({ openFiles: [file] });
+    const optionsFile = join(consumer, "default-fonts.ts");
+    using snapshot = api.updateSnapshot({ openFiles: [file, optionsFile] });
     const project = snapshot.getDefaultProjectForFile(file);
     assert(project);
     for (const [call, docs] of [
@@ -264,6 +261,18 @@ try {
         call,
       );
     }
+    const optionSource = await readFile(optionsFile, "utf8");
+    const position = optionSource.indexOf("options.useSystemFonts");
+    assert(position >= 0);
+    const optionSymbol = project.checker.getSymbolAtPosition(
+      optionsFile,
+      position + "options.".length,
+    );
+    assert(optionSymbol);
+    assert.match(
+      optionSymbol.getDocumentationComment(project.checker),
+      /exact installed font faces.*Defaults to false/su,
+    );
   } finally {
     api.close();
   }

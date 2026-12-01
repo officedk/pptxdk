@@ -219,3 +219,9 @@ export default deck({
     ),
   ),
 );
+
+export const namedFace = deck().append(
+  slide({ id: "named" }).append(
+    text("Sample", { id: "label", style: { fontFamily: "Arial", width: 100 } }),
+  ),
+);

@@ -301,7 +301,10 @@ export class CommonNode<
     return this;
   }
 
-  /** Applies a single-level local style update; nested values replace and undefined removes a local declaration. */
+  /**
+   * Updates only the supplied properties. Nested values replace earlier values and undefined removes a local declaration.
+   * Layout uses the merged style, so a flex container can update its gap with `style({ gap: 8 })`.
+   */
   style(patch: StyleUpdate<Style>): this {
     const record = patch as Readonly<Record<string, unknown>>;
     requirePatchObject(record, "style() patch");

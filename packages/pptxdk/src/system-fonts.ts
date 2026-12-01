@@ -9,5 +9,9 @@ export async function querySystemFonts(
     const { queryWindowsFonts } = await import("./system-fonts/windows.ts");
     return queryWindowsFonts(face, signal);
   }
+  if (process.platform === "linux") {
+    const { queryLinuxFonts } = await import("./system-fonts/linux.ts");
+    return queryLinuxFonts(face, signal);
+  }
   throw new Error(`System font lookup is unavailable on ${process.platform}`);
 }

@@ -12,7 +12,7 @@ import {
   font,
   previewErrorSchema,
 } from "@officedk/pptxdk";
-import { resolve as resolveTrimmed } from "@officedk/pptxdk/build";
+import { resolve as resolveTrimmed } from "@officedk/pptxdk";
 import { preview } from "@officedk/pptxdk/preview";
 import {
   Box,

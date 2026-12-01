@@ -1,3 +1,5 @@
+import type { Yoga } from "yoga-layout/load";
+
 import {
   createBlockFlexLayoutSolver,
   isStyleRecord,
@@ -439,6 +441,7 @@ export class LayoutPass {
   ) => PlaceholderResolutionContext | undefined = () => undefined;
 
   constructor(
+    yoga: Yoga,
     modules: ReadonlyMap<string, RegisteredCapabilityModule>,
     dimensions: Dimensions,
     slideNumber = 1,
@@ -448,6 +451,7 @@ export class LayoutPass {
     this.#slideNumber = slideNumber;
     this.#options = options;
     this.#solver = createBlockFlexLayoutSolver({
+      yoga,
       dimensions,
       customContainers: customContainerModes.map((mode) => mode.createSolver()),
     });

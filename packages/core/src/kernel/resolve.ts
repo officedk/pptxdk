@@ -1,3 +1,4 @@
+import type { Yoga } from "yoga-layout/load";
 import type { z } from "zod";
 
 import { readAuthorId, validateAuthorIdScopes } from "#/kernel/author-ids.ts";
@@ -228,6 +229,7 @@ type FontUsageAccumulator = {
 };
 
 type DocumentResolveState = {
+  readonly yoga: Yoga;
   readonly readPreparedResource: (source: string | URL) => Uint8Array;
   readonly usedExtensions: Set<Extension>;
   readonly resourceClaims: Map<
@@ -3140,6 +3142,7 @@ function* resolveSlideDeclaration(
     throw new BuildError([capabilityErrorToDiagnostic(error, path)]);
   }
   const layout = yield* new LayoutPass(
+    document.yoga,
     modules.declarations,
     dimensions,
     index,
@@ -3431,12 +3434,13 @@ function* resolveSharedCanvasLayers(args: {
   if (diagnostics.length > 0) throw new BuildError(diagnostics);
   if (children.length === 0) {
     if (style !== undefined) {
-      yield* new LayoutPass(modules.declarations, dimensions, 1, options).run(
-        [],
-        path,
-        theme,
-        style,
-      );
+      yield* new LayoutPass(
+        document.yoga,
+        modules.declarations,
+        dimensions,
+        1,
+        options,
+      ).run([], path, theme, style);
     }
     return { layers: [], objects: [] };
   }
@@ -3454,6 +3458,7 @@ function* resolveSharedCanvasLayers(args: {
     transformsById: new Map(),
   };
   const layout = yield* new LayoutPass(
+    document.yoga,
     modules.declarations,
     dimensions,
     1,
@@ -3765,6 +3770,7 @@ function* resolveDocument(
   options: ResolveOptions,
   readPreparedResource: (source: string | URL) => Uint8Array,
   fontEnvironment: FontEnvironment,
+  yoga: Yoga,
 ): ResolveWork<Resolution> {
   const decks = childNodes(container.children);
   if (decks.length !== 1 || decks[0]?.type !== "deck") {
@@ -3870,6 +3876,7 @@ function* resolveDocument(
     ),
   ];
   const document: DocumentResolveState = {
+    yoga,
     readPreparedResource,
     usedExtensions: new Set(boundSections?.extensions ?? []),
     resourceClaims: new Map(),
@@ -4512,6 +4519,7 @@ export function createResolver(
           bundledFonts,
           options.useSystemFonts ? querySystemFonts : undefined,
         ),
+        (await import("yoga-layout")).default,
       ),
       options.signal,
     );

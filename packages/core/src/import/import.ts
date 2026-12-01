@@ -560,13 +560,33 @@ export function createImporter(
   capabilities: readonly RegisteredCapabilityModule[],
 ) {
   const handlers = collectHandlers(capabilities);
+  return createImportStage(() => handlers);
+}
 
+export function createLazyImporter(
+  load: () => Promise<readonly RegisteredCapabilityModule[]>,
+) {
+  let handlers: Promise<RegisteredImportHandlers> | undefined;
+  return createImportStage(() => (handlers ??= load().then(collectHandlers)));
+}
+
+/** Starts opening the caller's byte snapshot immediately while the default handlers load. */
+function createImportStage(
+  getHandlers: () =>
+    | RegisteredImportHandlers
+    | Promise<RegisteredImportHandlers>,
+) {
   return async function importPptx(
     input: Uint8Array,
     options: ImportOptions = {},
   ): Promise<ImportResult> {
     importOptionsSchema.parse(options);
-    const pkg = await openPptxPackage(input, options.signal);
+    options.signal?.throwIfAborted();
+    const [pkg, handlers] = await Promise.all([
+      openPptxPackage(input, options.signal),
+      getHandlers(),
+    ]);
+    options.signal?.throwIfAborted();
     return importPackage(pkg, handlers, options);
   };
 }

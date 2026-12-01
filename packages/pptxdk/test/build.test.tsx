@@ -4184,7 +4184,7 @@ describe("public build entry", () => {
           "--eval",
           [
             'import { createElement } from "react";',
-            'import { BuildError, build } from "@officedk/pptxdk/build";',
+            'import { BuildError, build } from "@officedk/pptxdk";',
             'import { Deck, Shape, Slide, Text } from "@officedk/pptxdk/react";',
             'import { validatePptx } from "@pptxdk/validation";',
             'const result = await build(createElement(Deck, { width: 120, height: 96 }, createElement(Slide, { id: "trimmed" }, createElement(Shape, { id: "plain", name: "plain", style: { position: "absolute", left: 0, top: 0, width: 20, height: 20 } }), createElement(Shape, { id: "labeled", name: "labeled", style: { position: "absolute", left: 24, top: 0, width: 60, height: 20 } }, "形状文字 — Shape text"), createElement(Shape, { id: "empty-label", name: "empty-label", style: { position: "absolute", left: 90, top: 0, width: 20, height: 20 } }, ""))), { capabilities: ["shape"] });',

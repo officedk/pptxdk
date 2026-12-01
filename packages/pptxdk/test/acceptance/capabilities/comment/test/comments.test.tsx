@@ -7,7 +7,7 @@ import {
   importPptx,
   resolve,
 } from "@officedk/pptxdk";
-import { build as buildTrimmed } from "@officedk/pptxdk/build";
+import { build as buildTrimmed } from "@officedk/pptxdk";
 import { paint } from "@officedk/pptxdk/preview";
 import {
   Box,

@@ -53,7 +53,12 @@ for (const schema of [
   assert(schema.safeParse({ useSystemFonts: true }).success);
   assert.equal(schema.safeParse({ useSystemFonts: "yes" }).success, false);
 }
-const resolution = await resolve(mixed, { useSystemFonts: true });
+const resolution = await resolve(mixed);
+assert.deepEqual(
+  (await resolve(mixed, { useSystemFonts: true, capabilities: ["text"] }))
+    .report.fonts,
+  resolution.report.fonts,
+);
 assert.deepEqual(
   resolution.report.fonts.map(({ family, weight, hasResource }) => [
     family,

@@ -52,7 +52,7 @@ registerHooks({
 });
 const { createElement } = await import("react");
 const { Deck, Slide, Table, Row, Cell } = await import("@officedk/pptxdk/react");
-const { build } = await import("@officedk/pptxdk/build");
+const { build } = await import("@officedk/pptxdk");
 const { validatePptx } = await import("@pptxdk/validation");
 const doc = createElement(Deck, { width: 160, height: 96 },
   createElement(Slide, { id: "trimmed" },

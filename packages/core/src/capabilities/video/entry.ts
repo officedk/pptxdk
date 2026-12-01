@@ -1,4 +1,3 @@
-import { defineMediaCodegen } from "#/capabilities/shared/media-codegen.ts";
 import { readMediaPicture } from "#/capabilities/shared/media-import.ts";
 import { validateMediaPlacement } from "#/capabilities/shared/media-placement.ts";
 import { supportsMediaProperty } from "#/capabilities/shared/media-schemas.ts";
@@ -20,6 +19,7 @@ import {
   type ShapeTreeImportHandler,
 } from "#/kernel/pptx-read/index.ts";
 
+import { videoCodegen } from "./video-codegen.ts";
 import { createVideoNode } from "./video-declaration.ts";
 import { defaultVideoPoster, detectVideo } from "./video-source.ts";
 
@@ -80,7 +80,7 @@ export const videoCapability: ObjectCapabilityModule<
   ]
 > = {
   declaration: "video",
-  codegen: defineMediaCodegen("video", detectVideo),
+  codegen: videoCodegen,
   mechanisms: [videoMechanism, videoPlaceholderMechanism] as const,
   validatePlacement: validateMediaPlacement,
   bind(input, context) {

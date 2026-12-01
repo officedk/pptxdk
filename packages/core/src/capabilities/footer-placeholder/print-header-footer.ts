@@ -1,15 +1,7 @@
-import { z } from "zod";
-
-import {
-  dateTimeFormatSchema,
-  formatDateTime,
-  type DateTimeFormat,
-} from "#/capabilities/shared/date-time.ts";
+import { formatDateTime } from "#/capabilities/shared/date-time.ts";
 import { registerPrintMaster } from "#/capabilities/shared/print-xml.ts";
-import { xml10StringSchema } from "#/kernel/author-schemas.ts";
 import {
   zodIssueField,
-  bcp47LangSchema,
   CapabilityError,
   type DeckCapabilityBinding,
   type DeckEmitContext,
@@ -20,43 +12,16 @@ import { xmlEscape } from "#/kernel/pptx-write/xml.ts";
 import { referenceDateTimestamp } from "#/kernel/stage-options.ts";
 
 import { printHeaderFooterImportHandler } from "./print-header-footer-import.ts";
-
-/** Fixed text or an enabled native date field with format and language overrides. */
-export type PrintDateTimeValue =
-  | boolean
-  | string
-  | {
-      readonly format?: DateTimeFormat | undefined;
-      readonly lang?: string | undefined;
-    };
-
-/** Four independent print slots. A string enables its slot, including empty text. */
-export type PrintHeaderFooter = {
-  readonly header?: boolean | string | undefined;
-  readonly footer?: boolean | string | undefined;
-  readonly pageNumber?: boolean | undefined;
-  readonly dateTime?: PrintDateTimeValue | undefined;
-};
-
-const printDateTimeValueSchema: z.ZodType<PrintDateTimeValue> = z.union([
-  z.boolean(),
-  xml10StringSchema,
-  z
-    .strictObject({
-      format: dateTimeFormatSchema.optional(),
-      lang: bcp47LangSchema.optional(),
-    })
-    .readonly(),
-]);
-
-export const printHeaderFooterSchema: z.ZodType<PrintHeaderFooter> = z
-  .strictObject({
-    header: z.union([z.boolean(), xml10StringSchema]).optional(),
-    footer: z.union([z.boolean(), xml10StringSchema]).optional(),
-    pageNumber: z.boolean().optional(),
-    dateTime: printDateTimeValueSchema.optional(),
-  })
-  .readonly();
+import {
+  printHeaderFooterSchema,
+  type PrintDateTimeValue,
+  type PrintHeaderFooter,
+} from "./print-header-footer-schema.ts";
+export {
+  printHeaderFooterSchema,
+  type PrintDateTimeValue,
+  type PrintHeaderFooter,
+} from "./print-header-footer-schema.ts";
 
 type Slot = keyof PrintHeaderFooter;
 type PrintCorner = {

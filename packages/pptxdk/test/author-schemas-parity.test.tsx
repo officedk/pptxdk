@@ -32,7 +32,6 @@ import {
   themeOverrideSchema,
   themeSchema,
 } from "@officedk/pptxdk";
-import * as pptxdkBuild from "@officedk/pptxdk/build";
 import {
   Box,
   Deck,
@@ -123,7 +122,7 @@ describe("core author Zod schemas & dual-entry parity", () => {
       "previewErrorSchema",
       "previewPlaceholderSchema",
     ] as const) {
-      assert.ok(key in pptxdkBuild, `The build entry must export ${key}`);
+      assert.ok(key in pptxdkMain, `The SDK must export ${key}`);
     }
     assert.ok("codegenDiagnosticSchema" in pptxdkMain);
     for (const key of [
@@ -138,10 +137,6 @@ describe("core author Zod schemas & dual-entry parity", () => {
     ] as const) {
       assert.ok(key in importMain, `The import stage must export ${key}`);
       assert.ok(key in pptxdkMain, `@officedk/pptxdk must export ${key}`);
-      assert.ok(
-        key in pptxdkBuild,
-        `@officedk/pptxdk/build must export ${key}`,
-      );
     }
 
     assert.equal(authorIdSchema.parse("hero"), "hero");

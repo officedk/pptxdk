@@ -4,11 +4,7 @@ import { registerHooks } from "node:module";
 import { extname, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import {
-  buildOptionsShape,
-  resolveOptionsShape,
-  toBuildDiagnostic,
-} from "@pptxdk/core/kernel";
+import { toBuildDiagnostic } from "@pptxdk/core/kernel";
 import { CommonNode } from "@pptxdk/core/kernel";
 import { validateOptions } from "@pptxdk/core/stages";
 import { transformSync, type Loader } from "esbuild";
@@ -39,7 +35,9 @@ import {
   type Resolution,
   type ResolveOptions,
 } from "./index.ts";
+import { buildOptionsShape, resolveOptionsShape } from "./options.ts";
 import type { PreviewOptions, PreviewResult } from "./preview.ts";
+import { validateCapabilityNames } from "./select-capabilities.ts";
 
 type AssertExact<A, B> =
   (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2
@@ -425,7 +423,9 @@ export async function buildFromSource(
       string,
       unknown
     >;
-    validateOptions(buildOptions);
+    const { capabilities, ...coreOptions } = buildOptions;
+    validateOptions(coreOptions);
+    if (capabilities !== undefined) validateCapabilityNames(capabilities);
     throw new BuildError([
       toBuildDiagnostic(
         "build.exportName",
@@ -470,6 +470,8 @@ export async function previewFromSource(
   const parsed = previewFromSourceOptionsSchema.safeParse(options);
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
+    if (issue?.path[0] === "capabilities")
+      validateCapabilityNames(options.capabilities);
     if (issue?.path[0] === "pages") {
       throw new RangeError("Preview page numbers must be positive integers");
     }
@@ -528,6 +530,8 @@ export async function resolveFromSource(
       ]);
     }
     const issue = parsed.error.issues[0];
+    if (issue?.path[0] === "capabilities")
+      validateCapabilityNames(options.capabilities);
     if (issue?.path.length === 0 && issue.code === "unrecognized_keys") {
       throw new BuildError([
         toBuildDiagnostic(

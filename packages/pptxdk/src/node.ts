@@ -9,7 +9,7 @@ import {
   invalidPaintOptionsError,
   previewPagesSchema,
   toBuildDiagnostic,
-  validateResolveOptions,
+  invalidResolveOptionsError,
 } from "@pptxdk/core/kernel";
 import { validateOptions } from "@pptxdk/core/stages";
 import { transformSync, type Loader } from "esbuild";
@@ -488,7 +488,7 @@ export async function previewFromSource(
       );
     if (field === "capabilities") validateCapabilityNames(options.capabilities);
     if (field === "referenceDate" || field === "useSystemFonts")
-      validateResolveOptions({ [field]: options[field] });
+      throw invalidResolveOptionsError(parsed.error);
     throw invalidPaintOptionsError(parsed.error);
   }
   const { exportName = "default", ...previewOptions } = parsed.data;
@@ -516,15 +516,9 @@ export async function resolveFromSource(
   const url = sourceUrl(entry);
   const parsed = resolveFromSourceOptionsSchema.safeParse(options);
   if (!parsed.success) {
-    if (
-      typeof options !== "object" ||
-      options === null ||
-      Array.isArray(options)
-    )
-      validateResolveOptions(options);
-    const { exportName: _exportName, capabilities, ...coreOptions } = options;
-    validateResolveOptions(coreOptions);
-    if (capabilities !== undefined) validateCapabilityNames(capabilities);
+    const field = parsed.error.issues[0]?.path[0];
+    if (field === "capabilities") validateCapabilityNames(options.capabilities);
+    if (field !== "exportName") throw invalidResolveOptionsError(parsed.error);
     throw new BuildError([
       toBuildDiagnostic(
         "resolve.exportName",

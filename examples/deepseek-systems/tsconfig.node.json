@@ -6,6 +6,7 @@
   },
   "include": [
     "src/**/*.ts",
+    "scripts/**/*.ts",
     "src/**/*.tsx",
     "*.config.ts",
     "test/**/*.ts",

@@ -53,10 +53,19 @@
       "tags": ["quality:light"]
     },
     "//#check:packed": {
-      "dependsOn": ["@officedk/pptxdk#build"],
+      "dependsOn": ["@officedk/pptxdk#build", "@pptxdk/validation#build"],
       "passThroughEnv": ["PPTXDK_RELEASE_PACK_DIR"],
       "cache": false,
       "tags": ["quality:heavy"]
+    },
+    "//#readme:montage": {
+      "dependsOn": [
+        "@pptxdk/aether-link#build",
+        "@pptxdk/deepseek-systems#build"
+      ],
+      "outputs": ["resources/example-slides.png"],
+      "cache": false,
+      "tags": ["work:on-demand"]
     },
     "//#publication:pack": {
       "tags": ["work:release"],

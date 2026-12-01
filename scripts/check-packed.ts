@@ -158,6 +158,33 @@ function checkConsumer(spec: string, registryIntegrity?: string): void {
   );
 }
 
+async function checkTarball(tarball: string): Promise<void> {
+  const readme = await readFile("README_ZH_CN.md", "utf8");
+  const source = /^```tsx\r?\n([\s\S]*?)^```\r?$/mu.exec(readme)?.[1];
+  const workflow = /^```sh\r?\n([\s\S]*?)^```\r?$/mu.exec(readme)?.[1];
+  assert(
+    source && workflow,
+    "Expected a TSX example and shell workflow in the Chinese README",
+  );
+
+  execFileSync(
+    "pnpm",
+    [
+      "--filter",
+      packageName,
+      "exec",
+      "node",
+      "scripts/check-readme.ts",
+      tarball,
+    ],
+    {
+      input: JSON.stringify({ source, workflow }),
+      stdio: ["pipe", "inherit", "inherit"],
+    },
+  );
+  checkConsumer(tarball);
+}
+
 async function main(): Promise<void> {
   const packed = process.env.PPTXDK_RELEASE_PACK_DIR;
   const published = process.argv[2] === "--published";
@@ -184,7 +211,7 @@ async function main(): Promise<void> {
         const integrity = await verifyRegistry(release.version, tarball);
         checkConsumer(latest, integrity);
       } else {
-        checkConsumer(tarball);
+        await checkTarball(tarball);
       }
       return;
     }
@@ -214,7 +241,7 @@ async function main(): Promise<void> {
       ["--filter", packageName, "pack", "--out", tarball, "--silent"],
       { stdio: "inherit" },
     );
-    checkConsumer(tarball);
+    await checkTarball(tarball);
   } finally {
     await rm(temporary, { recursive: true, force: true });
   }

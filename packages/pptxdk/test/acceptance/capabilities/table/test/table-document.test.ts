@@ -133,6 +133,24 @@ describe("table authoring through the common document", () => {
     assert.deepEqual(firstFile, await validatePptx(first.pptx));
   }, 10_000);
 
+  it("locates a misplaced Row before checking capability registration", async () => {
+    const document = deck().append(
+      // @ts-expect-error Exercise a JavaScript consumer bypassing the parent constraint.
+      slide({ id: "misplaced" }).append(row({ id: "header" })),
+    );
+    await assert.rejects(createResolver([])(document), (error: unknown) => {
+      assert.ok(error instanceof BuildError);
+      assert.deepEqual(error.diagnostics, [
+        {
+          code: "invalid-structure",
+          path: "deck/slide[misplaced]/row[header]",
+          message: "Row must be a direct child of Table.",
+        },
+      ]);
+      return true;
+    });
+  });
+
   it("keeps table registration explicit for trimmed builds", async () => {
     const document = deck({ width: 960, height: 540 }).append(
       slide({ id: "trimmed" }).append(
@@ -146,8 +164,10 @@ describe("table authoring through the common document", () => {
       async () => emit(await createResolver([])(document)),
       (error: unknown) => {
         assert.ok(error instanceof BuildError);
-        assert.ok(
-          error.diagnostics.some(({ code }) => code === "missing-capability"),
+        assert.equal(error.diagnostics[0]?.code, "missing-capability");
+        assert.equal(
+          error.diagnostics[0]?.path,
+          "deck/slide[trimmed]/table[1]",
         );
         return true;
       },

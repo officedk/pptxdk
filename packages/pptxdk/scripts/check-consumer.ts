@@ -14,6 +14,10 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import {
+  API,
+  type Symbol as TypeScriptSymbol,
+} from "typescript-7/unstable/sync";
 import { z } from "zod";
 
 async function collectDtsFiles(directory: string): Promise<readonly string[]> {
@@ -233,6 +237,35 @@ try {
     ],
   ] as const) {
     assert.match(combinedDts, pattern, `Missing ${label} in packed .d.ts`);
+  }
+  // Read the documentation TypeScript resolves at actual calls in the installed consumer.
+  const api = new API({ cwd: consumer });
+  try {
+    const file = join(consumer, "deck.ts");
+    const source = await readFile(file, "utf8");
+    using snapshot = api.updateSnapshot({ openFiles: [file] });
+    const project = snapshot.getDefaultProjectForFile(file);
+    assert(project);
+    for (const [call, docs] of [
+      ["table({", /direct.*Row/iu],
+      ["row().append", /Table.*Cell/iu],
+      ["cell(paragraph", /Row.*paragraph/iu],
+      ["paragraph(", /inline/iu],
+    ] as const) {
+      const offset = source.indexOf(call);
+      assert(offset >= 0, call);
+      const symbol: TypeScriptSymbol | undefined =
+        project.checker.getSymbolAtPosition(file, offset);
+      assert(symbol, call);
+      const declaration = project.checker.getAliasedSymbol(symbol);
+      assert.match(
+        declaration.getDocumentationComment(project.checker),
+        docs,
+        call,
+      );
+    }
+  } finally {
+    api.close();
   }
   run(process.execPath, ["verify.ts"]);
   execFileSync(process.execPath, ["default-fonts.ts"], {

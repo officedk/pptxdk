@@ -13,6 +13,11 @@ import {
   isThemeFontSlot,
   lighter,
   row,
+  paragraph,
+  span,
+  text,
+  notes,
+  step,
   shape,
   slide,
   table,
@@ -110,6 +115,36 @@ function verifyClosedThemeTypes(): void {
   group({ theme: {} });
 }
 void verifyClosedThemeTypes;
+
+function verifyNodePlacement(): void {
+  const page = slide({ id: "page" });
+  const grid = table({ columns: [80] });
+  const cells = row().append(cell(paragraph("Title")));
+  grid.append(cells);
+  cells.moveTo(grid);
+  page.append(grid, text(step().append(paragraph(span("Item")))));
+  // @ts-expect-error A Deck owns Slides, Sections, and SlideMasters.
+  deck().append(cells);
+  // @ts-expect-error A shape owns rich text.
+  shape(grid);
+  // @ts-expect-error A row belongs directly to a table.
+  page.append(row());
+  // @ts-expect-error A table owns rows.
+  grid.append(cell());
+  // @ts-expect-error A cell moves between rows.
+  cell().moveTo(grid);
+  // @ts-expect-error The insertion anchor under a Table is another Row.
+  cells.moveTo(grid, cell());
+  // @ts-expect-error A paragraph owns inline runs.
+  paragraph([span("before"), row()]);
+  // @ts-expect-error A cell accepts paragraphs and runs.
+  cell().content(grid);
+  // @ts-expect-error An inline span cannot contain a paragraph.
+  span().append(paragraph());
+  // @ts-expect-error Paragraph animation steps belong to Text or Shape.
+  notes(step());
+}
+void verifyNodePlacement;
 
 export default deck({
   width: 640,

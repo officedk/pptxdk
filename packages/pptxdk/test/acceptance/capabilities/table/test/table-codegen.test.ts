@@ -210,6 +210,7 @@ describe("table capability codegen", () => {
     const badTableChildDeck = deck().append(
       slide({ id: "s1" }).append(
         table({ id: "t1", columns: [100] }).append(
+          // @ts-expect-error Exercise invalid placement supplied at runtime.
           paragraph("bad", { id: "p1" }),
         ),
       ),
@@ -244,6 +245,7 @@ describe("table capability codegen", () => {
     const badRowChildDeck = deck().append(
       slide({ id: "s1" }).append(
         table({ id: "t1", columns: [100] }).append(
+          // @ts-expect-error Exercise invalid placement supplied at runtime.
           row({ id: "r1" }).append(text("bad", { id: "tx1" })),
         ),
       ),
@@ -262,6 +264,7 @@ describe("table capability codegen", () => {
         table({ id: "t1", columns: [100] }).append(
           row({ id: "r1" }).append(
             cell({ id: "c1" } as unknown as string).append(
+              // @ts-expect-error Exercise invalid placement supplied at runtime.
               row({ id: "nested-row" }),
             ),
           ),

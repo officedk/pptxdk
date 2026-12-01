@@ -172,8 +172,10 @@ it("reports typed build errors for unsupported audio files, placements, and prop
     placeholders: { media: { type: "media", idx: 1 } },
   });
   for (const owner of [
+    // @ts-expect-error Exercise invalid placement supplied at runtime.
     slideMaster({ id: "master", name: "Master" }).append(audio({ src })),
     slideMaster({ id: "master", name: "Master" }).append(
+      // @ts-expect-error Exercise invalid placement supplied at runtime.
       slideLayout(layout).append(audio({ src })),
     ),
   ]) {

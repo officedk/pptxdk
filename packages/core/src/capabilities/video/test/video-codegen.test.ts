@@ -143,6 +143,7 @@ describe("video capability schema and codegen", () => {
     const withChildren = new CommonContainer("video", "video", {
       id: "v1",
       src: sampleMp4Bytes,
+      // @ts-expect-error Exercise invalid placement supplied at runtime.
     }).append(paragraph("illegal"));
     assert.throws(
       () =>

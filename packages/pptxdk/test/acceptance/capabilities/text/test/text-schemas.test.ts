@@ -182,7 +182,7 @@ describe("Text & font public contract schemas", () => {
       },
       {
         label: "children on SlideNumber",
-        code: "invalid-prop",
+        code: "invalid-structure",
         el: createElement(SlideNumber, null, "child"),
       },
     ] as const;

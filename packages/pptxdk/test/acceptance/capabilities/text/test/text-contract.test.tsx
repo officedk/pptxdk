@@ -535,6 +535,7 @@ describe("textCapability resolved contract", () => {
         height: 60,
       },
     });
+    // @ts-expect-error Exercise invalid placement supplied at runtime.
     badText.append(malformedChild);
     const malformedDoc = deck({ width: 480, height: 270 }).append(
       slide({ id: "cover" }).append(badText),

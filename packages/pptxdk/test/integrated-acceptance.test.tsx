@@ -339,7 +339,7 @@ describe("integrated acceptance", () => {
     const page = expanded.query.get("story");
     const stage = page.get("stage");
     const hero = page.get("source-panel").get("hero").node;
-    hero.moveTo(stage.node);
+    hero.moveTo(container(stage.node));
     const stageTitle = page.get("stage").getAs("stage-title", isText);
     stageTitle.content("Stage updated");
 

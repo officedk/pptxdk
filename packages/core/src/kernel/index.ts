@@ -1,3 +1,4 @@
+export { nodePlacementError } from "#/kernel/node-placement.ts";
 export {
   dateTimeFormatSchema,
   type DateTimeFormat,

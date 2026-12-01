@@ -152,6 +152,7 @@ describe("audio capability schema and codegen", () => {
     const withChildren = new CommonContainer("audio", "audio", {
       id: "a1",
       src: sampleWavBytes,
+      // @ts-expect-error Exercise invalid placement supplied at runtime.
     }).append(paragraph("illegal"));
     assert.throws(
       () =>

@@ -1067,6 +1067,7 @@ describe("motion capability codegen", () => {
       ),
       deck().append(
         slide({ id: "bad-notes-step" }).append(
+          // @ts-expect-error Exercise invalid placement supplied at runtime.
           notes([step({ n: 1 }).append(paragraph("Bad"))]),
         ),
       ),

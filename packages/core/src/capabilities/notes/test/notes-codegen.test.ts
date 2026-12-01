@@ -92,6 +92,7 @@ describe("notes capability codegen", () => {
 
     const illegalChildDoc = deck().append(
       slide({ id: "s1" }).append(
+        // @ts-expect-error Exercise invalid placement supplied at runtime.
         notes(text("illegal", { id: "bad-text" }), { id: "n1" }),
       ),
     );

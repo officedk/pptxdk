@@ -81,7 +81,10 @@ import {
   type SupDeclarationProps,
   type TextDeclarationProps,
 } from "#/capabilities/shared/text-declaration.ts";
-import { isPlaceholderRichTextNodeType } from "#/capabilities/shared/text-schemas.ts";
+import {
+  isPlaceholderRichTextNodeType,
+  type PlaceholderRichTextNodeType,
+} from "#/capabilities/shared/text-schemas.ts";
 import {
   createCellNode,
   createRowNode,
@@ -491,9 +494,12 @@ export type MotionStepNode = CommonContainer<
 export type { CellNode, ChartNode, RowNode, TableNode };
 export type { PlaceholderNode };
 
-export type TextContent = RichTextItem | readonly RichTextItem[];
-export type ParagraphContent = RichTextItem | readonly RichTextItem[];
-export type SpanContent = RichTextItem | readonly RichTextItem[];
+type ContentFor<Parent extends string> =
+  | RichTextItem<Parent>
+  | readonly RichTextItem<Parent>[];
+export type TextContent = ContentFor<"text">;
+export type ParagraphContent = ContentFor<"paragraph">;
+export type SpanContent = ContentFor<"span">;
 
 function isPropsRecord(value: unknown): value is Record<string, unknown> {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
@@ -506,10 +512,10 @@ function isPropsRecord(value: unknown): value is Record<string, unknown> {
   return Object.prototype.toString.call(value) === "[object Object]";
 }
 
-function splitContent<Props extends object>(
-  args: readonly (TextContent | Props | undefined)[],
+function splitContent<Props extends object, Parent extends string>(
+  args: readonly (ContentFor<Parent> | Props | undefined)[],
 ): {
-  readonly content: readonly RichTextItem[];
+  readonly content: readonly RichTextItem<Parent>[];
   readonly props: Props | undefined;
 } {
   const last = args.at(-1);
@@ -520,7 +526,7 @@ function splitContent<Props extends object>(
       ? []
       : Array.isArray(value)
         ? value
-        : [value as RichTextItem],
+        : [value as RichTextItem<Parent>],
   );
   return {
     content,
@@ -528,18 +534,19 @@ function splitContent<Props extends object>(
   };
 }
 
+/** Creates the document root. Append SlideMaster, Section, or Slide children. */
 export function deck(props: DeckAuthorProps = {}): DeckNode {
   return createDeckNode<DeckProps, SlideMasterNode>(props);
 }
 
-/** Creates an editable native SlideMaster container owning SlideLayouts. */
+/** Creates a SlideMaster directly under Deck. Append SlideLayout definitions and shared canvas objects. */
 export function slideMaster(
   props: SlideMasterAuthorProps = {},
 ): SlideMasterNode {
   return createSlideMasterNode<SlideMasterProps, SlideLayoutNode>(props);
 }
 
-/** Creates an editable native SlideLayout node from inline props or a `defineSlideLayout` spec. */
+/** Creates a SlideLayout directly under SlideMaster from inline props or a `defineSlideLayout` definition. Append its shared canvas objects here. */
 export function slideLayout<
   const P extends PlaceholderMap = EmptyPlaceholderMap,
 >(
@@ -554,6 +561,13 @@ export type ImperativeSlideProps<
   L extends SlideLayoutSource | undefined = SlideLayoutSource | undefined,
 > = SlideProps<L>;
 
+function isPlaceholderTextNode<T extends CommonNode>(
+  value: T,
+): value is Extract<T, { readonly kind: PlaceholderRichTextNodeType }> {
+  return isPlaceholderRichTextNodeType(value.type);
+}
+
+/** Creates a Slide under Deck or Section. Append canvas objects, Notes, and Comment here. */
 export function slide<
   const L extends SlideLayoutSource | undefined = undefined,
 >(props: ImperativeSlideProps<L>): SlideNode {
@@ -575,7 +589,7 @@ export function slide<
     if (typeof value === "string" || Array.isArray(value)) {
       node.append(text(value as TextContent, { placeholder: key }));
     } else if (value instanceof CommonNode) {
-      if (isPlaceholderRichTextNodeType(value.type)) {
+      if (isPlaceholderTextNode(value)) {
         node.append(text(value, { placeholder: key }));
       } else {
         value.set({ placeholder: key });
@@ -586,15 +600,17 @@ export function slide<
   return node;
 }
 
+/** Creates a Section directly under Deck. Append the Slides in this section. */
 export function section(props: SectionAuthorProps): SectionNode {
   return createSectionNode(props);
 }
 
+/** Creates a layout Box for canvas objects, nested containers, and motion declarations. */
 export function box(props: BoxAuthorProps = {}): BoxNode {
   return createBoxNode(props);
 }
 
-/** Creates a native shape whose geometry, visuals, and rich text remain editable after attachment. */
+/** Creates a native canvas Shape. Its text body accepts strings, inline runs, Paragraphs, and paragraph Steps. */
 export function shape(props?: ShapeAuthorProps): ShapeNode;
 export function shape(
   content?: TextContent,
@@ -607,13 +623,13 @@ export function shape(
 export function shape(
   ...args: readonly (TextContent | ShapeAuthorProps | undefined)[]
 ): ShapeNode {
-  const { content, props } = splitContent<ShapeAuthorProps>(args);
+  const { content, props } = splitContent<ShapeAuthorProps, "shape">(args);
   const node = createShapeNode(props ?? {});
   node.content(...content);
   return node;
 }
 
-/** Creates an unpopulated native content placeholder bound to a layout placeholder slot. */
+/** Creates an empty content Placeholder directly under Slide, bound to a slot in its SlideLayout. */
 export function placeholder(
   props: PlaceholderAuthorProps = {},
 ): PlaceholderNode {
@@ -630,28 +646,31 @@ export function line(props: LineAuthorProps = {}): LineNode {
   return createLineNode(props);
 }
 
-/** Creates a native group preserving member identity and layout children. */
+/** Creates a native Group of canvas objects. Media and page annotations require a Slide outside the group. */
 export function group(props: GroupAuthorProps = {}): GroupNode {
   return createGroupNode(props);
 }
 
-/** Creates a native table whose rows and cells remain editable after attachment. */
+/** Creates a native Table on the canvas. Its direct children are Rows. */
 export function table(props: TableAuthorProps): TableNode {
   return createTableNode(props);
 }
 
-/** Creates a native table row; attach it to a table and add cells through its content operations. */
+/** Creates a Row directly under Table. Append its Cells in column order. */
 export function row(props: RowAuthorProps = {}): RowNode {
   return createRowNode(props);
 }
 
-/** Creates a rich-text table cell whose horizontal and vertical spans remain editable. */
-export function cell(content?: TextContent, props?: CellAuthorProps): CellNode;
-export function cell(...content: readonly TextContent[]): CellNode;
+/** Creates a Cell directly under Row. Its text body accepts strings, paragraphs, inline runs, and fields. */
 export function cell(
-  ...args: readonly (TextContent | CellAuthorProps | undefined)[]
+  content?: ContentFor<"cell">,
+  props?: CellAuthorProps,
+): CellNode;
+export function cell(...content: readonly ContentFor<"cell">[]): CellNode;
+export function cell(
+  ...args: readonly (ContentFor<"cell"> | CellAuthorProps | undefined)[]
 ): CellNode {
-  const { content, props } = splitContent<CellAuthorProps>(args);
+  const { content, props } = splitContent<CellAuthorProps, "cell">(args);
   const node = createCellNode(props ?? {});
   node.content(...content);
   return node;
@@ -662,36 +681,34 @@ export function chart(props: ChartAuthorProps): ChartNode {
   return createChartNode(props);
 }
 
-/** Creates a text box whose original reference remains editable after attachment. */
+/** Creates a canvas Text box. Its text body accepts strings, inline runs, Paragraphs, and paragraph Steps. */
 export function text(content?: TextContent, props?: TextAuthorProps): TextNode;
 export function text(...content: readonly TextContent[]): TextNode;
 export function text(
   ...args: readonly (TextContent | TextAuthorProps | undefined)[]
 ): TextNode {
-  const { content, props } = splitContent(args);
+  const { content, props } = splitContent<TextAuthorProps, "text">(args);
   const node = createTextNode(props ?? {});
   node.content(...content);
   return node;
 }
 
-/**
- * Creates a page-affiliated notes container. The node is attached to a Slide; rich-text content
- * remains editable through the returned reference after attachment.
- */
+/** Creates speaker Notes directly under Slide. Its text body accepts strings, paragraphs, inline runs, and fields. */
 export function notes(
-  content?: TextContent,
+  content?: ContentFor<"notes">,
   props?: NotesAuthorProps,
 ): NotesNode;
-export function notes(...content: readonly TextContent[]): NotesNode;
+export function notes(...content: readonly ContentFor<"notes">[]): NotesNode;
 export function notes(
-  ...args: readonly (TextContent | NotesAuthorProps | undefined)[]
+  ...args: readonly (ContentFor<"notes"> | NotesAuthorProps | undefined)[]
 ): NotesNode {
-  const { content, props } = splitContent<NotesAuthorProps>(args);
+  const { content, props } = splitContent<NotesAuthorProps, "notes">(args);
   const node = createNotesNode(props ?? {});
   node.content(...content);
   return node;
 }
 
+/** Creates a Paragraph for Text, Shape, Cell, Notes, or a paragraph Step. Append strings, inline runs, and fields. */
 export function paragraph(
   content?: ParagraphContent,
   props?: ParagraphAuthorProps,
@@ -702,60 +719,63 @@ export function paragraph(
 export function paragraph(
   ...args: readonly (ParagraphContent | ParagraphAuthorProps | undefined)[]
 ): ParagraphNode {
-  const { content, props } = splitContent(args);
+  const { content, props } = splitContent<ParagraphAuthorProps, "paragraph">(
+    args,
+  );
   const node = createParagraphNode(props ?? {});
   node.content(...content);
   return node;
 }
 
+/** Creates an inline Span for a text body, Paragraph, or another inline run. Its content accepts strings, runs, and fields. */
 export function span(content?: SpanContent, props?: SpanAuthorProps): SpanNode;
 export function span(...content: readonly SpanContent[]): SpanNode;
 export function span(
   ...args: readonly (SpanContent | SpanAuthorProps | undefined)[]
 ): SpanNode {
-  const { content, props } = splitContent(args);
+  const { content, props } = splitContent<SpanAuthorProps, "span">(args);
   const node = createSpanNode(props ?? {});
   node.content(...content);
   return node;
 }
 
-/** Creates an inline superscript run (`baseline="30000"`). */
+/** Creates an inline superscript run (`baseline="30000"`) in a text body, Paragraph, or inline run. Accepts strings, runs, and fields. */
 export function sup(content?: SpanContent, props?: SupAuthorProps): SupNode;
 export function sup(...content: readonly SpanContent[]): SupNode;
 export function sup(
   ...args: readonly (SpanContent | SupAuthorProps | undefined)[]
 ): SupNode {
-  const { content, props } = splitContent(args);
+  const { content, props } = splitContent<SupAuthorProps, "sup">(args);
   const node = createSupNode(props ?? {});
   node.content(...content);
   return node;
 }
 
-/** Creates an inline subscript run (`baseline="-25000"`). */
+/** Creates an inline subscript run (`baseline="-25000"`) in a text body, Paragraph, or inline run. Accepts strings, runs, and fields. */
 export function sub(content?: SpanContent, props?: SubAuthorProps): SubNode;
 export function sub(...content: readonly SpanContent[]): SubNode;
 export function sub(
   ...args: readonly (SpanContent | SubAuthorProps | undefined)[]
 ): SubNode {
-  const { content, props } = splitContent(args);
+  const { content, props } = splitContent<SubAuthorProps, "sub">(args);
   const node = createSubNode(props ?? {});
   node.content(...content);
   return node;
 }
 
-/** Creates a native date/time field that presentation applications can refresh. */
+/** Creates a childless date/time field in a text body, Paragraph, or inline run. Presentation applications can refresh the field. */
 export function dateTime(props: DateTimeAuthorProps = {}): DateTimeNode {
   return createDateTimeNode(props);
 }
 
-/** Emits the native slide number field, resolved by the presentation application. */
+/** Creates a childless slide-number field in a text body, Paragraph, or inline run. */
 export function slideNumber(
   props: SlideNumberAuthorProps = {},
 ): SlideNumberNode {
   return createSlideNumberNode(props);
 }
 
-/** Creates an orchestration scope whose parent chain and click step are derived by each build. */
+/** Creates a MotionScope on the canvas. Its parent chain and click step are derived at build time. */
 export function motionScope(
   scope: MotionScopeHandle,
   props: Omit<MotionScopeAuthorProps, "scope"> = {},
@@ -763,7 +783,7 @@ export function motionScope(
   return createMotionScopeNode({ ...props, scope });
 }
 
-/** Creates a click-step container; omitted n gives this Step its own independent trigger. */
+/** Creates a click Step. On the canvas it wraps objects. Inside Text or Shape it owns only Paragraphs. */
 export function step(props: MotionStepAuthorProps = {}): MotionStepNode {
   return createMotionStepNode({
     ...props,
@@ -1026,7 +1046,7 @@ export {
 };
 export type { PlaceholderFillKindForRole };
 
-/** Declares a native MP4 video or an external video link. */
+/** Declares an MP4 or external video link on a Slide, directly or in a Box outside grouped or animated content. */
 export function video(props: VideoDeclarationProps): VideoNode {
   return createVideoNode(props);
 }
@@ -1034,7 +1054,7 @@ export function video(props: VideoDeclarationProps): VideoNode {
 export { createVideoNode, type VideoNode, type VideoDeclarationProps };
 export type { VideoSource } from "#/capabilities/video/video-declaration.ts";
 
-/** Declares a native audio clip or an external audio link. */
+/** Declares an audio clip or external link on a Slide, directly or in a Box outside grouped or animated content. */
 export function audio(props: AudioDeclarationProps): AudioNode {
   return createAudioNode(props);
 }

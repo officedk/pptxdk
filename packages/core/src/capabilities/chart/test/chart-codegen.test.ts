@@ -216,6 +216,7 @@ describe("chart capability codegen", () => {
           series: [{ name: "S", values: [1] }],
         },
       ],
+      // @ts-expect-error Exercise invalid placement supplied at runtime.
     }).append(text("unexpected"));
     assert.throws(
       () =>

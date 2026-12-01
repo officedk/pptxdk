@@ -98,6 +98,7 @@ describe("placeholder capability codegen", () => {
       id: "bad-ph",
       placeholder: "content",
     });
+    // @ts-expect-error Exercise invalid placement supplied at runtime.
     badPlaceholder.append(new CommonNode("text", "text", { id: "inner" }));
     const doc = deck({ width: 960, height: 540 }).append(
       slide({ id: "s1" }).append(badPlaceholder),

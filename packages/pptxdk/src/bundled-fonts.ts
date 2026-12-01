@@ -30,7 +30,7 @@ const noto = markSealedFont({
   },
 });
 
-/** Creates a reusable resolver with the standard SDK's offline font resources. */
+/** Creates a reusable resolver bound to the selected official and custom modules with the standard SDK's offline fonts. */
 export function createResolver(modules: readonly CapabilityModule[]) {
   return createCoreResolver(modules, [noto]);
 }

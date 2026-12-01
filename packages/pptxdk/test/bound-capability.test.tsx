@@ -2,20 +2,14 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 import {
-  boxCapability,
   fade,
   font,
-  groupCapability,
-  imageCapability,
-  motionCapability,
   motionSchedule,
-  notesCapability,
   preset,
-  shapeCapability,
   targets,
-  transitionCapability,
   transitions,
 } from "@officedk/pptxdk";
+import { selectCapabilities } from "@officedk/pptxdk/capabilities";
 import { Box, Group, P, Shape, Span } from "@officedk/pptxdk/react";
 import {
   box as impBox,
@@ -73,6 +67,31 @@ import { strFromU8, unzipSync } from "fflate";
 import { PNG } from "pngjs";
 import { createElement, type ReactNode } from "react";
 import { describe, it } from "vitest";
+
+const [
+  boxCapability,
+  groupCapability,
+  imageCapability,
+  motionCapability,
+  notesCapability,
+  shapeCapability,
+  transitionCapability,
+] = await selectCapabilities([
+  "box",
+  "group",
+  "image",
+  "motion",
+  "notes",
+  "shape",
+  "transition",
+]);
+assert(boxCapability);
+assert(groupCapability);
+assert(imageCapability);
+assert(motionCapability);
+assert(notesCapability);
+assert(shapeCapability);
+assert(transitionCapability);
 
 it("preserves a custom SVG gradient whose ID matches a pending raster token", async () => {
   const gradientId = "urn:pptxdk-pending-raster:0";

@@ -1,6 +1,4 @@
-import { documentCapabilities } from "@pptxdk/core";
-import { codegen, emit, importPptx } from "@pptxdk/core";
-import { slideBackgroundCapability } from "@pptxdk/core/capabilities/slide-background";
+import { codegen, documentCapabilities, emit, importPptx } from "@pptxdk/core";
 import type { CommonNode as DocumentCommonNode } from "@pptxdk/core/kernel";
 import {
   CodegenError,
@@ -119,7 +117,6 @@ export type {
   PreviewPageResult,
   PreviewResult,
 } from "@pptxdk/preview";
-export { documentCapabilities, slideBackgroundCapability };
 
 export {
   authorIdSchema,
@@ -350,8 +347,6 @@ export type {
   SlideProps,
 } from "@pptxdk/core/document";
 export { defineSlideLayout } from "@pptxdk/core/document";
-export { boxCapability } from "@pptxdk/core/capabilities/box";
-export { chartCapability } from "@pptxdk/core/capabilities/chart";
 export type {
   ChartAxis,
   ChartAxisCrossing,
@@ -399,14 +394,10 @@ export type {
   ScatterLine,
   SharedCategoryData,
 } from "@pptxdk/core/capabilities/chart";
-export { footerPlaceholderCapability } from "@pptxdk/core/capabilities/footer-placeholder";
-export { groupCapability } from "@pptxdk/core/capabilities/group";
-export { imageCapability } from "@pptxdk/core/capabilities/image";
 export type {
   ImageSource,
   ImageVisualStyle,
 } from "@pptxdk/core/capabilities/image";
-export { lineCapability } from "@pptxdk/core/capabilities/line";
 export type {
   LineAdjust,
   LineEndpoint,
@@ -418,8 +409,6 @@ export type {
   LineStyle,
   LineVisualStyle,
 } from "@pptxdk/core/capabilities/line";
-export { mastersCapability } from "@pptxdk/core/capabilities/masters";
-export { placeholderCapability } from "@pptxdk/core/capabilities/placeholder";
 export type {
   PlaceholderDeclarationProps,
   PlaceholderNode,
@@ -439,7 +428,6 @@ export {
   floatUp,
   fly,
   flyOut,
-  motionCapability,
   motionSchedule,
   onStep,
   repeat,
@@ -506,9 +494,7 @@ export type {
   SpinOptions,
   SteppedEffect,
 } from "@pptxdk/core/capabilities/motion";
-export { commentCapability } from "@pptxdk/core/capabilities/comment";
 export type { CommentAuthorProps } from "@pptxdk/core/document";
-export { notesCapability } from "@pptxdk/core/capabilities/notes";
 export type { NotesDeclarationProps } from "@pptxdk/core/document";
 export {
   blockArc,
@@ -516,7 +502,6 @@ export {
   path,
   preset,
   radialGradient,
-  shapeCapability,
 } from "@pptxdk/core/capabilities/shape";
 export type {
   CustomGeometry,
@@ -527,7 +512,6 @@ export type {
   PresetGeometry,
   PresetGeometryName,
 } from "@pptxdk/core/capabilities/shape";
-export { tableCapability } from "@pptxdk/core/capabilities/table";
 export type {
   TableCellStyle,
   TableColumn,
@@ -537,11 +521,7 @@ export type {
   TableTextStyle,
   TableVerticalAlign,
 } from "@pptxdk/core/capabilities/table";
-export {
-  font,
-  fromFontCollection,
-  textCapability,
-} from "@pptxdk/core/capabilities/text";
+export { font, fromFontCollection } from "@pptxdk/core/capabilities/text";
 export type {
   ParagraphStyle,
   RunTextStyle,
@@ -551,10 +531,7 @@ export type {
   TextStyle,
   TextFillValue,
 } from "@pptxdk/core/capabilities/text";
-export {
-  transitionCapability,
-  transitions,
-} from "@pptxdk/core/capabilities/transition";
+export { transitions } from "@pptxdk/core/capabilities/transition";
 export type {
   FlipTransition,
   MorphTransition,
@@ -568,17 +545,13 @@ export type {
 
 export { isSlideLayoutDefinition } from "@pptxdk/core/document";
 
-export {
-  videoCapability,
-  type VideoSource,
-  type MediaPlaybackProps,
-  type MediaTrim,
+export type {
+  VideoSource,
+  MediaPlaybackProps,
+  MediaTrim,
 } from "@pptxdk/core/capabilities/video";
 
-export {
-  audioCapability,
-  type AudioSource,
-} from "@pptxdk/core/capabilities/audio";
+export type { AudioSource } from "@pptxdk/core/capabilities/audio";
 
 export type { DateTimeFormat } from "@pptxdk/core/document";
 export type {

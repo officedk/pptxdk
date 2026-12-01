@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { build } from "@officedk/pptxdk";
-import { officialCapabilityNames } from "@officedk/pptxdk/build";
+import { officialCapabilityNames } from "@officedk/pptxdk/capabilities";
 import { Deck, Slide, Text } from "@officedk/pptxdk/react";
 import { createElement } from "react";
 import { describe, it } from "vitest";
@@ -27,7 +27,7 @@ function runIsolated(conditions: readonly string[], script: string): string {
 
 describe("@officedk/pptxdk centralized on-demand module isolation", () => {
   for (const capability of officialCapabilityNames) {
-    it(`loads only ${capability} through the source and dist build entrypoints`, () => {
+    it(`loads only ${capability} through the source and dist capability entrypoints`, () => {
       for (const conditions of [["--conditions=source"], []] as const) {
         const child = spawnSync(
           process.execPath,
@@ -84,7 +84,7 @@ registerHooks({
 
 const root = await import("@officedk/pptxdk");
 const vanilla = await import("@officedk/pptxdk/vanilla");
-const buildEntry = await import("@officedk/pptxdk/build");
+const extensions = await import("@officedk/pptxdk/capabilities");
 await import("@officedk/pptxdk/node");
 const coreHost = await import("@pptxdk/core/kernel");
 
@@ -104,8 +104,8 @@ assert.equal(typeof root.PreviewPageRangeError, "function");
 assert.equal(typeof root.codegen, "function");
 assert.equal(typeof root.CodegenError, "function");
 assert.equal(root.codegenTargetSchema.parse("vanilla"), "vanilla");
-assert.equal(typeof buildEntry.createResolver, "function");
-assert.equal(typeof buildEntry.emit, "function");
+assert.equal(typeof extensions.createResolver, "function");
+assert.equal(typeof root.emit, "function");
 
 const png = new Uint8Array(Buffer.from("${png1x1Base64}", "base64"));
 const jpeg = new Uint8Array(Buffer.from("${jpeg1x1Base64}", "base64"));
@@ -577,7 +577,8 @@ registerHooks({
   },
 });
 
-const { createImporter, selectCapabilities, createResolver, emit } = await import("@officedk/pptxdk/build");
+const { emit } = await import("@officedk/pptxdk/build");
+const { createImporter, selectCapabilities, createResolver } = await import("@officedk/pptxdk/capabilities");
 const modules = await selectCapabilities(["text"]);
 const importer = createImporter(modules);
 const bytes = new Uint8Array(Buffer.from("${sampleBase64}", "base64"));

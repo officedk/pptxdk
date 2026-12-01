@@ -113,8 +113,8 @@ const {
   isTheme,
   preview,
 } = await import("@officedk/pptxdk");
-const { build: buildTrimmed, selectCapabilities } =
-  await import("@officedk/pptxdk/build");
+const { build: buildTrimmed } = await import("@officedk/pptxdk/build");
+const { selectCapabilities } = await import("@officedk/pptxdk/capabilities");
 assert.equal(typeof selectCapabilities, "function");
 assert.equal(typeof PreviewPageRangeError, "function");
 const built = await build(document, { embedFonts: "subset" });

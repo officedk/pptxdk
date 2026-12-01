@@ -559,7 +559,7 @@ it("reports slide-jump hyperlinks on media while retaining the media objects", a
 it("imports media pictures with only the modern media reference", async () => {
   const { build, importPptx } = await import("@officedk/pptxdk");
   const { createImporter, selectCapabilities } =
-    await import("@officedk/pptxdk/build");
+    await import("@officedk/pptxdk/capabilities");
   const { video } = await import("@officedk/pptxdk/vanilla");
   const { strFromU8, strToU8, unzipSync, zipSync } = await import("fflate");
   const { pptx } = await build(

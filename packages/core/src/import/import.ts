@@ -553,7 +553,7 @@ function readSlidePart(
 /**
  * Creates a Transitional PPTX importer bound to the caller's registered capability modules.
  *
- * The returned function owns OPC package traversal, XML cursor tracking, and structured diagnostics,
+ * Reuse the returned importer across PPTX archives. It owns OPC package traversal, XML cursor tracking, and structured diagnostics,
  * while delegating native object/slide parsing to mechanisms declared by `capabilities`.
  */
 export function createImporter(

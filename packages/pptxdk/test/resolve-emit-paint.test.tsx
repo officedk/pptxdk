@@ -19,11 +19,11 @@ import {
   type PreviewPageResult,
   type PreviewResult,
 } from "@officedk/pptxdk";
+import { emit as emitFromBuild } from "@officedk/pptxdk/build";
 import {
   createResolver,
-  emit as emitFromBuild,
   type CapabilityModule,
-} from "@officedk/pptxdk/build";
+} from "@officedk/pptxdk/capabilities";
 import {
   paint,
   PreviewPageRangeError,

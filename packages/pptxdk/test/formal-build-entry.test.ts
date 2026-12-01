@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 
-import { createResolver, emit } from "@officedk/pptxdk/build";
+import { emit } from "@officedk/pptxdk/build";
+import { createResolver } from "@officedk/pptxdk/capabilities";
 import { describe, it } from "vitest";
 
 describe("pure formal build entry", () => {

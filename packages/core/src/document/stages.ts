@@ -3,6 +3,7 @@ import { createResolver as createKernelResolver } from "#/kernel/resolve.ts";
 import type { Font } from "#/kernel/theme.ts";
 import type { CapabilityModule } from "#/kernel/types.ts";
 
+/** Creates a resolver with the selected capabilities and font resources supplied by its distribution. */
 export function createResolver(
   modules: readonly CapabilityModule[],
   bundledFonts: readonly Font[] = [],

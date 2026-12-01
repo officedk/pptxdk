@@ -9,7 +9,10 @@ import {
   preview,
   radialGradient,
 } from "@officedk/pptxdk";
-import { createCodegen, selectCapabilities } from "@officedk/pptxdk/build";
+import {
+  createCodegen,
+  selectCapabilities,
+} from "@officedk/pptxdk/capabilities";
 import { Chart, Deck, P, Slide, Span, Text } from "@officedk/pptxdk/react";
 import { deck, slide, text } from "@officedk/pptxdk/vanilla";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";

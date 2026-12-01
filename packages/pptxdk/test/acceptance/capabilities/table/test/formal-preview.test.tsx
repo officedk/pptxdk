@@ -365,7 +365,7 @@ registerHooks({
     return resolved;
   },
 });
-const { createResolver, selectCapabilities } = await import("@officedk/pptxdk/build");
+const { createResolver, selectCapabilities } = await import("@officedk/pptxdk/capabilities");
 const { deck, slide, shape, table, row, cell, font } = await import("@officedk/pptxdk/vanilla");
 const { paint } = await import("@pptxdk/preview");
 const jost = font("Jost*", [{ weight: 400, data: readFileSync(new URL(${JSON.stringify(new URL("../../../../assets/fonts/Jost-400-Book.ttf", import.meta.url).href)})) }]);

@@ -12,14 +12,18 @@ const hook = registerHooks({
 });
 
 try {
-  const { officialCapabilityNameSchema, selectCapabilities } =
-    await import("@officedk/pptxdk/build");
+  const {
+    officialCapabilityNames,
+    officialCapabilityNameSchema,
+    selectCapabilities,
+  } = await import("@officedk/pptxdk/capabilities");
+  const selection = officialCapabilityNameSchema.parse(process.argv[2]);
+  assert(officialCapabilityNames.includes(selection));
   assert.deepEqual(
     [...loaded],
     [],
-    "The build entry loaded capability files before selection",
+    "The extension entry loaded capability files before selection",
   );
-  const selection = officialCapabilityNameSchema.parse(process.argv[2]);
   const modules = await selectCapabilities([selection]);
   assert.equal(modules.length, 1);
   assert.deepEqual(

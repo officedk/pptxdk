@@ -30,6 +30,11 @@
       "types": "./dist/build.d.ts",
       "default": "./dist/build.js"
     },
+    "./capabilities": {
+      "source": "./src/capabilities.ts",
+      "types": "./dist/capabilities.d.ts",
+      "default": "./dist/capabilities.js"
+    },
     "./react": {
       "source": "./src/react.ts",
       "types": "./dist/react.d.ts",
@@ -55,6 +60,7 @@
     "exports": {
       ".": "./dist/index.js",
       "./build": "./dist/build.js",
+      "./capabilities": "./dist/capabilities.js",
       "./react": "./dist/react.js",
       "./vanilla": "./dist/vanilla.js",
       "./node": "./dist/node.js",

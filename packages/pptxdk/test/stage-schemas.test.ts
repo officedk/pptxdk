@@ -22,14 +22,16 @@ import {
 } from "@officedk/pptxdk";
 import {
   build as buildTrimmed,
-  createImporter,
-  officialCapabilityNameSchema,
-  officialCapabilityNames,
   resolve as resolveTrimmed,
-  selectCapabilities,
   trimmedBuildOptionsSchema,
   trimmedResolveOptionsSchema,
 } from "@officedk/pptxdk/build";
+import {
+  createImporter,
+  officialCapabilityNameSchema,
+  officialCapabilityNames,
+  selectCapabilities,
+} from "@officedk/pptxdk/capabilities";
 import {
   buildFromSource,
   buildFromSourceOptionsSchema,

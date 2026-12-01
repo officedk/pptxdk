@@ -18,21 +18,22 @@ import {
   preset,
   previewErrorSchema,
   previewPlaceholderSchema,
-  shapeCapability,
   targets,
   type BuildDiagnostic,
   type CodegenDiagnostic,
   type PreviewError,
 } from "@officedk/pptxdk";
 import {
-  createResolver,
   buildDiagnosticSchema as buildSubpathDiagnosticSchema,
-  createCodegen,
   previewErrorSchema as buildPreviewErrorSchema,
   previewPlaceholderSchema as buildPreviewPlaceholderSchema,
-  selectCapabilities,
   type BuildDiagnostic as BuildSubpathDiagnostic,
 } from "@officedk/pptxdk/build";
+import {
+  createResolver,
+  createCodegen,
+  selectCapabilities,
+} from "@officedk/pptxdk/capabilities";
 import {
   buildDiagnosticSchema as nodeBuildDiagnosticSchema,
   buildFromSource,
@@ -535,7 +536,7 @@ describe("typed stage errors & schemas — PreviewError, PreviewPlaceholder, and
 
   it("records preview-unsupported-capability when an object capability omits paint while rendering sibling pages", async () => {
     const resolveCustom = createResolver([
-      shapeCapability,
+      ...(await selectCapabilities(["shape"])),
       {
         declaration: "custom-unpainted",
         bind(input) {

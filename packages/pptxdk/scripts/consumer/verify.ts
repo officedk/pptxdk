@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFile, writeFile } from "node:fs/promises";
+import { copyFile, readFile, writeFile } from "node:fs/promises";
 import { registerHooks } from "node:module";
 
 function patchTtfWeightClass(
@@ -107,6 +107,7 @@ const {
   CapabilityError,
   PreviewPageRangeError,
   build,
+  buildDiagnosticSchema,
   codegen,
   importPptx,
   isTheme,
@@ -300,6 +301,39 @@ assert(isTheme(importedTheme));
 const majorFont = importedTheme.fonts?.major;
 assert(typeof majorFont === "object" && majorFont !== null);
 assert.equal(majorFont.faces?.[0]?.weight, 350);
+// The full font and its valid subset have identical face metadata and distinct bytes.
+const subsetFace = majorFont.faces?.[0];
+assert(subsetFace);
+const conflictingFamily = font("Jost*", [{ data: jost350Bytes }, subsetFace]);
+await assert.rejects(
+  build(
+    deck().append(
+      slide({ id: "conflict" }).append(
+        shape("350", {
+          id: "label",
+          style: {
+            width: 90,
+            height: "auto",
+            fontWeight: 350,
+            fontFamily: conflictingFamily,
+          },
+        }),
+      ),
+    ),
+  ),
+  (error: unknown) => {
+    assert(error instanceof BuildError);
+    const diag = buildDiagnosticSchema.parse(error.diagnostics[0]);
+    assert.equal(diag.code, "font-resource-conflict");
+    assert.deepEqual(diag.font, {
+      family: "Jost*",
+      weight: 350,
+      style: "normal",
+    });
+    assert.equal(diag.path, "deck/slide[conflict]/shape[label]");
+    return true;
+  },
+);
 const generated350 = codegen(imported350, { target: "vanilla" });
 const generatedSource350 = generated350.files[generated350.entry];
 assert.equal(typeof generatedSource350, "string");
@@ -308,12 +342,10 @@ assert.match(generatedSource350 as string, /fontWeight:\s*350\b/u);
 
 // Verify closed OOXML theme normalization, Slide themeOverride + lighter/darker roundtrip,
 // and runtime rejection of invalid theme definitions, removed container theme props, and invalid style colors.
+await copyFile("Jost.ttf", "Jost-copy.ttf");
 const jost400Family = font("Jost*", [
-  {
-    data: new Uint8Array(
-      await readFile(new URL("./Jost.ttf", import.meta.url)),
-    ),
-  },
+  { data: await readFile("Jost.ttf") },
+  { data: await readFile("Jost-copy.ttf") },
 ]);
 const normalizedTheme = defineTheme({
   name: "Normalized Consumer",
@@ -353,6 +385,11 @@ const overrideRoundtripDeck = deck({
 const overrideBuilt = await build(overrideRoundtripDeck, {
   embedFonts: "subset",
 });
+assert.equal(
+  overrideBuilt.slide("override-slide").get("override-shape").textMetrics
+    ?.status,
+  "measured",
+);
 const { document: importedOverride, report: overrideImportReport } =
   await importPptx(overrideBuilt.pptx);
 assert.deepEqual(overrideImportReport.diagnostics, []);

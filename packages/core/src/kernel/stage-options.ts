@@ -313,6 +313,19 @@ export type BuildDiagnostic =
       reason: BuildDiagnosticFontUnavailableReason;
     }
   | {
+      code: "font-resource-conflict";
+      path: string;
+      message: string;
+      field?: string | undefined;
+      font: {
+        family: string;
+        weight: number;
+        style: "normal" | "italic";
+      };
+      /** Path that first claimed this face, when the conflict spans resource claims. */
+      conflictPath?: string | undefined;
+    }
+  | {
       code: "font-missing-glyph";
       path: string;
       message: string;
@@ -449,6 +462,18 @@ const rawBuildDiagnosticSchema = z.discriminatedUnion("code", [
       style: diagnosticFontStyleSchema.optional(),
     }),
     reason: rawBuildDiagnosticFontUnavailableReasonSchema,
+  }),
+  z.strictObject({
+    code: z.literal("font-resource-conflict"),
+    path: z.string(),
+    message: z.string(),
+    field: z.string().optional(),
+    font: z.strictObject({
+      family: z.string(),
+      weight: z.number(),
+      style: diagnosticFontStyleSchema,
+    }),
+    conflictPath: z.string().optional(),
   }),
   z.strictObject({
     code: z.literal("font-missing-glyph"),

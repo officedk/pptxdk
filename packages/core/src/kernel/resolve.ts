@@ -1404,8 +1404,10 @@ function recordResourceClaims(
       diagnostics.push(
         diagnostic(
           path,
-          "conflicting-resource",
-          `Resource ${claim.key} has conflicting definition with ${existing.path}`,
+          claim.onConflict?.code ?? "conflicting-resource",
+          claim.onConflict?.message ??
+            `Resource ${claim.key} has conflicting definition with ${existing.path}`,
+          { ...claim.onConflict?.details, conflictPath: existing.path },
         ),
       );
     } else {

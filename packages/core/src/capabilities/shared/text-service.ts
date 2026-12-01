@@ -49,6 +49,7 @@ import {
   validateTextStyle,
   type CapabilityFontUsageClaim,
   type CapabilityPresentationContribution,
+  type CapabilityResourceClaim,
   type TextFillValue,
   type Font,
   type FontFaceStyle,
@@ -120,10 +121,8 @@ export type {
 } from "#/kernel/capability.ts";
 export type { ParagraphStyle, RunTextStyle, TextList };
 
-export type TextResourceClaim = {
+export type TextResourceClaim = CapabilityResourceClaim & {
   readonly kind: "font-face";
-  readonly key: string;
-  readonly identity: string;
   /** Text characters actually emitted for this font style, reused for subsequent font processing. */
   readonly characters: string;
 };
@@ -1972,6 +1971,11 @@ function textResourceClaims(
           kind: "font-face",
           key,
           identity: font.identity,
+          onConflict: {
+            code: "font-resource-conflict",
+            message: `Multiple files supplied for ${font.family} ${font.weight} ${font.style}`,
+            details: fontDetailsFromSource(font),
+          },
           characters: entry.text.join(""),
         });
         const missing = findMissingFontGlyphs(
@@ -2540,15 +2544,12 @@ function measureRunFace(style: RunStyle): MeasureFace {
     throw new CapabilityError(
       unique.length === 0
         ? "font-measurement-unavailable"
-        : "conflicting-resource",
+        : "font-resource-conflict",
       unique.length === 0
         ? "Content-sized text must provide a font file for each actually used weight and style"
         : "Multiple metrics files found for the same font weight and style; cannot determine measurement basis",
       undefined,
-      {
-        font: descriptor,
-        ...(unique.length === 0 ? {} : { reason: "conflicting-resource" }),
-      },
+      { font: descriptor },
     );
   }
   return measureFace(unique[0]!);
@@ -3531,7 +3532,7 @@ export function withPreviewFontBoundary<T>(fn: () => T): T {
         error.code === "font-weight-mismatch" ||
         error.code === "font-style-mismatch" ||
         error.code === "font-metrics-invalid" ||
-        error.code === "conflicting-resource"
+        error.code === "font-resource-conflict"
       ) {
         throw new CapabilityError(
           "preview-unsupported-font",

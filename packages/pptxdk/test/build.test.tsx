@@ -9,6 +9,8 @@ import {
   emit,
   build,
   BuildError,
+  buildDiagnosticSchema,
+  resolve,
   createMorphScope,
   font,
   targets,
@@ -3885,97 +3887,67 @@ describe("public build entry", () => {
     );
   });
 
-  it("reports origins when conflicting resources are referenced for the same family, weight, and style", async () => {
-    const element = deck(
-      createElement(
-        Text,
-        {
-          id: "font-conflict",
-          style: {
-            position: "absolute",
-            left: 12,
-            top: 12,
-            width: 300,
-            height: 80,
-          },
-        },
-        createElement(
-          P,
-          {},
-          createElement(
-            Span,
-            {
-              style: {
-                fontFamily: font("Collision Sans", [{ data: jostBook }], {
-                  substitute: true,
-                }),
-              },
-            },
-            "first",
-          ),
-          createElement(
-            Span,
-            {
-              style: {
-                fontFamily: font("Collision Sans", [{ data: zcoolXiaoWei }], {
-                  substitute: true,
-                }),
-              },
-            },
-            "second",
-          ),
-        ),
+  it("locates both text objects that declare different files for the same face", async () => {
+    const first = font("Jost*", [{ data: jostBook }]);
+    const second = font("Jost*", [{ data: zcoolXiaoWei }], {
+      substitute: true,
+    });
+    const doc = vanillaDeck().append(
+      vanillaSlide({ id: "cover" }).append(
+        vanillaText("One", {
+          id: "first",
+          style: { width: 150, fontFamily: first },
+        }),
+        vanillaText("Two", {
+          id: "second",
+          style: { width: 150, fontFamily: second },
+        }),
       ),
     );
 
-    await assert.rejects(build(element), (error: unknown) => {
+    await assert.rejects(resolve(doc), (error: unknown) => {
       assert.ok(error instanceof BuildError);
-      assert.equal(error.diagnostics[0]?.code, "duplicate-id");
-      assert.match(error.diagnostics[0]?.path ?? "", /text\[font-conflict\]/u);
+      const diag = buildDiagnosticSchema.parse(error.diagnostics[0]);
+      assert.equal(diag.code, "font-resource-conflict");
+      assert.deepEqual(diag.font, {
+        family: "Jost*",
+        weight: 400,
+        style: "normal",
+      });
+      assert.equal(diag.path, "deck/slide[cover]/text[second]");
+      assert.equal(diag.conflictPath, "deck/slide[cover]/text[first]");
       return true;
     });
   });
 
-  it("fails when conflicting resources are referenced for actually used duplicate weight and style within same font value", async () => {
-    const sharedValue = font(
+  it("identifies conflicting files in a single font declaration during measurement", async () => {
+    const family = font(
       "Duplicate Face",
-      [
-        { data: jostBook },
-        { weight: 400, style: "normal", data: zcoolXiaoWei },
-      ],
+      [{ data: jostBook }, { data: zcoolXiaoWei }],
       { substitute: true },
     );
 
     await assert.rejects(
       build(
         deck(
-          createElement(
-            Text,
-            {
-              id: "duplicate-face",
-              style: {
-                position: "absolute",
-                left: 12,
-                top: 12,
-                width: 300,
-                height: 80,
-              },
-            },
-            createElement(
-              Span,
-              { style: { fontFamily: sharedValue } },
-              "实际使用默认字重和样式",
-            ),
-          ),
+          <Text
+            id="duplicate-face"
+            style={{ width: 300, height: "auto", fontFamily: family }}
+          >
+            Measure
+          </Text>,
         ),
       ),
       (error: unknown) => {
         assert.ok(error instanceof BuildError);
-        assert.equal(error.diagnostics[0]?.code, "duplicate-id");
-        assert.match(
-          error.diagnostics[0]?.path ?? "",
-          /text\[duplicate-face\]/u,
-        );
+        const diag = buildDiagnosticSchema.parse(error.diagnostics[0]);
+        assert.equal(diag.code, "font-resource-conflict");
+        assert.deepEqual(diag.font, {
+          family: "Duplicate Face",
+          weight: 400,
+          style: "normal",
+        });
+        assert.equal(diag.path, "deck/slide[cover]/text[duplicate-face]");
         return true;
       },
     );

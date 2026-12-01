@@ -231,6 +231,7 @@ const structureErrorCodes = new Set([
   "conflicting-presentation-item",
   "conflicting-presentation-record",
   "invalid-presentation-contribution",
+  "conflicting-resource",
   "conflicting-resource-type",
   "conflicting-shared-part",
 ]);
@@ -348,15 +349,9 @@ export function toBuildDiagnostic(
     };
   }
 
-  // 4. font-missing-glyph
-  if (code === "font-missing-glyph") {
+  if (code === "font-resource-conflict" || code === "font-missing-glyph") {
     const descriptor = readFontDescriptor(details);
-    const rawChars = details?.["characters"];
-    const characters = Array.isArray(rawChars)
-      ? rawChars.filter((item): item is string => typeof item === "string")
-      : [];
-    return {
-      code: "font-missing-glyph",
+    const face = {
       path,
       message,
       font: {
@@ -364,8 +359,23 @@ export function toBuildDiagnostic(
         weight: descriptor.weight ?? 400,
         style: descriptor.style ?? "normal",
       },
-      characters,
       ...(field === undefined ? {} : { field }),
+    };
+    if (code === "font-resource-conflict") {
+      return {
+        code,
+        ...face,
+        ...(conflictPath === undefined ? {} : { conflictPath }),
+      };
+    }
+    const rawChars = details?.["characters"];
+    const characters = Array.isArray(rawChars)
+      ? rawChars.filter((item): item is string => typeof item === "string")
+      : [];
+    return {
+      code,
+      ...face,
+      characters,
     };
   }
 
@@ -377,8 +387,7 @@ export function toBuildDiagnostic(
     code === "duplicate-slide-placeholder" ||
     code === "duplicate-scope" ||
     code === "duplicate-cue" ||
-    code === "duplicate-part" ||
-    code === "conflicting-resource"
+    code === "duplicate-part"
   ) {
     const identifier =
       readOptionalString(details, "identifier") ??

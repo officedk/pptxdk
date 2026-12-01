@@ -1,6 +1,6 @@
 {
   "name": "@officedk/pptxdk",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "From TypeScript to PowerPoint and back.",
   "license": "MIT",
   "repository": {
@@ -63,10 +63,12 @@
     "format:write": "oxfmt --write .",
     "lint": "oxlint --quiet --format=unix --ignore-pattern node_modules .",
     "lint:fix": "oxlint --format=unix . --fix",
-    "typecheck": "tsc -p tsconfig.node.json --noEmit --pretty false",
+    "typecheck": "tsc -p tsconfig.node.json --noEmit --pretty false && tsc -p tsconfig.handbook.json --noEmit --pretty false",
     "build": "rm -rf dist && tsc -p tsconfig.build.json --pretty false && rolldown -c && rm -rf dist/.declarations && chmod +x dist/cli.js",
     "test": "vitest run",
     "test:acceptance": "vitest run --config vitest.acceptance.config.ts",
+    "handbook:dev": "node --conditions=source scripts/dev-handbook.ts",
+    "check:handbook": "node --conditions=source scripts/check-handbook.ts",
     "check:conditional": "node --conditions=source scripts/check-external-corpus.ts"
   },
   "dependencies": {
@@ -103,7 +105,9 @@
     "rolldown-plugin-dts": "catalog:",
     "typescript-7": "catalog:",
     "vite": "catalog:",
-    "vitest": "catalog:"
+    "vitepress": "catalog:",
+    "vitest": "catalog:",
+    "yaml": "catalog:"
   },
   "engines": {
     "node": "^26.13.0"

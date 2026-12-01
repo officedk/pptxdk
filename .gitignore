@@ -10,6 +10,7 @@ coverage/
 playwright-report/
 test-results/
 .changeset/packed/
+packages/pptxdk/handbook/.build/
 
 /.agents
 /docs

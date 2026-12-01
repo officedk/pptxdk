@@ -1,5 +1,11 @@
 # @officedk/pptxdk
 
+## 0.2.2
+
+### Patch Changes
+
+- Publish the VitePress handbook on GitHub Pages.
+
 ## 0.2.1
 
 - Improve PPTX chart import and roundtrips for grouped charts, local themes, embedded fonts, and per-point data labels. Pie and doughnut leader lines now work with labels enabled on individual points.

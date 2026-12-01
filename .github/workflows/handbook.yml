@@ -1,0 +1,115 @@
+name: Publish handbook
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published SDK release tag
+        type: string
+        required: true
+      release_commit:
+        description: Verified release commit from the SDK publish workflow
+        type: string
+      revision:
+        description: Reviewed documentation revision commit (optional)
+        type: string
+
+permissions: {}
+
+jobs:
+  source:
+    name: Verify handbook source
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.source.outputs.version }}
+      commit: ${{ steps.source.outputs.source_commit }}
+    steps:
+      - name: Checkout release verifier
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Read Node version
+        id: node-runtime
+        run: echo "runtime=node@$(jq -er '.engines.node' package.json)" >> "$GITHUB_OUTPUT"
+      - name: Setup pnpm and Node.js
+        uses: pnpm/setup@fa36a5ef7dcdefc3a7cb25655c122e00cf6e636e # v3.1.2
+        with:
+          runtime: ${{ steps.node-runtime.outputs.runtime }}
+          install: false
+          cache: true
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Verify the public release and resolve the source
+        id: source
+        env:
+          SDK_TAG: ${{ inputs.tag }}
+          RELEASE_COMMIT: ${{ inputs.release_commit }}
+          HANDBOOK_REVISION: ${{ inputs.revision }}
+        run: pnpm run check:packed --handbook "$SDK_TAG" "$RELEASE_COMMIT" "$HANDBOOK_REVISION"
+
+  build:
+    name: Build the released handbook
+    needs: source
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout the verified source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ needs.source.outputs.commit }}
+      - name: Read Node version
+        id: node-runtime
+        run: echo "runtime=node@$(jq -er '.engines.node' package.json)" >> "$GITHUB_OUTPUT"
+      - name: Setup pnpm and Node.js
+        uses: pnpm/setup@fa36a5ef7dcdefc3a7cb25655c122e00cf6e636e # v3.1.2
+        with:
+          runtime: ${{ steps.node-runtime.outputs.runtime }}
+          install: false
+          cache: true
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Build the handbook
+        env:
+          PPTXDK_HANDBOOK_VERSION: ${{ needs.source.outputs.version }}
+        run: pnpm --filter @officedk/pptxdk run check:handbook
+      - name: Upload the Pages artifact
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: packages/pptxdk/handbook/.build/dist
+
+  deploy:
+    name: Deploy the handbook
+    needs: [source, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    concurrency:
+      group: handbook-production
+      cancel-in-progress: false
+      queue: max
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    steps:
+      - name: Confirm the SDK is still latest
+        env:
+          SDK_VERSION: ${{ needs.source.outputs.version }}
+        run: |
+          latest="$(npm view @officedk/pptxdk@latest version --prefer-online --registry=https://registry.npmjs.org)"
+          if [[ "$latest" != "$SDK_VERSION" ]]; then
+            echo "::error::Handbook SDK $SDK_VERSION does not match npm latest $latest"
+            exit 1
+          fi
+      - name: Deploy Pages
+        id: pages
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

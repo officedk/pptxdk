@@ -45,8 +45,30 @@
         "src/**",
         "test/**",
         "scripts/**",
+        "handbook/pages/**",
+        "handbook/public/**",
         "package.json",
         "vitest.config.ts",
+        "tsconfig.node.json"
+      ],
+      "outputs": [],
+      "cache": false,
+      "tags": ["quality:heavy"]
+    },
+    "handbook:dev": {
+      "cache": false,
+      "persistent": true,
+      "tags": ["work:development"]
+    },
+    "check:handbook": {
+      "inputs": [
+        "handbook/pages/**",
+        "handbook/public/**",
+        "handbook/.vitepress/**",
+        "scripts/prepare-handbook.ts",
+        "scripts/check-handbook.ts",
+        "package.json",
+        "tsconfig.handbook.json",
         "tsconfig.node.json"
       ],
       "outputs": [],

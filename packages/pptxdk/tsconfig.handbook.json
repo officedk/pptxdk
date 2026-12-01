@@ -1,0 +1,10 @@
+{
+  "extends": "@pptxdk/tooling-config/node.json",
+  "compilerOptions": {
+    "types": ["node"],
+    "noEmit": true,
+    "declarationMap": false,
+    "skipLibCheck": true
+  },
+  "include": ["handbook/.vitepress/**/*.ts"]
+}

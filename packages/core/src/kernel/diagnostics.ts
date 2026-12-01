@@ -11,7 +11,7 @@ function freezeDiagnostic(diagnostic: BuildDiagnostic): BuildDiagnostic {
   if ("font" in diagnostic) {
     copy["font"] = Object.freeze({ ...diagnostic.font });
   }
-  if ("characters" in diagnostic) {
+  if ("characters" in diagnostic && diagnostic.characters !== undefined) {
     copy["characters"] = Object.freeze([...diagnostic.characters]);
   }
   return Object.freeze(copy) as BuildDiagnostic;
@@ -239,6 +239,7 @@ const structureErrorCodes = new Set([
 const fontUnavailableReasonByLegacyCode: Readonly<
   Record<string, BuildDiagnosticFontUnavailableReason>
 > = {
+  "font-measurement-missing-glyph": "missing-glyphs",
   "font-measurement-unavailable": "missing-resource",
   "font-embedding-resource-missing": "missing-resource",
   "font-face-mismatch": "style-mismatch",
@@ -260,7 +261,10 @@ const fontUnavailableReasonByLegacyCode: Readonly<
 };
 
 const validFontReasons = new Set<string>(
-  Object.values(fontUnavailableReasonByLegacyCode).concat(["missing-face"]),
+  Object.values(fontUnavailableReasonByLegacyCode).concat([
+    "missing-face",
+    "system-query-failed",
+  ]),
 );
 
 /**
@@ -345,6 +349,13 @@ export function toBuildDiagnostic(
       message,
       font: readFontDescriptor(details),
       reason,
+      ...(reason === "missing-glyphs" && Array.isArray(details?.["characters"])
+        ? {
+            characters: details["characters"].filter(
+              (item): item is string => typeof item === "string",
+            ),
+          }
+        : {}),
       ...(field === undefined ? {} : { field }),
     };
   }

@@ -65,7 +65,11 @@ export async function emitBuildResult(
   resolution: Resolution,
   options: CoreBuildOptions = {},
 ): Promise<BuildResult> {
-  const { referenceDate: _referenceDate, ...emitOptions } = options;
+  const {
+    referenceDate: _referenceDate,
+    useSystemFonts: _systemFonts,
+    ...emitOptions
+  } = options;
   const emitted = await emit(resolution, emitOptions);
   const query = emittedBuildQuery(emitted.report, resolution);
   return Object.freeze({
@@ -93,9 +97,10 @@ export async function build(
     validateOptions(options);
   const { capabilities, ...coreOptions } = options;
   validateOptions(coreOptions);
-  const { referenceDate, signal } = coreOptions;
+  const { referenceDate, useSystemFonts, signal } = coreOptions;
   const resolution = await resolve(input, {
     capabilities,
+    useSystemFonts,
     referenceDate,
     signal,
   });

@@ -243,7 +243,8 @@ try {
   try {
     const file = join(consumer, "deck.ts");
     const source = await readFile(file, "utf8");
-    using snapshot = api.updateSnapshot({ openFiles: [file] });
+    const optionsFile = join(consumer, "default-fonts.ts");
+    using snapshot = api.updateSnapshot({ openFiles: [file, optionsFile] });
     const project = snapshot.getDefaultProjectForFile(file);
     assert(project);
     for (const [call, docs] of [
@@ -278,6 +279,18 @@ try {
     const gap = project.checker.getPropertyOfType(styleType, "gap");
     assert(gap);
     assert.match(gap.getDocumentationComment(project.checker), /flex.*grid/iu);
+    const optionSource = await readFile(optionsFile, "utf8");
+    const position = optionSource.indexOf("options.useSystemFonts");
+    assert(position >= 0);
+    const optionSymbol = project.checker.getSymbolAtPosition(
+      optionsFile,
+      position + "options.".length,
+    );
+    assert(optionSymbol);
+    assert.match(
+      optionSymbol.getDocumentationComment(project.checker),
+      /exact installed font faces.*Defaults to false/su,
+    );
   } finally {
     api.close();
   }
@@ -299,12 +312,27 @@ try {
     run(process.execPath, ["capability-isolation.ts", capability]);
   }
   const cli = join(consumer, "node_modules", ".bin", "pptxdk");
+  run(cli, [
+    "preview",
+    "deck.ts",
+    "--use-system-fonts",
+    "--out-dir",
+    "installed-preview",
+    "--pages",
+    "1",
+  ]);
   for (const [target, entry] of [
     ["vanilla", "deck.ts"],
     ["react", "deck.tsx"],
   ] as const) {
     run(cli, ["codegen", "sdk.pptx", "--target", target, "--out-dir", target]);
-    run(cli, ["build", join(target, entry), "--out", target + ".pptx"]);
+    run(cli, [
+      "build",
+      join(target, entry),
+      "--use-system-fonts",
+      "--out",
+      target + ".pptx",
+    ]);
     const pptx = await readFile(join(consumer, target + ".pptx"));
     assert.equal(
       pptx.readUInt32LE(),

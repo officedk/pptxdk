@@ -32,6 +32,9 @@ import {
 import { Deck, Shape, Slide, Text } from "@officedk/pptxdk/react";
 import {
   box,
+  cell,
+  row,
+  table,
   chart,
   deck,
   section,
@@ -40,7 +43,11 @@ import {
   text,
 } from "@officedk/pptxdk/vanilla";
 import { shapeCapability } from "@pptxdk/core/capabilities/shape";
+import { tableCapability } from "@pptxdk/core/capabilities/table";
+import { textCapability } from "@pptxdk/core/capabilities/text";
+import { createResolver as createCoreResolver } from "@pptxdk/core/stages";
 import { validatePptx } from "@pptxdk/validation";
+import { unzipSync } from "fflate";
 import { createElement } from "react";
 import { describe, it } from "vitest";
 
@@ -974,4 +981,61 @@ describe("Seam 1 & Seam 3: public resolve / emit / paint & createResolver", () =
       },
     );
   });
+});
+
+it("resolves mixed-script text and auto table cells from the same installed faces as explicit files", async () => {
+  const bytes = readFileSync(
+    new URL("./assets/fonts/ZCOOLXiaoWei_400Regular.ttf", import.meta.url),
+  );
+  for (const kind of ["text", "table"] as const) {
+    let online = true;
+    const resolve = createCoreResolver(
+      kind === "table" ? [tableCapability] : [textCapability],
+      [],
+      async ({ family }) => {
+        assert(online);
+        assert.equal(family, "ZCOOL XiaoWei");
+        return [bytes];
+      },
+    );
+    const doc = (eastAsianFontFamily: string | ReturnType<typeof font>) => {
+      const style = { fontFamily: jostFont, eastAsianFontFamily, fontSize: 18 };
+      const mixed = "Latin 中文“字”";
+      return deck({ width: 300, height: 140 }).append(
+        slide({ id: "s" }).append(
+          kind === "text"
+            ? text(mixed, { id: "body", style: { ...style, width: 125 } })
+            : table({ id: "body", columns: ["auto"] }).append(
+                row().append(cell(mixed, { style })),
+              ),
+        ),
+      );
+    };
+    const expected = await resolve(
+      doc(font("ZCOOL XiaoWei", [{ data: bytes }])),
+    );
+    const actual = await resolve(doc("ZCOOL XiaoWei"), {
+      useSystemFonts: true,
+    });
+    online = false;
+    assert.deepEqual(actual.report.slides, expected.report.slides);
+    for (const snapshot of [expected, actual])
+      assert(snapshot.report.fonts.every((face) => face.hasResource));
+    const actualPage = (await paint(actual)).pages[0]!;
+    assert.deepEqual(actualPage.errors, []);
+    assert(actualPage.png);
+    assert.deepEqual(actualPage.png, (await paint(expected)).pages[0]!.png);
+    const actualParts = unzipSync(
+      (await emit(actual, { embedFonts: "subset" })).pptx,
+    );
+    const expectedParts = unzipSync(
+      (await emit(expected, { embedFonts: "subset" })).pptx,
+    );
+    const fonts = Object.keys(expectedParts).filter((path) =>
+      path.endsWith(".fntdata"),
+    );
+    assert.equal(fonts.length, 2);
+    for (const name of fonts)
+      assert.deepEqual(actualParts[name], expectedParts[name]);
+  }
 });

@@ -1,4 +1,5 @@
 import { officialContainerSlots } from "#/capabilities/shared/container-slots.ts";
+import type { SystemFontQuery } from "#/kernel/font-environment.ts";
 import { createResolver as createKernelResolver } from "#/kernel/resolve.ts";
 import type { Font } from "#/kernel/theme.ts";
 import type { CapabilityModule } from "#/kernel/types.ts";
@@ -7,8 +8,14 @@ import type { CapabilityModule } from "#/kernel/types.ts";
 export function createResolver(
   modules: readonly CapabilityModule[],
   bundledFonts: readonly Font[] = [],
+  querySystemFonts?: SystemFontQuery,
 ) {
-  return createKernelResolver(modules, officialContainerSlots, bundledFonts);
+  return createKernelResolver(
+    modules,
+    officialContainerSlots,
+    bundledFonts,
+    querySystemFonts,
+  );
 }
 
 export * from "#/emit/index.ts";

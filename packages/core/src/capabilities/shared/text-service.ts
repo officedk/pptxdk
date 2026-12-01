@@ -66,6 +66,7 @@ import {
   type ThemeContext,
   type UnmeasuredFontIssue,
 } from "#/kernel/capability.ts";
+import { namedFacePreparation } from "#/kernel/font-environment.ts";
 import {
   paragraphIndentToEmu,
   pxToEmu,
@@ -74,6 +75,7 @@ import {
   textStrokeXml,
   xmlEscape,
 } from "#/kernel/pptx-write/xml.ts";
+import { finishResolveWork, type ResolveWork } from "#/kernel/resolve-work.ts";
 import { referenceDateTimestamp } from "#/kernel/stage-options.ts";
 import { themeContextOverride, type ThemeFontSlot } from "#/kernel/theme.ts";
 
@@ -837,6 +839,23 @@ type ScriptSegment = {
 function splitParagraphRunsForEffectiveScripts(
   runs: readonly { readonly text: string; readonly style: RunStyle }[],
 ): readonly (readonly ScriptSegment[])[] {
+  return finishResolveWork(segmentParagraph(runs));
+}
+
+function* prepareNamedFace(
+  theme: ThemeContext,
+  style: RunStyle,
+): ResolveWork<void> {
+  const prepare = namedFacePreparation(theme, style.fontFamily);
+  if (prepare && !normalizedFonts(style).some((face) => face.hasResource)) {
+    yield* prepare(weightValue(style.fontWeight), style.fontStyle ?? "normal");
+  }
+}
+
+function* segmentParagraph(
+  runs: readonly { readonly text: string; readonly style: RunStyle }[],
+  theme?: ThemeContext,
+): ResolveWork<readonly (readonly ScriptSegment[])[]> {
   const runMeta = runs.map((run) => {
     const eaStyle = effectiveEastAsianRunStyle(run.style);
     const hasDistinctEa = eaStyle !== run.style;
@@ -844,9 +863,8 @@ function splitParagraphRunsForEffectiveScripts(
       run,
       eaStyle,
       hasDistinctEa,
-      coversEa: hasDistinctEa
-        ? createEastAsianCoverageChecker(run.style)
-        : undefined,
+      coverageChecked: false,
+      coversEa: undefined as ReturnType<typeof createEastAsianCoverageChecker>,
     };
   });
 
@@ -924,6 +942,11 @@ function splitParagraphRunsForEffectiveScripts(
     } else {
       candidate =
         prevStrong[i] === "ea" || nextStrong[i] === "ea" ? "ea" : "latin";
+    }
+    if (candidate === "ea" && !meta.coverageChecked) {
+      if (theme) yield* prepareNamedFace(theme, meta.eaStyle);
+      meta.coversEa = createEastAsianCoverageChecker(meta.run.style);
+      meta.coverageChecked = true;
     }
     if (candidate === "ea" && meta.coversEa !== undefined) {
       entry.resolvedScript = meta.coversEa(entry.cp) ? "ea" : "latin";
@@ -3064,7 +3087,7 @@ function assertParagraphsHaveVisibleGlyphs(
           const shown = missing.slice(0, 10).join(" ");
           const extra = missing.length - 10;
           throw new CapabilityError(
-            "font-missing-glyph",
+            "font-measurement-missing-glyph",
             `${font.family} is missing glyphs for characters ${shown}${extra > 0 ? `, and ${extra} more characters` : ""}`,
             undefined,
             {
@@ -3088,7 +3111,7 @@ function assertParagraphsHaveVisibleGlyphs(
           const shown = missing.slice(0, 10).join(" ");
           const extra = missing.length - 10;
           throw new CapabilityError(
-            "font-missing-glyph",
+            "font-measurement-missing-glyph",
             `${font.family} is missing glyphs for characters ${shown}${extra > 0 ? `, and ${extra} more characters` : ""}`,
             undefined,
             {
@@ -3499,7 +3522,7 @@ export function withPreviewFontBoundary<T>(fn: () => T): T {
           error.details,
         );
       }
-      if (error.code === "font-missing-glyph") {
+      if (error.code === "font-measurement-missing-glyph") {
         throw new CapabilityError(
           "preview-missing-glyph",
           error.message,
@@ -4637,6 +4660,67 @@ export function computeTextMetrics(
   };
 }
 
+function paragraphRunGroups(
+  paragraphs: readonly Paragraph[],
+): readonly (readonly Run[])[] {
+  const runGroups = paragraphs.map((paragraph) =>
+    paragraph.runs.length > 0
+      ? paragraph.runs
+      : [{ text: "", style: paragraph.endStyle }],
+  );
+  const listRunGroups = paragraphs.flatMap((paragraph) => {
+    const list = paragraph.style.list;
+    if (list === undefined) return [];
+    const characters =
+      list.type === "bullet" ? (list.character ?? "•") : "0123456789.";
+    return [
+      [
+        {
+          text: characters,
+          style: paragraph.runs[0]?.style ?? paragraph.endStyle,
+        },
+      ],
+    ];
+  });
+  return [...runGroups, ...listRunGroups];
+}
+
+function* prepareRunFonts(
+  theme: ThemeContext,
+  groups: readonly (readonly Run[])[],
+): ResolveWork<void> {
+  for (const runs of groups) {
+    if (
+      !runs.some(
+        ({ style }) =>
+          namedFacePreparation(theme, style.fontFamily) ||
+          namedFacePreparation(theme, style.eastAsianFontFamily),
+      )
+    )
+      continue;
+    const segments = yield* segmentParagraph(
+      runs.map((run) => ({
+        text:
+          displayedText(run) +
+          (run.field?.type === "slidenum" ? "0123456789" : ""),
+        style: run.style,
+      })),
+      theme,
+    );
+    for (const group of segments) {
+      for (const { style } of group) yield* prepareNamedFace(theme, style);
+    }
+  }
+}
+
+/** Prepare only named faces used by the normalized paragraphs, including generated list and field characters. */
+export function* prepareParagraphFonts(
+  theme: ThemeContext,
+  paragraphs: readonly Paragraph[],
+): ResolveWork<void> {
+  yield* prepareRunFonts(theme, paragraphRunGroups(paragraphs));
+}
+
 /**
  * Resolves text layout, wrapping metrics, overset diagnostics, plain-text observations,
  * and font resource claims from pre-parsed paragraphs without assigning emit-only field IDs.
@@ -4671,32 +4755,13 @@ export function resolveTextBody(
                 },
               };
         });
-  const runGroups = paragraphs.map((paragraph) =>
-    paragraph.runs.length > 0
-      ? paragraph.runs
-      : [{ text: "", style: paragraph.endStyle }],
-  );
-  const listRunGroups = paragraphs.flatMap((paragraph) => {
-    const list = paragraph.style.list;
-    if (list === undefined) return [];
-    const characters =
-      list.type === "bullet" ? (list.character ?? "•") : "0123456789.";
-    return [
-      [
-        {
-          text: characters,
-          style: paragraph.runs[0]?.style ?? paragraph.endStyle,
-        },
-      ],
-    ];
-  });
   const {
     resourceClaims,
     fontUses,
     fontUsages,
     missingGlyphErrors,
     unmeasuredIssues,
-  } = textResourceClaims([...runGroups, ...listRunGroups]);
+  } = textResourceClaims(paragraphRunGroups(paragraphs));
   let measured: ReturnType<typeof measureParagraphs> | undefined;
   let measurementError: CapabilityError | undefined;
   if (layout !== undefined) {
@@ -4887,13 +4952,13 @@ type ChartTextResult = {
 };
 
 /** Generates shared font styles for native chart text and registers font claims based on actual categories, series, and label text. */
-export function writeChartTextProperties(
+export function* writeChartTextProperties(
   styleValue: unknown,
   texts: readonly string[],
   label: string,
   theme: ThemeContext,
   customText?: string,
-): ChartTextResult {
+): ResolveWork<ChartTextResult> {
   const style = readTextStyle(styleValue, label, theme, true);
   const runStyle: RunStyle = {
     fontFamily: style.fontFamily,
@@ -4917,6 +4982,7 @@ export function writeChartTextProperties(
   };
   validateRunStyle(runStyle);
   const runGroups = texts.map((text) => [{ text, style: runStyle }]);
+  yield* prepareRunFonts(theme, runGroups);
   for (const text of texts) escapedXml(text);
   const { resourceClaims, fontUses, fontUsages, missingGlyphErrors } =
     textResourceClaims(runGroups);
@@ -4971,13 +5037,13 @@ export function writeChartTextProperties(
 }
 
 /** Emits a native chart or axis title with actual run properties, not canvas text. */
-export function writeChartTitle(
+export function* writeChartTitle(
   text: string,
   styleValue: unknown,
   label: string,
   theme: ThemeContext,
   rotationDegrees?: number,
-): ChartTextResult {
+): ResolveWork<ChartTextResult> {
   const style = readTextStyle(styleValue, label, theme);
   const runStyle: RunStyle = {
     fontFamily: style.fontFamily,
@@ -5001,6 +5067,7 @@ export function writeChartTitle(
   };
   validateRunStyle(runStyle);
   const escapedText = escapedXml(text);
+  yield* prepareRunFonts(theme, [[{ text, style: runStyle }]]);
   const { resourceClaims, fontUses, fontUsages, missingGlyphErrors } =
     textResourceClaims([[{ text, style: runStyle }]]);
   const runProperties = runPropertiesXml(runStyle, "a:rPr", theme);

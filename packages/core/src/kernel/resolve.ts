@@ -34,6 +34,11 @@ import {
 } from "#/kernel/diagnostics.ts";
 import { readInternalDeclarationProps } from "#/kernel/document-internals.ts";
 import {
+  createFontEnvironment,
+  type SystemFontQuery,
+  type FontEnvironment,
+} from "#/kernel/font-environment.ts";
+import {
   LayoutPass,
   validateBoundObjectCapability,
   type LayoutPassResult,
@@ -539,6 +544,16 @@ export function validateResolveOptions(options: ResolveOptions): void {
         "invalid-options",
         "referenceDate must be a valid Date or ISO date string",
         { field: "referenceDate" },
+      ),
+    ]);
+  }
+  if (issue.path[0] === "useSystemFonts") {
+    throw new BuildError([
+      diagnostic(
+        "resolve.useSystemFonts",
+        "invalid-options",
+        "useSystemFonts must be a boolean",
+        { field: "useSystemFonts", expected: "boolean" },
       ),
     ]);
   }
@@ -3754,7 +3769,7 @@ function* resolveDocument(
   modules: BoundCapabilityRegistry,
   options: ResolveOptions,
   readPreparedResource: (source: string | URL) => Uint8Array,
-  bundledFonts: readonly Font[],
+  fontEnvironment: FontEnvironment,
   yoga: Yoga,
 ): ResolveWork<Resolution> {
   const decks = childNodes(container.children);
@@ -3777,7 +3792,7 @@ function* resolveDocument(
     theme = createThemeContext(
       deckProps["theme"] as ThemeInput | Theme | undefined,
       deckProps["style"] as Record<string, unknown> | undefined,
-      { bundledFonts },
+      { fontEnvironment },
     );
   } catch (error) {
     if (!(error instanceof CapabilityError)) throw error;
@@ -3900,7 +3915,7 @@ function* resolveDocument(
       masterThemeBase = createThemeContext(
         parsedMaster.theme,
         deckProps["style"] as Record<string, unknown> | undefined,
-        { colorMap: parsedMaster.colorMap, bundledFonts },
+        { colorMap: parsedMaster.colorMap, fontEnvironment },
       );
       if (parsedMaster.style !== undefined) {
         masterThemeBase = masterThemeBase.withTextStyle(
@@ -4252,7 +4267,7 @@ function* resolveDocument(
       slideThemeBase = createThemeContext(
         boundMaster.theme,
         deckProps["style"] as Record<string, unknown> | undefined,
-        { colorMap: boundMaster.colorMap, bundledFonts },
+        { colorMap: boundMaster.colorMap, fontEnvironment },
       );
       if (
         boundLayout?.themeOverride !== undefined ||
@@ -4482,6 +4497,7 @@ export function createResolver(
   modules: readonly CapabilityModule[],
   catalog: readonly ContainerSlotDeclaration[] = [],
   bundledFonts: readonly Font[] = [],
+  querySystemFonts?: SystemFontQuery,
 ) {
   const bound = bindCapabilityModules(modules, catalog);
 
@@ -4499,7 +4515,10 @@ export function createResolver(
         bound,
         options,
         files.readPrepared,
-        bundledFonts,
+        createFontEnvironment(
+          bundledFonts,
+          options.useSystemFonts ? querySystemFonts : undefined,
+        ),
         (await import("yoga-layout")).default,
       ),
       options.signal,

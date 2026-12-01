@@ -20,12 +20,14 @@ export async function runPreview(
   ) {
     validatePaintOptions(options);
   }
-  const { capabilities, referenceDate, ...paintOptions } = options;
+  const { capabilities, referenceDate, useSystemFonts, ...paintOptions } =
+    options;
   const validatedOptions = validatePaintOptions(paintOptions);
   if (validatedOptions.signal?.aborted) throw validatedOptions.signal.reason;
 
   const resolution = await resolveDocumentInput(input, {
     capabilities,
+    useSystemFonts,
     referenceDate,
     signal: validatedOptions.signal,
   });

@@ -6,7 +6,11 @@ import { markImmutableBytes } from "#/kernel/font-seal.ts";
 type LocalFile = string | URL;
 
 /** Suspends a binding only at points where it needs local resource bytes. */
-export type ResolveWork<T> = Generator<LocalFile, T, Uint8Array>;
+export type ResolveWork<T> = Generator<
+  LocalFile | ((signal?: AbortSignal) => Promise<void>),
+  T,
+  Uint8Array
+>;
 
 export function* completeBinding<T>(
   binding: T | ResolveWork<T>,
@@ -30,7 +34,7 @@ export function finishResolveWork<T>(
   while (!step.done) {
     let bytes: Uint8Array;
     try {
-      if (readPrepared === undefined)
+      if (readPrepared === undefined || typeof step.value === "function")
         throw new Error("Local resource was not prepared during binding");
       bytes = readPrepared(step.value);
     } catch (error) {
@@ -57,20 +61,24 @@ export function createResolveFileCache() {
       let step = work.next();
       try {
         while (!step.done) {
-          let bytes: Uint8Array;
+          let bytes: Uint8Array | undefined;
           try {
-            const path = pathOf(step.value);
-            bytes =
-              files.get(path) ??
-              markImmutableBytes(await readFile(path, { signal }));
-            files.set(path, bytes);
+            if (typeof step.value === "function") {
+              await step.value(signal);
+            } else {
+              const path = pathOf(step.value);
+              bytes =
+                files.get(path) ??
+                markImmutableBytes(await readFile(path, { signal }));
+              files.set(path, bytes);
+            }
           } catch (error) {
             signal?.throwIfAborted();
             step = work.throw(error);
             continue;
           }
           signal?.throwIfAborted();
-          step = work.next(bytes);
+          step = bytes === undefined ? work.next() : work.next(bytes);
         }
         return step.value;
       } finally {

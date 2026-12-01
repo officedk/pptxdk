@@ -41,7 +41,6 @@ import {
   type CodegenResult,
   type CodegenTarget,
 } from "@pptxdk/core/stages";
-import { createResolver } from "@pptxdk/core/stages";
 import { emit, validateOptions } from "@pptxdk/core/stages";
 import {
   ImportError,
@@ -57,6 +56,7 @@ import {
 import type { ReactNode } from "react";
 import { z } from "zod";
 
+import { createResolver } from "./bundled-fonts.ts";
 import {
   emitBuildResult,
   prepareDocumentInput,

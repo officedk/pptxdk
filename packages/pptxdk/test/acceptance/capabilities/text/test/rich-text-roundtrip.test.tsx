@@ -173,7 +173,7 @@ describe("Rich text, font size units, and theme font roundtrip", () => {
     assert.equal(cardObj.text.paragraphs[0]?.runs[1]?.fontSizePt, 14);
     assert.equal(
       cardObj.text.paragraphs[0]?.runs[1]?.fontFamily,
-      "Aptos Display",
+      "Noto Sans SC",
     );
 
     assert.deepEqual(cardObj.text.paragraphs[1]?.list, {
@@ -216,7 +216,7 @@ describe("Rich text, font size units, and theme font roundtrip", () => {
     assert.equal(editedRuns?.[1]?.italic, true);
     assert.equal(editedRuns?.[1]?.color, "#DC2626");
     assert.equal(editedRuns?.[1]?.fontSizePt, 14);
-    assert.equal(editedRuns?.[1]?.fontFamily, "Aptos Display");
+    assert.equal(editedRuns?.[1]?.fontFamily, "Noto Sans SC");
   });
 
   it("distinguishes 32pt vs 32px font sizes and minor/major/explicit/omitted font families across roundtrip", async () => {

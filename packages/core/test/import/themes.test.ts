@@ -258,8 +258,8 @@ describe("Native themes, color maps, and theme overrides import", () => {
     const result = await importer(pptx);
     assert.ok(result.document instanceof DeckContainer);
     const theme = result.document.masters[0]?.theme as Theme;
-    assert.equal(theme.fonts.major, "Aptos Display");
-    assert.equal(theme.fonts.minor, "Aptos");
+    assert.equal(theme.fonts.major, "Noto Sans SC");
+    assert.equal(theme.fonts.minor, "Noto Sans SC");
 
     const layout1 = result.document.masters[0]?.layouts[0];
     assert.equal(layout1?.props["themeOverride"], undefined);

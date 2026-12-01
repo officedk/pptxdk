@@ -770,7 +770,13 @@ describe("React asynchronous content in public stages", () => {
       warnings.push(values.map(String).join(" "));
     };
     try {
-      const pendingBuild = build(deck(createElement(HandledErrors)));
+      const pendingBuild = build(
+        createElement(
+          Deck,
+          { style: { fontFamily: "Aptos" } },
+          createElement(Slide, { id: "async" }, createElement(HandledErrors)),
+        ),
+      );
       await started.promise;
       caughtResource.reject(new Error("catch recovered"));
       boundaryResource.reject(new Error("boundary recovered"));

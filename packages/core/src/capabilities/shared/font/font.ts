@@ -26,7 +26,7 @@ export type {
   FontOptions,
 } from "#/kernel/capability.ts";
 
-/** Creates a Font value; resources are read only from caller-provided bytes. */
+/** Declares a font family. Supplying faces or a substitute makes this declaration the source of its metrics. */
 export function font(
   family: string,
   faces: readonly FontFace[] = [],

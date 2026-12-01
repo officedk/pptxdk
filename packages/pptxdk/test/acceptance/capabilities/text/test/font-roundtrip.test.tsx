@@ -7,7 +7,7 @@ import { deck, shape, slide } from "@pptxdk/core/document";
 import { defineTheme } from "@pptxdk/core/kernel";
 import { createResolver } from "@pptxdk/core/stages";
 import { emit } from "@pptxdk/core/stages";
-import { createImporter } from "@pptxdk/core/stages";
+import { createCodegen, createImporter } from "@pptxdk/core/stages";
 import { validatePptx } from "@pptxdk/validation";
 import { strToU8, unzipSync, zipSync } from "fflate";
 import { PNG } from "pngjs";
@@ -18,7 +18,8 @@ import { P, Span, Text } from "../../../adapters.ts";
 import { paint } from "../../../adapters.ts";
 import { Deck, Slide, expandDocument } from "../../../adapters.ts";
 
-const resolveDocument = createResolver(documentCapabilities);
+// Exercise the resolver without the standard distribution’s bundled fonts.
+const resolveDocument = createResolver(documentCapabilities, []);
 const importDocument = createImporter(documentCapabilities);
 
 const jostRegular = new Uint8Array(
@@ -308,6 +309,14 @@ describe("Embedded font resource roundtrip & isolation", () => {
     const imported = await importDocument(new Uint8Array(initial.pptx));
     assert.deepEqual(imported.report.diagnostics, []);
 
+    const generated = createCodegen(documentCapabilities)(imported.document, {
+      target: "vanilla",
+    });
+    assert.deepEqual(Object.keys(generated.files), [generated.entry]);
+    assert.match(
+      String(generated.files[generated.entry]),
+      /MissingPreviewFamily/,
+    );
     const resolution = await resolveDocument(imported.document);
     const painted = await paint(resolution);
     assert.equal(painted.pages[0]?.svg, undefined);

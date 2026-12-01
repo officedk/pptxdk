@@ -362,7 +362,14 @@ describe("Object capability parse phase, container TextStyle validation, and Tex
                   alignItems: "baseline",
                 }}
               >
-                <Text id="unmeasured-text" style={{ width: 200, height: 50 }}>
+                <Text
+                  id="unmeasured-text"
+                  style={{
+                    width: 200,
+                    height: 50,
+                    fontFamily: "MissingFamily",
+                  }}
+                >
                   No font bytes
                 </Text>
               </Box>

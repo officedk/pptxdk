@@ -86,6 +86,7 @@ import {
   isFont,
   isTheme,
   textStyleFrom,
+  type Font,
   type ColorMap,
   type ColorMapOverride,
   type Theme,
@@ -3800,6 +3801,7 @@ function* resolveDocument(
   modules: BoundCapabilityRegistry,
   options: ResolveOptions,
   readPreparedResource: (source: string | URL) => Uint8Array,
+  bundledFonts: readonly Font[],
 ): ResolveWork<Resolution> {
   const decks = childNodes(container.children);
   if (decks.length !== 1 || decks[0]?.type !== "deck") {
@@ -3821,6 +3823,7 @@ function* resolveDocument(
     theme = createThemeContext(
       deckProps["theme"] as ThemeInput | Theme | undefined,
       deckProps["style"] as Record<string, unknown> | undefined,
+      { bundledFonts },
     );
   } catch (error) {
     if (!(error instanceof CapabilityError)) throw error;
@@ -3942,7 +3945,7 @@ function* resolveDocument(
       masterThemeBase = createThemeContext(
         parsedMaster.theme,
         deckProps["style"] as Record<string, unknown> | undefined,
-        { colorMap: parsedMaster.colorMap },
+        { colorMap: parsedMaster.colorMap, bundledFonts },
       );
       if (parsedMaster.style !== undefined) {
         masterThemeBase = masterThemeBase.withTextStyle(
@@ -4294,7 +4297,7 @@ function* resolveDocument(
       slideThemeBase = createThemeContext(
         boundMaster.theme,
         deckProps["style"] as Record<string, unknown> | undefined,
-        { colorMap: boundMaster.colorMap },
+        { colorMap: boundMaster.colorMap, bundledFonts },
       );
       if (
         boundLayout?.themeOverride !== undefined ||
@@ -4523,6 +4526,7 @@ function* resolveDocument(
 export function createResolver(
   modules: readonly CapabilityModule[],
   catalog: readonly ContainerSlotDeclaration[] = [],
+  bundledFonts: readonly Font[] = [],
 ) {
   const bound = bindCapabilityModules(modules, catalog);
 
@@ -4535,7 +4539,13 @@ export function createResolver(
     const snapshot = captureDeclaration(declaration);
     const files = createResolveFileCache();
     return files.complete(
-      resolveDocument(snapshot, bound, options, files.readPrepared),
+      resolveDocument(
+        snapshot,
+        bound,
+        options,
+        files.readPrepared,
+        bundledFonts,
+      ),
       options.signal,
     );
   };

@@ -387,15 +387,11 @@ describe("Ticket 01 Slice 1: Rect, tri-state TextMetrics & warning-free table ce
     const grpTextMetrics = grpObj.members?.[0]?.textMetrics;
     assertMeasured(grpTextMetrics);
 
-    // Slide effective footer items expose textMetrics
+    // Effective footer items inherit the bundled body font.
     assert.ok(slideObs.footer !== undefined);
-    assertUnmeasured(slideObs.footer.dateTime?.textMetrics);
-    assert.equal(
-      slideObs.footer.dateTime?.textMetrics.reason,
-      "missing-font-resource",
-    );
-    assertUnmeasured(slideObs.footer.footer?.textMetrics);
-    assertUnmeasured(slideObs.footer.slideNumber?.textMetrics);
+    assertMeasured(slideObs.footer.dateTime?.textMetrics);
+    assertMeasured(slideObs.footer.footer?.textMetrics);
+    assertMeasured(slideObs.footer.slideNumber?.textMetrics);
   });
 
   it("drives table cell SVG <clipPath> from TextMetrics and preserves pixel-identical PNG output", async () => {

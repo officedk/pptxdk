@@ -1,9 +1,13 @@
 import { officialContainerSlots } from "#/capabilities/shared/container-slots.ts";
 import { createResolver as createKernelResolver } from "#/kernel/resolve.ts";
+import type { Font } from "#/kernel/theme.ts";
 import type { CapabilityModule } from "#/kernel/types.ts";
 
-export function createResolver(modules: readonly CapabilityModule[]) {
-  return createKernelResolver(modules, officialContainerSlots);
+export function createResolver(
+  modules: readonly CapabilityModule[],
+  bundledFonts: readonly Font[] = [],
+) {
+  return createKernelResolver(modules, officialContainerSlots, bundledFonts);
 }
 
 export * from "#/emit/index.ts";

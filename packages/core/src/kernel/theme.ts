@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import { zodIssueField, CapabilityError } from "#/kernel/diagnostics.ts";
-import { isSealedFont } from "#/kernel/font-seal.ts";
+import { isSealedFont, markSealedFont } from "#/kernel/font-seal.ts";
 import { snapshotValue } from "#/kernel/input-values.ts";
 import {
   resourceSourceSchema,
@@ -942,7 +942,9 @@ export function isTextGradient(
 
 /** Inheritable text style fields shared across text objects and containers. */
 export type TextStyle = {
+  /** Overrides the inherited main font. Body text defaults to the theme’s minor font. */
   readonly fontFamily?: FontReference | undefined;
+  /** Overrides the font for East Asian text and its contextual punctuation. */
   readonly eastAsianFontFamily?: FontReference | undefined;
   readonly fontSize?: FontSize | undefined;
   readonly fontWeight?: "normal" | "bold" | number | undefined;
@@ -1263,9 +1265,13 @@ export type ThemeInput = {
     | undefined;
   readonly fonts?:
     | {
+        /** Heading font. Defaults to Noto Sans SC. */
         readonly major?: Font | string | undefined;
+        /** Body font for both Latin and East Asian text unless a more specific font is set. Defaults to Noto Sans SC. */
         readonly minor?: Font | string | undefined;
+        /** Overrides the East Asian heading font inherited from major. */
         readonly majorEastAsian?: Font | string | undefined;
+        /** Overrides the East Asian body font inherited from minor. */
         readonly minorEastAsian?: Font | string | undefined;
       }
     | undefined;
@@ -1908,8 +1914,8 @@ function parseThemeInputData(input: ThemeInput = {}): ThemeData {
     ...validInput.colors,
   }) as ThemeData["colors"];
   const fonts = snapshotValue({
-    major: validInput.fonts?.major ?? "Aptos Display",
-    minor: validInput.fonts?.minor ?? "Aptos",
+    major: validInput.fonts?.major ?? "Noto Sans SC",
+    minor: validInput.fonts?.minor ?? "Noto Sans SC",
     ...(validInput.fonts?.majorEastAsian === undefined
       ? {}
       : { majorEastAsian: validInput.fonts.majorEastAsian }),
@@ -2210,10 +2216,60 @@ function mergeThemeOverrides(
 function createContext(
   theme: Theme,
   textStyle: TextStyle,
-  colorMap: ColorMap = defaultColorMap,
-  themeOverride?: ThemeOverride,
+  colorMap: ColorMap,
+  themeOverride: ThemeOverride | undefined,
+  bundledFonts: readonly Font[],
 ): ThemeContext {
   const formatScheme = themeOverride?.formatScheme ?? theme.formatScheme;
+  function resolveTypeface(
+    value: FontReference,
+    eastAsian: boolean,
+  ): ResolvedThemeFont {
+    if (!isFont(value) && (typeof value !== "string" || value.trim() === "")) {
+      const field = eastAsian ? "eastAsianFontFamily" : "fontFamily";
+      throw new CapabilityError(
+        "invalid-font-family",
+        `${field} cannot be empty`,
+        undefined,
+        { field: `style.${field}` },
+      );
+    }
+    const themeFont = isThemeFontSlot(value) ? value : undefined;
+    let declared = value;
+    if (themeFont !== undefined) {
+      const eaKey = themeFont === "major" ? "majorEastAsian" : "minorEastAsian";
+      const eastAsianSlot = eastAsian
+        ? (themeOverride?.fonts?.[eaKey] ?? theme.fonts[eaKey])
+        : undefined;
+      declared =
+        eastAsianSlot ??
+        themeOverride?.fonts?.[themeFont] ??
+        theme.fonts[themeFont];
+    }
+    const family =
+      typeof declared === "string" ? declared.trim() : declared.family;
+    let font = typeof declared === "string" ? undefined : declared;
+    if (!font?.substitute && !font?.faces?.length) {
+      const bundled = bundledFonts.find(
+        (candidate) => candidate.family === family,
+      );
+      if (bundled !== undefined) {
+        font =
+          font?.embeddable === false
+            ? markSealedFont({
+                family,
+                faces: bundled.faces,
+                embeddable: false,
+              })
+            : bundled;
+      }
+    }
+    return {
+      family,
+      ...(font === undefined ? {} : { font }),
+      ...(themeFont === undefined ? {} : { themeFont }),
+    };
+  }
   let context: ThemeContext;
   context = Object.freeze({
     theme,
@@ -2224,7 +2280,13 @@ function createContext(
       const validated =
         style === undefined ? {} : textStyleFrom(style, context);
       const nextStyle = { ...context.textStyle, ...validated };
-      return createContext(theme, nextStyle, colorMap, themeOverride);
+      return createContext(
+        theme,
+        nextStyle,
+        colorMap,
+        themeOverride,
+        bundledFonts,
+      );
     },
     withTextStyle(style) {
       return createContext(
@@ -2232,6 +2294,7 @@ function createContext(
         textStyleFrom(style, context),
         colorMap,
         themeOverride,
+        bundledFonts,
       );
     },
     withNativeOverrides(nextThemeOverride, nextColorMapOverride) {
@@ -2248,6 +2311,7 @@ function createContext(
         context.textStyle,
         nextColorMap,
         mergedOverride,
+        bundledFonts,
       );
     },
     resolveColor(value: ColorValue) {
@@ -2278,65 +2342,10 @@ function createContext(
       };
     },
     resolveFont(value: FontReference) {
-      if (isFont(value)) return { family: value.family, font: value };
-      if (typeof value !== "string" || value.trim() === "") {
-        throw new CapabilityError(
-          "invalid-font-family",
-          "fontFamily cannot be empty",
-          undefined,
-          { field: "style.fontFamily" },
-        );
-      }
-      if (isThemeFontSlot(value)) {
-        const slotFont = themeOverride?.fonts?.[value] ?? theme.fonts[value];
-        if (isFont(slotFont)) {
-          return {
-            family: slotFont.family,
-            font: slotFont,
-            themeFont: value,
-          };
-        }
-        return {
-          family: slotFont,
-          themeFont: value,
-        };
-      }
-      return {
-        family: value.trim(),
-      };
+      return resolveTypeface(value, false);
     },
     resolveEastAsianFont(value: FontReference) {
-      if (isFont(value)) return { family: value.family, font: value };
-      if (typeof value !== "string" || value.trim() === "") {
-        throw new CapabilityError(
-          "invalid-font-family",
-          "eastAsianFontFamily cannot be empty",
-          undefined,
-          { field: "style.eastAsianFontFamily" },
-        );
-      }
-      if (isThemeFontSlot(value)) {
-        const eaKey = value === "major" ? "majorEastAsian" : "minorEastAsian";
-        const slotFont =
-          themeOverride?.fonts?.[eaKey] ??
-          theme.fonts[eaKey] ??
-          themeOverride?.fonts?.[value] ??
-          theme.fonts[value];
-        if (isFont(slotFont)) {
-          return {
-            family: slotFont.family,
-            font: slotFont,
-            themeFont: value,
-          };
-        }
-        return {
-          family: slotFont,
-          themeFont: value,
-        };
-      }
-      return {
-        family: value.trim(),
-      };
+      return resolveTypeface(value, true);
     },
   });
   if (themeOverride !== undefined) {
@@ -2352,6 +2361,7 @@ export function createThemeContext(
   options: {
     readonly colorMap?: ColorMap;
     readonly themeOverride?: ThemeOverride;
+    readonly bundledFonts?: readonly Font[];
   } = {},
 ): ThemeContext {
   if (style !== undefined) {
@@ -2373,11 +2383,13 @@ export function createThemeContext(
     {},
     colorMap,
     options.themeOverride,
+    options.bundledFonts ?? [],
   );
   return createContext(
     theme,
     textStyleFrom(style, initialContext),
     colorMap,
     options.themeOverride,
+    options.bundledFonts ?? [],
   );
 }

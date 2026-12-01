@@ -12,9 +12,13 @@
     "pptxdk": "./dist/cli.js"
   },
   "files": [
-    "dist"
+    "dist",
+    "fonts"
   ],
   "type": "module",
+  "imports": {
+    "#fonts/*": "./fonts/*"
+  },
   "exports": {
     ".": {
       "source": "./src/index.ts",

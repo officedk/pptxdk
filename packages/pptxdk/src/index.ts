@@ -1,10 +1,5 @@
 import { documentCapabilities } from "@pptxdk/core";
-import {
-  codegen,
-  emit,
-  importPptx,
-  resolve as resolveDocument,
-} from "@pptxdk/core";
+import { codegen, emit, importPptx } from "@pptxdk/core";
 import { slideBackgroundCapability } from "@pptxdk/core/capabilities/slide-background";
 import type { CommonNode as DocumentCommonNode } from "@pptxdk/core/kernel";
 import {
@@ -42,9 +37,10 @@ import {
 import type { PreviewOptions, PreviewResult } from "@pptxdk/preview";
 import type { ReactNode } from "react";
 
+import { createResolver } from "./bundled-fonts.ts";
 import { createStagePipeline, prepareDocumentInput } from "./compose.ts";
 
-const pipeline = createStagePipeline(resolveDocument);
+const pipeline = createStagePipeline(createResolver(documentCapabilities));
 
 export { codegen };
 

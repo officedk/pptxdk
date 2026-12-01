@@ -1,4 +1,4 @@
-import { resolve as resolveDocument } from "@pptxdk/core";
+import { documentCapabilities } from "@pptxdk/core";
 import type { DeclarationContainer, CommonNode } from "@pptxdk/core/kernel";
 import {
   paint,
@@ -8,7 +8,10 @@ import {
 } from "@pptxdk/preview";
 import type { ReactNode } from "react";
 
+import { createResolver } from "./bundled-fonts.ts";
 import { resolveDocumentInput } from "./compose.ts";
+
+const resolveDocument = createResolver(documentCapabilities);
 
 export async function runPreview(
   input: ReactNode | CommonNode | DeclarationContainer,

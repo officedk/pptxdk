@@ -2617,7 +2617,11 @@ describe("public layout entry", () => {
                 Text,
                 {
                   id: "unmeasured-text",
-                  style: { width: 100, height: 60 },
+                  style: {
+                    width: 100,
+                    height: 60,
+                    fontFamily: "MissingFamily",
+                  },
                 },
                 "text",
               ),

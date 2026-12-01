@@ -3781,7 +3781,7 @@ describe("public build entry", () => {
         runs: [
           {
             text: "默认片段 ",
-            fontFamily: "Aptos",
+            fontFamily: "Noto Sans SC",
             fontSizePt: 18,
             bold: false,
             italic: false,
@@ -3804,7 +3804,7 @@ describe("public build entry", () => {
         runs: [
           {
             text: "第二段",
-            fontFamily: "Aptos",
+            fontFamily: "Noto Sans SC",
             fontSizePt: 18,
             bold: false,
             italic: false,

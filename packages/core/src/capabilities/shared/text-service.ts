@@ -565,7 +565,7 @@ function weightValue(value: TextStyle["fontWeight"]): number {
 }
 
 function fontFamilyValue(value: FontReference | undefined): Font {
-  if (value === undefined) return { family: "Aptos" };
+  if (value === undefined) return { family: "Noto Sans SC" };
   return typeof value === "string" ? { family: value } : value;
 }
 

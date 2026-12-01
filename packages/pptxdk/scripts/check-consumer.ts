@@ -47,6 +47,13 @@ try {
     new URL("../test/assets/fonts/Jost-400-Book.ttf", import.meta.url),
     join(consumer, "Jost.ttf"),
   );
+  await copyFile(
+    new URL(
+      "../test/assets/fonts/ZCOOLXiaoWei_400Regular.ttf",
+      import.meta.url,
+    ),
+    join(consumer, "XiaoWei.ttf"),
+  );
   // Resolve the consumer toolchain versions from the locked SDK development installation.
   await writeFile(
     join(consumer, "package.json"),
@@ -56,6 +63,9 @@ try {
       devDependencies: {
         "@types/node": version("@types/node"),
         "@types/react": version("@types/react"),
+        "@types/pngjs": version("@types/pngjs"),
+        fflate: version("fflate"),
+        pngjs: version("pngjs"),
       },
     }),
   );
@@ -221,6 +231,15 @@ try {
     assert.match(combinedDts, pattern, `Missing ${label} in packed .d.ts`);
   }
   run(process.execPath, ["verify.ts"]);
+  execFileSync(process.execPath, ["default-fonts.ts"], {
+    cwd: consumer,
+    stdio: "inherit",
+    env: {
+      ...process.env,
+      PATH: "",
+      FONTCONFIG_FILE: join(consumer, "unavailable.conf"),
+    },
+  });
   for (const capability of ["group", "footer-placeholder"]) {
     run(process.execPath, ["capability-isolation.ts", capability]);
   }

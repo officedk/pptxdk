@@ -273,9 +273,10 @@ try {
         call,
       );
     }
-    const gapOffset = source.indexOf("gap: 8");
+    const commandSource = await readFile(commandFile, "utf8");
+    const gapOffset = commandSource.indexOf("gap: 8");
     assert(gapOffset >= 0);
-    const sourceFile = project.program.getSourceFile(file);
+    const sourceFile = project.program.getSourceFile(commandFile);
     assert(sourceFile);
     const styleLiteral = getTokenAtPosition(sourceFile, gapOffset).parent
       .parent;

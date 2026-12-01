@@ -11,7 +11,7 @@ import {
 } from "#/capabilities/shared/motion-schemas.ts";
 import {
   authorIdSchema,
-  containerGapModeSchema,
+  containerStyleSchema,
   type ContainerGapMode,
   layoutStyleShape,
   linkTargetSchema,
@@ -51,9 +51,9 @@ export const groupTransformShape = {
   flipH: visualStyleShape.flipH,
   flipV: visualStyleShape.flipV,
 };
-const rawGroupStyleSchema = groupStyleObjectSchema
-  .and(containerGapModeSchema)
-  .readonly();
+const rawGroupStyleSchema = containerStyleSchema(
+  groupStyleObjectSchema.readonly(),
+);
 export const groupStyleSchema: z.ZodType<GroupStyle> =
   rawGroupStyleSchema satisfies z.ZodType<
     AssertExact<GroupStyle, z.infer<typeof rawGroupStyleSchema>> extends true

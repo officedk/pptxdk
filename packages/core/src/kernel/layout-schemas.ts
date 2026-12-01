@@ -264,17 +264,20 @@ export type ContainerGapMode =
       readonly columnGap?: undefined;
     };
 
-export const containerGapModeSchema: z.ZodType<ContainerGapMode> = z.union([
-  z.object({ display: z.enum(["flex", "grid"]) }).readonly(),
-  z
-    .object({
-      display: z.enum(["block", "none"]).optional(),
-      gap: z.undefined().optional(),
-      rowGap: z.undefined().optional(),
-      columnGap: z.undefined().optional(),
-    })
-    .readonly(),
-]);
+/** Adds display-dependent spacing to a container's own strict style schema. */
+export function containerStyleSchema<Style extends LayoutStyle>(
+  schema: z.ZodType<Style>,
+): z.ZodType<Style & ContainerGapMode> {
+  return schema.refine(
+    (style): style is Style & ContainerGapMode =>
+      style.display === "flex" ||
+      style.display === "grid" ||
+      (style.gap === undefined &&
+        style.rowGap === undefined &&
+        style.columnGap === undefined),
+    "Container gaps require flex or grid layout",
+  );
+}
 
 export const layoutDisplaySchema = z.enum(["block", "flex", "grid", "none"]);
 export const layoutPositionSchema = z.enum(["static", "relative", "absolute"]);

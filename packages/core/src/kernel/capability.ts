@@ -55,7 +55,7 @@ export type {
   PresetGeometryName,
 } from "#/kernel/geometry-schemas.ts";
 export {
-  containerGapModeSchema,
+  containerStyleSchema,
   type ContainerGapMode,
   layoutLengthSchema,
   layoutSpacingSchema,

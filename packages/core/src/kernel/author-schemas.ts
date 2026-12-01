@@ -17,7 +17,7 @@ import {
 import type { SlideLayoutContainer } from "#/kernel/document.ts";
 import { isSlideLayoutDefinition } from "#/kernel/layout-definition.ts";
 import {
-  containerGapModeSchema,
+  containerStyleSchema,
   type ContainerGapMode,
   layoutStyleShape,
   slideLayoutStyleShape,
@@ -153,9 +153,9 @@ export const slideCoreStyleObjectSchema = z.strictObject({
   ...textStyleShape,
   ...slideLayoutStyleShape,
 });
-const rawSlideStyleSchema = slideCoreStyleObjectSchema
-  .and(containerGapModeSchema)
-  .readonly();
+const rawSlideStyleSchema = containerStyleSchema(
+  slideCoreStyleObjectSchema.readonly(),
+);
 export const slideCoreStyleSchema: z.ZodType<SlideCoreStyle> =
   rawSlideStyleSchema satisfies z.ZodType<
     AssertExact<
@@ -713,8 +713,10 @@ export type SlideStyle = SlideCoreStyle & {
   readonly background?: SlideBackground | undefined;
 };
 
-export const slideStyleSchema: z.ZodType<SlideStyle> =
+export const slideStyleSchema: z.ZodType<SlideStyle> = containerStyleSchema(
   slideCoreStyleObjectSchema
-    .extend({ background: slideBackgroundSchema.optional() })
-    .and(containerGapModeSchema)
-    .readonly();
+    .extend({
+      background: slideBackgroundSchema.optional(),
+    })
+    .readonly(),
+);

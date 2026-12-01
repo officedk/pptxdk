@@ -73,6 +73,29 @@ import {
 import { describe, it } from "vitest";
 
 describe("stage option schemas (core + emit)", () => {
+  it.each([
+    [
+      "referenceDate",
+      Object.defineProperty({}, "referenceDate", { value: "bad" }),
+    ],
+    ["useSystemFonts", Object.create({ useSystemFonts: "bad" })],
+  ] as const)(
+    "reports the invalid %s option before loading source",
+    async (field, options) => {
+      await assert.rejects(
+        resolveFromSource("missing.ts", options),
+        (error) =>
+          error instanceof BuildError &&
+          error.diagnostics.some(
+            (diagnostic) =>
+              diagnostic.code === "invalid-options" &&
+              diagnostic.path === `resolve.${field}` &&
+              diagnostic.field === field,
+          ),
+      );
+    },
+  );
+
   it("identifies invalid font selection options before loading source", async () => {
     for (const stage of [resolveFromSource, previewFromSource]) {
       await assert.rejects(

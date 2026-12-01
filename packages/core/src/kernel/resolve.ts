@@ -526,13 +526,15 @@ function nativeObjectName(
 
 export function validateResolveOptions(options: ResolveOptions): void {
   const parsed = resolveOptionsSchema.safeParse(options);
-  if (parsed.success) return;
+  if (!parsed.success) throw invalidResolveOptionsError(parsed.error);
+}
 
-  const issue = parsed.error.issues[0];
-  if (issue === undefined) return;
-  if (issue.path.length === 0 && issue.code === "unrecognized_keys") {
+/** Converts a shared resolve option issue into its public build diagnostic. */
+export function invalidResolveOptionsError(error: z.ZodError): BuildError {
+  const issue = error.issues[0];
+  if (issue?.code === "unrecognized_keys" && issue.path.length === 0) {
     const key = issue.keys[0] ?? "unknown";
-    throw new BuildError([
+    return new BuildError([
       diagnostic(
         "resolve",
         "unknown-parameter",
@@ -541,8 +543,8 @@ export function validateResolveOptions(options: ResolveOptions): void {
       ),
     ]);
   }
-  if (issue.path[0] === "referenceDate") {
-    throw new BuildError([
+  if (issue?.path[0] === "referenceDate") {
+    return new BuildError([
       diagnostic(
         "resolve.referenceDate",
         "invalid-options",
@@ -551,8 +553,8 @@ export function validateResolveOptions(options: ResolveOptions): void {
       ),
     ]);
   }
-  if (issue.path[0] === "useSystemFonts") {
-    throw new BuildError([
+  if (issue?.path[0] === "useSystemFonts") {
+    return new BuildError([
       diagnostic(
         "resolve.useSystemFonts",
         "invalid-options",
@@ -561,8 +563,8 @@ export function validateResolveOptions(options: ResolveOptions): void {
       ),
     ]);
   }
-  if (issue.path[0] === "signal") {
-    throw new BuildError([
+  if (issue?.path[0] === "signal") {
+    return new BuildError([
       diagnostic(
         "resolve.signal",
         "invalid-options",
@@ -571,7 +573,7 @@ export function validateResolveOptions(options: ResolveOptions): void {
       ),
     ]);
   }
-  throw new BuildError([
+  return new BuildError([
     diagnostic(
       "resolve",
       "invalid-options",

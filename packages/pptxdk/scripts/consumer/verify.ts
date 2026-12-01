@@ -112,6 +112,7 @@ const {
   importPptx,
   isTheme,
   preview,
+  resolve,
 } = await import("@officedk/pptxdk");
 const { selectCapabilities } = await import("@officedk/pptxdk/capabilities");
 assert.equal(typeof selectCapabilities, "function");
@@ -262,6 +263,30 @@ assert.equal(
 
 const { box, comment, darker, deck, defineTheme, font, lighter, shape, slide } =
   await import("@officedk/pptxdk/vanilla");
+const strip = box({ id: "strip", style: { display: "flex", gap: 2 } }).append(
+  box({ style: { width: 30, height: 20 } }),
+  box({ id: "second", style: { width: 30, height: 20 } }),
+);
+const layoutDeck = deck().append(slide({ id: "gaps" }).append(strip));
+strip.style({ gap: 8 });
+const solved = await resolve(layoutDeck);
+assert.equal(solved.slide("gaps").get("strip").get("second").box?.x, 38);
+strip.style({ display: "block" });
+await assert.rejects(
+  resolve(layoutDeck),
+  (error: unknown) =>
+    error instanceof BuildError &&
+    error.diagnostics.some(
+      ({ code, path, message }) =>
+        code === "invalid-structure" &&
+        path.endsWith("/box[strip]") &&
+        message.includes("gap"),
+    ),
+);
+strip.style({ gap: undefined });
+const blockLayout = await resolve(layoutDeck);
+assert.equal(blockLayout.slide("gaps").get("strip").get("second").box?.y, 20);
+
 const commentProps = { id: "review", author: "Ada Lovelace" };
 const commentText = "Packed review";
 const authoredReview = createElement(

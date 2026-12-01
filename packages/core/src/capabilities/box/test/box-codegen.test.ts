@@ -92,7 +92,7 @@ describe("box capability codegen", () => {
 
     const badGapDoc = deck({ width: 960, height: 540 }).append(
       slide({ id: "s1" }).append(
-        box({ id: "bad-box", style: { gap: Number.NaN } }),
+        box({ id: "bad-box", style: { display: "flex", gap: Number.NaN } }),
       ),
     );
 

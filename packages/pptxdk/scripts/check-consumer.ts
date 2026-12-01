@@ -15,6 +15,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import {
+  getTokenAtPosition,
+  isObjectLiteralExpression,
+} from "typescript-7/unstable/ast";
+import {
   API,
   type Symbol as TypeScriptSymbol,
 } from "typescript-7/unstable/sync";
@@ -269,6 +273,21 @@ try {
         call,
       );
     }
+    const commandSource = await readFile(commandFile, "utf8");
+    const gapOffset = commandSource.indexOf("gap: 8");
+    assert(gapOffset >= 0);
+    const sourceFile = project.program.getSourceFile(commandFile);
+    assert(sourceFile);
+    const styleLiteral = getTokenAtPosition(sourceFile, gapOffset).parent
+      .parent;
+    assert(isObjectLiteralExpression(styleLiteral));
+    const boxStyle = project.checker.getContextualType(styleLiteral);
+    assert(boxStyle);
+    const styleType = project.checker.getNonNullableType(boxStyle);
+    assert(styleType);
+    const gap = project.checker.getPropertyOfType(styleType, "gap");
+    assert(gap);
+    assert.match(gap.getDocumentationComment(project.checker), /flex.*grid/iu);
     const optionSource = await readFile(optionsFile, "utf8");
     const position = optionSource.indexOf("options.useSystemFonts");
     assert(position >= 0);

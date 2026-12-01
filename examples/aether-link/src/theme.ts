@@ -9,7 +9,7 @@ import {
   lighter,
   linearGradient,
   type LayoutPlaceholderSpec,
-  type LayoutStyle,
+  type SlideAuthorProps,
 } from "@officedk/pptxdk/vanilla";
 
 function fontBytes(name: string): Uint8Array {
@@ -323,7 +323,7 @@ export const closingDarkLayout = defineSlideLayout({
   },
 });
 
-export const EDITORIAL_BODY_STYLE: Omit<LayoutStyle, "zIndex"> = {
+export const EDITORIAL_BODY_STYLE: NonNullable<SlideAuthorProps["style"]> = {
   display: "flex",
   flexDirection: "column",
   padding: [116, 56, 48, 56],

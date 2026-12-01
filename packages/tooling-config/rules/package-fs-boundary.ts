@@ -310,7 +310,7 @@ export const packageFsBoundary = defineRule({
     const calls = await ctx.findSyntax({ files, kinds: ["CallExpression"] });
     const declarations = await ctx.resolveDeclarations(
       calls.map(({ ref }) => ref),
-      { select: { name: true, location: true } },
+      { select: { name: true, location: true, containerName: true } },
     );
     for (const [index, call] of calls.entries()) {
       const declaration = declarations[index];
@@ -318,6 +318,7 @@ export const packageFsBoundary = defineRule({
       if (
         name == null ||
         !fileSystemDeclaration.test(declaration?.location?.file ?? "") ||
+        declaration?.containerName === "FileHandle" ||
         descriptorOperations.test(name)
       ) {
         continue;

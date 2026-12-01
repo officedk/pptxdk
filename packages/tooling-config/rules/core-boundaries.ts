@@ -1,9 +1,12 @@
+import { createRequire } from "node:module";
 import path from "node:path";
 
 import {
   defineRule,
+  type DiagnosticBasis,
   type ModuleDependency,
   type RuleContext,
+  type SyntaxRef,
 } from "@boringparts/verule";
 
 const coreSource = "packages/core/src/";
@@ -30,8 +33,9 @@ function allowsLayer(source: string, target: string): boolean {
   return source.startsWith("capabilities/") && target === "capabilities/shared";
 }
 
-function packageViolation(
+function boundaryViolation(
   directory: string,
+  file: string,
   packageName: string | null,
   targetFile: string | null,
   specifier: string | null,
@@ -50,6 +54,13 @@ function packageViolation(
       specifier === pkg.name ||
       specifier?.startsWith(`${pkg.name}/`) === true
     );
+  }
+  if (directory === "packages/core" && targetFile?.startsWith(coreSource)) {
+    const sourceLayer = coreLayer(file);
+    const targetLayer = coreLayer(targetFile);
+    if (!allowsLayer(sourceLayer, targetLayer)) {
+      return `The ${sourceLayer} layer cannot depend on the ${targetLayer} layer (${targetFile}).`;
+    }
   }
   if (directory !== validation.directory && matches(validation)) {
     return "Production code cannot depend on the test-only @pptxdk/validation package.";
@@ -76,6 +87,75 @@ function isProduction(file: string, directory: string): boolean {
     file.startsWith(`${directory}/src/`) &&
     !(directory === "packages/core" && /\/(?:fixtures|test)\//u.test(file))
   );
+}
+
+/** Find the source module that supplied a Node resolver's import.meta.url. */
+async function resolverBase(
+  ctx: RuleContext,
+  callee: SyntaxRef,
+): Promise<string | undefined> {
+  const [access] = await ctx.syntaxOf([callee], {
+    select: { expression: true },
+  });
+  if (!access?.expression) return;
+  let factory = access.expression;
+  const [receiver] = await ctx.syntaxOf([factory], { select: { kind: true } });
+  if (receiver?.kind === "Identifier") {
+    const [binding] = await ctx.resolveDeclarations([factory], {
+      select: { kind: true, syntax: true, location: true },
+    });
+    if (
+      binding?.kind !== "VariableDeclaration" ||
+      !binding.syntax ||
+      !binding.location
+    )
+      return;
+    const location = binding.location;
+    const statements = await ctx.findSyntax({
+      kinds: ["VariableStatement"],
+      range: { ...location, match: "intersects" },
+    });
+    // Only a const binding fixes the receiver at its initializer across all control-flow paths.
+    if (
+      !statements.some((statement) => {
+        const prefix = /^(?:export\s+)?const\s+/u.exec(statement.text)?.[0];
+        return (
+          prefix !== undefined &&
+          statement.location.start + Buffer.byteLength(prefix) ===
+            location.start
+        );
+      })
+    )
+      return;
+    const [variable] = await ctx.syntaxOf([binding.syntax], {
+      select: { initializer: true },
+    });
+    if (!variable?.initializer) return;
+    factory = variable.initializer;
+  }
+  const [declaration] = await ctx.resolveDeclarations([factory], {
+    select: { name: true, location: true },
+  });
+  if (
+    declaration?.name !== "createRequire" ||
+    !declaration.location?.file.endsWith("/@types/node/module.d.ts")
+  )
+    return;
+  const [creation] = await ctx.syntaxOf([factory], {
+    select: { arguments: true },
+  });
+  const base = creation?.arguments[0];
+  if (!base) return;
+  const [argument] = await ctx.syntaxOf([base], {
+    select: { kind: true, text: true, location: true },
+  });
+  if (
+    argument?.kind === "PropertyAccessExpression" &&
+    /^import\s*\.\s*meta\s*\.\s*url$/u.test(argument.text ?? "")
+  ) {
+    return argument.location?.file;
+  }
+  return undefined;
 }
 
 async function checkRequireResolvers(
@@ -116,10 +196,43 @@ async function checkRequireResolvers(
     const [type] = argument ? await ctx.typeAt([argument]) : [];
     const specifier =
       typeof type?.literalValue === "string" ? type.literalValue : null;
-    const message = packageViolation(directory, null, null, specifier);
+    let target: string | null = null;
+    const basis: DiagnosticBasis[] = [declaration];
+    if (
+      specifier !== null &&
+      /^\.{1,2}\//u.test(specifier) &&
+      call.arguments?.length === 1 &&
+      call.expression
+    ) {
+      const base = await resolverBase(ctx, call.expression);
+      if (base !== undefined) {
+        try {
+          // Verule CLI source locations are relative to its working directory.
+          const resolved = createRequire(path.resolve(base)).resolve(specifier);
+          target = path
+            .relative(process.cwd(), resolved)
+            .split(path.sep)
+            .join("/");
+          basis.push({
+            kind: "source",
+            at: call.location,
+            message: `Node resolved ${specifier} from ${base} to ${target}.`,
+          });
+        } catch {
+          // Missing targets stay visible as unresolved-module gaps below.
+        }
+      }
+    }
+    const message = boundaryViolation(
+      directory,
+      call.location.file,
+      null,
+      target,
+      specifier,
+    );
     if (message) {
-      ctx.report({ at: call.location, message, basis: [declaration] });
-    } else {
+      ctx.report({ at: call.location, message, basis });
+    } else if (target === null) {
       ctx.recordGaps([
         {
           at: call.location,
@@ -149,19 +262,13 @@ export const coreBoundaries = defineRule({
     for (const dependency of dependencies) {
       const target =
         dependency.status === "resolved" ? dependency.targetFile : null;
-      let message = packageViolation(
+      const message = boundaryViolation(
         directory,
+        dependency.file,
         dependency.status === "inconclusive" ? null : dependency.packageName,
         target,
         dependency.specifier,
       );
-      if (directory === "packages/core" && target?.startsWith(coreSource)) {
-        const sourceLayer = coreLayer(dependency.file);
-        const targetLayer = coreLayer(target);
-        if (!allowsLayer(sourceLayer, targetLayer)) {
-          message = `The ${sourceLayer} layer cannot depend on the ${targetLayer} layer (${target}).`;
-        }
-      }
       if (message)
         ctx.report({ at: dependency.location, message, basis: [dependency] });
     }

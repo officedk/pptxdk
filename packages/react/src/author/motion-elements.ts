@@ -33,7 +33,7 @@ export function useMotionScope(): MotionScopeHandle {
   return handle;
 }
 
-/** Explicit orchestration scope only declares timing relationships without creating layout or native objects. */
+/** Groups canvas children to declare timing relationships without creating layout or native objects. */
 export function MotionScope(props: MotionScopeProps): ReactNode {
   const { children, ...declaration } = props;
   return createElement(
@@ -43,7 +43,7 @@ export function MotionScope(props: MotionScopeProps): ReactNode {
   );
 }
 
-/** A single click triggers a group of objects; declarations with the same number share a click step. */
+/** Groups canvas objects into a click step. Directly inside Text or Shape it groups only P children. Steps with the same number share a click. */
 export function Step(props: StepProps): ReactNode {
   const { children, ...declaration } = props;
   const [stepIdentity] = useState(createMotionStepIdentity);

@@ -1416,26 +1416,39 @@ it("locates misplaced SDK elements while compiling TSX, before evaluating the mo
     for (const [file, element] of [
       ["invalid-row.tsx", "<Page><R /></Page>"],
       ["invalid-cell.tsx", "<SDK.Table><SDK.Cell /></SDK.Table>"],
+      [
+        "invalid-step.tsx",
+        "<SDK.Text><SDK.Step><SDK.Shape /></SDK.Step></SDK.Text>",
+      ],
+      ["invalid-expr.tsx", "<Page>{<R />}</Page>"],
+      ["invalid-alias.tsx", "<Page><LocalRow /></Page>"],
     ] as const) {
-      await writeFile(join(root, file), [
-        'import { Slide as Page, Row as R } from "@officedk/pptxdk/react";',
-        'import * as SDK from "@officedk/pptxdk/react";',
-        'throw new Error("module evaluated");',
-        'export default ' + element + ';',
-      ].join("\n"));
+      await writeFile(
+        join(root, file),
+        [
+          'import { Slide as Page, Row as R } from "@officedk/pptxdk/react";',
+          'import * as SDK from "@officedk/pptxdk/react";',
+          'const LocalRow = SDK.Row; throw new Error("module evaluated");',
+          "export default " + element + ";",
+        ].join("\n"),
+      );
     }
     const script = `
 import assert from "node:assert/strict";
 import { BuildError } from "@officedk/pptxdk";
 import { resolveFromSource } from "@officedk/pptxdk/node";
+import { resolve } from "node:path";
 for (const [file, column, message] of [
   ["invalid-row.tsx", 22, "Row must be a direct child of Table."],
   ["invalid-cell.tsx", 27, "Cell must be a direct child of Row."],
+  ["invalid-step.tsx", 36, "Shape is in the paragraph slot of Step inside Text. Only Paragraph belongs there."],
+  ["invalid-expr.tsx", 23, "Row must be a direct child of Table."],
+  ["invalid-alias.tsx", 22, "Row must be a direct child of Table."],
 ]) {
   await assert.rejects(resolveFromSource(file), error => {
     assert(error instanceof BuildError, String(error));
     assert.deepEqual(error.diagnostics, [{
-      code: "invalid-structure", path: process.cwd() + "/" + file + ":4:" + column, message,
+      code: "invalid-structure", path: resolve(file) + ":4:" + column, message,
     }]);
     return true;
   });

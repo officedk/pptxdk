@@ -11,7 +11,7 @@ export type GroupProps = GroupDeclarationProps & {
   readonly children?: ReactNode;
 };
 
-/** Declares an editable group preserving native member structure within the React tree. */
+/** Native group of canvas objects. Place media under Slide or Box and page annotations directly under Slide. */
 export function Group(props: GroupProps): ReactNode {
   return motionElement("group", {
     ...props,

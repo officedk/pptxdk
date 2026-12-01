@@ -237,19 +237,27 @@ try {
   // Read the documentation TypeScript resolves at actual calls in the installed consumer.
   const api = new API({ cwd: consumer });
   try {
-    const file = join(consumer, "deck.ts");
-    const source = await readFile(file, "utf8");
-    using snapshot = api.updateSnapshot({ openFiles: [file] });
-    const project = snapshot.getDefaultProjectForFile(file);
+    const commandFile = join(consumer, "deck.ts");
+    const reactFile = join(consumer, "react-components.tsx");
+    using snapshot = api.updateSnapshot({
+      openFiles: [commandFile, reactFile],
+    });
+    const project = snapshot.getDefaultProjectForFile(commandFile);
     assert(project);
-    for (const [call, docs] of [
-      ["table({", /direct.*Row/iu],
-      ["row().append", /Table.*Cell/iu],
-      ["cell(paragraph", /Row.*paragraph/iu],
-      ["paragraph(", /inline/iu],
+    for (const [file, call, docs] of [
+      [commandFile, "table({", /direct.*Row/iu],
+      [commandFile, "row().append", /Table.*Cell/iu],
+      [commandFile, "cell(paragraph", /Row.*paragraph/iu],
+      [commandFile, "paragraph(", /inline/iu],
+      [reactFile, "<Table id=", /direct.*Row/iu],
+      [reactFile, "<Row>", /Table.*Cell/iu],
+      [reactFile, "<Cell style=", /Row.*paragraph/iu],
+      [reactFile, "<SlideMaster id=", /Deck.*SlideLayout/iu],
     ] as const) {
-      const offset = source.indexOf(call);
-      assert(offset >= 0, call);
+      const source = await readFile(file, "utf8");
+      const position = source.indexOf(call);
+      assert(position >= 0, call);
+      const offset = position + (call.startsWith("<") ? 1 : 0);
       const symbol: TypeScriptSymbol | undefined =
         project.checker.getSymbolAtPosition(file, offset);
       assert(symbol, call);

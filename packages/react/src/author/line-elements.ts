@@ -14,7 +14,7 @@ export type LineProps = LineDeclarationProps & {
   readonly children?: never;
 };
 
-/** Declares a native `<p:cxnSp>` line or connector within the React tree. */
+/** Canvas line or connector (`<p:cxnSp>`). Takes no children. */
 export function Line(props: LineProps): TypedElement<"line"> {
   return motionElement("line", {
     ...props,

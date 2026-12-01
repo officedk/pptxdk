@@ -35,10 +35,13 @@ import {
   type Resolution,
   type ResolveOptions,
 } from "./index.ts";
-import { SourcePlacementError, validateSourcePlacement } from "./source-placement.ts";
 import { buildOptionsShape, resolveOptionsShape } from "./options.ts";
 import type { PreviewOptions, PreviewResult } from "./preview.ts";
 import { validateCapabilityNames } from "./select-capabilities.ts";
+import {
+  SourcePlacementError,
+  validateSourcePlacement,
+} from "./source-placement.ts";
 
 type AssertExact<A, B> =
   (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2
@@ -259,7 +262,8 @@ function registerSourceLoader() {
         sourcefile: file,
         target: "node24",
       });
-      if (loader === "tsx" || loader === "jsx") validateSourcePlacement(source, file);
+      if (loader === "tsx" || loader === "jsx")
+        validateSourcePlacement(source, file);
       return { format: "module", source: result.code, shortCircuit: true };
     },
   });

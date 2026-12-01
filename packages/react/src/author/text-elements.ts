@@ -56,7 +56,7 @@ export type DateTimeProps = DateTimeDeclarationProps;
 
 export type { TypedElement } from "#/author/typed-element.ts";
 
-/** Native text box; numeric height preserves a fixed region, while auto height uses explicit font measurement. */
+/** Canvas text box containing paragraphs, inline content, or paragraph Steps. Numeric height fixes its region. Auto height uses font measurement. */
 export function Text(props: TextProps): TypedElement<"text"> {
   return motionElement("text", {
     ...props,
@@ -64,7 +64,7 @@ export function Text(props: TextProps): TypedElement<"text"> {
   }) as TypedElement<"text">;
 }
 
-/** Declares a native paragraph within a text box, with line spacing and paragraph list semantics. */
+/** Paragraph of inline text, runs, and fields. Use in Text, Shape, Cell, Notes, or a Step inside Text or Shape. Supports line spacing and lists. */
 export function P(props: ParagraphProps): TypedElement<"paragraph"> {
   return createElement(
     "paragraph",
@@ -73,7 +73,7 @@ export function P(props: ParagraphProps): TypedElement<"paragraph"> {
   ) as unknown as TypedElement<"paragraph">;
 }
 
-/** Declares an individually styled text run within a paragraph. */
+/** Styled inline run in a rich-text body, paragraph, or inline run. Accepts text, nested inline runs, and fields. */
 export function Span(props: SpanProps): TypedElement<"span"> {
   return createElement(
     "span",
@@ -82,7 +82,7 @@ export function Span(props: SpanProps): TypedElement<"span"> {
   ) as unknown as TypedElement<"span">;
 }
 
-/** Declares an inline superscript run (`baseline="30000"`). */
+/** Superscript inline run (`baseline="30000"`) in a rich-text body, paragraph, or inline run. Accepts text, nested runs, and fields. */
 export function Sup(props: SupProps): TypedElement<"sup"> {
   return createElement(
     "sup",
@@ -91,7 +91,7 @@ export function Sup(props: SupProps): TypedElement<"sup"> {
   ) as unknown as TypedElement<"sup">;
 }
 
-/** Declares an inline subscript run (`baseline="-25000"`). */
+/** Subscript inline run (`baseline="-25000"`) in a rich-text body, paragraph, or inline run. Accepts text, nested runs, and fields. */
 export function Sub(props: SubProps): TypedElement<"sub"> {
   return createElement(
     "sub",
@@ -100,7 +100,7 @@ export function Sub(props: SubProps): TypedElement<"sub"> {
   ) as unknown as TypedElement<"sub">;
 }
 
-/** Emits a native slide number field resolved by presentation applications. */
+/** Slide number field in a rich-text body, paragraph, or inline run. Takes no children. Presentation applications resolve its value. */
 export function SlideNumber(
   props: SlideNumberProps,
 ): TypedElement<"slide-number"> {
@@ -110,7 +110,7 @@ export function SlideNumber(
   }) as unknown as TypedElement<"slide-number">;
 }
 
-/** Declares a native inline date/time field with no children. */
+/** Date/time field in a rich-text body, paragraph, or inline run. Takes no children. */
 export function DateTime(props: DateTimeProps): TypedElement<"date-time"> {
   return createElement("date-time", {
     ...props,

@@ -12,7 +12,7 @@ export type ShapeProps = ShapeDeclarationProps & {
   readonly children?: ReactNode;
 };
 
-/** Declares a native object handled by the shape module within the React tree. */
+/** Canvas shape with an optional text body of paragraphs, inline content, or paragraph Steps. */
 export function Shape(props: ShapeProps): ReactNode {
   return motionElement("shape", {
     ...props,

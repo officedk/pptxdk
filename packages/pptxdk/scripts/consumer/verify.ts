@@ -206,10 +206,44 @@ const {
   Box,
   Comment,
   Deck,
+  Row,
   Slide: ReactSlide,
   Text,
   expandFragment,
 } = await import("@officedk/pptxdk/react");
+const misplacedRow = () =>
+  createElement(Fragment, null, createElement(Row, { id: "totals" }));
+const composedDeck = createElement(
+  Deck,
+  null,
+  createElement(ReactSlide, { id: "sales" }, createElement(misplacedRow)),
+);
+for (const invoke of [
+  () => build(composedDeck, { capabilities: [] }),
+  () =>
+    resolveFromSource("./react-components.tsx", {
+      exportName: "MisplacedTableRow",
+      capabilities: [],
+    }),
+]) {
+  await assert.rejects(invoke, (error: unknown) => {
+    assert(error instanceof BuildError);
+    assert.deepEqual(error.diagnostics, [
+      {
+        code: "invalid-structure",
+        path: "deck/slide[sales]/row[totals]",
+        message: "Row must be a direct child of Table.",
+      },
+    ]);
+    return true;
+  });
+}
+const composed = await resolveFromSource("./react-components.tsx", {
+  exportName: "ComposedTable",
+  capabilities: ["table"],
+});
+assert.equal(composed.slide("sales").get("summary-table").kind, "table");
+
 const fragmentNodes = await expandFragment(
   createElement(
     Fragment,

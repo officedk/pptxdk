@@ -1,9 +1,13 @@
 import { parse } from "@babel/parser";
 import babelTraverse, { type NodePath } from "@babel/traverse";
-import { BuildError, nodePlacementError, toBuildDiagnostic } from "@pptxdk/core/kernel";
+import {
+  BuildError,
+  nodePlacementError,
+  toBuildDiagnostic,
+} from "@pptxdk/core/kernel";
 
-// Only public components that produce a document node have a direct child slot.
-// Mount and author components can route children into an entirely different container.
+// Mount and author components can forward children to a different document container.
+// Only these SDK imports establish a known parent or child in the declaration tree.
 const componentKinds = {
   Audio: "audio",
   Box: "box",
@@ -36,27 +40,43 @@ const componentKinds = {
 } satisfies Partial<Record<keyof typeof import("./react.ts"), string>>;
 
 function elementKind(path: NodePath | null): string | undefined {
-  if (!path?.isJSXElement()) return;
-  const name = path.node.openingElement.name;
+  if (!path?.isJSXElement()) return undefined;
+  const tag = path.get("openingElement").get("name");
+  if (tag.isJSXIdentifier() && /^[a-z]/u.test(tag.node.name)) return undefined;
+  // Babel follows immutable local aliases and stops at imported or shadowed bindings.
+  const name = tag.resolve();
   let component: string;
   let binding: NodePath | undefined;
-  if (name.type === "JSXIdentifier" && !/^[a-z]/u.test(name.name)) {
-    binding = path.scope.getBinding(name.name)?.path;
-    if (!binding?.isImportSpecifier() || binding.node.importKind === "type") return;
+  if (name.isJSXIdentifier() || name.isIdentifier()) {
+    binding = name.scope.getBinding(name.node.name)?.path;
+    if (!binding?.isImportSpecifier() || binding.node.importKind === "type")
+      return undefined;
     const imported = binding.node.imported;
     component = imported.type === "Identifier" ? imported.name : imported.value;
-  } else if (name.type === "JSXMemberExpression" && name.object.type === "JSXIdentifier") {
-    binding = path.scope.getBinding(name.object.name)?.path;
-    if (!binding?.isImportNamespaceSpecifier()) return;
-    component = name.property.name;
+  } else if (
+    name.isJSXMemberExpression() ||
+    (name.isMemberExpression() && !name.node.computed)
+  ) {
+    const object = name.get("object").resolve();
+    const property = name.node.property;
+    if (
+      !(object.isJSXIdentifier() || object.isIdentifier()) ||
+      !(property.type === "Identifier" || property.type === "JSXIdentifier")
+    )
+      return undefined;
+    binding = object.scope.getBinding(object.node.name)?.path;
+    if (!binding?.isImportNamespaceSpecifier()) return undefined;
+    component = property.name;
   } else {
-    return;
+    return undefined;
   }
   const declaration = binding.parent;
-  if (declaration.type === "ImportDeclaration" &&
-      declaration.importKind !== "type" &&
-      declaration.source.value === "@officedk/pptxdk/react" &&
-      Object.hasOwn(componentKinds, component)) {
+  if (
+    declaration.type === "ImportDeclaration" &&
+    declaration.importKind !== "type" &&
+    declaration.source.value === "@officedk/pptxdk/react" &&
+    Object.hasOwn(componentKinds, component)
+  ) {
     return componentKinds[component as keyof typeof componentKinds];
   }
   return undefined;
@@ -68,23 +88,46 @@ export class SourcePlacementError extends BuildError {}
 export function validateSourcePlacement(source: string, file: string): void {
   const tree = parse(source, {
     sourceType: "module",
-    plugins: ["jsx", "typescript", "decorators-legacy"],
+    plugins: [
+      "jsx",
+      "typescript",
+      "decorators",
+      "decoratorAutoAccessors",
+      "sourcePhaseImports",
+      "deferredImportEvaluation",
+      "deprecatedImportAssert",
+    ],
   });
   babelTraverse.default(tree, {
     JSXElement(path) {
       const parent = elementKind(path);
       if (parent === undefined) return;
-      const grandparent = elementKind(path.parentPath);
-      for (const child of path.get("children")) {
-        const kind = elementKind(child) ??
-          (child.isJSXText() && child.node.value.trim() !== "" ? "#text" : undefined);
+      const grandparent = elementKind(
+        path.parentPath.isJSXExpressionContainer()
+          ? path.parentPath.parentPath
+          : path.parentPath,
+      );
+      for (const slot of path.get("children")) {
+        const child = slot.isJSXExpressionContainer()
+          ? slot.get("expression")
+          : slot;
+        const text =
+          child.isJSXText() || child.isStringLiteral()
+            ? child.node.value.trim() !== ""
+            : child.isNumericLiteral() || child.isBigIntLiteral();
+        const kind = text ? "#text" : elementKind(child);
         // Comment stores its plain text as a property, not a document child.
-        if (kind === undefined || (parent === "comment" && kind === "#text")) continue;
+        if (kind === undefined || (parent === "comment" && kind === "#text"))
+          continue;
         const message = nodePlacementError(parent, kind, grandparent);
         const location = child.node.loc?.start;
         if (message !== undefined && location !== undefined) {
           throw new SourcePlacementError([
-            toBuildDiagnostic(`${file}:${location.line}:${location.column + 1}`, "invalid-structure", message),
+            toBuildDiagnostic(
+              `${file}:${location.line}:${location.column + 1}`,
+              "invalid-structure",
+              message,
+            ),
           ]);
         }
       }

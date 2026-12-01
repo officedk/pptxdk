@@ -29,6 +29,7 @@ export type PaddingStyle = {
 
 /** Fixed canvas CSS layout subset; numeric lengths are interpreted in pixels. */
 export type LayoutStyle = {
+  /** Selects the container layout. The default is block, with vertically stacked children. */
   readonly display?: "block" | "flex" | "grid" | "none" | undefined;
   readonly position?: "static" | "relative" | "absolute" | undefined;
   readonly inset?: LayoutLength | undefined;
@@ -52,8 +53,11 @@ export type LayoutStyle = {
   readonly paddingRight?: number | undefined;
   readonly paddingBottom?: number | undefined;
   readonly paddingLeft?: number | undefined;
+  /** Spacing in pixels between children of a flex or grid container. Sets both row and column gaps. */
   readonly gap?: number | undefined;
+  /** Row spacing in pixels in a flex or grid container. Overrides the row spacing from `gap`. */
   readonly rowGap?: number | undefined;
+  /** Column spacing in pixels in a flex or grid container. Overrides the column spacing from `gap`. */
   readonly columnGap?: number | undefined;
   readonly flexDirection?:
     | "row"
@@ -110,6 +114,7 @@ export type LayoutStyle = {
    * (`gridTemplateColumns: "1fr 1fr"`).
    */
   readonly flex?: number | undefined;
+  /** Share of the available main-axis space assigned to this item when its parent uses flex layout. */
   readonly flexGrow?: number | undefined;
   readonly flexShrink?: number | undefined;
   readonly flexBasis?: LayoutLength | undefined;
@@ -248,6 +253,28 @@ export const paddingStyleSchema: z.ZodType<PaddingStyle> =
       ? PaddingStyle
       : never
   >;
+
+/** Flex and Grid containers accept gaps. Block and hidden containers have no gap tracks. */
+export type ContainerGapMode =
+  | { readonly display: "flex" | "grid" }
+  | {
+      readonly display?: "block" | "none" | undefined;
+      readonly gap?: undefined;
+      readonly rowGap?: undefined;
+      readonly columnGap?: undefined;
+    };
+
+export const containerGapModeSchema: z.ZodType<ContainerGapMode> = z.union([
+  z.object({ display: z.enum(["flex", "grid"]) }).readonly(),
+  z
+    .object({
+      display: z.enum(["block", "none"]).optional(),
+      gap: z.undefined().optional(),
+      rowGap: z.undefined().optional(),
+      columnGap: z.undefined().optional(),
+    })
+    .readonly(),
+]);
 
 export const layoutDisplaySchema = z.enum(["block", "flex", "grid", "none"]);
 export const layoutPositionSchema = z.enum(["static", "relative", "absolute"]);

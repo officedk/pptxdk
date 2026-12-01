@@ -10,6 +10,8 @@ import {
 } from "#/capabilities/shared/motion-schemas.ts";
 import {
   authorIdSchema,
+  containerGapModeSchema,
+  type ContainerGapMode,
   layoutStyleShape,
   linkTargetSchema,
   textStyleShape,
@@ -27,7 +29,7 @@ type AssertExact<A, B> =
     ? true
     : never;
 
-export type BoxStyle = LayoutStyle & TextStyle & VisualStyle;
+export type BoxStyle = ContainerGapMode & LayoutStyle & TextStyle & VisualStyle;
 
 const boxStyleObjectSchema = z.strictObject({
   ...layoutStyleShape,
@@ -37,7 +39,9 @@ const boxStyleObjectSchema = z.strictObject({
 export const boxStyleKeys: readonly string[] = Object.keys(
   boxStyleObjectSchema.shape,
 );
-const rawBoxStyleSchema = boxStyleObjectSchema.readonly();
+const rawBoxStyleSchema = boxStyleObjectSchema
+  .and(containerGapModeSchema)
+  .readonly();
 export const boxStyleSchema: z.ZodType<BoxStyle> =
   rawBoxStyleSchema satisfies z.ZodType<
     AssertExact<BoxStyle, z.infer<typeof rawBoxStyleSchema>> extends true

@@ -4,5 +4,11 @@
     "types": ["node"],
     "declarationMap": false
   },
-  "include": ["src/**/*.ts", "src/**/*.tsx", "*.config.ts", "test/**/*.tsx"]
+  "include": [
+    "src/**/*.ts",
+    "src/**/*.tsx",
+    "*.config.ts",
+    "test/**/*.ts",
+    "test/**/*.tsx"
+  ]
 }

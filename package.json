@@ -21,9 +21,11 @@
     "boundaries": "turbo boundaries",
     "check:packed": "node scripts/check-packed.ts",
     "publication:pack": "PPTXDK_RELEASE_PACK_DIR=.changeset/packed turbo run //#check:packed",
-    "publication:publish": "changeset publish --from-pack-dir .changeset/packed"
+    "publication:publish": "changeset publish --from-pack-dir .changeset/packed",
+    "verule": "verule check"
   },
   "devDependencies": {
+    "@boringparts/verule": "catalog:",
     "@changesets/cli": "catalog:",
     "@pptxdk/tooling-config": "workspace:./packages/tooling-config",
     "@types/node": "catalog:",

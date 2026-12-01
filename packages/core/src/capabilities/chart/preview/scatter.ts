@@ -1,7 +1,7 @@
 import type { Rect, ThemeContext } from "#/kernel/capability.ts";
-import type { ParsedScatterGroup } from "#chart/chart-model.ts";
 import type { ChartDisplayBlanksAs } from "#chart/chart-types.ts";
 
+import type { ParsedScatterGroup } from "../chart-model.ts";
 import {
   renderStyledLineRun,
   resolvePointSegmentStroke,

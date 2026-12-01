@@ -65,6 +65,10 @@
     "//#publication:publish": {
       "tags": ["work:release"],
       "cache": false
+    },
+    "//#verule": {
+      "outputs": [],
+      "tags": ["quality:light"]
     }
   },
   "boundaries": {
@@ -122,6 +126,8 @@
   "globalDependencies": [
     "packages/tooling-config/oxfmt.config.ts",
     "packages/tooling-config/oxlint.config.ts",
-    "packages/tooling-config/scripts/oxlint/static-imports.ts"
+    "verule.config.ts",
+    "packages/tooling-config/verule.ts",
+    "packages/tooling-config/rules/**/*.ts"
   ]
 }

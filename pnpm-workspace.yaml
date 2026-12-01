@@ -17,6 +17,7 @@ packages:
   - packages/*
   - examples/*
 catalog:
+  "@boringparts/verule": 0.2.1
   "@babel/parser": ^7.29.15
   "@babel/traverse": ^7.29.15
   "@types/babel__traverse": ^7.28.0

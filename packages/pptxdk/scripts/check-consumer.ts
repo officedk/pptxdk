@@ -12,7 +12,7 @@ import {
 } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 
 import {
   getTokenAtPosition,
@@ -48,8 +48,14 @@ const require = createRequire(import.meta.url);
 const version = (name: string): string =>
   z.object({ version: z.string() }).parse(require(name + "/package.json"))
     .version;
-const consumer = await mkdtemp(join(tmpdir(), "pptxdk-npm-consumer-"));
-try {
+async function checkConsumer(consumer: string, node: string, spec: string) {
+  // npm, its install scripts, and the installed CLI all select Node through PATH.
+  const env = {
+    ...process.env,
+    PATH: [dirname(node), process.env.PATH].join(delimiter),
+  };
+  const run = (bin: string, args: string[]) =>
+    execFileSync(bin, args, { cwd: consumer, env, stdio: "inherit" });
   await cp(new URL("./consumer/", import.meta.url), consumer, {
     recursive: true,
   });
@@ -79,19 +85,13 @@ try {
       },
     }),
   );
-  execFileSync(
-    "npm",
-    [
-      "install",
-      "--no-audit",
-      "--no-fund",
-      "--registry=https://registry.npmjs.org",
-      spec,
-    ],
-    { cwd: consumer, stdio: "inherit" },
-  );
-  const run = (bin: string, args: string[]) =>
-    execFileSync(bin, args, { cwd: consumer, stdio: "inherit" });
+  run("npm", [
+    "install",
+    "--no-audit",
+    "--no-fund",
+    "--registry=https://registry.npmjs.org",
+    spec,
+  ]);
   const registryIntegrity = process.argv[3];
   if (registryIntegrity) {
     // Confirm that resolving latest during installation selected the inspected tarball.
@@ -305,9 +305,9 @@ try {
   } finally {
     api.close();
   }
-  run(process.execPath, ["verify.ts"]);
-  if (process.platform === "win32") run(process.execPath, ["windows-fonts.ts"]);
-  execFileSync(process.execPath, ["default-fonts.ts"], {
+  run(node, ["verify.ts"]);
+  if (process.platform === "win32") run(node, ["windows-fonts.ts"]);
+  execFileSync(node, ["default-fonts.ts"], {
     cwd: consumer,
     stdio: "inherit",
     env: {
@@ -327,19 +327,19 @@ try {
           await readFile(join(consumer, "Jost.ttf")),
         ]),
       );
-      run(process.execPath, ["linux-fonts.ts"]);
+      run(node, ["linux-fonts.ts"]);
     } else {
       process.stdout.write(
         "Skipping installed Linux font checks: fc-list unavailable\n",
       );
     }
   }
-  run(process.execPath, ["extension.ts"]);
+  run(node, ["extension.ts"]);
   for (const scenario of ["import", "empty", "text"])
-    run(process.execPath, ["root-isolation.ts", scenario]);
-  run(process.execPath, ["selection.ts"]);
+    run(node, ["root-isolation.ts", scenario]);
+  run(node, ["selection.ts"]);
   for (const capability of ["text", "group", "footer-placeholder"]) {
-    run(process.execPath, ["capability-isolation.ts", capability]);
+    run(node, ["capability-isolation.ts", capability]);
   }
   const cli = join(consumer, "node_modules", ".bin", "pptxdk");
   run(cli, [
@@ -376,6 +376,35 @@ try {
     "--pretty",
     "false",
   ]);
-} finally {
-  await rm(consumer, { recursive: true, force: true });
+}
+
+// Resolve the candidate with pnpm's runtime installer independently of the workspace Node.
+const candidateVersion = "24.11.0";
+const candidateNode = execFileSync(
+  "pnpm",
+  [
+    "--reporter=silent",
+    "--package=node@runtime:" + candidateVersion,
+    "dlx",
+    "node",
+    "-p",
+    "process.execPath",
+  ],
+  { encoding: "utf8" },
+).trim();
+for (const [node, expected] of [
+  [process.execPath, process.version],
+  [candidateNode, "v" + candidateVersion],
+] as const) {
+  const version = execFileSync(node, ["--version"], {
+    encoding: "utf8",
+  }).trim();
+  assert.equal(version, expected);
+  process.stdout.write(`Checking ${spec} with Node ${version}\n`);
+  const consumer = await mkdtemp(join(tmpdir(), "pptxdk-npm-consumer-"));
+  try {
+    await checkConsumer(consumer, node, spec);
+  } finally {
+    await rm(consumer, { recursive: true, force: true });
+  }
 }

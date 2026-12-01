@@ -36,7 +36,7 @@ jobs:
           fetch-depth: 0
       - name: Read Node version
         id: node-runtime
-        run: echo "runtime=node@$(jq -er '.engines.node' package.json)" >> "$GITHUB_OUTPUT"
+        run: echo "runtime=node@$(jq -er '.devEngines.runtime.version' package.json)" >> "$GITHUB_OUTPUT"
       - name: Setup pnpm and Node.js
         uses: pnpm/setup@fa36a5ef7dcdefc3a7cb25655c122e00cf6e636e # v3.1.2
         with:
@@ -75,7 +75,7 @@ jobs:
           ref: ${{ needs.source.outputs.commit }}
       - name: Read Node version
         id: node-runtime
-        run: echo "runtime=node@$(jq -er '.engines.node' package.json)" >> "$GITHUB_OUTPUT"
+        run: echo "runtime=node@$(jq -er '.devEngines.runtime.version // .engines.node' package.json)" >> "$GITHUB_OUTPUT"
       - name: Setup pnpm and Node.js
         uses: pnpm/setup@fa36a5ef7dcdefc3a7cb25655c122e00cf6e636e # v3.1.2
         with:

@@ -136,16 +136,20 @@ function hostElement<P extends ElementProps>(
   };
 }
 
+/** Document root. Its direct children are Slide, Section, and SlideMaster. */
 export const Deck = hostElement<DeckProps>("deck", createDeckNode);
+/** Direct child of Deck. Hosts SlideLayout definitions and shared canvas objects. */
 export const SlideMaster = hostElement<SlideMasterProps>(
   "slide-master",
   createSlideMasterNode,
 );
+/** Direct child of SlideMaster. Hosts the layout’s shared canvas objects. */
 export const SlideLayout = hostElement<SlideLayoutProps>(
   "slide-layout",
   createSlideLayoutNode,
 );
 
+/** Direct child of Deck or Section. Hosts canvas objects, Notes, Comment, and layout-bound Placeholder children. */
 export function Slide<
   const L extends SlideLayoutSource | undefined = undefined,
 >(props: SlideProps<L>): ReactNode {
@@ -175,4 +179,5 @@ export function Slide<
   );
 }
 
+/** Groups contiguous Slide children directly under Deck. */
 export const Section = hostElement<SectionProps>("section", createSectionNode);

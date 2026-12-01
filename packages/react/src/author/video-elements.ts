@@ -9,7 +9,7 @@ import type { TypedElement } from "#/author/typed-element.ts";
 
 export type VideoProps = VideoDeclarationProps;
 
-/** Declares a native video and its static poster. */
+/** Video with a static poster, directly under Slide or Box. Takes no children. */
 export function Video(props: VideoProps): TypedElement<"video"> {
   return createElement("video", {
     ...props,

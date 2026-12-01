@@ -80,6 +80,8 @@
     "check:conditional": "node --conditions=source scripts/check-external-corpus.ts"
   },
   "dependencies": {
+    "@babel/parser": "catalog:",
+    "@babel/traverse": "catalog:",
     "@boringparts/cli-contract": "catalog:",
     "@resvg/resvg-js": "catalog:",
     "@types/fontkit": "catalog:",
@@ -104,6 +106,7 @@
     "@pptxdk/react": "workspace:*",
     "@pptxdk/tooling-config": "workspace:*",
     "@pptxdk/validation": "workspace:*",
+    "@types/babel__traverse": "catalog:",
     "@types/emscripten": "catalog:",
     "@types/pngjs": "catalog:",
     "oxfmt": "catalog:",

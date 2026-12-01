@@ -9,7 +9,7 @@ export type NotesProps = NotesDeclarationProps & {
   readonly children?: ReactNode;
 };
 
-/** Declares one page's rich-text speaker notes; repeated declarations on a page are a build error. */
+/** Speaker notes directly under Slide. A slide accepts one Notes child containing paragraphs, inline runs, fields, or text. */
 export function Notes(props: NotesProps): ReactNode {
   return createElement(
     "notes",

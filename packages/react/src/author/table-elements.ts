@@ -26,7 +26,7 @@ export type CellProps = CellDeclarationProps & {
   readonly children?: ReactNode;
 };
 
-/** Declares an editable native table in the React root handled by the table module. */
+/** Native table on the canvas. Its direct children are Row elements. */
 export function Table(props: TableProps): TypedElement<"table"> {
   return motionElement("table", {
     ...props,
@@ -34,7 +34,7 @@ export function Table(props: TableProps): TypedElement<"table"> {
   }) as TypedElement<"table">;
 }
 
-/** Declares a row of a native table; calculated from actual measurement of row content when height is omitted. */
+/** Direct child of Table. Its Cells follow column order. Omitting height sizes the row to its measured content. */
 export function Row(props: RowProps): ReactNode {
   return createElement(
     "row",
@@ -43,7 +43,7 @@ export function Row(props: RowProps): ReactNode {
   );
 }
 
-/** Declares table cell content and horizontal / vertical merge spans. */
+/** Direct child of Row. Accepts strings, paragraphs, inline runs, and fields. Supports horizontal and vertical merge spans. */
 export function Cell(props: CellProps): ReactNode {
   return createElement(
     "cell",

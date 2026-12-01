@@ -38,6 +38,10 @@ import {
 import { buildOptionsShape, resolveOptionsShape } from "./options.ts";
 import type { PreviewOptions, PreviewResult } from "./preview.ts";
 import { validateCapabilityNames } from "./select-capabilities.ts";
+import {
+  SourcePlacementError,
+  validateSourcePlacement,
+} from "./source-placement.ts";
 
 type AssertExact<A, B> =
   (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2
@@ -248,7 +252,8 @@ function registerSourceLoader() {
       const loader = sourceLoaders[extname(file)];
       if (loader === undefined) return nextLoad(url, context);
 
-      const result = transformSync(readFileSync(file, "utf8"), {
+      const source = readFileSync(file, "utf8");
+      const result = transformSync(source, {
         loader,
         format: "esm",
         jsx: "automatic",
@@ -257,6 +262,8 @@ function registerSourceLoader() {
         sourcefile: file,
         target: "node24",
       });
+      if (loader === "tsx" || loader === "jsx")
+        validateSourcePlacement(source, file);
       return { format: "module", source: result.code, shortCircuit: true };
     },
   });
@@ -331,6 +338,7 @@ async function awaitSourcePromise<T>(
     if (signal?.aborted && settled.cause === signal.reason) {
       throw settled.cause;
     }
+    if (settled.cause instanceof SourcePlacementError) throw settled.cause;
     const details =
       settled.cause instanceof Error
         ? (settled.cause.stack ?? settled.cause.message)

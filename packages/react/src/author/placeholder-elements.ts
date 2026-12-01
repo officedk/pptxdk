@@ -9,7 +9,7 @@ import type { TypedElement } from "./typed-element.ts";
 
 export type PlaceholderProps = PlaceholderDeclarationProps;
 
-/** Declares an unpopulated native content placeholder bound to a layout placeholder slot. */
+/** Empty direct child of Slide bound by name to a content placeholder in its layout. */
 export function Placeholder(
   props: PlaceholderProps,
 ): TypedElement<"placeholder"> {

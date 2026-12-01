@@ -9,7 +9,7 @@ import type { TypedElement } from "#/author/typed-element.ts";
 
 export type AudioProps = AudioDeclarationProps;
 
-/** Declares a native audio and its static poster. */
+/** Audio with a static poster, directly under Slide or Box. Takes no children. */
 export function Audio(props: AudioProps): TypedElement<"audio"> {
   return createElement("audio", {
     ...props,

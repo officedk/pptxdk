@@ -412,3 +412,36 @@ export function ReactConsumerDeck(): ReactElement {
     </Deck>
   );
 }
+
+// Either slot receives the same component output after React has expanded the fragment.
+export function ComposedTable({
+  misplaced = false,
+}: {
+  readonly misplaced?: boolean;
+}) {
+  const TableRow = () => (
+    <>
+      <Row id="totals">
+        <Cell>42</Cell>
+      </Row>
+    </>
+  );
+  const Summary = () => (
+    <Table id="summary-table" columns={[80]}>
+      <TableRow />
+    </Table>
+  );
+  // A local component can share a name with an SDK import.
+  const Page = ({ Row }: { Row: typeof Summary }) => (
+    <Slide id="sales">
+      <Row />
+    </Slide>
+  );
+  return (
+    <Deck>
+      <Page Row={misplaced ? TableRow : Summary} />
+    </Deck>
+  );
+}
+
+export const MisplacedTableRow = () => <ComposedTable misplaced />;

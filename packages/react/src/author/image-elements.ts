@@ -14,7 +14,7 @@ export type ImageProps = ImageDeclarationProps & {
   readonly children?: ReactNode;
 };
 
-/** Declares a native image handled by the image module within the React tree. */
+/** Native image on the canvas. Takes no children. */
 export function Image(props: ImageProps): TypedElement<"image"> {
   return motionElement("image", {
     ...props,

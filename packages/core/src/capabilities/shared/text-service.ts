@@ -75,6 +75,7 @@ import {
   xmlEscape,
 } from "#/kernel/pptx-write/xml.ts";
 import { referenceDateTimestamp } from "#/kernel/stage-options.ts";
+import { themeContextOverride, type ThemeFontSlot } from "#/kernel/theme.ts";
 
 import {
   hasLocalDeclaration,
@@ -1020,11 +1021,22 @@ function splitRunForEffectiveScripts(
   return splitParagraphRunsForEffectiveScripts([{ text, style }])[0]!;
 }
 
-function hasIndependentThemeMinorEa(theme: ThemeContext): boolean {
-  if (theme.theme.fonts.minorEastAsian !== undefined) return true;
-  const ea = theme.resolveEastAsianFont("minor");
-  const lt = theme.resolveFont("minor");
-  return (ea.font ?? ea.family) !== (lt.font ?? lt.family);
+function resolveRunEastAsianFont(
+  theme: ThemeContext,
+  mainSlot: ThemeFontSlot | undefined,
+  explicit: FontReference | undefined,
+) {
+  if (explicit !== undefined) return theme.resolveEastAsianFont(explicit);
+  const slot = mainSlot ?? "minor";
+  const eaKey = slot === "major" ? "majorEastAsian" : "minorEastAsian";
+  if (
+    themeContextOverride(theme)?.fonts?.[eaKey] !== undefined ||
+    theme.theme.fonts[eaKey] !== undefined
+  ) {
+    return theme.resolveEastAsianFont(slot);
+  }
+  // With no independent East Asian slot, both scripts inherit the run's main face.
+  return undefined;
 }
 
 function validateRunStyle(style: RunStyle): RunStyle {
@@ -1176,20 +1188,11 @@ function resolveRunStyleFromRecord(
     (style["fontFamily"] as FontReference | undefined) ??
       defaultTextStyle.fontFamily!,
   );
-  const rawEa = style["eastAsianFontFamily"] as FontReference | undefined;
-  const eaFont =
-    rawEa !== undefined
-      ? theme.resolveEastAsianFont(rawEa)
-      : hasIndependentThemeMinorEa(theme)
-        ? theme.resolveEastAsianFont("minor")
-        : font.themeFont !== undefined
-          ? theme.resolveEastAsianFont(font.themeFont)
-          : undefined;
-  const includeEa =
-    rawEa !== undefined ||
-    hasIndependentThemeMinorEa(theme) ||
-    (eaFont !== undefined &&
-      (eaFont.font ?? eaFont.family) !== (font.font ?? font.family));
+  const eaFont = resolveRunEastAsianFont(
+    theme,
+    font.themeFont,
+    style["eastAsianFontFamily"] as FontReference | undefined,
+  );
   const rawColor = style["color"] as TextFillValue | ResolvedColor | undefined;
   const color =
     rawColor === undefined
@@ -1199,7 +1202,7 @@ function resolveRunStyleFromRecord(
         : resolveRunColor(theme, rawColor);
   const resolved: RunStyle = {
     fontFamily: font.font ?? font.family,
-    ...(includeEa && eaFont !== undefined
+    ...(eaFont !== undefined
       ? {
           eastAsianFontFamily: eaFont.font ?? eaFont.family,
           ...(eaFont.themeFont === undefined
@@ -1262,7 +1265,6 @@ function readPlaceholderTextStyle(
     localDeclaredStyle,
   );
   const masterTheme = placeholder.masterTheme;
-  const eaDeclared = effectiveBase["eastAsianFontFamily"] !== undefined;
   const merged = {
     ...defaultTextStyle,
     ...effectiveBase,
@@ -1270,20 +1272,11 @@ function readPlaceholderTextStyle(
   const font = masterTheme.resolveFont(
     merged.fontFamily ?? defaultTextStyle.fontFamily!,
   );
-  const eaFont = eaDeclared
-    ? masterTheme.resolveEastAsianFont(
-        effectiveBase["eastAsianFontFamily"] as FontReference,
-      )
-    : hasIndependentThemeMinorEa(masterTheme)
-      ? masterTheme.resolveEastAsianFont("minor")
-      : font.themeFont !== undefined
-        ? masterTheme.resolveEastAsianFont(font.themeFont)
-        : undefined;
-  const includeEa =
-    eaDeclared ||
-    hasIndependentThemeMinorEa(masterTheme) ||
-    (eaFont !== undefined &&
-      (eaFont.font ?? eaFont.family) !== (font.font ?? font.family));
+  const eaFont = resolveRunEastAsianFont(
+    masterTheme,
+    font.themeFont,
+    effectiveBase["eastAsianFontFamily"] as FontReference | undefined,
+  );
   if (merged.color !== undefined && !isResolvedColor(merged.color)) {
     resolveRunColor(masterTheme, merged.color);
   }
@@ -1291,7 +1284,7 @@ function readPlaceholderTextStyle(
     {
       ...merged,
       fontFamily: font.font ?? font.family,
-      ...(includeEa && eaFont !== undefined
+      ...(eaFont !== undefined
         ? { eastAsianFontFamily: eaFont.font ?? eaFont.family }
         : { eastAsianFontFamily: undefined }),
       ...(isResolvedColor(merged.color) ? { color: undefined } : {}),
@@ -1301,7 +1294,7 @@ function readPlaceholderTextStyle(
   const result: ResolvedTextStyle = {
     ...merged,
     fontFamily: font.font ?? font.family,
-    ...(includeEa && eaFont !== undefined
+    ...(eaFont !== undefined
       ? {
           eastAsianFontFamily: eaFont.font ?? eaFont.family,
           ...(eaFont.themeFont === undefined
@@ -1329,7 +1322,6 @@ function readTextStyle(
     ...theme.textStyle,
     ...props,
   };
-  const eaDeclared = rawCombined["eastAsianFontFamily"] !== undefined;
   const style = {
     ...defaultTextStyle,
     ...theme.textStyle,
@@ -1338,20 +1330,11 @@ function readTextStyle(
   const font = theme.resolveFont(
     style.fontFamily ?? defaultTextStyle.fontFamily!,
   );
-  const eaFont = eaDeclared
-    ? theme.resolveEastAsianFont(
-        rawCombined["eastAsianFontFamily"] as FontReference,
-      )
-    : hasIndependentThemeMinorEa(theme)
-      ? theme.resolveEastAsianFont("minor")
-      : font.themeFont !== undefined
-        ? theme.resolveEastAsianFont(font.themeFont)
-        : undefined;
-  const includeEa =
-    eaDeclared ||
-    hasIndependentThemeMinorEa(theme) ||
-    (eaFont !== undefined &&
-      (eaFont.font ?? eaFont.family) !== (font.font ?? font.family));
+  const eaFont = resolveRunEastAsianFont(
+    theme,
+    font.themeFont,
+    rawCombined["eastAsianFontFamily"] as FontReference | undefined,
+  );
   if (style.color !== undefined && !isResolvedColor(style.color)) {
     resolveRunColor(theme, style.color);
   }
@@ -1359,7 +1342,7 @@ function readTextStyle(
     {
       ...style,
       fontFamily: font.font ?? font.family,
-      ...(includeEa && eaFont !== undefined
+      ...(eaFont !== undefined
         ? { eastAsianFontFamily: eaFont.font ?? eaFont.family }
         : { eastAsianFontFamily: undefined }),
       ...(isResolvedColor(style.color) ? { color: undefined } : {}),
@@ -1369,7 +1352,7 @@ function readTextStyle(
   const result: ResolvedTextStyle = {
     ...style,
     fontFamily: font.font ?? font.family,
-    ...(includeEa && eaFont !== undefined
+    ...(eaFont !== undefined
       ? {
           eastAsianFontFamily: eaFont.font ?? eaFont.family,
           ...(eaFont.themeFont === undefined

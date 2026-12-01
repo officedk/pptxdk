@@ -147,3 +147,15 @@ assert.equal(
   1,
 );
 assert.doesNotMatch(strFromU8(embedded["ppt/presentation.xml"]!), /<p:bold /);
+
+const heading = await resolve(
+  deck({ theme: { fonts: { minorEastAsian: body } } }).append(
+    slide({ id: "heading" }).append(
+      text("标题“首”", { style: { width: 160, fontFamily: "major" } }),
+    ),
+  ),
+);
+assert.deepEqual(
+  heading.report.fonts.map(({ family }) => family),
+  ["Noto Sans SC"],
+);

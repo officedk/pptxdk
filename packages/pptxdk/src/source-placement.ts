@@ -57,7 +57,7 @@ function elementKind(path: NodePath | null): string | undefined {
     name.isJSXMemberExpression() ||
     (name.isMemberExpression() && !name.node.computed)
   ) {
-    const object = name.get("object").resolve();
+    const object = (name.get("object") as NodePath).resolve();
     const property = name.node.property;
     if (
       !(object.isJSXIdentifier() || object.isIdentifier()) ||

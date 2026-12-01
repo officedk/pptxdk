@@ -1,3 +1,4 @@
+import type { AllowedChild, ChildKindAt } from "#/kernel/node-placement.ts";
 export { authorIdSchema } from "#/kernel/author-ids.ts";
 export type { AuthorId } from "#/kernel/author-ids.ts";
 export {
@@ -112,7 +113,15 @@ export type StyleUpdate<Style extends object> = {
   [Key in keyof Style]?: Style[Key] | undefined;
 };
 
-export type RichTextItem = string | CommonNode;
+export type RichTextItem<Parent extends string = string> =
+  | string
+  | (CommonNode & {
+      readonly kind: string extends Parent ? string : AllowedChild<Parent>;
+    });
+
+type ChildNodeAt<Parent extends string, Child extends string> = CommonNode & {
+  readonly kind: Child & ChildKindAt<Parent, Child>;
+};
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -209,7 +218,7 @@ export class CommonNode<
 
   /** Scoped author query rooted at this node; it searches children and stops at the next named scope. */
   get query(): AuthorQuery<this> {
-    return new AuthorQuery(this);
+    return new AuthorQuery<this>(this);
   }
 
   /** Read-only child declaration view; node entries keep their editable identity. */
@@ -318,7 +327,16 @@ export class CommonNode<
     return this;
   }
 
-  /** Moves a node in the same document or attaches a detached node, preserving identity. */
+  /** Moves this node to a legal parent in the same document, before a direct sibling if supplied. For example, a Row moves between Tables and a Cell between Rows. */
+  moveTo<
+    const Parent extends string,
+    const Child extends string,
+    const Sibling extends string,
+  >(
+    this: ChildNodeAt<NoInfer<Parent>, Child>,
+    parent: CommonContainer & { readonly kind: Parent },
+    before?: ChildNodeAt<NoInfer<Parent>, Sibling>,
+  ): this;
   moveTo(parent: CommonNode, before?: CommonNode): this {
     if (!(parent instanceof CommonContainer)) {
       throw new TypeError("moveTo() target must be an editable container");
@@ -441,7 +459,12 @@ export class CommonContainer<
   Props extends object = DocumentProps,
   Style extends object = DocumentStyle,
 > extends CommonNode<Kind, Props, Style> {
-  append(...children: readonly CommonNode[]): this {
+  /** Appends detached children in order. Each child must belong directly to this kind of container. */
+  append<const Children extends readonly string[]>(
+    ...children: {
+      readonly [I in keyof Children]: ChildNodeAt<Kind, Children[I]>;
+    }
+  ): this {
     const seen = new Set<CommonNode>();
     for (const child of children) {
       if (!(child instanceof CommonNode)) {
@@ -464,13 +487,17 @@ export class RichTextContainer<
   Props extends object = DocumentProps,
   Style extends object = DocumentStyle,
 > extends CommonContainer<Kind, Props, Style> {
-  override append(...items: readonly RichTextItem[]): this {
+  override append<const Children extends readonly string[]>(
+    ...items: {
+      readonly [I in keyof Children]: string | ChildNodeAt<Kind, Children[I]>;
+    }
+  ): this {
     this.insertRichTextItems(items, false);
     return this;
   }
 
-  /** Replaces all rich-text content atomically after validating every new item. */
-  content(...items: readonly RichTextItem[]): this {
+  /** Replaces the text body with strings or child nodes. Paragraphs and inline runs accept inline content. Paragraph Steps belong in Text or Shape. */
+  content(...items: readonly RichTextItem<Kind>[]): this {
     this.insertRichTextItems(items, true);
     return this;
   }

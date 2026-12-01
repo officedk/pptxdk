@@ -308,6 +308,7 @@ describe("rich-text speaker notes", () => {
 
     const hiddenDuplicate = deck().append(
       slide({ id: "hidden-duplicate" }).append(
+        // @ts-expect-error Exercise invalid placement supplied at runtime.
         box({ style: { display: "none" } }).append(notes("hidden")),
         notes("visible"),
       ),
@@ -320,6 +321,7 @@ describe("rich-text speaker notes", () => {
     );
 
     const illegal = deck().append(
+      // @ts-expect-error Exercise invalid placement supplied at runtime.
       slide({ id: "illegal" }).append(notes(text("illegal"))),
     );
     assert.equal(
@@ -374,6 +376,7 @@ describe("rich-text speaker notes", () => {
   it("enforces direct slide ownership for hidden notes and diagnoses a trimmed Notes capability", async () => {
     const document = deck().append(
       slide({ id: "hidden" }).append(
+        // @ts-expect-error Exercise invalid placement supplied at runtime.
         box({ style: { display: "none" } }).append(notes("hidden notes")),
       ),
     );
@@ -400,7 +403,7 @@ describe("rich-text speaker notes", () => {
       })),
       [
         {
-          code: "missing-capability",
+          code: "invalid-structure",
           path: "deck/slide[hidden]/box[1]/notes[1]",
         },
       ],

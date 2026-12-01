@@ -230,6 +230,7 @@ describe("Notes capability acceptance & bound slide contract", () => {
       previewDocWithBox(
         deck().append(
           slide({ id: "dup" }).append(
+            // @ts-expect-error Exercise invalid placement supplied at runtime.
             box({ style: { display: "none" } }).append(notes("hidden")),
             notes("visible"),
           ),
@@ -263,6 +264,7 @@ describe("Notes capability acceptance & bound slide contract", () => {
     const badChildDiags = await expectBuildErrorCode(() =>
       previewDocTrimmed(
         deck().append(
+          // @ts-expect-error Exercise invalid placement supplied at runtime.
           slide({ id: "bad-child" }).append(notes(text("illegal"))),
         ),
       ),
@@ -292,6 +294,7 @@ describe("Notes capability acceptance & bound slide contract", () => {
       previewWithoutNotes(
         deck().append(
           slide({ id: "missing-hidden" }).append(
+            // @ts-expect-error Exercise invalid placement supplied at runtime.
             box({ style: { display: "none" } }).append(notes("hidden")),
           ),
         ),
@@ -301,7 +304,7 @@ describe("Notes capability acceptance & bound slide contract", () => {
       missingHiddenDocDiags.map(({ code, path }) => ({ code, path })),
       [
         {
-          code: "missing-capability",
+          code: "invalid-structure",
           path: "deck/slide[missing-hidden]/box[1]/notes[1]",
         },
       ],

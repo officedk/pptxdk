@@ -334,6 +334,7 @@ describe("text capability codegen", () => {
 
     const badSlideNum = new CommonContainer("slide-number", "slide-number", {
       id: "sn1",
+      // @ts-expect-error Exercise invalid placement supplied at runtime.
     }).append(paragraph("illegal"));
     const badSlideNumDeck = deck().append(
       slide({ id: "s1" }).append(
@@ -361,6 +362,7 @@ describe("text capability codegen", () => {
     const nestedParagraphDeck = deck().append(
       slide({ id: "s1" }).append(
         text(
+          // @ts-expect-error Exercise invalid placement supplied at runtime.
           [paragraph([paragraph("nested", { id: "inner" })], { id: "outer" })],
           {
             id: "t1",

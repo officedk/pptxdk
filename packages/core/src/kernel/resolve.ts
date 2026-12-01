@@ -53,6 +53,7 @@ import {
   type SlideLayoutDefinition,
 } from "#/kernel/masters.ts";
 import { getMorphKeyLabel, isMorphKey, type MorphKey } from "#/kernel/morph.ts";
+import { nodePlacementError } from "#/kernel/node-placement.ts";
 import {
   masterTextStyleCategoryForRole,
   matchMasterPlaceholderSpec,
@@ -601,6 +602,28 @@ function readOwnerSlot<T>(
   return parsed.data;
 }
 
+function validateNodeChildren(
+  parent: DeclarationNode,
+  path: string,
+  grandparent?: string,
+): void {
+  for (const [index, child] of parent.children.entries()) {
+    const node = isDeclarationNode(child);
+    if (!node && child.text.trim() === "") continue;
+    const childPath = `${path}/${node ? componentLabel(child, index) : `text[${index + 1}]`}`;
+    const message =
+      node && child.pageAffiliated === true && parent.type !== "slide"
+        ? `${child.type} must be a direct child of Slide.`
+        : nodePlacementError(parent.type, child.type, grandparent);
+    if (message !== undefined) {
+      throw new BuildError([
+        diagnostic(childPath, "invalid-structure", message),
+      ]);
+    }
+    if (node) validateNodeChildren(child, childPath, parent.type);
+  }
+}
+
 function resolveSlides(
   container: DeclarationContainer,
   modules: BoundCapabilityRegistry,
@@ -630,15 +653,7 @@ function resolveSlides(
       ),
     ]);
   }
-  if (nonWhitespaceText(deck.children)) {
-    throw new BuildError([
-      diagnostic(
-        "deck",
-        "unexpected-text",
-        "Deck can only contain SlideMaster, Slide, and Section components",
-      ),
-    ]);
-  }
+  validateNodeChildren(deck, "deck");
   const topLevel = childNodes(deck.children);
   if (
     topLevel.length === 0 ||
@@ -782,15 +797,6 @@ function resolveSlides(
         }
       }
     }
-    if (nonWhitespaceText(masterNode.children)) {
-      throw new BuildError([
-        diagnostic(
-          masterPath,
-          "unexpected-text",
-          "SlideMaster cannot directly contain text",
-        ),
-      ]);
-    }
     const masterChildren = childNodes(masterNode.children);
     const layoutNodes: DeclarationNode[] = [];
     const masterCanvasNodes: DeclarationNode[] = [];
@@ -923,15 +929,6 @@ function resolveSlides(
         }
       }
       validateAuthorIdScopes(layoutNode, layoutPath, new Set());
-      if (nonWhitespaceText(layoutNode.children)) {
-        throw new BuildError([
-          diagnostic(
-            layoutPath,
-            "unexpected-text",
-            "SlideLayout cannot directly contain text",
-          ),
-        ]);
-      }
 
       const layoutKey = `layout-${++globalLayoutCounter}`;
       layoutKeyByNode.set(layoutNode, layoutKey);
@@ -1152,42 +1149,15 @@ function resolveSlides(
         readInternalDeclarationProps(node),
         index,
       );
-      if (nonWhitespaceText(node.children)) {
-        throw new BuildError([
-          diagnostic(
-            `deck/section[${name}]`,
-            "unexpected-section-text",
-            "Section can only contain Slide components",
-          ),
-        ]);
-      }
       const sectionIndex = sections.length;
       const section = { name, slideIndexes: [] as number[] };
       sections.push(section);
-      for (const [memberIndex, member] of childNodes(node.children).entries()) {
-        if (member.type !== "slide") {
-          throw new BuildError([
-            diagnostic(
-              `deck/section[${name}]/${componentLabel(member, memberIndex)}`,
-              "nested-section",
-              "Section can only contain Slide components and cannot nest Section components",
-            ),
-          ]);
-        }
+      for (const member of childNodes(node.children)) {
         candidates.push({ node: member, section: name, sectionIndex });
       }
     }
   } else {
-    for (const [index, node] of slideOrSectionNodes.entries()) {
-      if (node.type !== "slide") {
-        throw new BuildError([
-          diagnostic(
-            `deck/${componentLabel(node, index)}`,
-            "unexpected-declaration",
-            "Direct children of Deck must be SlideMaster, Slide, or Section",
-          ),
-        ]);
-      }
+    for (const node of slideOrSectionNodes) {
       candidates.push({ node });
     }
   }
@@ -3050,25 +3020,6 @@ function validateObjectPlacements(
     if (!("props" in child)) return;
     const path = `${parentPath}/${capabilityLabel(child, index)}`;
     const module = modules.declarations.get(child.type);
-    if (
-      child.pageAffiliated === true &&
-      (!insideSlide || ancestors.length !== 0)
-    ) {
-      diagnostics.push(
-        module === undefined
-          ? diagnostic(
-              path,
-              "missing-capability",
-              `No capability module registered for ${child.type}`,
-            )
-          : diagnostic(
-              path,
-              "invalid-structure",
-              `${child.type} must be a direct child of Slide`,
-            ),
-      );
-      return;
-    }
     if (module !== undefined && "bind" in module) {
       try {
         module.validatePlacement?.(child, { insideSlide, ancestors });
@@ -3139,11 +3090,6 @@ function* resolveSlideDeclaration(
     transformsById: new Map(),
   };
   const path = `deck/slide[${id}]`;
-  if (nonWhitespaceText(node.children)) {
-    slide.diagnostics.push(
-      diagnostic(path, "unexpected-text", "Slide cannot directly contain text"),
-    );
-  }
   const children = node.children.map(capabilityChild);
   validateObjectPlacements(children, modules, path, slide.diagnostics, true);
   const layoutSpec =

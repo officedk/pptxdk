@@ -102,6 +102,7 @@ describe("line codegen L1 unit tests", () => {
     const withChildren = new CommonContainer("line", "line", {
       style: { width: 100, height: 0 },
     });
+    // @ts-expect-error Exercise invalid placement supplied at runtime.
     withChildren.append(createLineNode({ style: { width: 10, height: 0 } }));
     const childDoc = createDeckNode({ width: 960, height: 540 }).append(
       createSlideNode({ id: "s1" }).append(withChildren),

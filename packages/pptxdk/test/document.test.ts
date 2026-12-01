@@ -360,7 +360,7 @@ describe("public document authoring entry", () => {
     document.append(slideA);
 
     first.remove();
-    assert.throws(() => other.append(first), /another document/u);
+    assert.throws(() => otherSlide.append(first), /another document/u);
     assert.throws(() => first.moveTo(otherSlide), /another document/u);
     slideA.append(first);
 

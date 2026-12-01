@@ -128,6 +128,7 @@ describe("comment capability schema, unit resolution, and codegen", () => {
     const badWithChild = new CommonContainer("comment", "comment", {
       author: "Reviewer",
       text: "Hello",
+      // @ts-expect-error Exercise invalid placement supplied at runtime.
     }).append(paragraph("illegal"));
     assert.throws(
       () =>

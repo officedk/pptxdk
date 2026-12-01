@@ -8737,6 +8737,7 @@ describe("object motion", () => {
       documentDeck().append(
         documentSlide({ id: "notes-step" }).append(
           documentNotes([
+            // @ts-expect-error Exercise invalid placement supplied at runtime.
             documentStep({ n: 1 }).append(documentParagraph("Cue")),
           ]),
         ),
@@ -8763,6 +8764,7 @@ describe("object motion", () => {
           }).append(
             documentRow().append(
               documentCell(
+                // @ts-expect-error Exercise invalid placement supplied at runtime.
                 documentStep({ n: 1 }).append(documentParagraph("Cell")),
               ),
             ),

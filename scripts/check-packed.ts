@@ -1,13 +1,11 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { appendFile, mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 import { z } from "zod";
-
-import { resolveHandbookSource } from "./handbook-source.ts";
 
 const packageName = "@officedk/pptxdk";
 const latest = packageName + "@latest";
@@ -141,53 +139,7 @@ async function verifyRegistry(version: string, tarball?: string) {
       },
     },
   });
-  return { version, tag, commit, integrity };
-}
-
-async function writeReleaseOutputs(
-  release: { version: string; tag: string; commit: string; integrity: string },
-  sourceCommit = release.commit,
-): Promise<void> {
-  const { version, tag, commit, integrity } = release;
-  process.stdout.write(
-    `Verified ${tag} at ${commit}, source ${sourceCommit}\n`,
-  );
-  const output = process.env.GITHUB_OUTPUT;
-  if (output) {
-    await appendFile(
-      output,
-      `version=${version}\ntag=${tag}\ncommit=${commit}\nsource_commit=${sourceCommit}\nintegrity=${integrity}\n`,
-    );
-  }
-}
-
-async function verifyHandbookRelease(): Promise<void> {
-  const [tag, expectedCommit, revision] = process.argv.slice(3);
-  const version = tag?.slice(packageName.length + 1);
-  assert(
-    tag?.startsWith(packageName + "@") &&
-      version &&
-      /^\d[\w.+-]*$/u.test(version),
-    `Expected an SDK release tag such as ${packageName}@1.2.3`,
-  );
-  assert(
-    !(expectedCommit && revision),
-    "Specify either a release commit or a documentation revision",
-  );
-  const release = await verifyRegistry(version);
-  if (expectedCommit) {
-    assert.equal(
-      release.commit,
-      expectedCommit,
-      "Release tag does not match the verified SDK commit",
-    );
-  }
-  const source = resolveHandbookSource(
-    process.cwd(),
-    release.commit,
-    revision || undefined,
-  );
-  await writeReleaseOutputs(release, source);
+  return integrity;
 }
 
 function checkConsumer(spec: string, registryIntegrity?: string): void {
@@ -207,10 +159,6 @@ function checkConsumer(spec: string, registryIntegrity?: string): void {
 }
 
 async function main(): Promise<void> {
-  if (process.argv[2] === "--handbook") {
-    await verifyHandbookRelease();
-    return;
-  }
   const packed = process.env.PPTXDK_RELEASE_PACK_DIR;
   const published = process.argv[2] === "--published";
   if (published && !packed) throw new Error("Missing release pack directory");
@@ -233,9 +181,8 @@ async function main(): Promise<void> {
       assert.equal(release.name, packageName);
       const tarball = join(dir, release.tarball.path);
       if (published) {
-        const verified = await verifyRegistry(release.version, tarball);
-        checkConsumer(latest, verified.integrity);
-        await writeReleaseOutputs(verified);
+        const integrity = await verifyRegistry(release.version, tarball);
+        checkConsumer(latest, integrity);
       } else {
         checkConsumer(tarball);
       }
@@ -243,7 +190,6 @@ async function main(): Promise<void> {
     }
     if (published) {
       // A retry after npm accepted the version may still be missing the GitHub release.
-      // An empty plan verifies the release without dispatching another handbook build.
       const workspace = execFileSync(
         "pnpm",
         ["--filter", packageName, "list", "--depth=-1", "--json"],
@@ -254,8 +200,8 @@ async function main(): Promise<void> {
           z.object({ name: z.literal(packageName), version: z.string() }),
         ])
         .parse(JSON.parse(workspace));
-      const verified = await verifyRegistry(sdk.version);
-      checkConsumer(packageName + "@" + sdk.version, verified.integrity);
+      const integrity = await verifyRegistry(sdk.version);
+      checkConsumer(packageName + "@" + sdk.version, integrity);
       return;
     }
   }

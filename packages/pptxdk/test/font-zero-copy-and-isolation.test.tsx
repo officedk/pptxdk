@@ -11,10 +11,7 @@ import {
   defineTheme,
   font,
 } from "@officedk/pptxdk";
-import {
-  emit as buildEmit,
-  type DeclarationNode,
-} from "@officedk/pptxdk/build";
+import { emit as buildEmit, type DeclarationNode } from "@officedk/pptxdk";
 import {
   createResolver,
   selectCapabilities,

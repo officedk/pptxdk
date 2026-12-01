@@ -120,7 +120,7 @@ it("writes and reimports the authored trim range for a PCM WAV", async () => {
 
 it("reports typed build errors for unsupported audio files, placements, and properties", async () => {
   const { BuildError, build, fade, targets } = await import("@officedk/pptxdk");
-  const { build: buildSelected } = await import("@officedk/pptxdk/build");
+  const { build: buildSelected } = await import("@officedk/pptxdk");
   const {
     createMotionScopeHandle,
     defineSlideLayout,
@@ -279,7 +279,7 @@ it("recognizes MPEG audio with and without an ID3v2 tag and audio-only ISO BMFF"
 
 it("keeps autoplay audio visible when the native show-when-stopped attribute is absent", async () => {
   const { importPptx } = await import("@officedk/pptxdk");
-  const { build } = await import("@officedk/pptxdk/build");
+  const { build } = await import("@officedk/pptxdk");
   const { strFromU8, strToU8, unzipSync, zipSync } = await import("fflate");
   const { pptx } = await build(
     deck().append(

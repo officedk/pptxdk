@@ -254,7 +254,7 @@ import type {
   DateTimeFormat as BuildDateTimeFormat,
   MediaTrim as BuildMediaTrim,
   ResolvedComment as BuildResolvedComment,
-} from "@officedk/pptxdk/build";
+} from "@officedk/pptxdk";
 import {
   Deck,
   Shape,

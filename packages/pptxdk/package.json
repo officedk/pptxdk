@@ -17,18 +17,17 @@
   ],
   "type": "module",
   "imports": {
-    "#fonts/*": "./fonts/*"
+    "#fonts/*": "./fonts/*",
+    "#default-codegen": {
+      "source": "./src/default-codegen.ts",
+      "default": "./dist/default-codegen.js"
+    }
   },
   "exports": {
     ".": {
       "source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
-    },
-    "./build": {
-      "source": "./src/build.ts",
-      "types": "./dist/build.d.ts",
-      "default": "./dist/build.js"
     },
     "./capabilities": {
       "source": "./src/capabilities.ts",
@@ -59,7 +58,6 @@
   "publishConfig": {
     "exports": {
       ".": "./dist/index.js",
-      "./build": "./dist/build.js",
       "./capabilities": "./dist/capabilities.js",
       "./react": "./dist/react.js",
       "./vanilla": "./dist/vanilla.js",

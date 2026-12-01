@@ -48,6 +48,11 @@
       "source": "./src/capabilities/*/entry.ts",
       "types": "./dist/capabilities/*/entry.d.ts",
       "default": "./dist/capabilities/*/entry.js"
+    },
+    "./codegen": {
+      "source": "./src/document/codegen.ts",
+      "types": "./dist/document/codegen.d.ts",
+      "default": "./dist/document/codegen.js"
     }
   },
   "scripts": {

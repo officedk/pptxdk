@@ -12,7 +12,7 @@ import {
 import {
   build as buildTrimmed,
   resolve as resolveTrimmed,
-} from "@officedk/pptxdk/build";
+} from "@officedk/pptxdk";
 import {
   cell,
   dateTime,

@@ -1,5 +1,7 @@
-import { codegen, documentCapabilities, emit, importPptx } from "@pptxdk/core";
+import { createRequire } from "node:module";
+
 import type { CommonNode as DocumentCommonNode } from "@pptxdk/core/kernel";
+import { emit, createLazyImporter } from "@pptxdk/core/stages";
 import {
   CodegenError,
   codegenDiagnosticCodeSchema,
@@ -32,15 +34,26 @@ import {
   type ImportReport,
   type ImportResult,
 } from "@pptxdk/core/stages";
-import type { PreviewOptions, PreviewResult } from "@pptxdk/preview";
+import type { PreviewResult } from "@pptxdk/preview";
 import type { ReactNode } from "react";
 
-import { createResolver } from "./bundled-fonts.ts";
-import { createStagePipeline, prepareDocumentInput } from "./compose.ts";
+import { build, resolve, prepareDocumentInput } from "./compose.ts";
+import type { PreviewOptions } from "./options.ts";
+import {
+  officialCapabilityNames,
+  selectCapabilities,
+} from "./select-capabilities.ts";
 
-const pipeline = createStagePipeline(createResolver(documentCapabilities));
+const require = createRequire(import.meta.url);
 
-export { codegen };
+/** Generate a self-contained source project synchronously, including its locally referenced assets. */
+export const codegen: typeof import("./default-codegen.ts").codegen = (
+  document,
+  options,
+) =>
+  (
+    require("#default-codegen") as typeof import("./default-codegen.ts")
+  ).codegen(document, options);
 
 export {
   CodegenError,
@@ -59,7 +72,10 @@ export type {
   CodegenTarget,
 };
 
-export { importPptx };
+/** Snapshot PPTX bytes and import them into an editable document using the official capabilities. */
+export const importPptx = createLazyImporter(() =>
+  selectCapabilities(officialCapabilityNames),
+);
 
 export {
   ImportError,
@@ -85,7 +101,7 @@ export type {
 /**
  * Resolves an editable document or JSX into an immutable Resolution.
  */
-export const resolve = pipeline.resolve;
+export { resolve };
 
 /**
  * Emits a PPTX archive and BuildReport from an existing Resolution.
@@ -95,7 +111,7 @@ export { emit };
 /**
  * Default one-call build supporting both JSX elements and plain CommonNode documents.
  */
-export const build = pipeline.build;
+export { build };
 
 /**
  * Default static preview supporting both JSX elements and plain CommonNode documents.
@@ -113,7 +129,6 @@ export async function preview(
 
 export type {
   PreviewNode,
-  PreviewOptions,
   PreviewPageResult,
   PreviewResult,
 } from "@pptxdk/preview";
@@ -144,7 +159,6 @@ export {
   PreviewPageRangeError,
   buildDiagnosticFontUnavailableReasonSchema,
   buildDiagnosticSchema,
-  buildOptionsSchema,
   CapabilityError,
   colorMapOverrideSchema,
   colorMapSchema,
@@ -178,7 +192,6 @@ export {
   resolvedMasterSchema,
   resolvedPlaceholderSchema,
   resolvedSlideLayoutSchema,
-  resolveOptionsSchema,
   RichTextContainer,
   schemeColorNames,
   schemeColorSlots,
@@ -227,7 +240,6 @@ export type {
   BoxShadowValue,
   BuildDiagnostic,
   BuildDiagnosticFontUnavailableReason,
-  BuildOptions,
   BuildReport,
   BuildResult,
   CapabilityModule,
@@ -310,7 +322,6 @@ export type {
   ResolvedTable,
   ResolvedTableCell,
   ResolvedTableRow,
-  ResolveOptions,
   ResourceSource,
   RichTextItem,
   SchemeColorName,
@@ -440,7 +451,7 @@ export {
   wipeOut,
   zoom,
   zoomOut,
-} from "@pptxdk/core/capabilities/motion";
+} from "@pptxdk/core/document";
 export type {
   BreatheEffect,
   BreatheOptions,
@@ -502,7 +513,7 @@ export {
   path,
   preset,
   radialGradient,
-} from "@pptxdk/core/capabilities/shape";
+} from "@pptxdk/core/document";
 export type {
   CustomGeometry,
   Geometry,
@@ -521,7 +532,7 @@ export type {
   TableTextStyle,
   TableVerticalAlign,
 } from "@pptxdk/core/capabilities/table";
-export { font, fromFontCollection } from "@pptxdk/core/capabilities/text";
+export { font, fromFontCollection } from "@pptxdk/core/document";
 export type {
   ParagraphStyle,
   RunTextStyle,
@@ -531,7 +542,7 @@ export type {
   TextStyle,
   TextFillValue,
 } from "@pptxdk/core/capabilities/text";
-export { transitions } from "@pptxdk/core/capabilities/transition";
+export { transitions } from "@pptxdk/core/document";
 export type {
   FlipTransition,
   MorphTransition,
@@ -558,3 +569,12 @@ export type {
   PrintDateTimeValue,
   PrintHeaderFooter,
 } from "@pptxdk/core/document";
+
+export {
+  buildOptionsSchema,
+  resolveOptionsSchema,
+  type BuildOptions,
+  type ResolveOptions,
+  type PreviewOptions,
+} from "./options.ts";
+export type { OfficialCapabilityName } from "./select-capabilities.ts";

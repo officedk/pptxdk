@@ -21,12 +21,6 @@ import {
   targets,
 } from "@officedk/pptxdk";
 import {
-  build as buildTrimmed,
-  resolve as resolveTrimmed,
-  trimmedBuildOptionsSchema,
-  trimmedResolveOptionsSchema,
-} from "@officedk/pptxdk/build";
-import {
   createImporter,
   officialCapabilityNameSchema,
   officialCapabilityNames,
@@ -56,26 +50,19 @@ import {
 import { deck, slide } from "@officedk/pptxdk/vanilla";
 import {
   buildDiagnosticSchema as coreBuildDiagnosticSchema,
-  buildOptionsSchema as coreBuildOptionsSchema,
   emitOptionsSchema as coreEmitOptionsSchema,
   extensionSchema as coreExtensionSchema,
   fontEmbeddingModeSchema as coreFontEmbeddingModeSchema,
   formatBaselineSchema as coreFormatBaselineSchema,
   previewErrorSchema as corePreviewErrorSchema,
   previewPlaceholderSchema as corePreviewPlaceholderSchema,
-  resolveOptionsSchema as coreResolveOptionsSchema,
   targetNameSchema as coreTargetNameSchema,
   targetSchema as coreTargetSchema,
-} from "@pptxdk/core/kernel";
-import {
-  buildOptionsSchema as buildEntryBuildOptionsSchema,
-  resolveOptionsSchema as buildEntryResolveOptionsSchema,
 } from "@pptxdk/core/kernel";
 import { validateOptions } from "@pptxdk/core/stages";
 import {
   paintOptionsSchema as pkgPaintOptionsSchema,
   previewErrorSchema as pkgPreviewErrorSchema,
-  previewOptionsSchema as pkgPreviewOptionsSchema,
   previewPageNumberSchema as pkgPreviewPageNumberSchema,
   previewPagesSchema as pkgPreviewPagesSchema,
   previewPlaceholderSchema as pkgPreviewPlaceholderSchema,
@@ -92,10 +79,6 @@ describe("stage option schemas (core + emit)", () => {
     assert.equal(fontEmbeddingModeSchema, coreFontEmbeddingModeSchema);
     assert.equal(targetSchema, coreTargetSchema);
     assert.equal(targetNameSchema, coreTargetNameSchema);
-    assert.equal(resolveOptionsSchema, coreResolveOptionsSchema);
-    assert.equal(resolveOptionsSchema, buildEntryResolveOptionsSchema);
-    assert.equal(buildOptionsSchema, coreBuildOptionsSchema);
-    assert.equal(buildOptionsSchema, buildEntryBuildOptionsSchema);
     assert.equal(emitOptionsSchema, coreEmitOptionsSchema);
     assert.equal(buildDiagnosticSchema, coreBuildDiagnosticSchema);
     assert.equal(previewErrorSchema, corePreviewErrorSchema);
@@ -328,7 +311,9 @@ describe("preview schemas and lazy resvg loading", () => {
     assert.equal(previewPageNumberSchema, pkgPreviewPageNumberSchema);
     assert.equal(previewPagesSchema, pkgPreviewPagesSchema);
     assert.equal(paintOptionsSchema, pkgPaintOptionsSchema);
-    assert.equal(previewOptionsSchema, pkgPreviewOptionsSchema);
+    assert(
+      previewOptionsSchema.safeParse({ capabilities: [], pages: [] }).success,
+    );
     assert.equal(previewSubpathErrorSchema, pkgPreviewErrorSchema);
     assert.equal(previewSubpathPlaceholderSchema, pkgPreviewPlaceholderSchema);
     assert.equal(screenPointSchema, pkgScreenPointSchema);
@@ -437,8 +422,8 @@ describe("preview schemas and lazy resvg loading", () => {
   });
 });
 
-describe("@officedk/pptxdk/build and @officedk/pptxdk/node schemas", () => {
-  it("exposes and validates trimmed build/resolve schemas in @officedk/pptxdk/build", async () => {
+describe("@officedk/pptxdk and @officedk/pptxdk/node schemas", () => {
+  it("exposes and validates trimmed build/resolve schemas in @officedk/pptxdk", async () => {
     for (const capabilityName of officialCapabilityNames) {
       assert.equal(
         officialCapabilityNameSchema.safeParse(capabilityName).success,
@@ -450,19 +435,18 @@ describe("@officedk/pptxdk/build and @officedk/pptxdk/node schemas", () => {
       false,
     );
     assert.equal(
-      trimmedResolveOptionsSchema.safeParse({ capabilities: ["shape"] })
-        .success,
+      resolveOptionsSchema.safeParse({ capabilities: ["shape"] }).success,
       true,
     );
     assert.equal(
-      trimmedResolveOptionsSchema.safeParse({
+      resolveOptionsSchema.safeParse({
         capabilities: ["shape"],
         target: targets.baselineOnly,
       }).success,
       false,
     );
     assert.equal(
-      trimmedBuildOptionsSchema.safeParse({
+      buildOptionsSchema.safeParse({
         capabilities: ["shape"],
         embedFonts: "subset",
         target: targets.baselineOnly,
@@ -473,7 +457,7 @@ describe("@officedk/pptxdk/build and @officedk/pptxdk/node schemas", () => {
     const doc = deck({ width: 320, height: 180 }).append(slide({ id: "s1" }));
 
     await assert.rejects(
-      () => resolveTrimmed(doc, null as never),
+      () => resolve(doc, null as never),
       (error: unknown) =>
         error instanceof BuildError &&
         error.diagnostics[0]?.path === "resolve" &&
@@ -481,7 +465,7 @@ describe("@officedk/pptxdk/build and @officedk/pptxdk/node schemas", () => {
     );
     await assert.rejects(
       () =>
-        resolveTrimmed(doc, {
+        resolve(doc, {
           capabilities: ["shape"],
           target: targets.baselineOnly,
         } as never),
@@ -491,14 +475,14 @@ describe("@officedk/pptxdk/build and @officedk/pptxdk/node schemas", () => {
         error.diagnostics[0]?.code === "unknown-prop",
     );
     await assert.rejects(
-      () => resolveTrimmed(doc, { capabilities: "shape" } as never),
+      () => resolve(doc, { capabilities: "shape" } as never),
       (error: unknown) =>
         error instanceof BuildError &&
         error.diagnostics[0]?.path === "build.capabilities" &&
         error.diagnostics[0]?.code === "invalid-options",
     );
     await assert.rejects(
-      () => resolveTrimmed(doc, { capabilities: ["unknown"] } as never),
+      () => resolve(doc, { capabilities: ["unknown"] } as never),
       (error: unknown) =>
         error instanceof BuildError &&
         error.diagnostics[0]?.path === "build.capabilities[0]" &&
@@ -506,7 +490,7 @@ describe("@officedk/pptxdk/build and @officedk/pptxdk/node schemas", () => {
     );
 
     await assert.rejects(
-      () => buildTrimmed(doc, null as never),
+      () => build(doc, null as never),
       (error: unknown) =>
         error instanceof BuildError &&
         error.diagnostics[0]?.path === "build" &&
@@ -514,7 +498,7 @@ describe("@officedk/pptxdk/build and @officedk/pptxdk/node schemas", () => {
     );
     await assert.rejects(
       () =>
-        buildTrimmed(doc, {
+        build(doc, {
           capabilities: ["shape"],
           extra: true,
         } as never),
@@ -525,7 +509,7 @@ describe("@officedk/pptxdk/build and @officedk/pptxdk/node schemas", () => {
     );
     await assert.rejects(
       () =>
-        buildTrimmed(doc, {
+        build(doc, {
           capabilities: ["shape"],
           embedFonts: "bad",
         } as never),
@@ -601,12 +585,12 @@ it("selects print header and footer independently of the notes capability", asyn
     handoutHeaderFooter: { header: "Attendee copy" },
   }).append(slide({ id: "page" }));
   await assert.rejects(
-    () => buildTrimmed(document, { capabilities: ["notes"] }),
+    () => build(document, { capabilities: ["notes"] }),
     (error: unknown) =>
       error instanceof BuildError &&
       error.diagnostics[0]?.code === "missing-capability",
   );
-  const emitted = await buildTrimmed(document, {
+  const emitted = await build(document, {
     capabilities: ["footer-placeholder"],
   });
   const onlyPrint = createImporter(
@@ -636,7 +620,7 @@ it("selects print header and footer independently of the notes capability", asyn
   );
 });
 
-it("rejects invalid referenceDate options uniformly across root, ./build, ./preview, and ./node entrypoints", async () => {
+it("rejects invalid referenceDate options uniformly across root, ./preview, and ./node entrypoints", async () => {
   const document = deck({ width: 320, height: 180 }).append(
     slide({ id: "date" }),
   );
@@ -655,14 +639,14 @@ it("rejects invalid referenceDate options uniformly across root, ./build, ./prev
     );
   }
   await assert.rejects(
-    resolveTrimmed(document, {
+    resolve(document, {
       capabilities: ["text"],
       referenceDate: "2026-02-30",
     }),
     checkDiagnostic,
   );
   await assert.rejects(
-    buildTrimmed(document, {
+    build(document, {
       capabilities: ["text"],
       referenceDate: "2026-02-30",
     }),

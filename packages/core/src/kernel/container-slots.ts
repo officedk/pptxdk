@@ -50,15 +50,14 @@ export function readContainerSlot(
     : undefined;
 }
 
-export function createContainerSlotRegistry(
-  modules: Iterable<SlideCapabilityModule>,
-  catalog: readonly ContainerSlotDeclaration[] = [],
-) {
+export function createContainerSlotRegistry<
+  T extends { readonly containerSlots?: ContainerSlots | undefined },
+>(modules: Iterable<T>, catalog: readonly ContainerSlotDeclaration[] = []) {
   const owners = {
-    deck: new Map<string, SlideCapabilityModule>(),
-    master: new Map<string, SlideCapabilityModule>(),
-    layout: new Map<string, SlideCapabilityModule>(),
-    slide: new Map<string, SlideCapabilityModule>(),
+    deck: new Map<string, T>(),
+    master: new Map<string, T>(),
+    layout: new Map<string, T>(),
+    slide: new Map<string, T>(),
   };
   const catalogOwners = {
     deck: new Map<string, string>(),
@@ -191,6 +190,7 @@ export function createContainerSlotRegistry(
   };
 }
 
-export type ContainerSlotRegistry = ReturnType<
-  typeof createContainerSlotRegistry
->;
+export type ContainerSlotRegistry<
+  T extends { readonly containerSlots?: ContainerSlots | undefined } =
+    SlideCapabilityModule,
+> = ReturnType<typeof createContainerSlotRegistry<T>>;

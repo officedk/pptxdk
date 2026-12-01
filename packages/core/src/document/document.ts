@@ -18,7 +18,7 @@ import {
   printHeaderFooterSchema,
   type PrintDateTimeValue,
   type PrintHeaderFooter,
-} from "#/capabilities/footer-placeholder/print-header-footer.ts";
+} from "#/capabilities/footer-placeholder/print-header-footer-schema.ts";
 import {
   createGroupNode,
   type GroupDeclarationProps,
@@ -808,6 +808,7 @@ export {
   flyOut,
   onStep,
   repeat,
+  spinOptionsSchema,
   spin,
   spinIn,
   spinOut,

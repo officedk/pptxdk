@@ -1,17 +1,13 @@
-import { documentCapabilities } from "@pptxdk/core";
 import type { DeclarationContainer, CommonNode } from "@pptxdk/core/kernel";
 import {
   paint,
   validatePaintOptions,
-  type PreviewOptions,
   type PreviewResult,
 } from "@pptxdk/preview";
 import type { ReactNode } from "react";
 
-import { createResolver } from "./bundled-fonts.ts";
 import { resolveDocumentInput } from "./compose.ts";
-
-const resolveDocument = createResolver(documentCapabilities);
+import type { PreviewOptions } from "./options.ts";
 
 export async function runPreview(
   input: ReactNode | CommonNode | DeclarationContainer,
@@ -24,11 +20,12 @@ export async function runPreview(
   ) {
     validatePaintOptions(options);
   }
-  const { referenceDate, ...paintOptions } = options;
+  const { capabilities, referenceDate, ...paintOptions } = options;
   const validatedOptions = validatePaintOptions(paintOptions);
   if (validatedOptions.signal?.aborted) throw validatedOptions.signal.reason;
 
-  const resolution = await resolveDocumentInput(resolveDocument, input, {
+  const resolution = await resolveDocumentInput(input, {
+    capabilities,
     referenceDate,
     signal: validatedOptions.signal,
   });

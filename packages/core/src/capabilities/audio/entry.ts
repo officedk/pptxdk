@@ -1,4 +1,3 @@
-import { defineMediaCodegen } from "#/capabilities/shared/media-codegen.ts";
 import {
   readMediaPicture,
   type ImportedMediaPicture,
@@ -26,6 +25,7 @@ import {
 } from "#/kernel/pptx-read/index.ts";
 import type { ResolvedAudio } from "#/kernel/types.ts";
 
+import { audioCodegen } from "./audio-codegen.ts";
 import { createAudioNode } from "./audio-declaration.ts";
 import {
   defaultAudioPoster,
@@ -135,7 +135,7 @@ export const audioCapability: ObjectCapabilityModule<
   readonly [SealedCanvasMechanism<"audio">]
 > = {
   declaration: "audio",
-  codegen: defineMediaCodegen("audio", detectAudio),
+  codegen: audioCodegen,
   mechanisms: [audioMechanism] as const,
   validatePlacement: validateMediaPlacement,
   bind(input, context) {

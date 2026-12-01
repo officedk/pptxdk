@@ -848,7 +848,7 @@ describe("Ticket 01 Slice 3: resolve and emit font/glyph hard-error boundaries",
           ),
         ),
       ),
-      ["font-missing-glyph"],
+      ["font-unavailable"],
     );
 
     // Content-sized Text Placeholder: missing glyphs
@@ -888,7 +888,7 @@ describe("Ticket 01 Slice 3: resolve and emit font/glyph hard-error boundaries",
           ),
         ),
       ),
-      ["font-missing-glyph"],
+      ["font-unavailable"],
     );
 
     // Content-sized Shape in flex column: missing font bytes & missing glyphs
@@ -913,7 +913,7 @@ describe("Ticket 01 Slice 3: resolve and emit font/glyph hard-error boundaries",
           ),
         ),
       ),
-      ["font-missing-glyph"],
+      ["font-unavailable"],
     );
 
     // Table with auto column: missing font bytes & missing glyphs
@@ -945,7 +945,7 @@ describe("Ticket 01 Slice 3: resolve and emit font/glyph hard-error boundaries",
           ),
         ),
       ),
-      ["font-missing-glyph"],
+      ["font-unavailable"],
     );
 
     // Table with auto-height Row: missing font bytes & missing glyphs
@@ -977,7 +977,7 @@ describe("Ticket 01 Slice 3: resolve and emit font/glyph hard-error boundaries",
           ),
         ),
       ),
-      ["font-missing-glyph"],
+      ["font-unavailable"],
     );
 
     // Baseline-aligned container: missing font bytes & missing glyphs
@@ -1051,7 +1051,7 @@ describe("Ticket 01 Slice 3: resolve and emit font/glyph hard-error boundaries",
           ),
         ),
       ),
-      ["font-missing-glyph"],
+      ["font-unavailable"],
     );
 
     // Whitespace (including U+2028) does NOT trigger .notdef error on content-sized Text

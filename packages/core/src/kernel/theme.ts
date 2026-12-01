@@ -1,7 +1,12 @@
 import { z } from "zod";
 
 import { zodIssueField, CapabilityError } from "#/kernel/diagnostics.ts";
-import { isSealedFont, markSealedFont } from "#/kernel/font-seal.ts";
+import {
+  bindFontEnvironment,
+  createFontEnvironment,
+  type FontEnvironment,
+} from "#/kernel/font-environment.ts";
+import { isSealedFont } from "#/kernel/font-seal.ts";
 import { snapshotValue } from "#/kernel/input-values.ts";
 import {
   resourceSourceSchema,
@@ -2218,7 +2223,7 @@ function createContext(
   textStyle: TextStyle,
   colorMap: ColorMap,
   themeOverride: ThemeOverride | undefined,
-  bundledFonts: readonly Font[],
+  fontEnvironment: FontEnvironment,
 ): ThemeContext {
   const formatScheme = themeOverride?.formatScheme ?? theme.formatScheme;
   function resolveTypeface(
@@ -2248,22 +2253,10 @@ function createContext(
     }
     const family =
       typeof declared === "string" ? declared.trim() : declared.family;
-    let font = typeof declared === "string" ? undefined : declared;
-    if (!font?.substitute && !font?.faces?.length) {
-      const bundled = bundledFonts.find(
-        (candidate) => candidate.family === family,
-      );
-      if (bundled !== undefined) {
-        font =
-          font?.embeddable === false
-            ? markSealedFont({
-                family,
-                faces: bundled.faces,
-                embeddable: false,
-              })
-            : bundled;
-      }
-    }
+    const font = fontEnvironment.resolve(
+      family,
+      typeof declared === "string" ? undefined : declared,
+    );
     return {
       family,
       ...(font === undefined ? {} : { font }),
@@ -2285,7 +2278,7 @@ function createContext(
         nextStyle,
         colorMap,
         themeOverride,
-        bundledFonts,
+        fontEnvironment,
       );
     },
     withTextStyle(style) {
@@ -2294,7 +2287,7 @@ function createContext(
         textStyleFrom(style, context),
         colorMap,
         themeOverride,
-        bundledFonts,
+        fontEnvironment,
       );
     },
     withNativeOverrides(nextThemeOverride, nextColorMapOverride) {
@@ -2311,7 +2304,7 @@ function createContext(
         context.textStyle,
         nextColorMap,
         mergedOverride,
-        bundledFonts,
+        fontEnvironment,
       );
     },
     resolveColor(value: ColorValue) {
@@ -2351,6 +2344,7 @@ function createContext(
   if (themeOverride !== undefined) {
     contextRecords.set(context, themeOverride);
   }
+  bindFontEnvironment(context, fontEnvironment);
   return context;
 }
 
@@ -2361,7 +2355,7 @@ export function createThemeContext(
   options: {
     readonly colorMap?: ColorMap;
     readonly themeOverride?: ThemeOverride;
-    readonly bundledFonts?: readonly Font[];
+    readonly fontEnvironment?: FontEnvironment;
   } = {},
 ): ThemeContext {
   if (style !== undefined) {
@@ -2378,18 +2372,19 @@ export function createThemeContext(
   }
   const theme = normalizeTheme(input);
   const colorMap = options.colorMap ?? defaultColorMap;
+  const fontEnvironment = options.fontEnvironment ?? createFontEnvironment([]);
   const initialContext = createContext(
     theme,
     {},
     colorMap,
     options.themeOverride,
-    options.bundledFonts ?? [],
+    fontEnvironment,
   );
   return createContext(
     theme,
     textStyleFrom(style, initialContext),
     colorMap,
     options.themeOverride,
-    options.bundledFonts ?? [],
+    fontEnvironment,
   );
 }

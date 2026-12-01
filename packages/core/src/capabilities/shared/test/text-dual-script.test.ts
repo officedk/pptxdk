@@ -518,7 +518,7 @@ describe("Orthogonal dual-script font resolution, segmentation, and emission", (
         emit(await resolveText(legacyFailDoc), { embedFonts: "full" }),
       (err: unknown) =>
         err instanceof BuildError &&
-        err.diagnostics.some((d) => d.code === "font-missing-glyph"),
+        err.diagnostics.some((d) => d.code === "font-unavailable"),
     );
   });
 

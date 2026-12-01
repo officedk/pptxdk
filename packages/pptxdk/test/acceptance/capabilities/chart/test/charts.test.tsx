@@ -1947,12 +1947,9 @@ describe("native Cartesian charts", () => {
         `Expected chartCapability.bind to be called exactly 1 time, got ${bindSpy.mock.calls.length}`,
       );
 
-      const boundHandle = bindSpy.mock.results[0]?.value;
-      assert.ok(boundHandle);
-      assert.equal(boundHandle.contract.nativeKind, "graphicFrame");
-
       const validation = await validatePptx(result.pptx);
       assert.deepEqual(validation.errors, []);
+      assert.equal(validation.slides[0]?.objects[0]?.kind, "chart");
     } finally {
       bindSpy.mockRestore();
     }

@@ -78,6 +78,7 @@ import {
   computeTextMetrics,
   emitTextBody,
   measureTextLayoutFromParagraphs,
+  prepareParagraphFonts,
   parseTextContent,
   renderTextOutlinesSvg,
   resolveTextBody,
@@ -454,6 +455,7 @@ export const shapeCapability: Omit<
           ).style,
         };
 
+    yield* prepareParagraphFonts(context.theme, paragraphs);
     const visualStyle = { ...record(input.props["style"]) };
     const geometry = input.props["geometry"] as Geometry | undefined;
     const authorId =
@@ -527,7 +529,7 @@ export const shapeCapability: Omit<
             request.purpose !== "baseline" &&
             error instanceof CapabilityError &&
             (error.code === "font-measurement-unavailable" ||
-              error.code === "font-missing-glyph")
+              error.code === "font-measurement-missing-glyph")
           ) {
             return {
               baseline: "unavailable",

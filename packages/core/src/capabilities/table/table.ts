@@ -16,6 +16,7 @@ import { compatiblePlaceholderRoles } from "#/capabilities/shared/placeholder-ro
 import { resolvePlaceholderGeometry } from "#/capabilities/shared/style-inheritance.ts";
 import {
   emitTextBody,
+  prepareParagraphFonts,
   parseTextParagraphs,
   renderTextOutlinesSvg,
   resolveTextBody,
@@ -492,6 +493,7 @@ function* prepareRows(
           cellPath,
         );
         parsedParagraphs = textResult.paragraphs;
+        yield* prepareParagraphFonts(theme, textResult.paragraphs);
         parsedTextStyle = textResult.style;
       } catch (error) {
         if (error instanceof CapabilityError) {
@@ -944,7 +946,7 @@ function tableLayoutModel(
         const issue = measured.missingGlyphErrors[0];
         const glyphFont = measured.unmeasuredIssues.missingGlyphFonts[0];
         fail(
-          "font-missing-glyph",
+          "font-measurement-missing-glyph",
           issue?.message ??
             "auto columns require glyphs for all visible characters",
           cell.path,
@@ -1050,7 +1052,7 @@ function tableLayoutModel(
       const issue = result.missingGlyphErrors[0];
       const glyphFont = result.unmeasuredIssues.missingGlyphFonts[0];
       fail(
-        "font-missing-glyph",
+        "font-measurement-missing-glyph",
         issue?.message ??
           "Automatic row height requires glyphs for all visible characters",
         cell.path,

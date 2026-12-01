@@ -4,11 +4,13 @@ import { readFileSync } from "node:fs";
 import { strFromU8, unzipSync } from "fflate";
 import { describe, it } from "vitest";
 
+import { chartCapability } from "#/capabilities/chart/chart.ts";
 import { fromFontCollection as fromFontCollectionDirect } from "#/capabilities/shared/font/font.ts";
 import { slideBackgroundCapability } from "#/capabilities/slide-background/slide-background.ts";
 import { fromFontCollection as fromFontCollectionText } from "#/capabilities/text/text.ts";
 import { textCapability } from "#/capabilities/text/text.ts";
 import {
+  chart,
   deck,
   font,
   fromFontCollection,
@@ -366,4 +368,203 @@ describe("fromFontCollection (.ttc / .otc) unpacking", () => {
         err.diagnostics.some((d) => d.code === "font-unavailable"),
     );
   });
+});
+
+describe("system font resolution", () => {
+  it("measures the requested face and snapshots host bytes for later embedding", async () => {
+    const face = { family: "Jost*", weight: 400, style: "normal" } as const;
+    const requests: unknown[] = [];
+    const source = jostBook.slice();
+    const resolve = createResolver([textCapability], [], async (requested) => {
+      requests.push(requested);
+      return [source, source.slice()];
+    });
+    const document = (family: string | ReturnType<typeof font>) =>
+      deck({ width: 320, height: 180 }).append(
+        slide({ id: "s" }).append(
+          text("Sample", {
+            id: "t",
+            style: { fontFamily: family, width: 100 },
+          }),
+        ),
+      );
+    const explicit = await resolve(
+      document(font(face.family, [{ data: jostBook }])),
+      { useSystemFonts: true },
+    );
+    assert.deepEqual(requests, []);
+    for (const ref of [
+      face.family,
+      font(face.family),
+      font(face.family, [], { embeddable: false }),
+    ]) {
+      const resolution = await resolve(document(ref), { useSystemFonts: true });
+      assert.deepEqual(resolution.report.slides, explicit.report.slides);
+      await emit(resolution);
+      if (typeof ref !== "string" && ref.embeddable === false) {
+        for (const embedFonts of ["subset", "full"] as const) {
+          await assert.rejects(
+            emit(resolution, { embedFonts }),
+            (error: BuildError) =>
+              error.diagnostics.some(
+                (d) =>
+                  d.code === "font-unavailable" &&
+                  d.reason === "not-embeddable",
+              ),
+          );
+        }
+      } else {
+        source.fill(0);
+        const actual = unzipSync(
+          (await emit(resolution, { embedFonts: "full" })).pptx,
+        );
+        const expected = unzipSync(
+          (await emit(explicit, { embedFonts: "full" })).pptx,
+        );
+        assert.deepEqual(
+          actual["ppt/fonts/font1.fntdata"],
+          expected["ppt/fonts/font1.fntdata"],
+        );
+        source.set(jostBook);
+      }
+    }
+    assert.deepEqual(requests, [face, face, face]);
+  });
+});
+
+it("prepares fonts for chart labels with only the chart capability selected", async () => {
+  const requests: string[] = [];
+  const resolve = createResolver([chartCapability], [], async (face) => {
+    requests.push(face.family);
+    return [jostBook];
+  });
+  const doc = deck({ width: 320, height: 200 }).append(
+    slide({ id: "s" }).append(
+      chart({
+        style: { fontFamily: "Jost*", width: 320, height: 200 },
+        groups: [
+          {
+            kind: "column",
+            data: { kind: "shared-categories", categories: ["A", "B"] },
+            series: [{ name: "Test", values: [1, 2] }],
+          },
+        ],
+      }),
+    ),
+  );
+  const resolution = await resolve(doc, { useSystemFonts: true });
+  assert.deepEqual(requests, ["Jost*"]);
+  assert.equal(
+    resolution.report.fonts.find((face) => face.family === "Jost*")
+      ?.hasResource,
+    true,
+  );
+  await emit(resolution, { embedFonts: "full" });
+});
+
+it("distinguishes an unavailable query service from missing and conflicting faces", async () => {
+  const face = { family: "Jost*", weight: 400, style: "normal" } as const;
+  const doc = deck().append(
+    slide({ id: "s" }).append(
+      text("Hi", {
+        id: "t",
+        style: { fontFamily: face.family, width: 150, height: 40 },
+      }),
+    ),
+  );
+  const empty = await createResolver([textCapability], [], async () => [])(
+    doc,
+    { useSystemFonts: true },
+  );
+  assert.equal(empty.slide("s").get("t").textMetrics?.status, "unmeasured");
+  await emit(empty);
+  await assert.rejects(emit(empty, { embedFonts: "full" }), (err: BuildError) =>
+    err.diagnostics.some(
+      (d) => d.code === "font-unavailable" && d.reason === "missing-resource",
+    ),
+  );
+  const unavailable = createResolver([textCapability], [], async () => {
+    throw new Error("Service is offline");
+  });
+  await assert.rejects(
+    unavailable(doc, { useSystemFonts: true }),
+    (err: BuildError) =>
+      err.diagnostics.some(
+        (d) =>
+          d.code === "font-unavailable" &&
+          d.font.family === face.family &&
+          d.reason === "system-query-failed" &&
+          d.path.endsWith("text[t]"),
+      ),
+  );
+  const other = jostBook.slice();
+  other[other.length - 1] = other[other.length - 1]! ^ 1;
+  await assert.rejects(
+    createResolver([textCapability], [], async () => [jostBook, other])(doc, {
+      useSystemFonts: true,
+    }),
+    (err: BuildError) =>
+      err.diagnostics.some(
+        (d) =>
+          d.code === "font-resource-conflict" && d.font.family === face.family,
+      ),
+  );
+});
+
+it("queries only an exact face missing from a name binding in this resolution", async () => {
+  const regular = font("Jost*", [{ data: jostBook }]);
+  const requested: number[] = [];
+  const resolve = createResolver([textCapability], [regular], async (face) => {
+    assert.equal(face.family, "Jost*");
+    assert.equal(face.style, "normal");
+    requested.push(face.weight);
+    return [jostBold];
+  });
+  const doc = (
+    family: string | ReturnType<typeof font>,
+    fontWeight: number,
+    content = "Sample",
+  ) =>
+    deck({ theme: { fonts: { major: "Unused" } } }).append(
+      slide({ id: "s" }).append(
+        text(content, {
+          id: "t",
+          style: {
+            fontFamily: family,
+            eastAsianFontFamily: "Unused East Asian",
+            fontWeight,
+            width: 100,
+          },
+        }),
+      ),
+    );
+  await resolve(doc("Jost*", 400), { useSystemFonts: true });
+  for (const [family, weight, content, options] of [
+    ["Jost*", 700, "Sample", {}],
+    [regular, 700, "Sample", { useSystemFonts: true }],
+    [
+      font("Jost*", [], { substitute: true }),
+      400,
+      "Sample",
+      { useSystemFonts: true },
+    ],
+    [regular, 400, "😀", { useSystemFonts: true }],
+  ] as const) {
+    await assert.rejects(
+      resolve(doc(family, weight, content), options),
+      (error: BuildError) =>
+        error.diagnostics.some(
+          (d) =>
+            d.code === "font-unavailable" &&
+            d.reason ===
+              (content === "😀" ? "missing-glyphs" : "missing-resource"),
+        ),
+    );
+  }
+  assert.deepEqual(requested, []);
+  const resolution = await resolve(doc(font("Jost*"), 700), {
+    useSystemFonts: true,
+  });
+  assert.equal(resolution.slide("s").get("t").textMetrics?.status, "measured");
+  assert.deepEqual(requested, [700]);
 });

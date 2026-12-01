@@ -1765,3 +1765,35 @@ export function unpackFontCollectionFaces(
   }
   return unpacked;
 }
+
+/** Selects the installed file's exact static face. Native collection indices are zero-based. */
+export function matchSystemFontFace(
+  file: Uint8Array,
+  index: number,
+  requested: {
+    readonly family: string;
+    readonly weight: number;
+    readonly style: FontFaceStyle;
+  },
+): Uint8Array | undefined {
+  if (!Number.isSafeInteger(index) || index < 0 || file.length < 12)
+    return undefined;
+  let bytes = file;
+  if (String.fromCharCode(...file.subarray(0, 4)) === "ttcf") {
+    const view = new DataView(file.buffer, file.byteOffset, file.byteLength);
+    const count = view.getUint32(8);
+    if (index >= count || count > (file.byteLength - 12) / 4) return undefined;
+    const member = readSfntDirectoryAt(file, view.getUint32(12 + index * 4));
+    bytes = packStandaloneSfnt(member.signature, member.tables, file);
+  } else if (index !== 0) {
+    return undefined;
+  }
+  const parsed = tryGetOrParseFontBinary(bytes);
+  return parsed?.sfnt !== undefined &&
+    !parsed.hasFvar &&
+    parsed.weightClass === requested.weight &&
+    parsed.style === requested.style &&
+    matchesAnyUnicodeFamily(parsed, requested.family)
+    ? bytes
+    : undefined;
+}

@@ -100,6 +100,7 @@ const previewErrorWithPageSchema = z.discriminatedUnion("code", [
 ]);
 
 export const buildInputSchema = z.object({
+  useSystemFonts: z.boolean().optional(),
   entry: z.string().min(1),
   out: z.string().min(1).optional(),
   export: z.string().min(1).optional(),
@@ -162,6 +163,7 @@ const pagesOptionSchema = z.codec(
 );
 
 export const previewInputSchema = z.object({
+  useSystemFonts: z.boolean().optional(),
   entry: z.string().min(1),
   outDir: z.string().min(1).optional(),
   export: z.string().min(1).optional(),
@@ -391,7 +393,11 @@ function formatBuildDiagnostic(
       details.push(`font: ${fontIdentity}`);
     }
   }
-  if ("characters" in diagnostic && diagnostic.characters.length > 0) {
+  if (
+    "characters" in diagnostic &&
+    diagnostic.characters !== undefined &&
+    diagnostic.characters.length > 0
+  ) {
     details.push(`missing characters: ${diagnostic.characters.join(", ")}`);
   }
   return details.length > 0 ? `${base} (${details.join("; ")})` : base;
@@ -613,6 +619,12 @@ const buildCommand = define.command("build")({
       longOption: "--embed-fonts",
       description: "Embed full fonts or subset of used glyphs",
     },
+    useSystemFonts: {
+      kind: "flag",
+      longOption: "--use-system-fonts",
+      description:
+        "Look up exact installed font faces when bundled fonts do not provide them",
+    },
   },
   input: buildInputSchema,
   outputs: ({ atomic }) => {
@@ -673,6 +685,7 @@ const buildCommand = define.command("build")({
         let result: Awaited<ReturnType<typeof buildFromSource>>;
         try {
           result = await buildFromSource(entry, {
+            useSystemFonts: input.useSystemFonts,
             ...(input.export !== undefined && { exportName: input.export }),
             ...(target !== undefined && { target }),
             ...(dependencies.signal !== undefined && {
@@ -785,6 +798,12 @@ const previewCommand = define.command("preview")({
       description:
         "1-based page numbers or closed ranges to preview (for example, 1,3-5)",
     },
+    useSystemFonts: {
+      kind: "flag",
+      longOption: "--use-system-fonts",
+      description:
+        "Look up exact installed font faces when bundled fonts do not provide them",
+    },
   },
   input: previewInputSchema,
   outputs: ({ atomic }) => {
@@ -861,6 +880,7 @@ const previewCommand = define.command("preview")({
         let result: Awaited<ReturnType<typeof previewFromSource>>;
         try {
           result = await previewFromSource(entry, {
+            useSystemFonts: input.useSystemFonts,
             ...(input.export !== undefined && { exportName: input.export }),
             ...(input.pages !== undefined && { pages: input.pages }),
             ...(dependencies.signal !== undefined && {

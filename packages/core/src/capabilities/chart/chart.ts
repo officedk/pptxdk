@@ -59,6 +59,7 @@ import {
   themeOverridePartTemplate,
   themeOverrideXml,
 } from "#/kernel/pptx-write/xml.ts";
+import type { ResolveWork } from "#/kernel/resolve-work.ts";
 import { themeContextOverride } from "#/kernel/theme.ts";
 
 import { chartCodegen } from "./chart-codegen.ts";
@@ -1147,10 +1148,10 @@ export const chartCapability: ObjectCapabilityModule<
     chartMarkersAndPointsMechanism,
   ] as const,
 
-  bind(
+  *bind(
     input: CapabilityInput,
     context: CapabilityParseContext,
-  ): BoundObjectCapability {
+  ): ResolveWork<BoundObjectCapability> {
     const placeholder = context.placeholder;
     if (placeholder !== undefined) {
       const role = placeholder.nativeRef.type;
@@ -1436,6 +1437,21 @@ export const chartCapability: ObjectCapabilityModule<
       input.props,
     );
 
+    const theme =
+      parsed.colorMapOverride === undefined &&
+      parsed.themeOverride === undefined
+        ? context.theme
+        : context.theme.withNativeOverrides(
+            parsed.themeOverride,
+            parsed.colorMapOverride,
+          );
+    const {
+      textStyles,
+      resourceClaims,
+      fontUses,
+      fontUsages,
+      missingGlyphErrors,
+    } = yield* chartResourceClaims(parsed, theme);
     const native: BoundObjectNativeCollaboration = {
       ...(morphKey === undefined ? {} : { morphKey }),
       ...(requestedName === undefined ? {} : { hasExplicitName: true }),
@@ -1522,21 +1538,6 @@ export const chartCapability: ObjectCapabilityModule<
             "x" in item ? item.x.length : item.values.length,
           ),
         });
-        const theme =
-          parsed.colorMapOverride === undefined &&
-          parsed.themeOverride === undefined
-            ? resolveContext.theme
-            : resolveContext.theme.withNativeOverrides(
-                parsed.themeOverride,
-                parsed.colorMapOverride,
-              );
-        const {
-          textStyles,
-          resourceClaims,
-          fontUses,
-          fontUsages,
-          missingGlyphErrors,
-        } = chartResourceClaims(parsed, theme);
         validateChartColors(parsed, theme);
         const usesCategoryLabelRange = chartUsesCategoryLabelRange(parsed);
 
@@ -1971,16 +1972,16 @@ function validateChartColors(parsed: ParsedChart, theme: ThemeContext): void {
   }
 }
 
-function chartResourceClaims(
+function* chartResourceClaims(
   parsed: ParsedChart,
   theme: ThemeContext,
-): {
+): ResolveWork<{
   readonly textStyles: ChartTextStyleXml;
   readonly resourceClaims: readonly TextResourceClaim[];
   readonly fontUses: readonly FontEmbeddingUse[];
   readonly fontUsages: readonly CapabilityFontUsageClaim[];
   readonly missingGlyphErrors: readonly MissingGlyphIssue[];
-} {
+}> {
   const categoryLabels = new Map<string, readonly string[]>();
   for (const group of parsed.groups) {
     if (
@@ -2033,7 +2034,7 @@ function chartResourceClaims(
     }
   }
   const chartStyle = textOnlyChartStyle(parsed.style);
-  const chart = writeChartTextProperties(
+  const chart = yield* writeChartTextProperties(
     chartStyle,
     chartText,
     "Chart.style",
@@ -2069,7 +2070,7 @@ function chartResourceClaims(
     pointLabels?: Map<string, PointLabelXml>;
   } = { chart: chart.xml };
   if (parsed.legendStyle !== undefined) {
-    const output = writeChartTextProperties(
+    const output = yield* writeChartTextProperties(
       mergeTextStyle(chartStyle, parsed.legendStyle),
       parsed.legend === false || parsed.legend === undefined
         ? []
@@ -2087,7 +2088,7 @@ function chartResourceClaims(
   }
   const chartTitle = titleParts(parsed.title);
   if (chartTitle !== undefined) {
-    const output = writeChartTitle(
+    const output = yield* writeChartTitle(
       chartTitle.text,
       mergeTextStyle(chartStyle, chartTitle.style ?? {}),
       "Chart.title",
@@ -2103,7 +2104,7 @@ function chartResourceClaims(
   }
   for (const { name, spec, titleRotationDegrees } of parsed.axes) {
     if (spec.style !== undefined) {
-      const output = writeChartTextProperties(
+      const output = yield* writeChartTextProperties(
         mergeTextStyle(chartStyle, spec.style),
         spec.kind === "category"
           ? (categoryLabels.get(name) ?? [])
@@ -2125,7 +2126,7 @@ function chartResourceClaims(
     }
     const axisTitle = titleParts(spec.title);
     if (axisTitle !== undefined) {
-      const output = writeChartTitle(
+      const output = yield* writeChartTitle(
         axisTitle.text,
         mergeTextStyle(
           mergeTextStyle(chartStyle, spec.style ?? {}),
@@ -2148,13 +2149,13 @@ function chartResourceClaims(
       missingGlyphErrors.push(...output.missingGlyphErrors);
     }
   }
-  const writeLabelStyle = (
+  function* writeLabelStyle(
     style: TextStyle,
     texts: readonly string[],
     path: string,
     customText?: string,
-  ): ReturnType<typeof writeChartTextProperties> => {
-    const output = writeChartTextProperties(
+  ): ReturnType<typeof writeChartTextProperties> {
+    const output = yield* writeChartTextProperties(
       mergeTextStyle(chartStyle, style),
       texts,
       path,
@@ -2166,18 +2167,18 @@ function chartResourceClaims(
     fontUsages.push(...output.fontUsages);
     missingGlyphErrors.push(...output.missingGlyphErrors);
     return output;
-  };
+  }
   for (const [groupIndex, group] of parsed.groups.entries()) {
     const groupLabels = group.dataLabels;
     if (groupLabels && groupLabels.style !== undefined) {
       textStyles.groupDataLabels ??= new Map();
       textStyles.groupDataLabels.set(
         groupIndex,
-        writeLabelStyle(
+        (yield* writeLabelStyle(
           groupLabels.style,
           groupDataLabelTexts(group),
           `Chart.groups[${groupIndex}].dataLabels.style`,
-        ).xml,
+        )).xml,
       );
     }
     for (const series of group.series) {
@@ -2192,11 +2193,11 @@ function chartResourceClaims(
         textStyles.seriesDataLabels ??= new Map();
         textStyles.seriesDataLabels.set(
           series.seriesIndex,
-          writeLabelStyle(
+          (yield* writeLabelStyle(
             seriesLabels.style ?? {},
             texts,
             `Chart.groups[${groupIndex}].series[${series.groupSeriesIndex}].dataLabels.style`,
-          ).xml,
+          )).xml,
         );
       }
       for (const [pointIndex, point] of Object.entries(series.points ?? {})) {
@@ -2207,7 +2208,7 @@ function chartResourceClaims(
         const index = Number(pointIndex);
         const pointLabels = effectivePointLabels(group, series, index);
         if (pointLabels === undefined || pointLabels === false) continue;
-        const output = writeLabelStyle(
+        const output = yield* writeLabelStyle(
           pointLabels.style ?? {},
           pointDataLabelTexts(group, series, pointLabels, index),
           "Chart.dataLabels.point.style",

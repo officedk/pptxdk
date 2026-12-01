@@ -1,5 +1,21 @@
 import assert from "node:assert/strict";
-import { registerHooks } from "node:module";
+import fs from "node:fs";
+import fsPromises from "node:fs/promises";
+import { registerHooks, syncBuiltinESMExports } from "node:module";
+import { mock } from "node:test";
+
+const syncRead = mock.method(fs, "readFileSync");
+const asyncRead = mock.method(fsPromises, "readFile");
+syncBuiltinESMExports();
+function fontReads(
+  calls: readonly { readonly arguments: readonly unknown[] }[],
+) {
+  return calls.flatMap(
+    (call) =>
+      /NotoSansSC-(Regular|Bold)\.ttf$/u.exec(String(call.arguments[0]))?.[1] ??
+      [],
+  );
+}
 
 // Authoring factories, schemas and read-only queries can be used before selecting a stage.
 const authorFile =
@@ -24,6 +40,7 @@ try {
   const scenario = process.argv[2];
   assert.deepEqual([...loaded], []);
   assert(root.buildOptionsSchema.safeParse({ capabilities: [] }).success);
+  assert.deepEqual(fontReads(asyncRead.mock.calls), []);
   if (scenario !== "import") {
     const { deck, slide, text } = await import("@officedk/pptxdk/vanilla");
     const page = slide({ id: "page" });
@@ -31,6 +48,7 @@ try {
     if (scenario === "empty") {
       assert((await root.build(doc, { capabilities: [] })).pptx.length > 0);
       assert.deepEqual([...loaded], []);
+      assert.deepEqual(fontReads(asyncRead.mock.calls), []);
     } else {
       assert.equal(scenario, "text");
       page.append(
@@ -42,12 +60,16 @@ try {
       await root.emit(resolution);
       await (await import("@officedk/pptxdk/preview")).paint(resolution);
       assert.deepEqual([...loaded], ["text"]);
+      assert.deepEqual(fontReads(asyncRead.mock.calls), ["Regular"]);
       const { officialCapabilityNames } =
         await import("@officedk/pptxdk/capabilities");
       await root.build(doc);
       assert.deepEqual([...loaded].sort(), [...officialCapabilityNames].sort());
     }
   }
+  assert.deepEqual(fontReads(syncRead.mock.calls), []);
 } finally {
+  mock.restoreAll();
+  syncBuiltinESMExports();
   hook.deregister();
 }

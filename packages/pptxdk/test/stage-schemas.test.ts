@@ -73,6 +73,41 @@ import {
 import { describe, it } from "vitest";
 
 describe("stage option schemas (core + emit)", () => {
+  it("identifies invalid font selection options before loading source", async () => {
+    for (const stage of [resolveFromSource, previewFromSource]) {
+      await assert.rejects(
+        stage("missing.ts", { useSystemFonts: "false" } as never),
+        (error) =>
+          error instanceof BuildError &&
+          error.diagnostics.some(
+            (d) =>
+              d.code === "invalid-options" &&
+              d.path === "resolve.useSystemFonts" &&
+              d.field === "useSystemFonts" &&
+              d.expected === "boolean",
+          ),
+      );
+    }
+  });
+
+  it("rejects non-string capability names even when their values cannot be serialized", async () => {
+    const circular: unknown[] = [];
+    circular.push(circular);
+    for (const value of [1n, circular]) {
+      await assert.rejects(
+        selectCapabilities([value as never]),
+        (error) =>
+          error instanceof BuildError &&
+          error.diagnostics.some(
+            (d) =>
+              d.code === "invalid-options" &&
+              d.path === "build.capabilities[0]" &&
+              d.field === "capabilities",
+          ),
+      );
+    }
+  });
+
   it("exposes shared stage option schemas across @pptxdk/core and @officedk/pptxdk", () => {
     assert.equal(formatBaselineSchema, coreFormatBaselineSchema);
     assert.equal(extensionSchema, coreExtensionSchema);

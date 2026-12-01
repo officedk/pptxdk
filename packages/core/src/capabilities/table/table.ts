@@ -329,19 +329,9 @@ function* prepareRows(
   const cells: ParsedCell[] = [];
   const owners = new Map<string, ParsedCell>();
 
-  for (const child of input.children) {
-    if (!("props" in child)) {
-      if (child.text.trim() !== "") {
-        fail(
-          "invalid-table-structure",
-          "Text in Table must be placed inside Cell",
-        );
-      }
-      continue;
-    }
-    if (child.type !== "row") {
-      fail("invalid-table-structure", "Table can only contain Row directly");
-    }
+  // Placement has validated each direct edge; whitespace is the only non-node child left.
+  const rowNodes = input.children.filter((child) => "props" in child);
+  for (const child of rowNodes) {
     const rowIndex = rows.length;
     const rowPath = identityPath("row", child.props, rowIndex);
     assertAllowedTableKeys(child.props, rowAllowedParameters, "Row", rowPath);
@@ -386,23 +376,7 @@ function* prepareRows(
     let cellIndex = 0;
 
     for (const cellChild of child.children) {
-      if (!("props" in cellChild)) {
-        if (cellChild.text.trim() !== "") {
-          fail(
-            "invalid-table-structure",
-            "Text in Row must be placed inside Cell",
-            rowPath,
-          );
-        }
-        continue;
-      }
-      if (cellChild.type !== "cell") {
-        fail(
-          "invalid-table-structure",
-          "Row can only contain Cell directly",
-          rowPath,
-        );
-      }
+      if (!("props" in cellChild)) continue;
       const cellPath = `${rowPath}/${identityPath("cell", cellChild.props, cellIndex)}`;
       cellIndex += 1;
       assertAllowedTableKeys(
@@ -436,11 +410,7 @@ function* prepareRows(
             : { field: "colSpan" },
         );
       }
-      if (
-        rowIndex + rowSpan >
-        input.children.filter((item) => "props" in item && item.type === "row")
-          .length
-      ) {
+      if (rowIndex + rowSpan > rowNodes.length) {
         fail(
           "invalid-table-merge",
           `rowSpan ${rowSpan} extends past the last row of the table`,

@@ -1,4 +1,10 @@
-import type { AllowedChild, ChildKindAt } from "#/kernel/node-placement.ts";
+import type {
+  AllowedChild,
+  ChildKindAt,
+  PlacementAt,
+  SlotsAfterAppend,
+  PlacedIn,
+} from "#/kernel/node-placement.ts";
 export { authorIdSchema } from "#/kernel/author-ids.ts";
 export type { AuthorId } from "#/kernel/author-ids.ts";
 export {
@@ -115,13 +121,15 @@ export type StyleUpdate<Style extends object> = {
 
 export type RichTextItem<Parent extends string = string> =
   | string
-  | (CommonNode & {
-      readonly kind: string extends Parent ? string : AllowedChild<Parent>;
-    });
+  | (CommonNode &
+      PlacementAt<Parent> & {
+        readonly kind: string extends Parent ? string : AllowedChild<Parent>;
+      });
 
-type ChildNodeAt<Parent extends string, Child extends string> = CommonNode & {
-  readonly kind: Child & ChildKindAt<Parent, Child>;
-};
+type ChildNodeAt<Parent extends string, Child extends string> = CommonNode &
+  PlacementAt<Parent> & {
+    readonly kind: Child & ChildKindAt<Parent, Child>;
+  };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -337,7 +345,9 @@ export class CommonNode<
     const Sibling extends string,
   >(
     this: ChildNodeAt<NoInfer<Parent>, Child>,
-    parent: CommonContainer & { readonly kind: Parent },
+    parent: CommonContainer & { readonly kind: Parent } & PlacedIn<
+        SlotsAfterAppend<Parent, [NoInfer<Child>]>
+      >,
     before?: ChildNodeAt<NoInfer<Parent>, Sibling>,
   ): this;
   moveTo(parent: CommonNode, before?: CommonNode): this {
@@ -480,6 +490,22 @@ export class CommonContainer<
       this.assertCanInsert(child);
     }
     for (const child of children) this.insertNode(child);
+    return this;
+  }
+}
+
+/** A container whose content determines which of its declared parent slots it can occupy. */
+export class ContextualContainer<
+  Kind extends string,
+  Props extends object,
+> extends CommonContainer<Kind, Props> {
+  override append<const Children extends readonly string[]>(
+    this: this & PlacedIn<SlotsAfterAppend<Kind, Children>>,
+    ...children: {
+      readonly [I in keyof Children]: ChildNodeAt<Kind, Children[I]>;
+    } & ([SlotsAfterAppend<Kind, Children>] extends [never] ? never : unknown)
+  ): this & PlacedIn<SlotsAfterAppend<Kind, Children>> {
+    super.append(...children);
     return this;
   }
 }

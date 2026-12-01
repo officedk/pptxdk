@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 
 import { resolve } from "@officedk/pptxdk";
+import type { CommonContainer } from "@officedk/pptxdk/vanilla";
 import { box as layoutBox, deck, slide, video } from "@officedk/pptxdk/vanilla";
 import { it } from "vitest";
 
@@ -453,7 +454,7 @@ it("reports typed errors for unsupported video data, hosts, motion, and targets"
     motionScope(createMotionScopeHandle()),
     box({ enter: fade() }),
   ]) {
-    host.append(video({ src }));
+    (host as CommonContainer).append(video({ src }));
     await assert.rejects(
       build(makeDeck().append(makeSlide().append(host))),
       typed("invalid-structure"),

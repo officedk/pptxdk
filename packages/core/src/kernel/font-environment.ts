@@ -13,6 +13,10 @@ export type SystemFontQuery = (
   face: FontStyleDescriptor,
   signal?: AbortSignal,
 ) => Promise<readonly Uint8Array[]>;
+/** A distribution supplies a lazy, exact face without exposing font files to other stages. */
+export type BundledFontFace = FontStyleDescriptor & {
+  readonly load: () => Promise<FontFace>;
+};
 type PrepareFace = (
   weight: number,
   style: FontStyleDescriptor["style"],
@@ -41,12 +45,12 @@ export function namedFacePreparation(
 
 /** Each resolve owns its name bindings, prepared face bytes, and negative lookup results. */
 export function createFontEnvironment(
-  bundled: readonly Font[],
+  bundled: readonly BundledFontFace[],
   query?: SystemFontQuery,
 ): FontEnvironment {
   const preparation = new WeakMap<Font, PrepareFace>();
   const bindings = new Map<string, Font>();
-  const hostFamilies = new Map<string, FontFace[]>();
+  const preparedFamilies = new Map<string, readonly FontFace[]>();
   const queried = new Set<string>();
   function resolve(family: string, declared?: Font): Font | undefined {
     if (
@@ -56,11 +60,15 @@ export function createFontEnvironment(
         declared.faces?.length)
     )
       return declared;
+    family = family.trim();
     const key = family.toLowerCase();
     const bundledFamilies = bundled.filter(
       (font) => font.family.toLowerCase() === key,
     );
-    if (query === undefined && bundledFamilies.length === 0) return declared;
+    if (query === undefined && bundledFamilies.length === 0)
+      return declared && declared.family !== family
+        ? markSealedFont({ ...declared, family })
+        : declared;
     const restricted = declared?.embeddable === false;
     const bindingKey = JSON.stringify([family, restricted]);
     const prior = bindings.get(bindingKey);
@@ -69,56 +77,66 @@ export function createFontEnvironment(
       family,
       ...(restricted ? { embeddable: false } : {}),
       get faces() {
-        return [
-          ...bundledFamilies.flatMap((f) => f.faces ?? []),
-          ...(hostFamilies.get(key) ?? []),
-        ];
+        return preparedFamilies.get(key) ?? [];
       },
     });
-    if (query) {
-      preparation.set(binding, function* (weight, style) {
-        const slot = JSON.stringify([key, weight, style]);
-        if (queried.has(slot)) return;
-        const face = { family, weight, style };
-        yield async (signal) => {
-          let candidates: readonly Uint8Array[];
-          try {
-            candidates = await query(face, signal);
-          } catch (error) {
-            signal?.throwIfAborted();
-            throw new CapabilityError(
-              "font-unavailable",
-              `System font query failed for ${family}: ${error instanceof Error ? error.message : String(error)}`,
-              undefined,
-              { font: face, reason: "system-query-failed" },
-            );
-          }
-          const byDigest = new Map(
-            candidates.map((bytes) => [bytesSha256(bytes), bytes]),
+    preparation.set(binding, function* (weight, style) {
+      const slot = JSON.stringify([key, weight, style]);
+      if (queried.has(slot)) return;
+      const packaged = bundledFamilies.filter(
+        (face) => face.weight === weight && face.style === style,
+      );
+      if (packaged.length > 0) {
+        yield async () => {
+          const faces = await Promise.all(packaged.map((face) => face.load()));
+          preparedFamilies.set(
+            key,
+            Object.freeze([...(preparedFamilies.get(key) ?? []), ...faces]),
           );
-          if (byDigest.size > 1)
-            throw new CapabilityError(
-              "font-resource-conflict",
-              `Multiple installed files provide ${family} ${weight} ${style}`,
-              undefined,
-              { font: face },
-            );
-          for (const [sha256, bytes] of byDigest) {
-            const faces = hostFamilies.get(key) ?? [];
-            faces.push(
-              createSealedFontFace({
-                weight,
-                style,
-                bytes: new Uint8Array(bytes),
-                sha256,
-              }),
-            );
-            hostFamilies.set(key, faces);
-          }
           queried.add(slot);
         };
-      });
-    }
+        return;
+      }
+      if (!query) return;
+      const face = { family, weight, style };
+      yield async (signal) => {
+        let candidates: readonly Uint8Array[];
+        try {
+          candidates = await query(face, signal);
+        } catch (error) {
+          signal?.throwIfAborted();
+          throw new CapabilityError(
+            "font-unavailable",
+            `System font query failed for ${family}: ${error instanceof Error ? error.message : String(error)}`,
+            undefined,
+            { font: face, reason: "system-query-failed" },
+          );
+        }
+        const byDigest = new Map(
+          candidates.map((bytes) => [bytesSha256(bytes), bytes]),
+        );
+        if (byDigest.size > 1)
+          throw new CapabilityError(
+            "font-resource-conflict",
+            `Multiple installed files provide ${family} ${weight} ${style}`,
+            undefined,
+            { font: face },
+          );
+        for (const [sha256, bytes] of byDigest) {
+          const face = createSealedFontFace({
+            weight,
+            style,
+            bytes: new Uint8Array(bytes),
+            sha256,
+          });
+          preparedFamilies.set(
+            key,
+            Object.freeze([...(preparedFamilies.get(key) ?? []), face]),
+          );
+        }
+        queried.add(slot);
+      };
+    });
     bindings.set(bindingKey, binding);
     return binding;
   }

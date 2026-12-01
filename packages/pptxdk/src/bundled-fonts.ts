@@ -1,38 +1,37 @@
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import { readFile } from "node:fs/promises";
 
 import {
   createSealedFontFace,
-  markSealedFont,
   type CapabilityModule,
   type FontFace,
 } from "@pptxdk/core/kernel";
 import { createResolver as createCoreResolver } from "@pptxdk/core/stages";
 
-let faces: readonly FontFace[] | undefined;
-const noto = markSealedFont({
-  family: "Noto Sans SC",
-  // Keep package imports, font-name references, and blank decks free of font I/O.
-  get faces() {
-    return (faces ??= Object.freeze(
-      (["Regular", "Bold"] as const).map((style) =>
-        createSealedFontFace({
-          weight: style === "Regular" ? 400 : 700,
-          style: "normal",
-          bytes: readFileSync(
-            fileURLToPath(
-              import.meta.resolve(`#fonts/NotoSansSC-${style}.ttf`),
-            ),
-          ),
-        }),
-      ),
-    ));
-  },
+const noto = (["Regular", "Bold"] as const).map((name) => {
+  const weight = name === "Regular" ? 400 : 700;
+  const style = "normal" as const;
+  let pending: Promise<FontFace> | undefined;
+  return {
+    family: "Noto Sans SC",
+    weight,
+    style,
+    load() {
+      // The shared immutable resource can serve concurrent, independently cancellable resolutions.
+      return (pending ??= readFile(
+        new URL(import.meta.resolve(`#fonts/NotoSansSC-${name}.ttf`)),
+      )
+        .then((bytes) => createSealedFontFace({ weight, style, bytes }))
+        .catch((error: unknown) => {
+          pending = undefined;
+          throw error;
+        }));
+    },
+  };
 });
 
 /** Creates a reusable resolver bound to the selected official and custom modules with the standard SDK's offline fonts. */
 export function createResolver(modules: readonly CapabilityModule[]) {
-  return createCoreResolver(modules, [noto], async (face, signal) =>
+  return createCoreResolver(modules, noto, async (face, signal) =>
     (await import("./system-fonts.ts")).querySystemFonts(face, signal),
   );
 }

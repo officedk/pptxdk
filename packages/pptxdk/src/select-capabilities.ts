@@ -71,13 +71,22 @@ export function validateCapabilityNames(
     if (issue !== undefined && issue.path.length > 0) {
       const index = Number(issue.path[0]);
       const badName = Array.isArray(names) ? names[index] : undefined;
+      if (typeof badName !== "string")
+        throw new BuildError([
+          toBuildDiagnostic(
+            `build.capabilities[${index}]`,
+            "invalid-options",
+            "Capability names must be strings",
+            { field: "capabilities", expected: "string" },
+          ),
+        ]);
       throw new BuildError([
         toBuildDiagnostic(
           `build.capabilities[${index}]`,
           "unknown-capability",
           `Unknown official capability ${JSON.stringify(badName)}`,
           {
-            capability: typeof badName === "string" ? badName : String(badName),
+            capability: badName,
             field: "capabilities",
           },
         ),

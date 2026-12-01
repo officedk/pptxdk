@@ -359,7 +359,7 @@ import { registerHooks } from "node:module";
 registerHooks({
   resolve(specifier, context, nextResolve) {
     const resolved = nextResolve(specifier, context);
-    if (resolved.url.includes("/capabilities/text/")) {
+    if (resolved.url.includes("/capabilities/text/") && !resolved.url.endsWith("/placement-declaration.ts") && !resolved.url.endsWith("/placement-declaration.js")) {
       throw new Error("Cropped table preview loaded text: " + resolved.url);
     }
     return resolved;

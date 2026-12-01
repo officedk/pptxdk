@@ -18,17 +18,6 @@ import {
   selectCapabilities,
 } from "./select-capabilities.ts";
 
-export function throwIfInvalidReferenceDateOption(
-  issueField: PropertyKey | undefined,
-  options: { readonly referenceDate?: unknown },
-): void {
-  if (issueField === "referenceDate") {
-    validateResolveOptions({
-      referenceDate: options.referenceDate as ResolveOptions["referenceDate"],
-    });
-  }
-}
-
 export function prepareDocumentInput(
   input: ReactNode | CommonNode,
 ): ReactNode | DeclarationContainer {

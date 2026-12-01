@@ -2258,7 +2258,7 @@ function createContext(
       typeof declared === "string" ? undefined : declared,
     );
     return {
-      family,
+      family: font?.family ?? family,
       ...(font === undefined ? {} : { font }),
       ...(themeFont === undefined ? {} : { themeFont }),
     };

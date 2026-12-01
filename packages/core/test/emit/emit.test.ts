@@ -43,6 +43,7 @@ import type {
   ObjectCapabilityModule,
   SlideCapabilityModule,
 } from "#/kernel/capability.ts";
+import type { CommonContainer } from "#/kernel/document.ts";
 import {
   CommonNode,
   createDeckNode,
@@ -137,7 +138,9 @@ describe("Shared slide timing", () => {
     ]) {
       const video = new CommonNode("video", "video");
       const document = createDeckNode({ width: 640, height: 360 }).append(
-        createSlideNode({ id: "timing" }).append(container.append(video)),
+        createSlideNode({ id: "timing" }).append(
+          (container as CommonContainer).append(video),
+        ),
       );
       await assert.rejects(
         resolve(document),

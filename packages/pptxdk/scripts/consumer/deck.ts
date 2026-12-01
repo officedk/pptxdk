@@ -117,6 +117,19 @@ function verifyNodePlacement(): void {
   grid.append(cells);
   cells.moveTo(grid);
   page.append(grid, text(step().append(paragraph(span("Item")))));
+  page.append(step().append(shape("Canvas")));
+  // @ts-expect-error A canvas Step cannot occupy the paragraph slot of Text.
+  text(step().append(shape("Canvas")));
+  // @ts-expect-error A Step containing Paragraphs cannot occupy a canvas slot.
+  page.append(step().append(paragraph("Item")));
+  // @ts-expect-error A Step has a single content slot at each placement.
+  step().append(shape(), paragraph());
+  const canvasStep = step().append(shape());
+  shape().moveTo(canvasStep);
+  // @ts-expect-error A canvas Step cannot become a mixed paragraph and object container.
+  paragraph().moveTo(canvasStep);
+  // @ts-expect-error Further appends respect the original Step content.
+  canvasStep.append(paragraph());
   // @ts-expect-error A Deck owns Slides, Sections, and SlideMasters.
   deck().append(cells);
   // @ts-expect-error A shape owns rich text.

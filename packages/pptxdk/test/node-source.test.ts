@@ -1441,7 +1441,7 @@ import { resolve } from "node:path";
 for (const [file, column, message] of [
   ["invalid-row.tsx", 22, "Row must be a direct child of Table."],
   ["invalid-cell.tsx", 27, "Cell must be a direct child of Row."],
-  ["invalid-step.tsx", 36, "Shape is in the paragraph slot of Step inside Text. Only Paragraph belongs there."],
+  ["invalid-step.tsx", 36, "Shape is inside Step in Text. This slot accepts Paragraph."],
   ["invalid-expr.tsx", 23, "Row must be a direct child of Table."],
   ["invalid-alias.tsx", 22, "Row must be a direct child of Table."],
 ]) {

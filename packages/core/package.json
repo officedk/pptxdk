@@ -39,6 +39,11 @@
       "types": "./dist/document/document.d.ts",
       "default": "./dist/document/document.js"
     },
+    "./node-placement": {
+      "source": "./src/document/node-placement.ts",
+      "types": "./dist/document/node-placement.d.ts",
+      "default": "./dist/document/node-placement.js"
+    },
     "./system-fonts": {
       "source": "./src/capabilities/shared/font/font-engine.ts",
       "types": "./dist/capabilities/shared/font/font-engine.d.ts",

@@ -1,134 +1,121 @@
-const canvasParents = [
-  "slide",
-  "slide-layout",
-  "slide-master",
-  "box",
-  "group",
-  "motion-scope",
-  "motion-step",
-] as const;
-const bodyParents = ["text", "shape", "cell", "notes"] as const;
-const inlineParents = [
-  ...bodyParents,
-  "paragraph",
-  "span",
-  "sup",
-  "sub",
-] as const;
-
-/** Direct declaration edges shared by the editable document and source authors. */
-const parentsByKind = {
-  deck: [],
-  section: ["deck"],
-  slide: ["deck", "section"],
-  "slide-master": ["deck"],
-  "slide-layout": ["slide-master"],
-  row: ["table"],
-  cell: ["row"],
-  notes: ["slide"],
-  comment: ["slide"],
-  placeholder: ["slide"],
-  paragraph: [...bodyParents, "motion-step"],
-  span: inlineParents,
-  sup: inlineParents,
-  sub: inlineParents,
-  "date-time": inlineParents,
-  "slide-number": inlineParents,
-  text: canvasParents,
-  shape: canvasParents,
-  box: canvasParents,
-  group: canvasParents,
-  line: canvasParents,
-  image: canvasParents,
-  table: canvasParents,
-  chart: canvasParents,
-  audio: ["slide", "box"],
-  video: ["slide", "box"],
-  "motion-scope": canvasParents,
-  "motion-step": [...canvasParents, "text", "shape"],
+export const corePlacements = {
+  deck: [{ slot: "root", accepts: ["page", "master", "section"] }],
+  section: [{ slot: "section", accepts: ["page"] }],
+  slide: [{ slot: "page", accepts: ["canvas", "media", "page-affiliated"] }],
+  "#text": [{ slot: "literal", label: "Literal text", accepts: [] }],
 } as const;
 
-type DocumentKind = keyof typeof parentsByKind;
-type CanvasParent = (typeof canvasParents)[number];
+const extensionPlacement = [
+  { slot: "canvas", accepts: ["canvas", "media", "literal"] },
+] as const;
+type Placement = {
+  readonly slot: string;
+  readonly accepts: readonly string[];
+  readonly label?: string;
+};
+type Catalog = Readonly<Record<string, readonly Placement[]>>;
 
-/** Extension declarations compose on the canvas and may provide their own containers. */
-export type AllowedParent<Child extends string> = Child extends DocumentKind
-  ? (typeof parentsByKind)[Child][number]
-  : CanvasParent;
-
+/** Unique per SDK installation so two versions can coexist in a TypeScript program. */
+export declare const placementCatalog: unique symbol;
+declare global {
+  interface PptxdkPlacementCatalogs {}
+}
+type DocumentPlacements = PptxdkPlacementCatalogs extends {
+  [placementCatalog]: infer Entries extends Catalog;
+}
+  ? Entries
+  : typeof corePlacements;
+type KnownKind = keyof DocumentPlacements;
+type Variant<Kind extends string> = Kind extends KnownKind
+  ? DocumentPlacements[Kind][number]
+  : (typeof extensionPlacement)[number];
+type Incoming<Kind extends string> = Variant<Kind>["slot"];
+type Accepted<Kind extends string> = Variant<Kind>["accepts"][number];
 export type AllowedChild<Parent extends string> = {
-  [Child in DocumentKind]: Parent extends AllowedParent<Child> ? Child : never;
-}[DocumentKind];
-
-// Custom canvas containers expose the same direct child slot as a Box.
-type ParentSlot<Parent extends string> = Parent extends DocumentKind
-  ? Parent
-  : "box";
+  [Child in KnownKind]: Extract<Incoming<Child>, Accepted<Parent>> extends never
+    ? never
+    : Child;
+}[KnownKind];
 export type ChildKindAt<
   Parent extends string,
   Child extends string,
 > = string extends Parent | Child
   ? Child
   : Child extends string
-    ? ParentSlot<Parent> extends AllowedParent<Child>
-      ? Child
-      : never
+    ? Extract<Incoming<Child>, Accepted<Parent>> extends never
+      ? never
+      : Child
     : never;
 
-function isDocumentKind(kind: string): kind is DocumentKind {
-  return Object.hasOwn(parentsByKind, kind);
-}
+declare const placementSlot: unique symbol;
+/** A context-sensitive container retains only the parent slots compatible with its appended children. */
+export type PlacementAt<Parent extends string> = {
+  readonly [placementSlot]?: string extends Parent ? string : Accepted<Parent>;
+};
+type IncompatibleChild<
+  V extends Placement,
+  Child extends string,
+> = Child extends string
+  ? Extract<Incoming<Child>, V["accepts"][number]> extends never
+    ? Child
+    : never
+  : never;
+type SlotsForChildren<
+  V extends Placement,
+  Child extends string,
+> = V extends Placement
+  ? [IncompatibleChild<V, Child>] extends [never]
+    ? V["slot"]
+    : never
+  : never;
+export type SlotsAfterAppend<
+  Kind extends string,
+  Children extends readonly string[],
+> = SlotsForChildren<Variant<Kind>, Children[number]>;
+export type PlacedIn<Slot extends string> = { readonly [placementSlot]?: Slot };
 
-function label(kind: string): string {
-  if (kind === "#text") return "Literal text";
-  if (kind === "motion-step") return "Step";
+function defaultLabel(kind: string): string {
   return kind.replace(
     /(^|-)([a-z])/gu,
     (_match, _separator: string, letter: string) => letter.toUpperCase(),
   );
 }
 
-/** Returns the placement error for one direct edge. A Step's content slot depends on its own parent. */
-export function nodePlacementError(
-  parent: string,
-  child: string,
-  grandparent?: string,
-): string | undefined {
-  if (parent === "motion-step" && grandparent !== undefined) {
-    const inText = grandparent === "text" || grandparent === "shape";
-    if (inText && child !== "paragraph")
-      return `${label(child)} is in the paragraph slot of Step inside ${label(grandparent)}. Only Paragraph belongs there.`;
-    if (!inText && child === "paragraph")
-      return "Paragraph belongs in Text, Shape, Cell, Notes, or a Step inside Text or Shape.";
+/** Validates a declaration edge using all known authoring slots, including unselected capabilities. */
+export function createPlacementValidator(catalog: Catalog) {
+  const variants = (kind: string): readonly Placement[] =>
+    Object.hasOwn(catalog, kind) ? catalog[kind]! : extensionPlacement;
+  const label = (kind: string) =>
+    catalog[kind]?.[0]?.label ?? defaultLabel(kind);
+  function accepts(parent: Placement, child: string): boolean {
+    return variants(child).some(({ slot }) => parent.accepts.includes(slot));
   }
-  if (child === "#text") {
-    if (
-      !isDocumentKind(parent) ||
-      inlineParents.some((kind) => kind === parent)
-    )
-      return undefined;
-    return `Literal text belongs in ${inlineParents.map(label).join(", ")}.`;
-  }
-  if (isDocumentKind(child)) {
-    const parents: readonly string[] = parentsByKind[child];
-    if (
-      parents.includes(parent) ||
-      (!isDocumentKind(parent) && parents.includes("box"))
-    )
-      return undefined;
-    if (parents.length === 0) return "Deck belongs at the document root.";
+  return (
+    parent: string,
+    child: string,
+    grandparent?: string,
+  ): string | undefined => {
+    const positions = variants(parent);
+    const relevant =
+      grandparent === undefined
+        ? positions
+        : positions.filter((position) =>
+            variants(grandparent).some((ancestor) =>
+              ancestor.accepts.includes(position.slot),
+            ),
+          );
+    if (relevant.some((position) => accepts(position, child))) return undefined;
+    if (relevant.length > 0 && relevant.length < positions.length) {
+      const allowed = Object.keys(catalog).filter((kind) =>
+        relevant.some((position) => accepts(position, kind)),
+      );
+      return `${label(child)} is inside ${label(parent)} in ${label(grandparent!)}. This slot accepts ${allowed.map(label).join(", ")}.`;
+    }
+    const parents = Object.keys(catalog).filter((kind) =>
+      variants(kind).some((position) => accepts(position, child)),
+    );
+    if (parents.length === 0)
+      return `${label(child)} belongs at the document root.`;
     return `${label(child)} must be a direct child of ${parents.map(label).join(", ")}.`;
-  }
-  if (
-    isDocumentKind(parent) &&
-    !canvasParents.some((kind) => kind === parent)
-  ) {
-    const children = Object.entries(parentsByKind)
-      .filter(([, parents]) => parents.some((kind) => kind === parent))
-      .map(([kind]) => label(kind));
-    return children.length === 0
-      ? `${label(parent)} has no child slot for ${label(child)}.`
-      : `${label(child)} is inside ${label(parent)}, which accepts ${children.join(", ")}.`;
-  }
-  return undefined;
+  };
 }

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 
 import { resolve } from "@officedk/pptxdk";
+import type { CommonContainer } from "@officedk/pptxdk/vanilla";
 import { audio, box, deck, slide } from "@officedk/pptxdk/vanilla";
 import { it } from "vitest";
 
@@ -160,7 +161,9 @@ it("reports typed build errors for unsupported audio files, placements, and prop
     await assert.rejects(
       build(
         deck().append(
-          slide({ id: "page" }).append(host.append(audio({ src }))),
+          slide({ id: "page" }).append(
+            (host as CommonContainer).append(audio({ src })),
+          ),
         ),
       ),
       typed("invalid-structure"),

@@ -86,6 +86,80 @@ function assertUnmeasured(
 }
 
 describe("Ticket 01 Slice 1: Rect, tri-state TextMetrics & warning-free table cell clipping", () => {
+  it("matches a name-only font value and a string with surrounding whitespace", async () => {
+    for (const fontFamily of [" Noto Sans SC ", font(" Noto Sans SC ")]) {
+      const result = await resolve(
+        <Deck>
+          <Slide id="page">
+            <Text style={{ width: 200, fontFamily }}>ABC</Text>
+          </Slide>
+        </Deck>,
+      );
+      assert.equal(result.report.fonts[0]?.family, "Noto Sans SC");
+      assert.equal(result.report.fonts[0]?.hasResource, true);
+    }
+  });
+
+  it("reports the most restrictive embedding policy for runs sharing one face in either order", async () => {
+    const family = "Noto Sans SC";
+    const restricted = font(family, [], { embeddable: false });
+    for (const references of [
+      [family, restricted],
+      [restricted, family],
+    ]) {
+      const document = (
+        <Deck>
+          <Slide id="page">
+            <Text style={{ width: 200 }}>
+              <P>
+                {references.map((fontFamily, index) => (
+                  <Span key={index} style={{ fontFamily }}>
+                    Hello
+                  </Span>
+                ))}
+              </P>
+            </Text>
+          </Slide>
+        </Deck>
+      );
+      const resolution = await resolve(document);
+      assert.equal(resolution.report.fonts[0]?.embeddable, false);
+      for (const embedFonts of ["subset", "full"] as const) {
+        await assert.rejects(
+          emit(resolution, { embedFonts }),
+          (error) =>
+            error instanceof BuildError &&
+            error.diagnostics.some(
+              (d) =>
+                d.code === "font-unavailable" && d.reason === "not-embeddable",
+            ),
+        );
+      }
+    }
+  });
+
+  it("retains a name-only embedding restriction when another object supplies the face", async () => {
+    const denied = font("Jost*", [], { embeddable: false });
+    for (const order of [
+      [denied, jostRegularOnly],
+      [jostRegularOnly, denied],
+    ]) {
+      const result = await resolve(
+        <Deck>
+          <Slide id="p">
+            {order.map((fontFamily, index) => (
+              <Text key={index} style={{ width: 200, height: 40, fontFamily }}>
+                ABC
+              </Text>
+            ))}
+          </Slide>
+        </Deck>,
+      );
+      assert.equal(result.report.fonts[0]?.hasResource, true);
+      assert.equal(result.report.fonts[0]?.embeddable, false);
+    }
+  });
+
   it("computes measured TextMetrics with padding, preset textRect, fits tolerance, and unmeasured reasons", async () => {
     const layoutDef = defineSlideLayout({
       id: "title-layout",

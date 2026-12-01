@@ -36,6 +36,7 @@ import { readInternalDeclarationProps } from "#/kernel/document-internals.ts";
 import {
   createFontEnvironment,
   type SystemFontQuery,
+  type BundledFontFace,
   type FontEnvironment,
 } from "#/kernel/font-environment.ts";
 import {
@@ -58,7 +59,10 @@ import {
   type SlideLayoutDefinition,
 } from "#/kernel/masters.ts";
 import { getMorphKeyLabel, isMorphKey, type MorphKey } from "#/kernel/morph.ts";
-import { nodePlacementError } from "#/kernel/node-placement.ts";
+import {
+  createPlacementValidator,
+  corePlacements,
+} from "#/kernel/node-placement.ts";
 import {
   masterTextStyleCategoryForRole,
   matchMasterPlaceholderSpec,
@@ -93,7 +97,6 @@ import {
   isFont,
   isTheme,
   textStyleFrom,
-  type Font,
   type ColorMap,
   type ColorMapOverride,
   type Theme,
@@ -620,6 +623,7 @@ function readOwnerSlot<T>(
 function validateNodeChildren(
   parent: DeclarationNode,
   path: string,
+  placementError: ReturnType<typeof createPlacementValidator>,
   grandparent?: string,
 ): void {
   for (const [index, child] of parent.children.entries()) {
@@ -629,13 +633,14 @@ function validateNodeChildren(
     const message =
       node && child.pageAffiliated === true && parent.type !== "slide"
         ? `${child.type} must be a direct child of Slide.`
-        : nodePlacementError(parent.type, child.type, grandparent);
+        : placementError(parent.type, child.type, grandparent);
     if (message !== undefined) {
       throw new BuildError([
         diagnostic(childPath, "invalid-structure", message),
       ]);
     }
-    if (node) validateNodeChildren(child, childPath, parent.type);
+    if (node)
+      validateNodeChildren(child, childPath, placementError, parent.type);
   }
 }
 
@@ -643,6 +648,7 @@ function resolveSlides(
   container: DeclarationContainer,
   modules: BoundCapabilityRegistry,
   defaultDeckTheme: Theme,
+  placementError: ReturnType<typeof createPlacementValidator>,
 ): ParsedDocument {
   const decks = childNodes(container.children);
   if (decks.length !== 1 || decks[0]?.type !== "deck") {
@@ -668,7 +674,7 @@ function resolveSlides(
       ),
     ]);
   }
-  validateNodeChildren(deck, "deck");
+  validateNodeChildren(deck, "deck", placementError);
   const topLevel = childNodes(deck.children);
   if (
     topLevel.length === 0 ||
@@ -1437,18 +1443,11 @@ function recordFontUsages(
       });
       continue;
     }
-    if (claim.hasResource && !existing.hasResource) {
-      existing.hasResource = true;
-      if (claim.embeddable !== undefined) {
-        existing.embeddable = claim.embeddable;
-      }
-    } else if (claim.embeddable === false && existing.embeddable !== false) {
+    existing.hasResource ||= claim.hasResource;
+    if (claim.substitute) existing.substitute = true;
+    if (existing.substitute || claim.embeddable === false)
       existing.embeddable = false;
-    }
-    if (claim.substitute) {
-      existing.substitute = true;
-      existing.embeddable = false;
-    }
+    else if (claim.embeddable === true) existing.embeddable ??= true;
     for (const glyph of claim.missingGlyphs ?? []) {
       existing.missingGlyphs.add(glyph);
     }
@@ -3771,6 +3770,7 @@ function* resolveDocument(
   readPreparedResource: (source: string | URL) => Uint8Array,
   fontEnvironment: FontEnvironment,
   yoga: Yoga,
+  placementError: ReturnType<typeof createPlacementValidator>,
 ): ResolveWork<Resolution> {
   const decks = childNodes(container.children);
   if (decks.length !== 1 || decks[0]?.type !== "deck") {
@@ -3817,7 +3817,7 @@ function* resolveDocument(
     }
   }
 
-  const parsed = resolveSlides(container, modules, theme.theme);
+  const parsed = resolveSlides(container, modules, theme.theme, placementError);
   const { masters: parsedMasters, layoutIdByKey, slides, sections } = parsed;
 
   const mastersModule = modules.slideModules.get("slide-masters");
@@ -4496,8 +4496,9 @@ function* resolveDocument(
 export function createResolver(
   modules: readonly CapabilityModule[],
   catalog: readonly ContainerSlotDeclaration[] = [],
-  bundledFonts: readonly Font[] = [],
+  bundledFonts: readonly BundledFontFace[] = [],
   querySystemFonts?: SystemFontQuery,
+  loadPlacement = async () => createPlacementValidator(corePlacements),
 ) {
   const bound = bindCapabilityModules(modules, catalog);
 
@@ -4509,6 +4510,10 @@ export function createResolver(
     options.signal?.throwIfAborted();
     const snapshot = captureDeclaration(declaration);
     const files = createResolveFileCache();
+    const [yoga, placementError] = await Promise.all([
+      import("yoga-layout"),
+      loadPlacement(),
+    ]);
     return files.complete(
       resolveDocument(
         snapshot,
@@ -4519,7 +4524,8 @@ export function createResolver(
           bundledFonts,
           options.useSystemFonts ? querySystemFonts : undefined,
         ),
-        (await import("yoga-layout")).default,
+        yoga.default,
+        placementError,
       ),
       options.signal,
     );

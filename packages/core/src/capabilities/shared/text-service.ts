@@ -1927,7 +1927,10 @@ function textResourceClaims(
   >();
   const referencedFontMap = new Map<string, UnmeasuredFontIssue>();
   for (const [key, entry] of used) {
-    for (const font of entry.fontPolicies.values()) {
+    const policies = [...entry.fontPolicies.values()];
+    const substitute = policies.some((font) => font.substitute);
+    const permitsEmbedding = policies.every((font) => font.embeddable);
+    for (const font of policies) {
       fontUses.push({
         family: font.family,
         weight: font.weight,
@@ -1955,7 +1958,8 @@ function textResourceClaims(
           weight: font.weight,
           style: font.style,
           hasResource: false,
-          ...(font.substitute ? { substitute: true } : {}),
+          ...(substitute ? { substitute: true } : {}),
+          ...(substitute || !permitsEmbedding ? { embeddable: false } : {}),
         });
         if (!missingResourceMap.has(key)) {
           missingResourceMap.set(key, {
@@ -1992,8 +1996,8 @@ function textResourceClaims(
         const embeddable = isTrueTypeFontEmbeddable(
           font.data!,
           font.family,
-          font.substitute,
-          font.embeddable,
+          substitute,
+          permitsEmbedding,
           font.identity,
         );
         fontUsages.push({
@@ -2001,7 +2005,7 @@ function textResourceClaims(
           weight: font.weight,
           style: font.style,
           hasResource: true,
-          ...(font.substitute ? { substitute: true } : {}),
+          ...(substitute ? { substitute: true } : {}),
           embeddable,
           ...(missing.length > 0 ? { missingGlyphs: missing } : {}),
         });

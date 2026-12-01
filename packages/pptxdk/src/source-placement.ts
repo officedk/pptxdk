@@ -1,10 +1,7 @@
 import { parse } from "@babel/parser";
 import babelTraverse, { type NodePath } from "@babel/traverse";
-import {
-  BuildError,
-  nodePlacementError,
-  toBuildDiagnostic,
-} from "@pptxdk/core/kernel";
+import { BuildError, toBuildDiagnostic } from "@pptxdk/core/kernel";
+import { nodePlacementError } from "@pptxdk/core/node-placement";
 
 // Mount and author components can forward children to a different document container.
 // Only these SDK imports establish a known parent or child in the declaration tree.

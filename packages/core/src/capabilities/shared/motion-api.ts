@@ -6,7 +6,7 @@ import {
   type CapabilityContribution,
   type Rect,
 } from "#/kernel/capability.ts";
-import { CommonContainer } from "#/kernel/document.ts";
+import { CommonContainer, ContextualContainer } from "#/kernel/document.ts";
 
 import {
   breatheOptionsShape,
@@ -203,8 +203,8 @@ export function createMotionScopeNode(
 /** Creates the editable click-step container shared by the command factory and the JSX entry. */
 export function createMotionStepNode(
   props: MotionStepNodeProps,
-): CommonContainer<"motion-step", MotionStepNodeProps> {
-  return new CommonContainer("motion-step", "motion-step", props);
+): ContextualContainer<"motion-step", MotionStepNodeProps> {
+  return new ContextualContainer("motion-step", "motion-step", props);
 }
 
 let nextMotionIdentity = 1;

@@ -139,6 +139,7 @@ import {
   createSlideMasterNode,
   createSlideNode,
   type CommonContainer,
+  type ContextualContainer,
   type DeckContainer,
   type RichTextContainer,
   type RichTextItem,
@@ -167,6 +168,8 @@ import {
   type SlideMasterCoreDataProps,
   type SlideMasterCoreProps,
 } from "#/kernel/masters.ts";
+
+import type { OfficialNodeKind } from "./node-placement.ts";
 
 /**
  * External addresses such as link URLs are stored as address values at authoring time. Content
@@ -487,14 +490,14 @@ export type MotionScopeNode = CommonContainer<
   "motion-scope",
   MotionScopeAuthorProps
 >;
-export type MotionStepNode = CommonContainer<
+export type MotionStepNode = ContextualContainer<
   "motion-step",
   MotionStepAuthorProps
 >;
 export type { CellNode, ChartNode, RowNode, TableNode };
 export type { PlaceholderNode };
 
-type ContentFor<Parent extends string> =
+type ContentFor<Parent extends OfficialNodeKind> =
   | RichTextItem<Parent>
   | readonly RichTextItem<Parent>[];
 export type TextContent = ContentFor<"text">;
@@ -512,7 +515,7 @@ function isPropsRecord(value: unknown): value is Record<string, unknown> {
   return Object.prototype.toString.call(value) === "[object Object]";
 }
 
-function splitContent<Props extends object, Parent extends string>(
+function splitContent<Props extends object, Parent extends OfficialNodeKind>(
   args: readonly (ContentFor<Parent> | Props | undefined)[],
 ): {
   readonly content: readonly RichTextItem<Parent>[];

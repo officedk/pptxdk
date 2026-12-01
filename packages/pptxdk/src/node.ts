@@ -4,14 +4,13 @@ import { registerHooks } from "node:module";
 import { extname, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { toBuildDiagnostic } from "@pptxdk/core/kernel";
+import { toBuildDiagnostic, validateResolveOptions } from "@pptxdk/core/kernel";
 import { CommonNode } from "@pptxdk/core/kernel";
 import { validateOptions } from "@pptxdk/core/stages";
 import { transformSync, type Loader } from "esbuild";
 import type { ComponentType, ReactNode } from "react";
 import { z } from "zod";
 
-import { throwIfInvalidReferenceDateOption } from "./compose.ts";
 import {
   BuildError,
   ImportError,
@@ -488,7 +487,11 @@ export async function previewFromSource(
         "Preview options exportName must be a non-empty string",
       );
     }
-    throwIfInvalidReferenceDateOption(issue?.path[0], options);
+    if (
+      issue?.path[0] === "referenceDate" ||
+      issue?.path[0] === "useSystemFonts"
+    )
+      validateResolveOptions({ [issue.path[0]]: options[issue.path[0]] });
     if (issue?.path[0] === "signal") {
       throw new TypeError("Preview options signal must be an AbortSignal");
     }
@@ -550,7 +553,11 @@ export async function resolveFromSource(
         ),
       ]);
     }
-    throwIfInvalidReferenceDateOption(issue?.path[0], options);
+    if (
+      issue?.path[0] === "referenceDate" ||
+      issue?.path[0] === "useSystemFonts"
+    )
+      validateResolveOptions({ [issue.path[0]]: options[issue.path[0]] });
     if (issue?.path[0] === "signal") {
       throw new BuildError([
         toBuildDiagnostic(

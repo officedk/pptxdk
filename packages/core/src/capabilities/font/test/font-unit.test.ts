@@ -514,12 +514,23 @@ it("distinguishes an unavailable query service from missing and conflicting face
 it("queries only an exact face missing from a name binding in this resolution", async () => {
   const regular = font("Jost*", [{ data: jostBook }]);
   const requested: number[] = [];
-  const resolve = createResolver([textCapability], [regular], async (face) => {
-    assert.equal(face.family, "Jost*");
-    assert.equal(face.style, "normal");
-    requested.push(face.weight);
-    return [jostBold];
-  });
+  const resolve = createResolver(
+    [textCapability],
+    [
+      {
+        family: regular.family,
+        weight: 400,
+        style: "normal",
+        load: async () => regular.faces![0]!,
+      },
+    ],
+    async (face) => {
+      assert.equal(face.family, "Jost*");
+      assert.equal(face.style, "normal");
+      requested.push(face.weight);
+      return [jostBold];
+    },
+  );
   const doc = (
     family: string | ReturnType<typeof font>,
     fontWeight: number,

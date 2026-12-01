@@ -1,13 +1,15 @@
 import { officialContainerSlots } from "#/capabilities/shared/container-slots.ts";
-import type { SystemFontQuery } from "#/kernel/font-environment.ts";
+import type {
+  BundledFontFace,
+  SystemFontQuery,
+} from "#/kernel/font-environment.ts";
 import { createResolver as createKernelResolver } from "#/kernel/resolve.ts";
-import type { Font } from "#/kernel/theme.ts";
 import type { CapabilityModule } from "#/kernel/types.ts";
 
 /** Creates a resolver with the selected capabilities and font resources supplied by its distribution. */
 export function createResolver(
   modules: readonly CapabilityModule[],
-  bundledFonts: readonly Font[] = [],
+  bundledFonts: readonly BundledFontFace[] = [],
   querySystemFonts?: SystemFontQuery,
 ) {
   return createKernelResolver(
@@ -15,6 +17,7 @@ export function createResolver(
     officialContainerSlots,
     bundledFonts,
     querySystemFonts,
+    async () => (await import("./node-placement.ts")).nodePlacementError,
   );
 }
 

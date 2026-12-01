@@ -8790,6 +8790,7 @@ describe("object motion", () => {
         documentSlide({ id: "step-shape-inside-text" }).append(
           documentText(
             [
+              // @ts-expect-error A canvas Step is invalid in a text body.
               documentStep({ n: 1 }).append(
                 documentShape({ style: { width: 10, height: 10 } }),
               ),

@@ -243,6 +243,7 @@ async function main(): Promise<void> {
     }
     if (published) {
       // A retry after npm accepted the version may still be missing the GitHub release.
+      // An empty plan verifies the release without dispatching another handbook build.
       const workspace = execFileSync(
         "pnpm",
         ["--filter", packageName, "list", "--depth=-1", "--json"],

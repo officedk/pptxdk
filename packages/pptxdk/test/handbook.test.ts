@@ -53,7 +53,7 @@ describe("handbook assembly", () => {
     }
   });
 
-  it("rejects duplicate locale routes, unknown slots, broken evidence references, and untagged source filenames", async () => {
+  it("rejects invalid handbook routes, slots, references, and source filenames", async () => {
     const workspaceRoot = await mkdtemp(join(tmpdir(), "pptxdk-handbook-"));
     const buildPagesDir = join(workspaceRoot, "assembled");
     try {
@@ -89,6 +89,21 @@ describe("handbook assembly", () => {
       ).rejects.toThrow(
         /Unknown handbook slot "@unknown-slot" in \/virtual\/bad-slot\.en\.md:7/u,
       );
+
+      await expect(
+        prepareHandbook({
+          buildPagesDir,
+          extraSources: [
+            {
+              slug: "landing",
+              locale: "en",
+              filePath: "/virtual/landing.en.md",
+              content:
+                "---\nlayout: home\nhero:\n  actions:\n    - link: /guide/missing\n---\n",
+            },
+          ],
+        }),
+      ).rejects.toThrow(/Handbook link "\/guide\/missing".*landing\.en\.md/u);
 
       const fact: CompatibilityFactRow = {
         key: "transition-morph",

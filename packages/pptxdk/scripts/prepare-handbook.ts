@@ -95,6 +95,7 @@ const llmsSectionSchema = z.object({
   title: z.string().trim().min(1),
 });
 
+const handbookLinkSchema = z.object({ link: z.string().optional() });
 const handbookFrontmatterSchema = z.object({
   title: z.string().trim().min(1).optional(),
   description: z.string().trim().min(1).optional(),
@@ -102,6 +103,10 @@ const handbookFrontmatterSchema = z.object({
   order: z.number().int().optional(),
   llmsSections: z.array(llmsSectionSchema).optional(),
   compatibilityTable: compatibilityTableFrontmatterSchema.optional(),
+  hero: z
+    .object({ actions: z.array(handbookLinkSchema).optional() })
+    .optional(),
+  features: z.array(handbookLinkSchema).optional(),
 });
 
 type HandbookFrontmatter = z.infer<typeof handbookFrontmatterSchema>;
@@ -854,6 +859,18 @@ export async function prepareHandbook(
   const preparedPages: PreparedHandbookPage[] = [];
 
   for (const entry of parsedEntries) {
+    // VitePress checks Markdown links, while home cards and actions live in frontmatter.
+    const { hero, features } = entry.frontmatter;
+    for (const { link } of [...(hero?.actions ?? []), ...(features ?? [])]) {
+      if (link?.startsWith("/") && !link.startsWith("//")) {
+        const route = link.split(/[?#]/u, 1)[0]!.replace(/\.(?:html|md)$/u, "");
+        if (!pagesByRoute.has(route) && !pagesByRoute.has(route + "/")) {
+          throw new Error(
+            `Handbook link "${link}" has no target page in ${entry.source.filePath}`,
+          );
+        }
+      }
+    }
     const { expandedBody, usedCompatibilityTable } = expandSlotsInBody(
       entry.body,
       entry.bodyStartLine,

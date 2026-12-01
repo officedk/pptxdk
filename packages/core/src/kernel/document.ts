@@ -345,9 +345,10 @@ export class CommonNode<
     const Sibling extends string,
   >(
     this: ChildNodeAt<NoInfer<Parent>, Child>,
-    parent: CommonContainer & { readonly kind: Parent } & PlacedIn<
-        SlotsAfterAppend<Parent, [NoInfer<Child>]>
-      >,
+    parent: CommonNode & {
+      readonly kind: Parent;
+      append(...children: never[]): CommonNode;
+    } & PlacedIn<SlotsAfterAppend<Parent, [NoInfer<Child>]>>,
     before?: ChildNodeAt<NoInfer<Parent>, Sibling>,
   ): this;
   moveTo(parent: CommonNode, before?: CommonNode): this {
@@ -499,14 +500,15 @@ export class ContextualContainer<
   Kind extends string,
   Props extends object,
 > extends CommonContainer<Kind, Props> {
+  override append(): this;
   override append<const Children extends readonly string[]>(
     this: this & PlacedIn<SlotsAfterAppend<Kind, Children>>,
     ...children: {
       readonly [I in keyof Children]: ChildNodeAt<Kind, Children[I]>;
     } & ([SlotsAfterAppend<Kind, Children>] extends [never] ? never : unknown)
-  ): this & PlacedIn<SlotsAfterAppend<Kind, Children>> {
-    super.append(...children);
-    return this;
+  ): this & PlacedIn<SlotsAfterAppend<Kind, Children>>;
+  override append(...children: readonly CommonNode[]): CommonNode {
+    return super.append(...children);
   }
 }
 

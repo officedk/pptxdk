@@ -118,12 +118,28 @@ function verifyNodePlacement(): void {
   cells.moveTo(grid);
   page.append(grid, text(step().append(paragraph(span("Item")))));
   page.append(step().append(shape("Canvas")));
+  page.append(step().append());
+  text(step().append());
+  text(step().append(paragraph()).append());
+  page.append(step().append(shape()).append());
+  // @ts-expect-error An empty append preserves a Step's established canvas placement.
+  text(step().append(shape()).append());
   // @ts-expect-error A canvas Step cannot occupy the paragraph slot of Text.
   text(step().append(shape("Canvas")));
   // @ts-expect-error A Step containing Paragraphs cannot occupy a canvas slot.
   page.append(step().append(paragraph("Item")));
   // @ts-expect-error A Step has a single content slot at each placement.
   step().append(shape(), paragraph());
+  step().append(paragraph("x")).moveTo(text(""));
+  step().append(paragraph("x")).moveTo(shape());
+  // @ts-expect-error A canvas Step cannot move into a rich text body.
+  step().append(shape()).moveTo(text(""));
+  const emptyCanvasStep = step();
+  page.append(emptyCanvasStep);
+  shape().moveTo(emptyCanvasStep);
+  const emptyParagraphStep = step();
+  text(emptyParagraphStep);
+  paragraph("Item").moveTo(emptyParagraphStep);
   const canvasStep = step().append(shape());
   shape().moveTo(canvasStep);
   // @ts-expect-error A canvas Step cannot become a mixed paragraph and object container.

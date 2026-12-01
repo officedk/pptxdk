@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import {
   cp,
@@ -19,6 +19,8 @@ import {
   type Symbol as TypeScriptSymbol,
 } from "typescript-7/unstable/sync";
 import { z } from "zod";
+
+import { buildTestTtc } from "../test/acceptance/sfnt-test-helpers.ts";
 
 async function collectDtsFiles(directory: string): Promise<readonly string[]> {
   const entries = await readdir(directory, { withFileTypes: true });
@@ -294,6 +296,24 @@ try {
       FONTCONFIG_FILE: join(consumer, "unavailable.conf"),
     },
   });
+  if (process.platform === "linux") {
+    if (spawnSync("fc-list", ["--version"]).status === 0) {
+      await writeFile(
+        join(consumer, "Jost.ttc"),
+        buildTestTtc([
+          await readFile(
+            new URL("../test/assets/fonts/Jost-700-Bold.ttf", import.meta.url),
+          ),
+          await readFile(join(consumer, "Jost.ttf")),
+        ]),
+      );
+      run(process.execPath, ["linux-fonts.ts"]);
+    } else {
+      process.stdout.write(
+        "Skipping installed Linux font checks: fc-list unavailable\n",
+      );
+    }
+  }
   run(process.execPath, ["extension.ts"]);
   for (const scenario of ["import", "empty", "text"])
     run(process.execPath, ["root-isolation.ts", scenario]);

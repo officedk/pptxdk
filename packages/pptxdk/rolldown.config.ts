@@ -17,7 +17,11 @@ const external = (id: string) =>
 
 export default defineConfig([
   {
-    input: { ...publicEntries, cli: "src/cli.ts" },
+    input: {
+      ...publicEntries,
+      cli: "src/cli.ts",
+      "default-codegen": "src/default-codegen.ts",
+    },
     logLevel: "warn",
     platform: "node",
     external,

@@ -55,6 +55,7 @@ import {
   readContainerSlot,
   type ContainerScope,
   type ContainerSlotRegistry,
+  type ContainerSlots,
 } from "#/kernel/container-slots.ts";
 import {
   CommonNode,
@@ -69,12 +70,15 @@ import {
   themeOverrideSchema,
   type ThemeInput,
 } from "#/kernel/index.ts";
-import type { SlideCapabilityModule } from "#/kernel/types.ts";
+type CodegenModule = {
+  readonly codegen?: unknown;
+  readonly containerSlots?: ContainerSlots | undefined;
+};
 
 type CollectedContributions = {
   readonly declarations: ReadonlyMap<string, DeclarationCodegenHandler>;
   readonly objectProps: ReadonlyMap<string, CodegenPropSerializer>;
-  readonly containerSlots: ContainerSlotRegistry;
+  readonly containerSlots: ContainerSlotRegistry<CodegenModule>;
   readonly valueSerializers: readonly CodegenValueSerializer[];
 };
 
@@ -101,19 +105,15 @@ function isDeclarationTextLeaf(
 }
 
 function collectContributions(
-  capabilities: readonly RegisteredCapabilityModule[],
+  capabilities: readonly CodegenModule[],
 ): CollectedContributions {
   const declarations = new Map<string, DeclarationCodegenHandler>();
   const objectProps = new Map<string, CodegenPropSerializer>();
-  const containerSlots = createContainerSlotRegistry(
-    capabilities.filter(
-      (module): module is SlideCapabilityModule => "bindSlide" in module,
-    ),
-  );
+  const containerSlots = createContainerSlotRegistry(capabilities);
   const valueSerializers: CodegenValueSerializer[] = [];
 
   for (const mod of capabilities) {
-    const rawCodegen = (mod as { readonly codegen?: unknown }).codegen;
+    const rawCodegen = mod.codegen;
     if (rawCodegen === undefined) continue;
     if (isObjectCodegenContribution(rawCodegen)) {
       for (const [kind, handler] of Object.entries(rawCodegen.declarations)) {
@@ -331,6 +331,18 @@ function isDefined(value: unknown): boolean {
  */
 export function createCodegen(
   capabilities: readonly RegisteredCapabilityModule[],
+) {
+  return createCodegenFromModules(
+    capabilities.map((module) => ({
+      codegen: "codegen" in module ? module.codegen : undefined,
+      containerSlots: "bindSlide" in module ? module.containerSlots : undefined,
+    })),
+  );
+}
+
+/** Assemble synchronous source generation using only the serializers and slots it consumes. */
+export function createCodegenFromModules(
+  capabilities: readonly CodegenModule[],
 ) {
   const registry = collectContributions(capabilities);
 

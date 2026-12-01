@@ -26,7 +26,7 @@ it("resolves an embedded MP4 at the default poster size", async () => {
 });
 
 it("writes a media picture and standalone playback without the image or motion capabilities", async () => {
-  const { build } = await import("@officedk/pptxdk/build");
+  const { build } = await import("@officedk/pptxdk");
   const { strFromU8, unzipSync } = await import("fflate");
   const { pptx } = await build(
     deck({ width: 640, height: 360 }).append(
@@ -429,7 +429,7 @@ it("reports typed errors for unsupported video data, hosts, motion, and targets"
     slideLayout,
     defineSlideLayout,
   } = await import("@officedk/pptxdk/vanilla");
-  const { build: buildSelected } = await import("@officedk/pptxdk/build");
+  const { build: buildSelected } = await import("@officedk/pptxdk");
   const makeDeck = () => deck({ width: 640, height: 360 });
   const makeSlide = () => slide({ id: "page" });
   const src = { externalUrl: "https://example.com/clip.mp4" };

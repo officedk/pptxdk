@@ -466,6 +466,7 @@ process.stdout.write("ok");
       "schemeColorNames",
       "schemeColorSlots",
       "slideLayoutDataPropsSchema",
+      "spinOptionsSchema",
       "slideMasterDataPropsSchema",
       "slidePropsSchema",
       "slideStyleSchema",

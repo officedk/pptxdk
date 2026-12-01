@@ -1,6 +1,12 @@
 import shared from "@pptxdk/tooling-config/vitest";
 import { defineConfig } from "vitest/config";
 
+// Native loading keeps a single set of core classes and WeakMaps for eager ESM and synchronous codegen.
+export const sdkTest = {
+  execArgv: ["--conditions=source"],
+  server: { deps: { external: [/\/packages\/(?:core|react|preview)\//u] } },
+};
+
 export default defineConfig({
   test: {
     // CLI subprocesses and deck rebuilds share CPU with the other workspace suites.
@@ -12,6 +18,7 @@ export default defineConfig({
         ...shared,
         test: {
           ...shared.test,
+          ...sdkTest,
           name: "development",
           exclude: ["**/node_modules/**", "**/dist/**", "test/acceptance/**"],
         },
@@ -21,6 +28,7 @@ export default defineConfig({
         ...shared,
         test: {
           ...shared.test,
+          ...sdkTest,
           name: "production",
           include: ["test/async-build.test.tsx"],
           env: { NODE_ENV: "production" },

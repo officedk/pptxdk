@@ -1,4 +1,4 @@
-import Yoga, {
+import {
   Align,
   Direction,
   Display,
@@ -12,7 +12,8 @@ import Yoga, {
   Wrap,
   type MeasureFunction,
   type Node as YogaNode,
-} from "yoga-layout";
+  type Yoga,
+} from "yoga-layout/load";
 
 import { BuildError, toBuildDiagnostic } from "#/kernel/diagnostics.ts";
 import {
@@ -587,10 +588,11 @@ function applyBlockFlexStyle(
  * loose canvas geometry, and delegated custom container collaboration.
  */
 export function createBlockFlexLayoutSolver(options: {
+  readonly yoga: Yoga;
   readonly dimensions: { readonly width: number; readonly height: number };
   readonly customContainers?: readonly CustomContainerSolver[];
 }): LayoutSolver {
-  const { dimensions, customContainers = [] } = options;
+  const { yoga: Yoga, dimensions, customContainers = [] } = options;
   const config = Yoga.Config.create();
   config.setPointScaleFactor(0);
   const internalNodes = new WeakMap<LayoutSolverNode, BlockFlexNode>();

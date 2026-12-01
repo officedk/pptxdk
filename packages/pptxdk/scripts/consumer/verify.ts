@@ -113,7 +113,6 @@ const {
   isTheme,
   preview,
 } = await import("@officedk/pptxdk");
-const { build: buildTrimmed } = await import("@officedk/pptxdk/build");
 const { selectCapabilities } = await import("@officedk/pptxdk/capabilities");
 assert.equal(typeof selectCapabilities, "function");
 assert.equal(typeof PreviewPageRangeError, "function");
@@ -244,19 +243,19 @@ const commandReview = deck().append(
   slide({ id: "review-page" }).append(comment(commentProps, commentText)),
 );
 await assert.rejects(
-  buildTrimmed(authoredReview, { capabilities: [] }),
+  build(authoredReview, { capabilities: [] }),
   (error: unknown) =>
     error instanceof BuildError &&
     error.diagnostics[0]?.code === "missing-capability",
 );
-const packedReview = await buildTrimmed(authoredReview, {
+const packedReview = await build(authoredReview, {
   capabilities: ["comment"],
 });
 assert.equal(packedReview.slide("review-page").get("review").kind, "comment");
 assert.equal(packedReview.report.slides[0]?.comments?.[0]?.initials, "AL");
 assert.deepEqual(
   packedReview.report,
-  (await buildTrimmed(commandReview, { capabilities: ["comment"] })).report,
+  (await build(commandReview, { capabilities: ["comment"] })).report,
 );
 
 // Verify omitted-metadata FontFace infers a non-hundred usWeightClass (350) and roundtrips through importPptx.

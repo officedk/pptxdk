@@ -241,6 +241,9 @@ try {
     },
   });
   run(process.execPath, ["extension.ts"]);
+  for (const scenario of ["import", "empty", "text"])
+    run(process.execPath, ["root-isolation.ts", scenario]);
+  run(process.execPath, ["selection.ts"]);
   for (const capability of ["text", "group", "footer-placeholder"]) {
     run(process.execPath, ["capability-isolation.ts", capability]);
   }

@@ -16,7 +16,7 @@ import {
   BuildError,
   build as buildTrimmed,
   resolve as resolveTrimmed,
-} from "@officedk/pptxdk/build";
+} from "@officedk/pptxdk";
 import {
   createImporter,
   createResolver,
@@ -61,7 +61,7 @@ function testTheme() {
   });
 }
 
-describe("@officedk/pptxdk/build capability selection", () => {
+describe("@officedk/pptxdk capability selection", () => {
   it("diagnoses missing independent Text declared inside composed components and vanilla documents, reuses one Resolution for emit and paint, and keeps default build intact", async () => {
     function NestedText() {
       return (

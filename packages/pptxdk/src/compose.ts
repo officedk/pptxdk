@@ -3,19 +3,20 @@ import {
   captureDeclaration,
   isCapturedDeclaration,
   validateResolveOptions,
-  type BuildOptions,
+  type BuildOptions as CoreBuildOptions,
   type BuildResult,
   type DeclarationContainer,
   type Resolution,
-  type ResolveOptions,
 } from "@pptxdk/core/kernel";
 import { emit, emittedBuildQuery, validateOptions } from "@pptxdk/core/stages";
 import type { ReactNode } from "react";
 
-type ResolveDeclaration = (
-  document: DeclarationContainer,
-  options?: ResolveOptions,
-) => Promise<Resolution>;
+import { createResolver } from "./bundled-fonts.ts";
+import { type BuildOptions, type ResolveOptions } from "./options.ts";
+import {
+  officialCapabilityNames,
+  selectCapabilities,
+} from "./select-capabilities.ts";
 
 export function throwIfInvalidReferenceDateOption(
   issueField: PropertyKey | undefined,
@@ -36,25 +37,33 @@ export function prepareDocumentInput(
 
 /** Resolves a captured document or expands JSX with the lazily loaded React adapter. */
 export async function resolveDocumentInput(
-  resolveDeclaration: ResolveDeclaration,
   input: ReactNode | CommonNode | DeclarationContainer,
   options: ResolveOptions = {},
 ): Promise<Resolution> {
-  validateResolveOptions(options);
-  options.signal?.throwIfAborted();
-  if (input instanceof CommonNode || isCapturedDeclaration(input)) {
-    return resolveDeclaration(input, options);
+  if (options === null || typeof options !== "object" || Array.isArray(options))
+    validateResolveOptions(options);
+  const { capabilities = officialCapabilityNames, ...coreOptions } = options;
+  validateResolveOptions(coreOptions);
+  coreOptions.signal?.throwIfAborted();
+  const captured =
+    input instanceof CommonNode ? captureDeclaration(input) : input;
+  const modules = await selectCapabilities(capabilities, {
+    signal: coreOptions.signal,
+  });
+  const resolveDeclaration = createResolver(modules);
+  if (isCapturedDeclaration(captured)) {
+    return resolveDeclaration(captured, coreOptions);
   }
   const { expandDocument } = await import("@pptxdk/react");
   options.signal?.throwIfAborted();
-  const document = await expandDocument(input, options);
-  return resolveDeclaration(document, options);
+  const document = await expandDocument(captured, coreOptions);
+  return resolveDeclaration(document, coreOptions);
 }
 
 /** Emits a PPTX archive and BuildResult from an immutable Resolution snapshot. */
 export async function emitBuildResult(
   resolution: Resolution,
-  options: BuildOptions = {},
+  options: CoreBuildOptions = {},
 ): Promise<BuildResult> {
   const { referenceDate: _referenceDate, ...emitOptions } = options;
   const emitted = await emit(resolution, emitOptions);
@@ -67,24 +76,28 @@ export async function emitBuildResult(
   });
 }
 
-export function createStagePipeline(resolveDeclaration: ResolveDeclaration) {
-  function resolve(
-    input: ReactNode | CommonNode,
-    options: ResolveOptions = {},
-  ): Promise<Resolution> {
-    return resolveDocumentInput(resolveDeclaration, input, options);
-  }
+/** Resolve with all official capabilities by default, or only the modules named in options. */
+export function resolve(
+  input: ReactNode | CommonNode,
+  options: ResolveOptions = {},
+): Promise<Resolution> {
+  return resolveDocumentInput(input, options);
+}
 
-  async function build(
-    input: ReactNode | CommonNode,
-    options: BuildOptions = {},
-  ): Promise<BuildResult> {
+/** Resolve and emit with all official capabilities by default, or only the modules named in options. */
+export async function build(
+  input: ReactNode | CommonNode,
+  options: BuildOptions = {},
+): Promise<BuildResult> {
+  if (options === null || typeof options !== "object" || Array.isArray(options))
     validateOptions(options);
-    const { referenceDate, signal } = options;
-    const resolveOptions: ResolveOptions = { referenceDate, signal };
-    const resolution = await resolve(input, resolveOptions);
-    return emitBuildResult(resolution, options);
-  }
-
-  return { resolve, build };
+  const { capabilities, ...coreOptions } = options;
+  validateOptions(coreOptions);
+  const { referenceDate, signal } = coreOptions;
+  const resolution = await resolve(input, {
+    capabilities,
+    referenceDate,
+    signal,
+  });
+  return emitBuildResult(resolution, coreOptions);
 }

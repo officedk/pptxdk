@@ -26,6 +26,22 @@ function runIsolated(conditions: readonly string[], script: string): string {
 }
 
 describe("@officedk/pptxdk centralized on-demand module isolation", () => {
+  it("loads only the root consumer's selected implementations", () => {
+    for (const conditions of [["--conditions=source"], []]) {
+      for (const scenario of ["import", "empty", "text"]) {
+        const child = spawnSync(
+          process.execPath,
+          [...conditions, "scripts/consumer/root-isolation.ts", scenario],
+          {
+            cwd: packageRoot,
+            encoding: "utf8",
+            env: { ...process.env, NODE_OPTIONS: "" },
+          },
+        );
+        assert.equal(child.status, 0, child.stderr || child.stdout);
+      }
+    }
+  });
   for (const capability of officialCapabilityNames) {
     it(`loads only ${capability} through the source and dist capability entrypoints`, () => {
       for (const conditions of [["--conditions=source"], []] as const) {
@@ -159,6 +175,13 @@ import { readFile } from "node:fs/promises";
 import { emit, font, resolve } from "@officedk/pptxdk";
 import { deck, slide, text } from "@officedk/pptxdk/vanilla";
 
+const bytes = await readFile(new URL("./test/assets/fonts/Jost-400-Book.ttf", import.meta.url));
+const typeface = font("Jost*", [{ weight: 400, data: bytes }]);
+const resolution = await resolve(deck({ width: 320, height: 180 }).append(slide({ id: "s1" }).append(
+  text("Async subset", {
+    style: { position: "absolute", left: 0, top: 0, width: 240, height: 40, fontFamily: typeface, fontSize: 18 },
+  }),
+)));
 const started = Promise.withResolvers();
 const ready = Promise.withResolvers();
 const instantiate = WebAssembly.instantiate;
@@ -170,13 +193,6 @@ WebAssembly.instantiate = async (...args) => {
   return instantiate(...args);
 };
 
-const bytes = await readFile(new URL("./test/assets/fonts/Jost-400-Book.ttf", import.meta.url));
-const typeface = font("Jost*", [{ weight: 400, data: bytes }]);
-const resolution = await resolve(deck({ width: 320, height: 180 }).append(slide({ id: "s1" }).append(
-  text("Async subset", {
-    style: { position: "absolute", left: 0, top: 0, width: 240, height: 40, fontFamily: typeface, fontSize: 18 },
-  }),
-)));
 await emit(resolution, { embedFonts: "full" });
 assert.equal(initializations, 0);
 
@@ -454,7 +470,7 @@ registerHooks({
 });
 
 const { createMorphScope, createMotionScopeHandle, deck, defineTheme, fade, font, linearGradient, motionScope, paragraph, preset, shape, slide, span, step, transitions } = await import("@officedk/pptxdk/vanilla");
-const { build } = await import("@officedk/pptxdk/build");
+const { build } = await import("@officedk/pptxdk");
 
 const jostBytes = new Uint8Array(readFileSync(${JSON.stringify(jostReadPath)}));
 const family = font("Jost", [{ weight: 400, data: jostBytes }], { substitute: true });
@@ -514,7 +530,7 @@ registerHooks({
 
 const { createElement } = await import("react");
 const { createMorphScope, createMotionScopeHandle, Deck, defineTheme, fade, font, linearGradient, MotionScope, P, preset, Shape, Slide, Span, Step, transitions } = await import("@officedk/pptxdk/react");
-const { build } = await import("@officedk/pptxdk/build");
+const { build } = await import("@officedk/pptxdk");
 
 const jostBytes = new Uint8Array(readFileSync(${JSON.stringify(jostReadPath)}));
 const family = font("Jost", [{ weight: 400, data: jostBytes }], { substitute: true });
@@ -577,7 +593,7 @@ registerHooks({
   },
 });
 
-const { emit } = await import("@officedk/pptxdk/build");
+const { emit } = await import("@officedk/pptxdk");
 const { createImporter, selectCapabilities, createResolver } = await import("@officedk/pptxdk/capabilities");
 const modules = await selectCapabilities(["text"]);
 const importer = createImporter(modules);

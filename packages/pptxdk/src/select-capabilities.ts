@@ -102,7 +102,7 @@ export function validateCapabilityNames(
  */
 export async function selectCapabilities(
   names: readonly OfficialCapabilityName[],
-  options: { readonly signal?: AbortSignal } = {},
+  options: { readonly signal?: AbortSignal | undefined } = {},
 ): Promise<readonly CapabilityModule[]> {
   const orderedNames = validateCapabilityNames(names);
   if (options.signal?.aborted) {

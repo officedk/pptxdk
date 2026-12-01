@@ -24,12 +24,6 @@ import {
   type PreviewError,
 } from "@officedk/pptxdk";
 import {
-  buildDiagnosticSchema as buildSubpathDiagnosticSchema,
-  previewErrorSchema as buildPreviewErrorSchema,
-  previewPlaceholderSchema as buildPreviewPlaceholderSchema,
-  type BuildDiagnostic as BuildSubpathDiagnostic,
-} from "@officedk/pptxdk/build";
-import {
   createResolver,
   createCodegen,
   selectCapabilities,
@@ -284,16 +278,14 @@ describe("typed stage errors & schemas — CodegenDiagnostic union", () => {
 });
 
 describe("typed stage errors & schemas — PreviewError, PreviewPlaceholder, and page isolation", () => {
-  it("exports identical previewErrorSchema and previewPlaceholderSchema across ., ./preview, ./node, and ./build", () => {
+  it("exports identical previewErrorSchema and previewPlaceholderSchema across ., ./preview, and ./node", () => {
     expect(previewErrorSchema).toBeDefined();
     expect(previewPlaceholderSchema).toBeDefined();
     expect(previewSubpathErrorSchema).toBe(previewErrorSchema);
     expect(nodePreviewErrorSchema).toBe(previewErrorSchema);
-    expect(buildPreviewErrorSchema).toBe(previewErrorSchema);
 
     expect(previewSubpathPlaceholderSchema).toBe(previewPlaceholderSchema);
     expect(nodePreviewPlaceholderSchema).toBe(previewPlaceholderSchema);
-    expect(buildPreviewPlaceholderSchema).toBe(previewPlaceholderSchema);
   });
 
   it("records typed PreviewError variants on failed pages, omits svg/png on failed pages, and renders healthy sibling pages across JSX and vanilla", async () => {
@@ -865,9 +857,8 @@ async function captureAsyncBuildDiagnostic(
 }
 
 describe("typed stage errors & schemas — BuildDiagnostic discriminated union", () => {
-  it("exports identical buildDiagnosticSchema and BuildDiagnostic across ., ./build, ./node, ./vanilla, and ./react and rejects legacy severity", () => {
+  it("exports identical buildDiagnosticSchema and BuildDiagnostic across ., ./node, ./vanilla, and ./react and rejects legacy severity", () => {
     expect(buildDiagnosticSchema).toBeDefined();
-    expect(buildSubpathDiagnosticSchema).toBe(buildDiagnosticSchema);
     expect(nodeBuildDiagnosticSchema).toBe(buildDiagnosticSchema);
     expect(vanillaBuildDiagnosticSchema).toBe(buildDiagnosticSchema);
     expect(reactBuildDiagnosticSchema).toBe(buildDiagnosticSchema);
@@ -877,8 +868,7 @@ describe("typed stage errors & schemas — BuildDiagnostic discriminated union",
       path: "build",
       message: "Build options must be an object",
     };
-    const asBuild: BuildSubpathDiagnostic = sample;
-    const asNode: NodeSubpathDiagnostic = asBuild;
+    const asNode: NodeSubpathDiagnostic = sample;
     const asVanilla: VanillaSubpathDiagnostic = asNode;
     const asReact: ReactSubpathDiagnostic = asVanilla;
     expect(buildDiagnosticSchema.parse(asReact)).toEqual(sample);

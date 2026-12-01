@@ -19,7 +19,7 @@ import {
   type PreviewPageResult,
   type PreviewResult,
 } from "@officedk/pptxdk";
-import { emit as emitFromBuild } from "@officedk/pptxdk/build";
+import { emit as emitFromBuild } from "@officedk/pptxdk";
 import {
   createResolver,
   type CapabilityModule,

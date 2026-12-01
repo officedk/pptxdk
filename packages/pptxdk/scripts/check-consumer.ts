@@ -306,6 +306,7 @@ try {
     api.close();
   }
   run(process.execPath, ["verify.ts"]);
+  if (process.platform === "win32") run(process.execPath, ["windows-fonts.ts"]);
   execFileSync(process.execPath, ["default-fonts.ts"], {
     cwd: consumer,
     stdio: "inherit",

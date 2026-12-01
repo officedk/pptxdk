@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 
 import {
   emit,
@@ -11,7 +12,8 @@ import { paint } from "@officedk/pptxdk/preview";
 import { expandDocument } from "@officedk/pptxdk/react";
 import { deck, slide } from "@officedk/pptxdk/vanilla";
 import { validatePptx } from "@pptxdk/validation";
-import { it } from "vitest";
+import { unzipSync } from "fflate";
+import { it, vi } from "vitest";
 
 import { createDualPipeSchedule } from "../src/components/dualpipe-schedule.ts";
 import { fetchGitHubProjects } from "../src/github-projects.ts";
@@ -55,7 +57,14 @@ function assertMeasuredTextFits(
   );
 }
 
-it("full deck preserves 15 slides, zero-error static preview, native charts and tables, morph continuity, click animations, measured text fit, and valid slide bounds", async () => {
+it("full deck preserves 15 slides, zero-error static preview, native charts and tables, morph continuity, click animations, measured text fit, and valid slide bounds", async ({
+  onTestFinished,
+}) => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-01T00:00:00Z"));
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
   const projects = new Map([
     ["FlashMLA", 0],
     ["DeepEP", 500],
@@ -142,6 +151,24 @@ it("full deck preserves 15 slides, zero-error static preview, native charts and 
   const result = await emit(resolution, {
     embedFonts: "full",
   });
+  const fontParts = unzipSync(result.pptx, {
+    filter: ({ name }) => name.endsWith(".fntdata"),
+  });
+  // In uncompressed EOT, FontDataSize at offset 4 gives the trailing SFNT length.
+  const fontHashes = Object.values(fontParts).map((eot) => {
+    const ttfSize = Buffer.from(
+      eot.buffer,
+      eot.byteOffset,
+      eot.byteLength,
+    ).readUInt32LE(4);
+    return createHash("sha256").update(eot.subarray(-ttfSize)).digest("hex");
+  });
+  assert.deepEqual(fontHashes.sort(), [
+    // Jost Bold, Jost Regular, and the SDK's Noto Sans SC Regular.
+    "3e49280c154002dcbab4344a77ad291d5587d4157b24b5a02341f68cccd24615",
+    "c3143e923ed1ca7bdf27f96c351fbafaebcbd3cf3f4c2d30d03e6c7f98e73d7a",
+    "d45f67f0a7c0ca3f256950777ce6a61cc7ce5f9696d02900cbbaac25f8aa7d16",
+  ]);
   assert.equal(resolution.slides.length, 15);
   assert.equal(result.report.slides.length, 15);
 
@@ -183,6 +210,16 @@ it("full deck preserves 15 slides, zero-error static preview, native charts and 
       "open-infra-synthesis",
     ],
   );
+
+  const speedup = file.slides
+    .find(({ id }) => id === "aux-loss-free-mtp")
+    ?.objects.find(({ text }) => text?.text === "~1.8x Speedup");
+  assert.equal(speedup?.boxEmu?.width, 152 * 9525);
+  assert.partialDeepStrictEqual(speedup?.text?.paragraphs[0]?.runs[0], {
+    text: "~1.8x Speedup",
+    fontFamily: "Jost",
+    bold: true,
+  });
 
   const githubPage = file.slides.find(({ id }) => id === "github-projects")!;
   const githubChart = githubPage.objects.find(

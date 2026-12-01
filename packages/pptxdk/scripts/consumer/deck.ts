@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-
 import {
   box,
   cell,
@@ -8,7 +6,6 @@ import {
   deck,
   defaultColorMap,
   defineTheme,
-  font,
   group,
   isThemeFontSlot,
   lighter,
@@ -34,9 +31,6 @@ import {
   type ThemeOverride,
 } from "@officedk/pptxdk/vanilla";
 
-const family = font("Jost*", [
-  { data: readFileSync(new URL("./Jost.ttf", import.meta.url)) },
-]);
 const sharedPadding = [8, 12] as const;
 
 const primarySlot: NativeColorSlot = "accent1";
@@ -45,10 +39,6 @@ const schemeText: SchemeColorName = "tx1";
 const schemeBg: ThemeColor = "bg1";
 const accentShadeLight: ThemeColor = lighter("accent2", 0.85);
 const accentShadeDark: ThemeColor = darker("accent1", 0.25);
-const majorFontSlot: ThemeFontSlot = themeFontSlots[0];
-const minorFontRef: FontReference = isThemeFontSlot("minor")
-  ? "minor"
-  : "major";
 
 const consumerThemeInput: ThemeInput = {
   name: "Consumer",
@@ -66,13 +56,11 @@ const consumerThemeInput: ThemeInput = {
     hlink: "#2563eb",
     folHlink: "#6d28d9",
   },
-  fonts: { major: family, minor: family },
 };
 const consumerTheme: Theme = defineTheme(consumerThemeInput);
 
 const slideThemeOverride: ThemeOverride = {
   colors: { accent1: "#0f766e", accent2: "#abc" },
-  fonts: { major: family, minor: family },
 };
 const slideColorMapOverride: ColorMapOverride = {
   ...defaultColorMap,
@@ -80,6 +68,12 @@ const slideColorMapOverride: ColorMapOverride = {
 };
 
 function verifyClosedThemeTypes(): void {
+  const majorFontSlot: ThemeFontSlot = themeFontSlots[0];
+  const minorFontRef: FontReference = isThemeFontSlot("minor")
+    ? "minor"
+    : "major";
+  text("Heading", { style: { fontFamily: majorFontSlot } });
+  cell("Body", { style: { fontFamily: minorFontRef } });
   // @ts-expect-error misspelled native theme color slot must fail type checking
   defineTheme({ colors: { followHlink: "#112233" } });
   // @ts-expect-error slot-to-slot alias in theme colors must fail type checking
@@ -171,13 +165,12 @@ export default deck({
         background: schemeBg,
       },
     }).append(
-      shape("Packed release", {
+      shape("季度报告 · Quarterly report", {
         id: "title",
         style: {
           height: 36,
           color: schemeText,
           background: accentShadeLight,
-          fontFamily: majorFontSlot,
           border: { color: "#1d4ed8cc", width: 1 },
         },
       }),
@@ -191,7 +184,6 @@ export default deck({
             style: {
               padding: sharedPadding,
               color: "#123c",
-              fontFamily: minorFontRef,
             },
           }),
           cell("Value", {
@@ -199,7 +191,6 @@ export default deck({
               padding: sharedPadding,
               color: schemeBg,
               background: accentShadeDark,
-              fontFamily: minorFontRef,
             },
           }),
         ),

@@ -129,6 +129,14 @@ const {
 } = await import("@officedk/pptxdk/node");
 const resolved = await resolveFromSource("./deck.ts");
 assert.equal(resolved.slides.length, 1);
+assert.deepEqual(
+  resolved.report.fonts.map(({ family, weight, hasResource }) => [
+    family,
+    weight,
+    hasResource,
+  ]),
+  [["Noto Sans SC", 400, true]],
+);
 const { document: loaded } = await importPptxFile("sdk.pptx");
 assert(loaded);
 const result = await preview(loaded);

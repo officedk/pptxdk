@@ -9,9 +9,7 @@ function fontBytes(name: string): Uint8Array {
 }
 
 export const fonts = {
-  body: font("Noto Sans SC", [
-    { weight: 400, data: fontBytes("NotoSansSC-Regular.ttf") },
-  ]),
+  body: "minor",
   metric: font(
     "Jost",
     [400, 700].map((weight) => ({
@@ -75,10 +73,6 @@ export const theme = defineTheme({
     accent6: colors.baseline,
     hlink: colors.compute,
     folHlink: colors.comm,
-  },
-  fonts: {
-    major: fonts.body,
-    minor: fonts.body,
   },
 });
 

@@ -36,7 +36,7 @@
     "lint": "oxlint --quiet --format=unix --ignore-pattern node_modules .",
     "lint:fix": "oxlint --format=unix . --fix",
     "typecheck": "tsc -p tsconfig.node.json --noEmit --pretty false",
-    "build": "rm -rf dist && tsc -p tsconfig.build.json --pretty false && cp -R src/assets/fonts dist/assets/",
+    "build": "rm -rf dist && tsc -p tsconfig.build.json --pretty false && cp -R src/assets dist/",
     "test": "vitest run",
     "export:pptx": "pptxdk build src/index.ts --embed-fonts full --out dist/deepseek-systems.pptx"
   },
@@ -49,6 +49,7 @@
     "@pptxdk/validation": "workspace:*",
     "@types/node": "catalog:",
     "@types/react": "catalog:",
+    "fflate": "catalog:",
     "oxfmt": "catalog:",
     "oxlint": "catalog:",
     "oxlint-tsgolint": "catalog:",

@@ -67,7 +67,7 @@ function assertMeasuredTextFits(
 }
 
 describe("@pptxdk/aether-link full deck acceptance", () => {
-  it("resolves, embeds all 6 English static fonts, paints 10 1280x720 PNGs, and validates native charts, placeholders, transitions, and motion", async () => {
+  it("resolves and embeds its English brand faces, paints 10 1280x720 PNGs, and validates native charts, placeholders, transitions, and motion", async () => {
     const resolution = await resolve(await expandDocument(<AetherLinkDeck />));
     assert.deepEqual(resolution.report.dimensions, {
       width: 1280,
@@ -78,7 +78,6 @@ describe("@pptxdk/aether-link full deck acceptance", () => {
     assert.equal(resolution.report.masters?.[0]?.layouts.length, 7);
 
     // Every font face must resolve with embedded data and zero missing glyphs.
-    assert.ok(resolution.report.fonts.length >= 5);
     for (const fontUsage of resolution.report.fonts) {
       assert.equal(
         fontUsage.hasResource,
@@ -91,12 +90,20 @@ describe("@pptxdk/aether-link full deck acceptance", () => {
         `font ${fontUsage.family} (${fontUsage.weight}) has missing glyphs: ${fontUsage.missingGlyphs?.join(", ")}`,
       );
     }
-    const fontFamilies = new Set(
-      resolution.report.fonts.map((entry) => entry.family),
+    assert.deepEqual(
+      new Set(
+        resolution.report.fonts.map(
+          ({ family, weight, style }) => `${family} ${weight} ${style}`,
+        ),
+      ),
+      new Set([
+        "Jost 400 normal",
+        "Jost 400 italic",
+        "Jost 700 normal",
+        "Jost Medium 500 normal",
+        "Darker Grotesque SemiBold 600 normal",
+      ]),
     );
-    assert.ok(fontFamilies.has("Jost"));
-    assert.ok(fontFamilies.has("Jost Medium"));
-    assert.ok(fontFamilies.has("Darker Grotesque SemiBold"));
 
     // All resolved objects stay within 1280x720 bounds and every non-empty text/cell fits.
     for (const resolvedSlide of resolution.slides) {

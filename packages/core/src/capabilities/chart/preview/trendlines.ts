@@ -9,6 +9,7 @@ import { solidChartColor } from "#chart/chart-fill.ts";
 import type { ParsedChart } from "#chart/chart-model.ts";
 import { formatChartNumber } from "#chart/chart-number-format.ts";
 import type { ChartTrendline } from "#chart/chart-types.ts";
+import { isCircularGroup } from "#chart/circular-kind.ts";
 
 import { excelDateSerial } from "../date-axis.ts";
 import {
@@ -599,7 +600,7 @@ export function renderTrendlinesSvg(options: {
 
   for (let groupIndex = 0; groupIndex < parsed.groups.length; groupIndex += 1) {
     const group = parsed.groups[groupIndex]!;
-    if (group.kind === "pie" || group.kind === "doughnut") continue;
+    if (isCircularGroup(group)) continue;
 
     const seriesTargets: {
       readonly seriesIndex: number;

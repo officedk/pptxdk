@@ -61,6 +61,7 @@ import {
 } from "#/kernel/pptx-write/xml.ts";
 import type { ResolveWork } from "#/kernel/resolve-work.ts";
 import { themeContextOverride } from "#/kernel/theme.ts";
+import { isCircularGroup } from "#chart/circular-kind.ts";
 
 import { chartCodegen } from "./chart-codegen.ts";
 import type { ChartFill } from "./chart-fill.ts";
@@ -251,6 +252,10 @@ export const chartColumnMechanism = defineChartCanvasMechanism("chart-column");
 export const chartBarMechanism = defineChartCanvasMechanism("chart-bar");
 export const chartLineMechanism = defineChartCanvasMechanism("chart-line");
 export const chartAreaMechanism = defineChartCanvasMechanism("chart-area");
+export const chartPieOfPieMechanism =
+  defineChartCanvasMechanism("chart-pie-of-pie");
+export const chartBarOfPieMechanism =
+  defineChartCanvasMechanism("chart-bar-of-pie");
 export const chartPieMechanism = defineChartCanvasMechanism("chart-pie");
 export const chartDoughnutMechanism =
   defineChartCanvasMechanism("chart-doughnut");
@@ -290,6 +295,8 @@ const chartMechanismsByKind = {
   bar: chartBarMechanism,
   line: chartLineMechanism,
   area: chartAreaMechanism,
+  pieOfPie: chartPieOfPieMechanism,
+  barOfPie: chartBarOfPieMechanism,
   pie: chartPieMechanism,
   doughnut: chartDoughnutMechanism,
   stock: chartStockMechanism,
@@ -306,6 +313,8 @@ export const chartCapability: ObjectCapabilityModule<
     SealedCanvasMechanism<"chart-bar">,
     SealedCanvasMechanism<"chart-line">,
     SealedCanvasMechanism<"chart-area">,
+    SealedCanvasMechanism<"chart-pie-of-pie">,
+    SealedCanvasMechanism<"chart-bar-of-pie">,
     SealedCanvasMechanism<"chart-pie">,
     SealedCanvasMechanism<"chart-doughnut">,
     SealedCanvasMechanism<"chart-stock">,
@@ -329,6 +338,8 @@ export const chartCapability: ObjectCapabilityModule<
     chartBarMechanism,
     chartLineMechanism,
     chartAreaMechanism,
+    chartPieOfPieMechanism,
+    chartBarOfPieMechanism,
     chartPieMechanism,
     chartDoughnutMechanism,
     chartStockMechanism,
@@ -925,8 +936,11 @@ function pointDataLabelTexts(
     }
     return texts;
   }
-  const value = (series as ParsedChartSeries).values[index];
-  if (value === null || value === undefined) {
+  const source = series as ParsedChartSeries;
+  const aggregate =
+    (group.kind === "pieOfPie" || group.kind === "barOfPie") &&
+    index === source.values.length;
+  if (!aggregate && source.values[index] == null) {
     return [];
   }
   const texts: string[] = [];
@@ -939,7 +953,7 @@ function pointDataLabelTexts(
     );
   }
   if (labels.category === true) {
-    texts.push((series as ParsedChartSeries).categories[index]!);
+    texts.push(aggregate ? "Other" : source.categories[index]!);
   }
   if (labels.separator !== undefined) {
     texts.push(labels.separator);
@@ -951,7 +965,11 @@ function seriesDataLabelTexts(
   group: ParsedChartGroup,
   series: ParsedChartSeries | ParsedScatterSeries | ParsedBubbleSeries,
 ): string[] {
-  const count = "x" in series ? series.x.length : series.values.length;
+  const count =
+    "x" in series
+      ? series.x.length
+      : series.values.length +
+        (group.kind === "pieOfPie" || group.kind === "barOfPie" ? 1 : 0);
   const texts: string[] = [];
   for (let index = 0; index < count; index += 1) {
     const local = series.points?.[index]?.dataLabels;
@@ -1059,8 +1077,7 @@ function validateChartColors(parsed: ParsedChart, theme: ThemeContext): void {
   }
   checkLine(parsed.dataTable?.line);
   for (const group of parsed.groups) {
-    if (group.kind === "column" || group.kind === "bar")
-      checkLine(group.seriesLines);
+    if ("seriesLines" in group) checkLine(group.seriesLines);
     if (
       group.kind === "line" ||
       group.kind === "area" ||
@@ -1107,8 +1124,7 @@ function* chartResourceClaims(
     if (
       group.kind === "scatter" ||
       group.kind === "bubble" ||
-      group.kind === "pie" ||
-      group.kind === "doughnut"
+      isCircularGroup(group)
     ) {
       continue;
     }
@@ -1522,6 +1538,10 @@ export {
   type ChartValueAxis,
   type ChartXYAxisReferences,
   type ColumnOrBarChartGroup,
+  type PieOfPieChartGroup,
+  type BarOfPieChartGroup,
+  type OfPieSplit,
+  type OfPieSummarySlice,
   type DoughnutChartGroup,
   type IndependentCategoryData,
   type IndependentCategorySeries,

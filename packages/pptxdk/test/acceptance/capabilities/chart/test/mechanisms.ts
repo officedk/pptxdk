@@ -20,6 +20,11 @@ import { Chart } from "../../../adapters.ts";
 import { Deck, Slide, SlideLayout, SlideMaster } from "../../../adapters.ts";
 import type { ExhaustiveMechanismVerificationMap } from "../../../mechanism-verification.ts";
 import {
+  ofPieScenario,
+  assertOfPieFile,
+  assertOfPiePaint,
+} from "./of-pie-scenario.tsx";
+import {
   radarScenario,
   assertRadarFile,
   assertRadarPaint,
@@ -1161,6 +1166,8 @@ export type ChartMechanismKey =
   | "chart-pie"
   | "chart-doughnut"
   | "chart-stock"
+  | "chart-pie-of-pie"
+  | "chart-bar-of-pie"
   | "chart-radar"
   | "chart-scatter"
   | "chart-placeholder"
@@ -1508,6 +1515,26 @@ export const chartMechanismVerifications: Pick<
     assertPaint({ initial, roundtrip }) {
       for (const rendered of [initial, roundtrip])
         assertStockPaint(rendered.pages[0]!.svg!, rendered.pages[1]!.svg!);
+    },
+  },
+  "chart-pie-of-pie": {
+    scenario: ofPieScenario,
+    assertNative({ validation, pptx }) {
+      assertOfPieFile(validation, pptx);
+    },
+    assertPaint({ initial, roundtrip }) {
+      for (const run of [initial, roundtrip])
+        assertOfPiePaint(run.pages[0]!.svg!, "pieOfPie");
+    },
+  },
+  "chart-bar-of-pie": {
+    scenario: ofPieScenario,
+    assertNative({ validation, pptx }) {
+      assertOfPieFile(validation, pptx);
+    },
+    assertPaint({ initial, roundtrip }) {
+      for (const run of [initial, roundtrip])
+        assertOfPiePaint(run.pages[1]!.svg!, "barOfPie");
     },
   },
   "chart-radar": {

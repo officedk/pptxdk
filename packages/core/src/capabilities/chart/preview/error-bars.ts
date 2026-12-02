@@ -1,6 +1,7 @@
 import type { Rect, ThemeContext } from "#/kernel/capability.ts";
 import type { ParsedChart } from "#chart/chart-model.ts";
 import type { ChartErrorBars } from "#chart/chart-types.ts";
+import { isCircularGroup } from "#chart/circular-kind.ts";
 
 import { resolveChartLineStroke, strokeAttrs } from "./style.ts";
 import type { AxisScale, PlottedPointAnchor, ValueAxisScale } from "./types.ts";
@@ -208,7 +209,7 @@ export function renderErrorBarsSvg(options: {
 
   for (let groupIndex = 0; groupIndex < parsed.groups.length; groupIndex += 1) {
     const group = parsed.groups[groupIndex]!;
-    if (group.kind === "pie" || group.kind === "doughnut") continue;
+    if (isCircularGroup(group)) continue;
 
     if (group.kind === "scatter" || group.kind === "bubble") {
       const xScale = scales.get(group.axes.x.name);

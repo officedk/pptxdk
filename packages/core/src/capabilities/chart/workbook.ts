@@ -1,6 +1,7 @@
 import { strToU8, zipSync } from "fflate";
 
 import { namespaces } from "#/kernel/pptx-write/xml.ts";
+import { isCircularGroup } from "#chart/circular-kind.ts";
 
 import { mergeDataLabels } from "./chart-labels.ts";
 import type {
@@ -99,7 +100,7 @@ export function chartCells(parsed: ParsedChart): ChartCells {
   for (const [groupIndex, group] of parsed.groups.entries()) {
     if (group.kind === "scatter" || group.kind === "bubble") continue;
     if (group.data.kind === "independent-categories") continue;
-    if (group.kind === "pie" || group.kind === "doughnut") {
+    if (isCircularGroup(group)) {
       // Pie and doughnut groups have no axis identity; only one group may exist.
       axislessCategoryColumns.set(groupIndex, {
         column: nextColumn,
@@ -188,10 +189,9 @@ export function chartCells(parsed: ParsedChart): ChartCells {
       }
       continue;
     }
-    const category =
-      group.kind === "pie" || group.kind === "doughnut"
-        ? axislessCategoryColumns.get(groupIndex)
-        : categoryColumns.get(group.axes.category.name);
+    const category = isCircularGroup(group)
+      ? axislessCategoryColumns.get(groupIndex)
+      : categoryColumns.get(group.axes.category.name);
     if (category === undefined) {
       throw new Error(
         "Category chart group is missing its workbook category column",

@@ -81,6 +81,8 @@ export function collectSeriesKeys(
         break;
       }
       case "pie":
+      case "pieOfPie":
+      case "barOfPie":
       case "doughnut": {
         // Pie and doughnut legends explain category slices; independent-category doughnuts
         // strictly use the first declared ring's categories.

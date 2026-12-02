@@ -1,3 +1,5 @@
+import { isCircularKind } from "#chart/circular-kind.ts";
+
 import {
   excelDateSerial,
   type IsoDateString,
@@ -133,6 +135,8 @@ export type ChartKind =
   | "line"
   | "area"
   | "pie"
+  | "pieOfPie"
+  | "barOfPie"
   | "doughnut"
   | "stock"
   | "radar"
@@ -144,6 +148,8 @@ const rawChartKindSchema = z.enum([
   "line",
   "area",
   "pie",
+  "pieOfPie",
+  "barOfPie",
   "doughnut",
   "stock",
   "radar",
@@ -378,7 +384,7 @@ const separatorStringSchema = z
     }
   });
 
-const pointLabelTextSchema = xmlStringSchema("text")
+export const pointLabelTextSchema = xmlStringSchema("text")
   .superRefine((value, ctx) => {
     if (value.length === 0) {
       addChartIssue(
@@ -1633,7 +1639,7 @@ export function validateDataLabelSettingsForKind(
       "xValue",
     ]);
   }
-  if (labels.percent === true && kind !== "pie" && kind !== "doughnut") {
+  if (labels.percent === true && !isCircularKind(kind)) {
     addChartIssue(
       ctx,
       "invalid-data-labels",
@@ -1649,11 +1655,7 @@ export function validateDataLabelSettingsForKind(
       [...path, "category"],
     );
   }
-  if (
-    labels.leaderLines !== undefined &&
-    kind !== "pie" &&
-    kind !== "doughnut"
-  ) {
+  if (labels.leaderLines !== undefined && !isCircularKind(kind)) {
     addChartIssue(
       ctx,
       "invalid-data-labels",
@@ -1687,7 +1689,7 @@ export function validateDataLabelSettingsForKind(
         [...path, "position"],
       );
     }
-  } else if (kind === "pie") {
+  } else if (kind === "pie" || kind === "pieOfPie" || kind === "barOfPie") {
     if (position === "insideBase") {
       addChartIssue(
         ctx,
@@ -1745,7 +1747,7 @@ export function validateErrorBarsForKind(
   path: readonly (string | number)[],
 ): void {
   if (bars === undefined) return;
-  if (kind === "pie" || kind === "doughnut") {
+  if (isCircularKind(kind)) {
     addChartIssue(
       ctx,
       "invalid-error-bars",
@@ -1784,7 +1786,7 @@ export function validateTrendlinesForGroup(
   path: readonly (string | number)[],
 ): void {
   if (trendlines === undefined) return;
-  if (kind === "pie" || kind === "doughnut") {
+  if (isCircularKind(kind)) {
     addChartIssue(
       ctx,
       "invalid-trendline",
@@ -1910,7 +1912,7 @@ export function validateCategoryGroupSeries(
         [...seriesPath, "values"],
       );
     }
-    if (kind === "pie" || kind === "doughnut") {
+    if (isCircularKind(kind)) {
       for (const [valueIndex, value] of item.values.entries()) {
         if (value !== null && value < 0) {
           addChartIssue(
@@ -1922,7 +1924,7 @@ export function validateCategoryGroupSeries(
         }
       }
     }
-    if (item.explosion !== undefined && kind !== "pie" && kind !== "doughnut") {
+    if (item.explosion !== undefined && !isCircularKind(kind)) {
       addChartIssue(
         ctx,
         "invalid-chart-option",
@@ -2044,11 +2046,7 @@ export function validateCategoryGroupSeries(
             }
           }
         }
-        if (
-          point.explosion !== undefined &&
-          kind !== "pie" &&
-          kind !== "doughnut"
-        ) {
+        if (point.explosion !== undefined && !isCircularKind(kind)) {
           addChartIssue(
             ctx,
             "invalid-chart-option",

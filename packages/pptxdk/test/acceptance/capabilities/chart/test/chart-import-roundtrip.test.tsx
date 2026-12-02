@@ -103,6 +103,8 @@ it("writes and recovers a styled native data table for a column chart", async ()
       groups: [
         {
           kind: "column",
+          stacking: "stacked",
+          seriesLines: { color: "#617923" },
           data: { kind: "shared-categories", categories: ["Jan", "Feb"] },
           series: [{ name: "Sold", values: [4, null] }],
         },
@@ -128,11 +130,20 @@ it("writes and recovers a styled native data table for a column chart", async ()
     }),
   );
   const rejected = chartAt(horizontal.document, 0).props;
-  assert.equal(rejected.groups[0]?.kind, "bar");
+  const surviving = rejected.groups[0];
+  assert.ok(
+    surviving?.kind === "bar" &&
+      surviving.stacking === "stacked" &&
+      typeof surviving.seriesLines === "object",
+  );
+  assert.equal(surviving.seriesLines.color, "#617923");
   assert.equal(rejected.dataTable, undefined);
   assert.ok(
     horizontal.report.diagnostics.some(
-      (d) => d.localName === "dTable" && d.disposition === "omitted",
+      (d) =>
+        d.code === "unsupported-mechanism" &&
+        d.localName === "dTable" &&
+        d.disposition === "omitted",
     ),
   );
 });

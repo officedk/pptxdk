@@ -518,11 +518,13 @@ function checkChartAxes(forwarded: ChartProps) {
   const horizontal = { ...category, kind: "bar" } as const;
   // @ts-expect-error Every group must have a vertical category domain.
   chart({ groups: [category, horizontal], dataTable: true });
+  const circular = {
+    kind: "pie",
+    data: category.data,
+    series: category.series,
+  } as const;
   // @ts-expect-error A pie has no rectangular table domain.
-  <Chart
-    groups={[{ kind: "pie", data: category.data, series: category.series }]}
-    dataTable
-  />;
+  <Chart groups={[circular]} dataTable />;
   const defaultAxes = { category: axes.period, value: axes.amount };
   chart({ axes: defaultAxes, groups: [category] });
   <Chart axes={defaultAxes} groups={[category]} />;

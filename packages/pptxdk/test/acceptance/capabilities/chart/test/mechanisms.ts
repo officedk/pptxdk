@@ -1190,8 +1190,14 @@ export const chartMechanismVerifications: Pick<
         const table =
           svg.match(/<path d="([^"]+)" stroke="#8153A2"/iu)?.[1] ?? "";
         // Date centers are 115, 215 and 515. Interior borders bisect the unequal calendar intervals.
-        assert.match(table, /M165 [^ ]+v/u);
-        assert.match(table, /M365 [^ ]+v/u);
+        const dividers = [...table.matchAll(/M([\d.]+) [\d.]+v/gu)].map((m) =>
+          Number(m[1]),
+        );
+        for (const expected of [165, 365])
+          assert.equal(
+            dividers.filter((x) => Math.abs(x - expected) < 0.01).length,
+            7,
+          );
       }
     },
   },
@@ -1208,16 +1214,38 @@ export const chartMechanismVerifications: Pick<
     assertPaint({ initial, roundtrip }) {
       for (const result of [initial, roundtrip]) {
         const svg = result.pages[0]?.svg ?? "";
-        assert.match(svg, /<path d="M115 45V165"[^>]*stroke="#21A070"/iu);
-        assert.match(svg, /<path d="M115 45V135"[^>]*stroke="#7812B4"/iu);
-        assert.match(
-          svg,
-          /<rect x="105" y="90" width="20" height="45" fill="url\(#/u,
-        );
-        assert.match(
-          svg,
-          /<rect x="205" y="105" width="20" height="45" fill="#184FBA"/iu,
-        );
+        for (const [line, end] of [
+          ["#21A070", 165],
+          ["#7812B4", 135],
+        ] as const) {
+          const m = svg.match(
+            new RegExp(
+              `<path d="M([-.0-9]+) ([-.0-9]+)V([-.0-9]+)" fill="none" stroke="${line}"`,
+              "iu",
+            ),
+          );
+          assert.ok(m);
+          assert.deepEqual(
+            m.slice(1).map((s) => Math.round(Number(s))),
+            [115, 45, end],
+          );
+        }
+        const barRects = [
+          ...svg.matchAll(
+            /<rect x="([^"]+)" y="([^"]+)" width="([^"]+)" height="([^"]+)" fill="([^"]+)"/gu,
+          ),
+        ];
+        for (const [fill, coords] of [
+          [/^url\(#/u, [105, 90, 20, 45]],
+          [/^#184FBA$/iu, [205, 105, 20, 45]],
+        ] as const) {
+          const bars = barRects.filter((r) => fill.test(r[5]!));
+          assert.equal(bars.length, 1);
+          assert.deepEqual(
+            bars[0]!.slice(1, 5).map((s) => Math.round(Number(s))),
+            coords,
+          );
+        }
         assert.match(svg, /stroke="#7122A1"/iu);
         assert.match(svg, /stroke="#3E8B91"/iu);
       }

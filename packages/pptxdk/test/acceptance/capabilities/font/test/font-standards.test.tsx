@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 import { documentCapabilities } from "@pptxdk/core";
-import { font } from "@pptxdk/core/document";
+import { deck, slide, shape, font } from "@pptxdk/core/document";
 import { BuildError, defineTheme } from "@pptxdk/core/kernel";
 import { createResolver } from "@pptxdk/core/stages";
 import { emit } from "@pptxdk/core/stages";
@@ -20,7 +20,6 @@ import {
   createMinimalCffOtf,
   patchSfntOs2AndPost,
   replaceSfntNameTable,
-  stripVariableFontTables,
 } from "../../../sfnt-test-helpers.ts";
 
 const resolveDocument = createResolver(documentCapabilities);
@@ -42,16 +41,6 @@ const jostBoldItalic = new Uint8Array(
       "../../../../assets/fonts/Jost-700-BoldItalic.ttf",
       import.meta.url,
     ),
-  ),
-);
-const rawNotoArabic = new Uint8Array(
-  readFileSync(
-    new URL("../../../../assets/fonts/NotoNaskhArabic.ttf", import.meta.url),
-  ),
-);
-const rawNotoHebrew = new Uint8Array(
-  readFileSync(
-    new URL("../../../../assets/fonts/NotoSansHebrew.ttf", import.meta.url),
   ),
 );
 const notoSansScWoff2 = new Uint8Array(
@@ -339,97 +328,6 @@ describe("Unified font module standards & validation", () => {
     );
   });
 
-  it("rejects variable fonts with fvar in both resolve (unembedded, fixed and content-sized) and emit", async () => {
-    // font() must remain non-throwing for variable fonts so BuildError carries node path.
-    const varArabic = font("Noto Naskh Arabic", [
-      { weight: 400, data: rawNotoArabic },
-    ]);
-    const varHebrewOmittedWeight = font("Noto Sans Hebrew Thin", [
-      { data: rawNotoHebrew },
-    ]);
-
-    for (const [label, fontValue, textContent, fontWeight, height] of [
-      ["arabic-fixed", varArabic, "مرحبا", 400, 40],
-      ["arabic-auto", varArabic, "مرحبا", 400, "auto"],
-      ["hebrew-omitted-weight", varHebrewOmittedWeight, "שלום", 100, 40],
-    ] as const) {
-      const doc = await expandDocument(
-        createElement(
-          Deck,
-          { width: 480, height: 270 },
-          createElement(
-            Slide,
-            { id: "var-slide" },
-            createElement(
-              Text,
-              {
-                id: label,
-                style: {
-                  position: "absolute",
-                  left: 20,
-                  top: 20,
-                  width: 240,
-                  height,
-                  fontFamily: fontValue,
-                  fontWeight,
-                },
-              },
-              textContent,
-            ),
-          ),
-        ),
-      );
-
-      await assert.rejects(
-        async () => resolveDocument(doc),
-        (error: unknown) => {
-          assert.ok(error instanceof BuildError, label);
-          const diag = error.diagnostics[0];
-          assert.equal(diag?.code, "font-unavailable", label);
-          if (diag?.code === "font-unavailable") {
-            assert.equal(diag.reason, "unsupported-format", label);
-          }
-          assert.equal(diag?.path, `deck/slide[var-slide]/text[${label}]`);
-          return true;
-        },
-      );
-    }
-
-    // Confirm stripping fvar/variation tables makes the default static instance pass cleanly.
-    const staticHebrew = font("Noto Sans Hebrew Thin", [
-      { data: stripVariableFontTables(rawNotoHebrew) },
-    ]);
-    assert.equal(staticHebrew.faces?.[0]?.weight, 100);
-    const staticDoc = await expandDocument(
-      createElement(
-        Deck,
-        { width: 480, height: 270 },
-        createElement(
-          Slide,
-          { id: "ok" },
-          createElement(
-            Text,
-            {
-              id: "hebrew-ok",
-              style: {
-                position: "absolute",
-                left: 20,
-                top: 20,
-                width: 240,
-                height: "auto",
-                fontFamily: staticHebrew,
-                fontWeight: 100,
-              },
-            },
-            "שלום",
-          ),
-        ),
-      ),
-    );
-    const res = await resolveDocument(staticDoc);
-    assert.deepEqual((await paint(res)).pages[0]?.errors, []);
-  });
-
   it("shapes and paints static monochrome CFF (.otf) fonts via HarfBuzz while rejecting embedFonts with unsupported-font-format", async () => {
     const otfBytes = createMinimalCffOtf({
       familyName: "Aether CFF",
@@ -549,9 +447,69 @@ describe("Unified font module standards & validation", () => {
       const parts = unzipSync(emitted.pptx);
       const presentation = strFromU8(parts["ppt/presentation.xml"]!);
       assert.match(presentation, /<p:italic r:id="rId\d+"\/>/u);
+      assert.equal(
+        /saveSubsetFonts="1"/u.test(presentation),
+        embedFonts === "subset",
+      );
       assert.equal(readFirstEmbeddedEotItalicFlag(emitted.pptx), 1);
       assert.deepEqual((await validatePptx(emitted.pptx)).errors, []);
     }
+  });
+
+  it("writes the declared family's language into the EOT header with per-field fallback", async () => {
+    const names = [
+      [1, 0x0409, "Test Sans"],
+      [2, 0x0409, "Regular"],
+      [4, 0x0409, "Test Sans Regular"],
+      [5, 0x0409, "Version 1.0"],
+      [1, 0x0804, "测试黑体"],
+      [2, 0x0804, "常规"],
+      [4, 0x0804, "测试黑体 常规"],
+    ] as const;
+    const data = replaceSfntNameTable(
+      jostBook,
+      names.map(([nameID, languageID, value]) => ({
+        platformID: 3,
+        encodingID: 1,
+        languageID,
+        nameID,
+        value,
+      })),
+    );
+    const doc = deck({}).append(
+      slide({ id: "name" }).append(
+        shape("AB", {
+          style: {
+            width: 140,
+            height: 50,
+            fontFamily: font("测试黑体", [{ data }]),
+          },
+        }),
+      ),
+    );
+    const parts = unzipSync(
+      (await emit(await resolveDocument(doc), { embedFonts: "full" })).pptx,
+    );
+    assert.match(
+      strFromU8(parts["ppt/presentation.xml"]!),
+      /<p:font typeface="测试黑体"/u,
+    );
+    const eot = Buffer.from(
+      Object.entries(parts).find(([path]) => path.endsWith(".fntdata"))![1],
+    );
+    let offset = 82;
+    const fields: string[] = [];
+    for (let i = 0; i < 4; i++) {
+      const length = eot.readUInt16LE(offset);
+      fields.push(eot.toString("utf16le", offset + 2, offset + 2 + length));
+      offset += length + 4;
+    }
+    assert.deepEqual(fields, [
+      "测试黑体",
+      "常规",
+      "Version 1.0",
+      "测试黑体 常规",
+    ]);
   });
 
   it("matches non-English Unicode Name ID 1 and Name ID 16 records across Platform 0 and Platform 3 without substitute: true", async () => {

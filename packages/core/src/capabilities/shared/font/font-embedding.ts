@@ -179,7 +179,10 @@ export function fontPresentationContributions(
         : undefined;
     contributions.push({
       collection: "p:embeddedFontLst",
-      presentationAttributes: { embedTrueTypeFonts: "1" },
+      presentationAttributes: {
+        embedTrueTypeFonts: "1",
+        ...(requested === "subset" ? { saveSubsetFonts: "1" } : {}),
+      },
       record: {
         key: recordKey,
         identity: recordIdentity,

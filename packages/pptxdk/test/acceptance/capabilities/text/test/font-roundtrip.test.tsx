@@ -194,7 +194,7 @@ describe("Embedded font resource roundtrip & isolation", () => {
     assert.ok(painted.pages[0]?.png instanceof Uint8Array);
   });
 
-  it("isolates compressed, obfuscated, and corrupt .fntdata gracefully while preserving editable text", async () => {
+  it("isolates EUDC, obfuscated, and corrupt .fntdata while preserving editable text", async () => {
     const doc = await expandDocument(
       createElement(
         Deck,
@@ -228,39 +228,27 @@ describe("Embedded font resource roundtrip & isolation", () => {
     )!;
     assert.ok(fontPart !== undefined);
 
-    // 1. Compressed EOT (flags |= 0x00000004)
-    const compressedBytes = new Uint8Array(baseEntries[fontPart]!);
-    new DataView(compressedBytes.buffer).setUint32(12, 0x00000004, true);
-    const compressedZip = zipSync({
-      ...baseEntries,
-      [fontPart]: compressedBytes,
-    });
-    const compressedImported = await importDocument(compressedZip);
-    assert.ok(
-      compressedImported.report.diagnostics.some(
-        (d) =>
-          d.code === "unsupported-mechanism" &&
-          d.mechanismHint === "compressed-eot",
-      ),
-    );
+    for (const [flag, hint] of [
+      [0x24, "eudc-eot"],
+      [0x10000004, "obfuscated-eot"],
+    ] as const) {
+      const bytes = new Uint8Array(baseEntries[fontPart]!);
+      new DataView(bytes.buffer).setUint32(12, flag, true);
+      const isolated = await importDocument(
+        zipSync({ ...baseEntries, [fontPart]: bytes }),
+      );
+      assert.ok(
+        isolated.report.diagnostics.some(
+          (d) =>
+            d.code === "unsupported-mechanism" &&
+            d.disposition === "omitted" &&
+            d.location.part === fontPart &&
+            d.mechanismHint === hint,
+        ),
+      );
+    }
 
-    // 2. XOR-obfuscated EOT (flags |= 0x10000000)
-    const obfuscatedBytes = new Uint8Array(baseEntries[fontPart]!);
-    new DataView(obfuscatedBytes.buffer).setUint32(12, 0x10000000, true);
-    const obfuscatedZip = zipSync({
-      ...baseEntries,
-      [fontPart]: obfuscatedBytes,
-    });
-    const obfuscatedImported = await importDocument(obfuscatedZip);
-    assert.ok(
-      obfuscatedImported.report.diagnostics.some(
-        (d) =>
-          d.code === "unsupported-mechanism" &&
-          d.mechanismHint === "obfuscated-eot",
-      ),
-    );
-
-    // 3. Corrupt font bytes
+    // Preserve the rest of the deck when an embedded font part is unreadable.
     const corruptZip = zipSync({
       ...baseEntries,
       [fontPart]: strToU8("not-a-font"),

@@ -23,6 +23,8 @@ import {
   parseXmlPart,
 } from "#/kernel/pptx-read/xml-reader.ts";
 
+import { unpackMtx } from "./mtx.ts";
+
 export type EmbeddedFontSlot = "regular" | "bold" | "italic" | "boldItalic";
 
 export type EmbeddedFontSlotRecord = {
@@ -58,7 +60,7 @@ export type UnpackedEotResult =
     }
   | {
       readonly status: "unsupported";
-      readonly reason: "compressed-eot" | "obfuscated-eot" | "eudc-eot";
+      readonly reason: "obfuscated-eot" | "eudc-eot";
     }
   | {
       readonly status: "corrupt";
@@ -106,8 +108,8 @@ function isTrueTypeSfntHeader(bytes: Uint8Array): boolean {
 }
 
 /**
- * Unpacks an uncompressed EOT (`.fntdata`) container or raw SFNT buffer into a detached
- * TrueType `Uint8Array`, isolating compressed/obfuscated or corrupt payloads cleanly.
+ * Unpacks an uncompressed or MicroType Express EOT (`.fntdata`) container or raw SFNT buffer into a detached
+ * TrueType `Uint8Array`, isolating unsupported flags and corrupt font parts.
  */
 export function unpackEotFontData(bytes: Uint8Array): UnpackedEotResult {
   if (isTrueTypeSfntHeader(bytes)) {
@@ -141,13 +143,10 @@ export function unpackEotFontData(bytes: Uint8Array): UnpackedEotResult {
       reason: `Unsupported EOT version 0x${version.toString(16)}`,
     };
   }
-  if ((flags & 0x00000004) !== 0) {
-    return { status: "unsupported", reason: "compressed-eot" };
-  }
   if ((flags & 0x10000000) !== 0) {
     return { status: "unsupported", reason: "obfuscated-eot" };
   }
-  if ((flags & 0x00000001) !== 0) {
+  if ((flags & 0x00000020) !== 0) {
     return { status: "unsupported", reason: "eudc-eot" };
   }
   if (
@@ -162,7 +161,14 @@ export function unpackEotFontData(bytes: Uint8Array): UnpackedEotResult {
   }
 
   const payloadStart = eotSize - fontDataSize;
-  const ttfBytes = bytes.slice(payloadStart, eotSize);
+  const payload = bytes.subarray(payloadStart, eotSize);
+  let ttfBytes: Uint8Array;
+  try {
+    ttfBytes = flags & 4 ? unpackMtx(payload) : new Uint8Array(payload);
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+    return { status: "corrupt", reason: error.message };
+  }
   if (!isTrueTypeSfntHeader(ttfBytes)) {
     return {
       status: "corrupt",

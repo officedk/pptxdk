@@ -263,6 +263,16 @@ describe("chart capability codegen", () => {
           "deck/slide[s1]/chart[unknown-prop]@bogus",
     );
 
+    const badAxis = new CommonContainer("chart", "chart", {
+      id: "axis-reference", axes: { period: { kind: "category" }, amount: { kind: "value" } },
+      groups: [{ kind: "line", axes: { category: "missing", value: "amount" }, data: { kind: "shared-categories", categories: ["A"] }, series: [{ name: "S", values: [1] }] }],
+    });
+    for (const target of ["react", "vanilla"] as const) {
+      assert.throws(() => generate(deck().append(slide({ id: "s" }).append(badAxis)), { target }), (error: unknown) =>
+        error instanceof CodegenError && error.diagnostics[0]?.code === "unexpressible-value" && error.diagnostics[0].path.includes("@groups")
+      );
+    }
+
     const nanDoc = deck().append(
       slide({ id: "s1" }).append(
         chart({

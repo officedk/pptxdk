@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 
 import {
   type ChartProps,
-  type ChartSeries,
+  type CircularChartSeries,
 } from "@pptxdk/core/capabilities/chart";
 import {
   chart as documentChart,
@@ -599,7 +599,7 @@ describe("pie and doughnut depth", () => {
       readonly id: string;
       readonly code: string;
       readonly field?: string;
-      readonly props: ChartProps;
+      readonly props: object;
     }[] = [
       {
         id: "pie-axis",
@@ -643,7 +643,7 @@ describe("pie and doughnut depth", () => {
                   name: "S",
                   values: [1, 2],
                   marker: "circle",
-                } as unknown as ChartSeries,
+                } as unknown as CircularChartSeries,
               ],
             },
           ],
@@ -760,7 +760,7 @@ describe("pie and doughnut depth", () => {
                       },
                     },
                   },
-                } as unknown as ChartSeries,
+                } as unknown as CircularChartSeries,
               ],
             },
           ],
@@ -849,7 +849,7 @@ describe("pie and doughnut depth", () => {
     ];
 
     for (const { id, code, field, props } of cases) {
-      await rejectsWithCode({ ...props, id }, code, field);
+      await rejectsWithCode({ ...props, id } as ChartProps, code, field);
     }
   });
 

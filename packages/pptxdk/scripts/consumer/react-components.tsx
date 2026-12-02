@@ -41,7 +41,7 @@ import {
   type ThemeOverride,
   type VanillaSlotResult,
 } from "@officedk/pptxdk/react";
-import { box, placeholder, shape, text } from "@officedk/pptxdk/vanilla";
+import { box, chart, placeholder, shape, text } from "@officedk/pptxdk/vanilla";
 import type { ReactElement } from "react";
 
 const sharedPadding = [8, 12] as const;
@@ -445,3 +445,20 @@ export function ComposedTable({
 }
 
 export const MisplacedTableRow = () => <ComposedTable misplaced />;
+
+// Type-check both installed authoring entries with the same named axes.
+function checkChartAxes() {
+  const axes = { period: { kind: "category" }, amount: { kind: "value" } } as const;
+  const line = {
+    kind: "line", data: { kind: "shared-categories", categories: ["Q1"] },
+    series: [{ name: "Sales", values: [2] }], axes: { category: "period", value: "amount" },
+  } as const;
+  chart({ axes, groups: [line] });
+  const wrongRole = { ...line, axes: { category: "amount", value: "amount" } } as const;
+  // @ts-expect-error A value axis cannot be the category domain.
+  chart({ axes, groups: [wrongRole] });
+  const missing = { axes, groups: [{ ...line, axes: { category: "unknown", value: "amount" } }] } as const;
+  // @ts-expect-error A JSX spread must reference a declared category axis.
+  return <Chart {...missing} />;
+}
+void checkChartAxes;

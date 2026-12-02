@@ -1797,7 +1797,7 @@ describe("Chart static preview, layout parity, and textCapability isolation", ()
         },
         series: [{ name: "Margin", values: [0.25, 0.45, 0.8, 1.1] }],
       },
-    ];
+    ] as const;
 
     const vanillaResult = await previewDoc(
       deck({ width: 640, height: 360 }).append(

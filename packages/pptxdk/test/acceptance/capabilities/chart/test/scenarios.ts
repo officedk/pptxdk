@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-import type { ChartPoint, ChartProps } from "@pptxdk/core/capabilities/chart";
+import type { LineChartPoint, ChartProps } from "@pptxdk/core/capabilities/chart";
 import { chart, deck, font, slide } from "@pptxdk/core/document";
 import { strFromU8, unzipSync } from "fflate";
 import { PNG } from "pngjs";
@@ -1370,9 +1370,9 @@ const allMarkerSymbols = [
   "dash",
 ] as const;
 
-const lineMarkersPoints: Readonly<Record<number, ChartPoint>> =
+const lineMarkersPoints: Readonly<Record<number, LineChartPoint>> =
   Object.fromEntries(
-    allMarkerSymbols.map((symbol, idx): readonly [number, ChartPoint] => [
+    allMarkerSymbols.map((symbol, idx): readonly [number, LineChartPoint] => [
       idx,
       {
         marker: {
@@ -1391,7 +1391,7 @@ const lineMarkersPoints: Readonly<Record<number, ChartPoint>> =
     ]),
   );
 
-const lineAreaPage1Charts = [
+const lineAreaPage1Charts: readonly ChartProps[] = [
   {
     id: "line-all-markers-gap",
     title: "Smooth Line & All Markers",
@@ -1513,7 +1513,7 @@ const lineAreaPage1Charts = [
   },
 ] as const;
 
-const lineAreaPage2Charts = [
+const lineAreaPage2Charts: readonly ChartProps[] = [
   {
     id: "line-stacked",
     title: "Line Stacked",
@@ -1744,7 +1744,7 @@ export const chartLineAreaParityScenario: CapabilityScenario = {
   },
 };
 
-const scatterPage1Charts = [
+const scatterPage1Charts: readonly ChartProps[] = [
   {
     id: "scatter-smooth-marker-unequal",
     title: "Smooth + Markers (Unequal XY)",
@@ -1914,7 +1914,7 @@ const scatterPage1Charts = [
   },
 ] as const;
 
-const scatterPage2Charts = [
+const scatterPage2Charts: readonly ChartProps[] = [
   {
     id: "scatter-quadrants",
     title: "4-Quadrant Scatter",
@@ -2174,7 +2174,7 @@ const comboPage1Chart = {
       dataLabels: { value: true, position: "top" as const },
     },
   ],
-};
+} as const;
 
 const comboPage2Chart = {
   id: "combo-bar-scatter-shared-x",
@@ -2234,7 +2234,7 @@ const comboPage2Chart = {
       ],
     },
   ],
-};
+} as const;
 
 export const chartComboDualAxesScenario: CapabilityScenario = {
   id: "chart-combo-dual-axes-parity",
@@ -2333,7 +2333,7 @@ export const chartComboDualAxesScenario: CapabilityScenario = {
   },
 };
 
-const pieDoughnutPage1Charts = [
+const pieDoughnutPage1Charts: readonly ChartProps[] = [
   {
     id: "pie-full-circle-360",
     title: "360 Full Pie",
@@ -2469,7 +2469,7 @@ const pieDoughnutPage1Charts = [
   },
 ] as const;
 
-const pieDoughnutPage2Charts = [
+const pieDoughnutPage2Charts: readonly ChartProps[] = [
   {
     id: "doughnut-shared-ring",
     title: "Shared Doughnut (60% Hole)",
@@ -2662,7 +2662,7 @@ export const chartPieDoughnutAndLabelsParityScenario: CapabilityScenario = {
   },
 };
 
-const annotationsPage1Charts = [
+const annotationsPage1Charts: readonly ChartProps[] = [
   {
     id: "col-poly-moving-avg",
     title: "Polynomial & Moving Avg",
@@ -2762,7 +2762,7 @@ const annotationsPage1Charts = [
   },
 ] as const;
 
-const annotationsPage2Charts = [
+const annotationsPage2Charts: readonly ChartProps[] = [
   {
     id: "col-fixed-pct-err",
     title: "Fixed+ & Percentage- (NoCap)",

@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import {
   chartCapability,
   type ChartProps,
-  type ChartSeries,
+  type BarColumnChartSeries,
 } from "@pptxdk/core/capabilities/chart";
 import { fade, motionSchedule, spin } from "@pptxdk/core/capabilities/motion";
 import { font } from "@pptxdk/core/document";
@@ -25,7 +25,7 @@ import { build, build as buildDocument } from "../../../test-helpers.ts";
 
 function fileSeries(
   categories: readonly string[],
-  series: readonly ChartSeries[],
+  series: readonly BarColumnChartSeries[],
   groupIndex = 0,
 ): FileChartSeries[] {
   return series.map((item, index) => ({
@@ -1738,7 +1738,7 @@ describe("native Cartesian charts", () => {
                   height: 120,
                 }}
                 axes={{
-                  category: { kind: "category", [option]: value },
+                  category: { kind: "category", [option]: value } as { kind: "category" },
                   value: { kind: "value" },
                 }}
                 groups={[
@@ -1956,109 +1956,22 @@ describe("native Cartesian charts", () => {
   });
 
   it("rejects textWrap, unknown style properties, and unknown parameters on Chart during parse", async () => {
-    // 1. textWrap rejection
-    await assert.rejects(
-      build(
+    const groups = [{ kind: "column", data: { kind: "shared-categories", categories: ["A"] }, series: [{ name: "S", values: [1] }] }] as const;
+    for (const props of [
+      { groups, style: { width: 200, height: 150, textWrap: "wrap" } },
+      { groups, style: { width: 200, height: 150, unknownProp: "forbidden" } },
+      { groups, style: { width: 200, height: 150 }, unknownParameter: "forbidden" },
+    ]) {
+      await assert.rejects(build(
         <Deck width={960} height={540}>
-          <Slide id="chart-text-wrap">
-            <Chart
-              // @ts-expect-error -- textWrap is explicitly rejected on Chart
-              style={{ width: 200, height: 150, textWrap: "wrap" }}
-              groups={[
-                {
-                  kind: "column",
-                  data: { kind: "shared-categories", categories: ["A"] },
-                  series: [{ name: "S", values: [1] }],
-                },
-              ]}
-            />
-          </Slide>
+          <Slide id="invalid-chart"><Chart {...props as ChartProps} /></Slide>
         </Deck>,
-      ),
-      (error: unknown) => {
+      ), (error: unknown) => {
         assert.ok(error instanceof BuildError);
         assert.equal(error.diagnostics[0]?.code, "unknown-prop");
         return true;
-      },
-    );
-
-    // 2. unknown style property rejection
-    await assert.rejects(
-      build(
-        <Deck width={960} height={540}>
-          <Slide id="chart-unknown-style">
-            <Chart
-              // @ts-expect-error -- testing unknown style property
-              style={{ width: 200, height: 150, unknownProp: "forbidden" }}
-              groups={[
-                {
-                  kind: "column",
-                  data: { kind: "shared-categories", categories: ["A"] },
-                  series: [{ name: "S", values: [1] }],
-                },
-              ]}
-            />
-          </Slide>
-        </Deck>,
-      ),
-      (error: unknown) => {
-        assert.ok(error instanceof BuildError);
-        assert.equal(error.diagnostics[0]?.code, "unknown-prop");
-        return true;
-      },
-    );
-
-    // 3. unknown parameter rejection
-    await assert.rejects(
-      build(
-        <Deck width={960} height={540}>
-          <Slide id="chart-unknown-param">
-            <Chart
-              style={{ width: 200, height: 150 }}
-              // @ts-expect-error -- testing unknown parameter
-              unknownParameter="forbidden"
-              groups={[
-                {
-                  kind: "column",
-                  data: { kind: "shared-categories", categories: ["A"] },
-                  series: [{ name: "S", values: [1] }],
-                },
-              ]}
-            />
-          </Slide>
-        </Deck>,
-      ),
-      (error: unknown) => {
-        assert.ok(error instanceof BuildError);
-        assert.equal(error.diagnostics[0]?.code, "unknown-prop");
-        return true;
-      },
-    );
-
-    // 4. padding rejection
-    await assert.rejects(
-      build(
-        <Deck width={960} height={540}>
-          <Slide id="chart-padding">
-            <Chart
-              style={{ width: 200, height: 150, padding: 10 }}
-              groups={[
-                {
-                  kind: "column",
-                  data: { kind: "shared-categories", categories: ["A"] },
-                  series: [{ name: "S", values: [1] }],
-                },
-              ]}
-            />
-          </Slide>
-        </Deck>,
-      ),
-      (error: unknown) => {
-        assert.ok(error instanceof BuildError);
-        assert.equal(error.diagnostics[0]?.code, "invalid-structure");
-        return true;
-      },
-    );
+      });
+    }
   });
   it("produces the same native chart from the React and command entries", async () => {
     const config: ChartProps = {

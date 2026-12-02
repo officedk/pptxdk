@@ -1,3 +1,4 @@
+import type { CategorySeries } from "./chart-model.ts";
 import { supportsBlankValues } from "./blank-values.ts";
 import {
   fontPresentationContributions,
@@ -105,7 +106,6 @@ import type {
   ChartKind,
   ChartLine,
   ChartMarker,
-  ChartSeries,
   ChartTitle,
   ChartXYAxisReferences,
   IndependentCategoryData,
@@ -146,14 +146,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-type ParsedDraftSeries = ChartSeries & {
+type ParsedDraftSeries = CategorySeries & {
   readonly categories: readonly string[];
 };
 
 function invalidLeaderLinesSeries(
   kind: ChartKind,
   groupLabels: false | ChartDataLabelSettings | undefined,
-  series: readonly ChartSeries[],
+  series: readonly CategorySeries[],
 ): number {
   // Only the effective labels written to each series dLbls matter. A group declaration that
   // every series overrides is not written and must not create an extra validation target.
@@ -219,7 +219,7 @@ function chartGroupDrafts(value: unknown): ParsedGroupDraft[] {
     }
 
     const categoriesForSeries = (
-      item: ChartSeries | IndependentCategorySeries,
+      item: CategorySeries | IndependentCategorySeries,
     ): readonly string[] =>
       group.data.kind === "independent-categories"
         ? (item as IndependentCategorySeries).categories
@@ -2222,7 +2222,21 @@ export {
   type ChartNode,
   type ChartPoint,
   type ChartProps,
-  type ChartSeries,
+  type MarkerScatterPoint,
+  type LineScatterPoint,
+  type MarkerScatterSeries,
+  type LineScatterSeries,
+  type LineChartPoint,
+  type AreaChartPoint,
+  type LineChartSeries,
+  type StackedLineChartSeries,
+  type AreaChartSeries,
+  type StackedAreaChartSeries,
+  type CircularChartPoint,
+  type CircularChartSeries,
+  type BarColumnChartPoint,
+  type BarColumnChartSeries,
+  type StackedBarColumnChartSeries,
   type ChartSeriesDataLabelOverride,
   type ChartTextStyle,
   type ChartTickLabelPosition,
@@ -2236,6 +2250,9 @@ export {
   type DoughnutChartGroup,
   type IndependentCategoryData,
   type IndependentCategorySeries,
+  type ChartAxes,
+  type LineChartGroup,
+  type AreaChartGroup,
   type LineOrAreaChartGroup,
   type PieChartGroup,
   type ScatterChartGroup,

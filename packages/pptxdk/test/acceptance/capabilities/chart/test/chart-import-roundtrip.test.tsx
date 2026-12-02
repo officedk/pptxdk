@@ -659,6 +659,7 @@ describe("chart import, editing, and native-23-absent roundtrip", () => {
       );
       const scatterGroup = scatterProps.groups[0]!;
       assert.ok(scatterGroup.kind === "scatter");
+      assert.ok(scatterGroup.line === "straight" && scatterGroup.markers !== false);
       scatterChart
         .set({
           ...bindChartFont(scatterProps),
@@ -1372,6 +1373,8 @@ describe("chart import, editing, and native-23-absent roundtrip", () => {
     assert.equal(colGroup.series[1]?.dataLabels, false);
 
     // An inherited color follows edits to the group while the point keeps its own color.
+    const lineGroup = colLineProps.groups[1]!;
+    assert.ok(lineGroup.kind === "line");
     colLineNode.set({
       groups: [
         {
@@ -1394,7 +1397,7 @@ describe("chart import, editing, and native-23-absent roundtrip", () => {
             colGroup.series[1],
           ],
         },
-        colLineProps.groups[1]!,
+        lineGroup,
       ],
     });
 
@@ -2930,7 +2933,7 @@ it("renders custom text on separate lines and suppresses automatic fields in eac
     kind: "shared-categories",
     categories: ["First", "Second"],
   } as const;
-  const groups: ChartProps["groups"] = [
+  const groups = [
     {
       kind: "column",
       data,
@@ -2955,7 +2958,7 @@ it("renders custom text on separate lines and suppresses automatic fields in eac
       dataLabels: { xValue: true },
       series: [{ name: "Series", x: [1, 7], y: [1, 3], points }],
     },
-  ];
+  ] as const;
   const doc = deck({ width: 640, height: 360 });
   for (const group of groups) {
     doc.append(

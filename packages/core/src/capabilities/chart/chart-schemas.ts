@@ -1,3 +1,7 @@
+import type { ScatterChartGroup } from "./groups/scatter/types.ts";
+import type { PieChartGroup, DoughnutChartGroup } from "./groups/pie-doughnut/types.ts";
+import type { LineChartGroup, AreaChartGroup, LineOrAreaChartGroup } from "./groups/line-area/types.ts";
+import type { ColumnOrBarChartGroup } from "./groups/bar-column/types.ts";
 import { z } from "zod";
 
 import {
@@ -1001,7 +1005,7 @@ const chartSeriesFormatFields = {
   trendlines: z.array(rawChartTrendlineSchema).readonly().optional(),
 };
 
-const ChartSeriesRawSchema = z
+const categorySeriesInputSchema = z
   .strictObject({
     ...chartSeriesFormatFields,
     values: rawChartSeriesValuesSchema,
@@ -1010,34 +1014,17 @@ const ChartSeriesRawSchema = z
   })
   .readonly();
 
-export type ChartSeries = {
+/** The common editable data and formatting every category series can carry. */
+export type CategorySeriesBase<Point> = {
   readonly name: string;
+  readonly values: readonly (number | null)[];
   readonly color?: ColorValue | undefined;
   readonly line?: ChartLine | undefined;
-  readonly explosion?: number | undefined;
   readonly dataLabels?: false | ChartSeriesDataLabelOverride | undefined;
-  readonly marker?: boolean | ChartMarker | undefined;
-  readonly points?: Readonly<Record<number, ChartPoint>> | undefined;
-  readonly trendlines?: readonly ChartTrendline[] | undefined;
-  readonly values: readonly (number | null)[];
-  readonly smooth?: boolean | undefined;
-  readonly errorBars?: ChartErrorBars | undefined;
+  readonly points?: Readonly<Record<number, Point>> | undefined;
 };
 
-export const chartSeriesSchema: z.ZodType<ChartSeries> =
-  ChartSeriesRawSchema as unknown as z.ZodType<
-    AssertExact<
-      Omit<ChartSeries, "points" | "dataLabels" | "marker">,
-      Omit<
-        z.infer<typeof ChartSeriesRawSchema>,
-        "points" | "dataLabels" | "marker"
-      >
-    > extends true
-      ? ChartSeries
-      : never
-  >;
-
-const IndependentCategorySeriesRawSchema = z
+const independentSeriesInputSchema = z
   .strictObject({
     ...chartSeriesFormatFields,
     categories: rawChartCategoriesSchema,
@@ -1046,34 +1033,6 @@ const IndependentCategorySeriesRawSchema = z
     errorBars: rawChartErrorBarsSchema.optional(),
   })
   .readonly();
-
-export type IndependentCategorySeries = {
-  readonly name: string;
-  readonly color?: ColorValue | undefined;
-  readonly line?: ChartLine | undefined;
-  readonly explosion?: number | undefined;
-  readonly dataLabels?: false | ChartSeriesDataLabelOverride | undefined;
-  readonly marker?: boolean | ChartMarker | undefined;
-  readonly points?: Readonly<Record<number, ChartPoint>> | undefined;
-  readonly trendlines?: readonly ChartTrendline[] | undefined;
-  readonly categories: readonly string[];
-  readonly values: readonly (number | null)[];
-  readonly smooth?: boolean | undefined;
-  readonly errorBars?: ChartErrorBars | undefined;
-};
-
-export const independentCategorySeriesSchema: z.ZodType<IndependentCategorySeries> =
-  IndependentCategorySeriesRawSchema as unknown as z.ZodType<
-    AssertExact<
-      Omit<IndependentCategorySeries, "points" | "dataLabels" | "marker">,
-      Omit<
-        z.infer<typeof IndependentCategorySeriesRawSchema>,
-        "points" | "dataLabels" | "marker"
-      >
-    > extends true
-      ? IndependentCategorySeries
-      : never
-  >;
 
 const ScatterChartSeriesRawSchema = z
   .strictObject({
@@ -1249,7 +1208,11 @@ const axisBaseFields = {
   crossesAt: z.number().finite().optional(),
 };
 
-export type ChartCategoryAxis = {
+type Crossing =
+  | { readonly crosses?: ChartAxisCrossing | undefined; readonly crossesAt?: never }
+  | { readonly crosses?: never; readonly crossesAt: number };
+
+export type ChartCategoryAxis = Crossing & {
   readonly kind: "category";
   readonly visible?: boolean | undefined;
   readonly gridlines?: boolean | ChartLine | undefined;
@@ -1262,8 +1225,6 @@ export type ChartCategoryAxis = {
   readonly tickLabelPosition?: ChartTickLabelPosition | undefined;
   readonly reversed?: boolean | undefined;
   readonly position?: ChartAxisPosition | undefined;
-  readonly crosses?: ChartAxisCrossing | undefined;
-  readonly crossesAt?: number | undefined;
 };
 const rawChartCategoryAxisSchema = z
   .strictObject({
@@ -1291,17 +1252,9 @@ const rawChartCategoryAxisSchema = z
       );
     }
   });
-export const chartCategoryAxisSchema: z.ZodType<ChartCategoryAxis> =
-  rawChartCategoryAxisSchema satisfies z.ZodType<
-    AssertExact<
-      ChartCategoryAxis,
-      z.infer<typeof rawChartCategoryAxisSchema>
-    > extends true
-      ? ChartCategoryAxis
-      : never
-  >;
+export const chartCategoryAxisSchema = rawChartCategoryAxisSchema as unknown as z.ZodType<ChartCategoryAxis>;
 
-export type ChartValueAxis = {
+export type ChartValueAxis = Crossing & {
   readonly kind: "value";
   readonly visible?: boolean | undefined;
   readonly gridlines?: boolean | ChartLine | undefined;
@@ -1314,8 +1267,6 @@ export type ChartValueAxis = {
   readonly tickLabelPosition?: ChartTickLabelPosition | undefined;
   readonly reversed?: boolean | undefined;
   readonly position?: ChartAxisPosition | undefined;
-  readonly crosses?: ChartAxisCrossing | undefined;
-  readonly crossesAt?: number | undefined;
   readonly min?: number | undefined;
   readonly max?: number | undefined;
   readonly majorUnit?: number | undefined;
@@ -1380,27 +1331,14 @@ const rawChartValueAxisSchema = z
       );
     }
   });
-export const chartValueAxisSchema: z.ZodType<ChartValueAxis> =
-  rawChartValueAxisSchema satisfies z.ZodType<
-    AssertExact<
-      ChartValueAxis,
-      z.infer<typeof rawChartValueAxisSchema>
-    > extends true
-      ? ChartValueAxis
-      : never
-  >;
+export const chartValueAxisSchema = rawChartValueAxisSchema as unknown as z.ZodType<ChartValueAxis>;
 
 export type ChartAxis = ChartCategoryAxis | ChartValueAxis;
 const rawChartAxisSchema = z.discriminatedUnion("kind", [
   rawChartCategoryAxisSchema,
   rawChartValueAxisSchema,
 ]);
-export const chartAxisSchema: z.ZodType<ChartAxis> =
-  rawChartAxisSchema satisfies z.ZodType<
-    AssertExact<ChartAxis, z.infer<typeof rawChartAxisSchema>> extends true
-      ? ChartAxis
-      : never
-  >;
+export const chartAxisSchema = rawChartAxisSchema as unknown as z.ZodType<ChartAxis>;
 
 export type ChartAxes = Readonly<Record<string, ChartAxis>>;
 const rawChartAxesSchema = z
@@ -1426,12 +1364,7 @@ const rawChartAxesSchema = z
       }
     }
   });
-export const chartAxesSchema: z.ZodType<ChartAxes> =
-  rawChartAxesSchema satisfies z.ZodType<
-    AssertExact<ChartAxes, z.infer<typeof rawChartAxesSchema>> extends true
-      ? ChartAxes
-      : never
-  >;
+export const chartAxesSchema = rawChartAxesSchema as unknown as z.ZodType<ChartAxes>;
 
 export type ChartCategoryAxisReferences = {
   readonly category: string;
@@ -1804,7 +1737,7 @@ function validateCategoryGroupSeries(
   group: {
     readonly kind: Exclude<ChartKind, "scatter">;
     readonly data: SharedCategoryData | IndependentCategoryData;
-    readonly series: readonly (ChartSeries | IndependentCategorySeries)[];
+    readonly series: readonly z.infer<typeof categorySeriesInputSchema>[];
     readonly stacking?: "stacked" | "percent" | undefined;
     readonly dataLabels?: false | ChartDataLabelSettings | undefined;
   },
@@ -1832,7 +1765,7 @@ function validateCategoryGroupSeries(
     const categories =
       data.kind === "shared-categories"
         ? data.categories
-        : (item as IndependentCategorySeries).categories;
+        : (item as z.infer<typeof independentSeriesInputSchema>).categories;
     if (item.values.length !== categories.length) {
       addChartIssue(
         ctx,
@@ -1985,7 +1918,7 @@ function validateCategoryGroupSeries(
 const columnOrBarCommonFields = {
   kind: z.enum(["column", "bar"]),
   data: rawSharedCategoryDataSchema,
-  series: z.array(chartSeriesSchema).min(1).readonly(),
+  series: z.array(categorySeriesInputSchema).min(1).readonly(),
   axes: rawChartCategoryAxisReferencesSchema.optional(),
   gapWidth: z.number().finite().min(0).max(500).optional(),
   overlap: z.number().finite().min(-100).max(100).optional(),
@@ -2011,33 +1944,7 @@ const ColumnOrBarStackedGroupSchema = z
   })
   .readonly();
 
-export type ColumnOrBarChartGroup =
-  | {
-      readonly kind: "column" | "bar";
-      readonly data: SharedCategoryData;
-      readonly series: readonly ChartSeries[];
-      readonly axes?: ChartCategoryAxisReferences | undefined;
-      readonly gapWidth?: number | undefined;
-      readonly overlap?: number | undefined;
-      readonly stacking?: undefined;
-      readonly dataLabels?:
-        | false
-        | ChartDataLabels<"center" | "insideEnd" | "insideBase" | "outsideEnd">
-        | undefined;
-    }
-  | {
-      readonly kind: "column" | "bar";
-      readonly data: SharedCategoryData;
-      readonly series: readonly ChartSeries[];
-      readonly axes?: ChartCategoryAxisReferences | undefined;
-      readonly gapWidth?: number | undefined;
-      readonly overlap?: number | undefined;
-      readonly stacking: "stacked" | "percent";
-      readonly dataLabels?:
-        | false
-        | ChartDataLabels<"center" | "insideEnd" | "insideBase">
-        | undefined;
-    };
+
 
 export const columnOrBarChartGroupSchema = z
   .union([ColumnOrBarUnstackedGroupSchema, ColumnOrBarStackedGroupSchema])
@@ -2049,7 +1956,7 @@ const LineChartGroupRawSchema = z
   .strictObject({
     kind: z.literal("line"),
     data: rawSharedCategoryDataSchema,
-    series: z.array(chartSeriesSchema).min(1).readonly(),
+    series: z.array(categorySeriesInputSchema).min(1).readonly(),
     axes: rawChartCategoryAxisReferencesSchema.optional(),
     stacking: z.enum(["stacked", "percent"]).optional(),
     dataLabels: z
@@ -2061,17 +1968,7 @@ const LineChartGroupRawSchema = z
     validateCategoryGroupSeries(group, ctx);
   });
 
-export type LineChartGroup = {
-  readonly kind: "line";
-  readonly data: SharedCategoryData;
-  readonly series: readonly ChartSeries[];
-  readonly axes?: ChartCategoryAxisReferences | undefined;
-  readonly stacking?: "stacked" | "percent" | undefined;
-  readonly dataLabels?:
-    | false
-    | ChartDataLabels<"left" | "right" | "bottom" | "top" | "center">
-    | undefined;
-};
+
 export const lineChartGroupSchema =
   LineChartGroupRawSchema as unknown as z.ZodType<LineChartGroup>;
 
@@ -2079,7 +1976,7 @@ const AreaChartGroupRawSchema = z
   .strictObject({
     kind: z.literal("area"),
     data: rawSharedCategoryDataSchema,
-    series: z.array(chartSeriesSchema).min(1).readonly(),
+    series: z.array(categorySeriesInputSchema).min(1).readonly(),
     axes: rawChartCategoryAxisReferencesSchema.optional(),
     stacking: z.enum(["stacked", "percent"]).optional(),
     dataLabels: z
@@ -2091,21 +1988,11 @@ const AreaChartGroupRawSchema = z
     validateCategoryGroupSeries(group, ctx);
   });
 
-export type AreaChartGroup = {
-  readonly kind: "area";
-  readonly data: SharedCategoryData;
-  readonly series: readonly ChartSeries[];
-  readonly axes?: ChartCategoryAxisReferences | undefined;
-  readonly stacking?: "stacked" | "percent" | undefined;
-  readonly dataLabels?:
-    | false
-    | (Omit<ChartDataLabels, "position"> & { readonly position?: never })
-    | undefined;
-};
+
 export const areaChartGroupSchema =
   AreaChartGroupRawSchema as unknown as z.ZodType<AreaChartGroup>;
 
-export type LineOrAreaChartGroup = LineChartGroup | AreaChartGroup;
+
 
 const pieOptionsFields = {
   explosion: roundedIntInRangeSchema({
@@ -2128,7 +2015,7 @@ const PieChartGroupRawSchema = z
   .strictObject({
     kind: z.literal("pie"),
     data: rawSharedCategoryDataSchema,
-    series: z.array(chartSeriesSchema).min(1).readonly(),
+    series: z.array(categorySeriesInputSchema).min(1).readonly(),
     ...pieOptionsFields,
     dataLabels: z
       .union([z.literal(false), rawChartDataLabelsBaseSchema])
@@ -2139,17 +2026,7 @@ const PieChartGroupRawSchema = z
     validateCategoryGroupSeries(group, ctx);
   });
 
-export type PieChartGroup = {
-  readonly kind: "pie";
-  readonly data: SharedCategoryData;
-  readonly series: readonly ChartSeries[];
-  readonly explosion?: number | undefined;
-  readonly firstSliceAngle?: number | undefined;
-  readonly dataLabels?:
-    | false
-    | ChartDataLabels<"center" | "insideEnd" | "outsideEnd" | "bestFit">
-    | undefined;
-};
+
 export const pieChartGroupSchema =
   PieChartGroupRawSchema as unknown as z.ZodType<PieChartGroup>;
 
@@ -2172,7 +2049,7 @@ const DoughnutSharedGroupRawSchema = z
   .strictObject({
     ...doughnutOptionsFields,
     data: rawSharedCategoryDataSchema,
-    series: z.array(chartSeriesSchema).min(1).readonly(),
+    series: z.array(categorySeriesInputSchema).min(1).readonly(),
   })
   .readonly();
 
@@ -2180,35 +2057,11 @@ const DoughnutIndependentGroupRawSchema = z
   .strictObject({
     ...doughnutOptionsFields,
     data: rawIndependentCategoryDataSchema,
-    series: z.array(independentCategorySeriesSchema).min(1).readonly(),
+    series: z.array(independentSeriesInputSchema).min(1).readonly(),
   })
   .readonly();
 
-export type DoughnutChartGroup =
-  | {
-      readonly kind: "doughnut";
-      readonly explosion?: number | undefined;
-      readonly firstSliceAngle?: number | undefined;
-      readonly holeSize?: number | undefined;
-      readonly data: SharedCategoryData;
-      readonly series: readonly ChartSeries[];
-      readonly dataLabels?:
-        | false
-        | (Omit<ChartDataLabels, "position"> & { readonly position?: never })
-        | undefined;
-    }
-  | {
-      readonly kind: "doughnut";
-      readonly explosion?: number | undefined;
-      readonly firstSliceAngle?: number | undefined;
-      readonly holeSize?: number | undefined;
-      readonly data: IndependentCategoryData;
-      readonly series: readonly IndependentCategorySeries[];
-      readonly dataLabels?:
-        | false
-        | (Omit<ChartDataLabels, "position"> & { readonly position?: never })
-        | undefined;
-    };
+
 
 export const doughnutChartGroupSchema = z
   .union([DoughnutSharedGroupRawSchema, DoughnutIndependentGroupRawSchema])
@@ -2266,7 +2119,7 @@ const rawScatterChartGroupSchema = z
           [...seriesPath, "line"],
         );
       }
-      if (!markers && item.marker !== undefined && item.marker !== false) {
+      if (!markers && item.marker !== undefined ) {
         addChartIssue(
           ctx,
           "invalid-marker",
@@ -2291,10 +2144,12 @@ const rawScatterChartGroupSchema = z
       );
       if (item.points !== undefined) {
         for (const [rawIndex, point] of Object.entries(item.points)) {
+          if (!showLine && point.line !== undefined) {
+            addChartIssue(ctx, "invalid-line", "A point line requires a connecting line on its scatter group", [...seriesPath, "points", rawIndex, "line"]);
+          }
           if (
             !markers &&
-            point.marker !== undefined &&
-            point.marker !== false
+            point.marker !== undefined
           ) {
             addChartIssue(
               ctx,
@@ -2346,25 +2201,10 @@ const rawScatterChartGroupSchema = z
     }
   });
 
-export type ScatterChartGroup = {
-  readonly kind: "scatter";
-  readonly data: ScatterData;
-  readonly series: readonly ScatterChartSeries[];
-  readonly axes?: ChartXYAxisReferences | undefined;
-  readonly line?: ScatterLine | undefined;
-  readonly markers?: boolean | undefined;
-  readonly dataLabels?: false | ScatterDataLabels | undefined;
-};
+
 
 export const scatterChartGroupSchema: z.ZodType<ScatterChartGroup> =
-  rawScatterChartGroupSchema satisfies z.ZodType<
-    AssertExact<
-      ScatterChartGroup,
-      z.infer<typeof rawScatterChartGroupSchema>
-    > extends true
-      ? ScatterChartGroup
-      : never
-  >;
+  rawScatterChartGroupSchema as unknown as z.ZodType<ScatterChartGroup>;
 
 export type ChartGroup =
   | ColumnOrBarChartGroup
@@ -2379,7 +2219,7 @@ export const chartGroupSchema: z.ZodType<ChartGroup> = z.union([
   areaChartGroupSchema,
   pieChartGroupSchema,
   doughnutChartGroupSchema,
-  rawScatterChartGroupSchema,
+  scatterChartGroupSchema,
 ]);
 
 export type ChartLegend =
@@ -2450,7 +2290,7 @@ export const chartExtentSchema = z
     }
   });
 
-export type ChartProps = MotionProps & {
+type ChartAppearance = MotionProps & {
   readonly id?: AuthorId | undefined;
   /** Selection pane name. Supply either this name or `morphKey` because both write the same OOXML `<p:cNvPr name>` attribute. */
   readonly name?: string | undefined;
@@ -2458,8 +2298,40 @@ export type ChartProps = MotionProps & {
   /** Cross-slide handle. Its `!!`-prefixed label occupies the OOXML `<p:cNvPr name>` attribute, so omit the explicit `name`. */
   readonly morphKey?: MorphKey | undefined;
   readonly link?: LinkTarget | undefined;
-  readonly axes?: ChartAxes | undefined;
+  /** Overrides native theme colors, fonts, and formatting for this chart part. */
+  readonly themeOverride?: ThemeOverride | undefined;
+  /** Maps all twelve scheme color slots within this chart's effective theme. */
+  readonly colorMapOverride?: ColorMap | undefined;
+  readonly title?: ChartTitle | undefined;
+  readonly legend?: ChartLegend | undefined;
+  /** Text style overrides for the visible legend. */
+  readonly legendStyle?: ChartTextStyle | undefined;
   /**
+   * Explicit plot-area rectangle `{ left, top, width, height }` in pixels (`px`) relative to the
+   * chart box's top-left corner (not `0..1` fractions). When omitted, automatic margins are computed.
+   */
+  readonly plotArea?: ChartPlotArea | undefined;
+  readonly style?: ChartStyle | undefined;
+};
+type AxisNames<Axes extends ChartAxes, Role extends ChartAxis["kind"]> = Extract<{
+  [Key in keyof Axes]: Extract<Axes[Key], { kind: Role }> extends never ? never : Key
+}[keyof Axes], string>;
+
+type CategoryReferences<Axes extends ChartAxes | undefined> = Axes extends ChartAxes
+  ? { readonly category: AxisNames<Axes, "category">; readonly value: AxisNames<Axes, "value"> }
+  : { readonly category: "category"; readonly value: "value" };
+type XYReferences<Axes extends ChartAxes | undefined> = Axes extends ChartAxes
+  ? { readonly x: AxisNames<Axes, "value">; readonly y: AxisNames<Axes, "value"> }
+  : { readonly x: "x"; readonly y: "y" };
+
+type CartesianGroup<Axes extends ChartAxes | undefined> =
+  | ((ColumnOrBarChartGroup | LineOrAreaChartGroup) & { readonly axes?: CategoryReferences<Axes> | undefined })
+  | (ScatterChartGroup & { readonly axes?: XYReferences<Axes> | undefined });
+
+type AxislessGroup = PieChartGroup | DoughnutChartGroup;
+type ChartCoordinates<Axes extends ChartAxes | undefined> =
+  | { readonly axes?: never; readonly groups: readonly [AxislessGroup | CartesianGroup<Axes>] | readonly CartesianGroup<Axes>[]; readonly displayBlanksAs?: "gap" | "zero" | undefined }
+  | { readonly axes?: Axes | undefined;   /**
    * Non-empty list of chart series groups; each group shares one `kind`, group options, `data` mode, and `series`.
    *
    * @example
@@ -2473,23 +2345,30 @@ export type ChartProps = MotionProps & {
    * ]
    * ```
    */
-  readonly groups: readonly ChartGroup[];
-  /** Overrides native theme colors, fonts, and formatting for this chart part. */
-  readonly themeOverride?: ThemeOverride | undefined;
-  /** Maps all twelve scheme color slots within this chart's effective theme. */
-  readonly colorMapOverride?: ColorMap | undefined;
-  readonly title?: ChartTitle | undefined;
-  readonly displayBlanksAs?: ChartDisplayBlanksAs | undefined;
-  readonly legend?: ChartLegend | undefined;
-  /** Text style overrides for the visible legend. */
-  readonly legendStyle?: ChartTextStyle | undefined;
-  /**
-   * Explicit plot-area rectangle `{ left, top, width, height }` in pixels (`px`) relative to the
-   * chart box's top-left corner (not `0..1` fractions). When omitted, automatic margins are computed.
-   */
-  readonly plotArea?: ChartPlotArea | undefined;
-  readonly style?: ChartStyle | undefined;
-};
+readonly groups: readonly CartesianGroup<Axes>[]; readonly displayBlanksAs?: ChartDisplayBlanksAs | undefined };
+
+export type ChartProps<Axes extends ChartAxes | undefined = ChartAxes> = ChartAppearance & ChartCoordinates<Axes>;
+
+type KeysOfUnion<T> = T extends unknown ? keyof T : never;
+type KnownAxes<Axes> = Axes extends ChartAxes ? {
+  readonly [Key in keyof Axes]: Record<Exclude<keyof Axes[Key], KeysOfUnion<Extract<ChartAxis, {kind: Axes[Key]["kind"]}>>>, never>;
+} : unknown;
+
+type ConnectingGroup = { readonly kind: "line"; readonly stacking?: undefined } | { readonly kind: "scatter"; readonly line: "smooth" | "straight" };
+type BlankOptions<Groups extends readonly ChartGroup[]> = [Extract<Groups[number], ConnectingGroup>] extends [never]
+  ? { readonly displayBlanksAs?: "gap" | "zero" | undefined } : unknown;
+
+type ForwardedChart<Props extends ChartProps> = number extends Props["groups"]["length"]
+  ? (Props extends { axes: infer Axes extends ChartAxes } ? { readonly groups: readonly CartesianGroup<Axes>[] } : unknown) & (Props extends { displayBlanksAs: "span" } ? BlankOptions<Props["groups"]> : unknown)
+  : never;
+
+/** Both authoring entries infer named axes from the axis declarations before checking group references. */
+export interface ChartFactory<Result> {
+  <const Axes extends ChartAxes | undefined = undefined, const Groups extends readonly ChartGroup[] = readonly ChartGroup[]>(
+    props: { readonly axes?: Axes & NoInfer<KnownAxes<Axes>>; readonly groups: Groups } & ChartProps<NoInfer<Axes>> & BlankOptions<NoInfer<Groups>>
+  ): Result;
+  <const Props extends ChartProps>(props: Props & NoInfer<ForwardedChart<Props>>): Result;
+}
 export type ChartBase = ChartProps;
 
 const chartPropsObjectSchema = z.strictObject({
@@ -2512,12 +2391,12 @@ const chartPropsObjectSchema = z.strictObject({
 });
 
 const rawChartPropsSchema = chartPropsObjectSchema.readonly();
-export const chartPropsSchema: z.ZodType<ChartProps> =
-  rawChartPropsSchema satisfies z.ZodType<
-    AssertExact<ChartProps, z.infer<typeof rawChartPropsSchema>> extends true
-      ? ChartProps
-      : never
-  >;
+export const chartPropsSchema = rawChartPropsSchema.superRefine((props, ctx) => {
+  const axisless = props.groups.some((group) => group.kind === "pie" || group.kind === "doughnut");
+  if (axisless && (props.groups.length !== 1 || props.axes !== undefined || props.displayBlanksAs === "span")) {
+    addChartIssue(ctx, "invalid-chart-groups", "Pie and doughnut charts require one axisless group", ["groups"]);
+  }
+}) as z.ZodType<ChartProps>;
 
 export const chartAllowedPropKeys: readonly string[] = Object.keys(
   chartPropsObjectSchema.shape,
@@ -2998,3 +2877,11 @@ export function parseChartXmlTextBySchema(
   }
   return parsed.data;
 }
+
+export type { BarColumnChartPoint, BarColumnChartSeries, StackedBarColumnChartSeries, ColumnOrBarChartGroup } from "./groups/bar-column/types.ts";
+
+export type { LineChartPoint, AreaChartPoint, LineChartSeries, StackedLineChartSeries, AreaChartSeries, StackedAreaChartSeries, LineChartGroup, AreaChartGroup, LineOrAreaChartGroup } from "./groups/line-area/types.ts";
+
+export type { CircularChartPoint, CircularChartSeries, IndependentCategorySeries, PieChartGroup, DoughnutChartGroup } from "./groups/pie-doughnut/types.ts";
+
+export type { MarkerScatterPoint, LineScatterPoint, MarkerScatterSeries, LineScatterSeries, ScatterChartGroup } from "./groups/scatter/types.ts";

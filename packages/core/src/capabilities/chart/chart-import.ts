@@ -1,3 +1,4 @@
+import { chartGroupSchema } from "./chart-schemas.ts";
 import { supportsBlankValues } from "./blank-values.ts";
 import { z } from "zod";
 
@@ -94,13 +95,12 @@ import type {
   ChartMarker,
   ChartPoint,
   ChartProps,
-  ChartSeries,
+
   ChartTextStyle,
   ChartTickLabelPosition,
   ChartTickMark,
   ChartTitle,
   ChartTrendline,
-  IndependentCategorySeries,
   ScatterChartPoint,
   ScatterChartSeries,
   ScatterDataLabels,
@@ -2536,7 +2536,7 @@ function readScatterSeries(
       ? undefined
       : readMarkerElement(markerCursor, ctx);
   const marker =
-    !groupMarkers && rawMarker !== undefined && rawMarker !== false
+    !groupMarkers
       ? undefined
       : rawMarker;
 
@@ -2549,7 +2549,7 @@ function readScatterSeries(
         ? undefined
         : readMarkerElement(pMarkerCursor, ctx);
     const pMarker =
-      !groupMarkers && rawPMarker !== undefined && rawPMarker !== false
+      !groupMarkers
         ? undefined
         : rawPMarker;
     const pSpPr = readChartSpPr(dPt, ctx);
@@ -3264,7 +3264,7 @@ function trimSeriesPointsToLength<T>(
 }
 
 /** Resolves leader-line visibility once the final point indexes are known. */
-function normalizeCircularLeaderLines<T extends ChartSeries>(
+function normalizeCircularLeaderLines<T extends Pick<ImportedCategorySeriesDraft, "dataLabels" | "points">>(
   kind: "pie" | "doughnut",
   series: readonly T[],
   groupLabels: false | ChartDataLabelSettings | undefined,
@@ -3580,8 +3580,7 @@ function buildChartAxesAndGroups(
       ...(keepPosition ? { position: ax.position } : {}),
       ...(partnerCrossing?.kind === "crosses"
         ? { crosses: partnerCrossing.value }
-        : {}),
-      ...(partnerCrossing?.kind === "crossesAt" &&
+        : partnerCrossing?.kind === "crossesAt" &&
       (ax.kind !== "category" ||
         (Number.isSafeInteger(partnerCrossing.value) &&
           partnerCrossing.value >= 1))
@@ -3624,7 +3623,7 @@ function buildChartAxesAndGroups(
     }
   }
 
-  const groups: ChartGroup[] = validGroupDrafts.map((group) => {
+  const groupInputs = validGroupDrafts.map((group) => {
     if (group.kind === "scatter") {
       const [xId, yId] = group.axisIds;
       const xName = xId === undefined ? undefined : axisNameById.get(xId);
@@ -3702,7 +3701,7 @@ function buildChartAxesAndGroups(
           ));
 
       if (isIndependent) {
-        const series: IndependentCategorySeries[] = group.series.map((item) => {
+        const series = group.series.map((item) => {
           const cats = item.datalabelsRange ?? item.categories;
           const values = (
             item.values.length === cats.length
@@ -3771,7 +3770,7 @@ function buildChartAxesAndGroups(
       group.series.find((s) => s.categories.length > 0)?.categories ??
       [];
 
-    const normalizedSeries: ChartSeries[] = (
+    const normalizedSeries = (
       group.kind === "pie" ? group.series.slice(0, 1) : group.series
     ).map((item) => {
       const values =
@@ -3954,6 +3953,13 @@ function buildChartAxesAndGroups(
           }),
     };
   });
+
+  const groups: ChartGroup[] = [];
+  for (const [index, input] of groupInputs.entries()) {
+    const result = chartGroupSchema.safeParse(input);
+    if (result.success) groups.push(result.data);
+    else diagnostics.push({ code: "corrupt-part", category: "corrupt-input", disposition: "omitted", location: { ...chartLocation, xpath: validGroupDrafts[index]!.xpath } });
+  }
 
   return {
     ...(Object.keys(axesRecord).length > 0 ? { axes: axesRecord } : {}),
@@ -4496,24 +4502,21 @@ export function readChartGraphicFrame(
     displayBlanksAs = undefined;
   }
 
-  const props: ChartProps = {
+  const appearance = {
     ...(themeOverride === undefined ? {} : { themeOverride }),
     ...(colorMapOverride === undefined ? {} : { colorMapOverride }),
     ...(objectName === undefined ? {} : { name: objectName }),
     ...(matchedKey === undefined ? {} : { placeholder: matchedKey }),
     ...(clickResult?.link === undefined ? {} : { link: clickResult.link }),
-    ...(axes === undefined ? {} : { axes }),
-    groups,
     ...(title === undefined ? {} : { title }),
     style: {
-      position: "absolute",
+      position: "absolute" as const,
       left: boxX,
       top: boxY,
       width: boxWidth,
       height: boxHeight,
       ...chartStyle,
     },
-    ...(displayBlanksAs === undefined ? {} : { displayBlanksAs }),
     ...(legend === undefined ? {} : { legend }),
     ...(legendStyle === undefined ? {} : { legendStyle }),
     ...(plotArea === undefined ? {} : { plotArea }),
@@ -4527,7 +4530,14 @@ export function readChartGraphicFrame(
     });
   }
 
-  const node = createChartNode(props);
+  const circular = groups.find((group) => group.kind === "pie" || group.kind === "doughnut");
+  if (circular !== undefined && (groups.length !== 1 || axes !== undefined)) {
+    diagnostics.push({ code: "corrupt-part", category: "corrupt-input", disposition: "omitted", location: chartLocation });
+    return { diagnostics };
+  }
+  const node = circular !== undefined
+    ? createChartNode({ ...appearance, groups: [circular], ...(displayBlanksAs === "span" || displayBlanksAs === undefined ? {} : { displayBlanksAs }) })
+    : createChartNode({ ...appearance, groups: groups.filter((group) => group.kind !== "pie" && group.kind !== "doughnut"), ...(axes === undefined ? {} : { axes }), ...(displayBlanksAs === undefined ? {} : { displayBlanksAs }) });
   attachDeferredSlideLink(node, clickResult?.deferredSlideLink, context);
   return {
     node,

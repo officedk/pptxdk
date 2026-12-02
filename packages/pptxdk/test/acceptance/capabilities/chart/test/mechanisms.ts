@@ -84,7 +84,7 @@ const comboProps = {
       series: [{ name: "Baseline", values: [8, 16, 20] }],
     },
   ],
-};
+} as const;
 
 export const chartComboRoundtripScenario: CapabilityScenario = {
   id: "mechanism-chart-combo-roundtrip",
@@ -141,7 +141,7 @@ const barProps = {
       series: [{ name: "Units", values: [0, 15, null] }],
     },
   ],
-};
+} as const;
 
 const pieProps = {
   id: "pie-dup",
@@ -167,7 +167,7 @@ const pieProps = {
       dataLabels: { value: true, percent: true, category: true },
     },
   ],
-};
+} as const;
 
 const scatterProps = {
   id: "scatter-nulls",
@@ -195,7 +195,7 @@ const scatterProps = {
       ],
     },
   ],
-};
+} as const;
 
 export const chartBarPieScatterRoundtripScenario: CapabilityScenario = {
   id: "mechanism-chart-bar-pie-scatter-roundtrip",
@@ -260,7 +260,7 @@ const sharedDoughnutProps = {
       ],
     },
   ],
-};
+} as const;
 
 const independentDoughnutProps = {
   id: "doughnut-independent",
@@ -294,7 +294,7 @@ const independentDoughnutProps = {
       dataLabels: { value: true, category: true },
     },
   ],
-};
+} as const;
 
 export const chartDoughnutRoundtripScenario: CapabilityScenario = {
   id: "mechanism-chart-doughnut-roundtrip",
@@ -428,7 +428,7 @@ const chartHolderProps = {
       series: [{ name: "Share", values: [60, 40] }],
     },
   ],
-};
+} as const;
 
 export const chartPlaceholderRoundtripScenario: CapabilityScenario = {
   id: "mechanism-chart-placeholder-roundtrip",
@@ -647,7 +647,7 @@ const presentationComboProps = {
       ],
     },
   ],
-};
+} as const;
 
 const presentationScatterProps = {
   id: "pres-scatter",
@@ -718,7 +718,7 @@ const presentationScatterProps = {
       ],
     },
   ],
-};
+} as const;
 
 const presentationPieProps = {
   id: "pres-pie",
@@ -765,7 +765,7 @@ const presentationPieProps = {
       ],
     },
   ],
-};
+} as const;
 
 export const chartPresentationRoundtripScenario: CapabilityScenario = {
   id: "mechanism-chart-presentation-roundtrip",

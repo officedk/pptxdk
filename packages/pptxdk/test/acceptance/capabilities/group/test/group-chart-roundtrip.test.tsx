@@ -102,7 +102,7 @@ const chartProps = {
       ],
     },
   ],
-} satisfies ChartProps;
+} as const satisfies ChartProps;
 
 function assertEditableChart(validation: ValidationResult) {
   assert.equal(

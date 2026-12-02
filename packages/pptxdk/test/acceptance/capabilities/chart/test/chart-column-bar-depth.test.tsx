@@ -405,6 +405,7 @@ describe("column and bar depth", () => {
         ...base,
         axes: {
           category: { kind: "category" },
+          // @ts-expect-error Exercise the runtime boundary for untyped authors.
           value: { kind: "value", crosses: "max", crossesAt: 1 },
         },
       },

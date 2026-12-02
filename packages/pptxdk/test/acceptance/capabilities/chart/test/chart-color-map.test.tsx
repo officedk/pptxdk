@@ -299,7 +299,7 @@ it("keeps a chart theme local to its chart and preserves its independent package
         fillStyles: [{ kind: "solid", color: { color: "#456789" } }],
       },
     },
-  } satisfies ChartProps;
+  } as const satisfies ChartProps;
   const layout = defineSlideLayout({
     id: "brand-layout",
     name: "Brand Layout",
@@ -523,7 +523,7 @@ it("embeds fonts from chart theme slots and restores their native weights after 
         minorEastAsian: cjk,
       },
     },
-  } satisfies ChartProps;
+  } as const satisfies ChartProps;
   const authorVanilla = (props: ChartProps) =>
     deck({ width: 420, height: 280 }).append(
       slide({ id: "fonts" }).append(chart(props)),

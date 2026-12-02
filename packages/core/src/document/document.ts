@@ -11,6 +11,7 @@ import {
 } from "#/capabilities/box/box-declaration.ts";
 import {
   createChartNode,
+  type ChartFactory,
   type ChartNode,
   type ChartProps,
 } from "#/capabilities/chart/chart-declaration.ts";
@@ -680,9 +681,7 @@ export function cell(
 }
 
 /** Creates a native chart whose data, options, and styles remain editable after attachment. */
-export function chart(props: ChartAuthorProps): ChartNode {
-  return createChartNode(props);
-}
+export const chart: ChartFactory<ChartNode> = createChartNode;
 
 /** Creates a canvas Text box. Its text body accepts strings, inline runs, Paragraphs, and paragraph Steps. */
 export function text(content?: TextContent, props?: TextAuthorProps): TextNode;
@@ -973,8 +972,23 @@ export type {
   ChartMarker,
   ChartMarkerSymbol,
   ChartPoint,
+  ChartFactory,
   ChartProps,
-  ChartSeries,
+  MarkerScatterPoint,
+  LineScatterPoint,
+  MarkerScatterSeries,
+  LineScatterSeries,
+  LineChartPoint,
+  AreaChartPoint,
+  LineChartSeries,
+  StackedLineChartSeries,
+  AreaChartSeries,
+  StackedAreaChartSeries,
+  CircularChartPoint,
+  CircularChartSeries,
+  BarColumnChartPoint,
+  BarColumnChartSeries,
+  StackedBarColumnChartSeries,
   ChartSeriesDataLabelOverride,
   ChartTickLabelPosition,
   ChartTickMark,
@@ -987,6 +1001,9 @@ export type {
   DoughnutChartGroup,
   IndependentCategoryData,
   IndependentCategorySeries,
+  ChartAxes,
+  LineChartGroup,
+  AreaChartGroup,
   LineOrAreaChartGroup,
   PieChartGroup,
   ScatterChartGroup,

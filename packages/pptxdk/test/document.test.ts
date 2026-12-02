@@ -6,7 +6,7 @@ import {
   build,
   createMorphScope,
   font,
-  type ChartSeries,
+  type BarColumnChartSeries,
   type ChartTrendline,
   type LinearGradient,
 } from "@officedk/pptxdk";
@@ -50,7 +50,7 @@ describe("public document authoring entry", () => {
         return sourceValues;
       },
       trendlines: [sourceTrendline],
-    } satisfies ChartSeries;
+    } satisfies BarColumnChartSeries;
     const node = chart({
       id: "getter-series",
       style: {
@@ -71,7 +71,7 @@ describe("public document authoring entry", () => {
     const dataSeries = {
       name: "Data property",
       values: [7, 8],
-    } satisfies ChartSeries;
+    } satisfies BarColumnChartSeries;
     const dataNode = chart({
       id: "data-series",
       style: {
@@ -138,7 +138,7 @@ describe("public document authoring entry", () => {
         updateReads += 1;
         return updatedValues;
       },
-    } satisfies ChartSeries;
+    } satisfies BarColumnChartSeries;
     node.set({
       groups: [
         {

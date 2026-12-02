@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-import { type ChartGroup } from "@pptxdk/core/capabilities/chart";
+import { type ChartProps } from "@pptxdk/core/capabilities/chart";
 import {
   chart as documentChart,
   deck,
@@ -20,7 +20,7 @@ type ChartSeriesObservation = {
   readonly y?: readonly (number | null)[];
 };
 
-const columnZero: readonly ChartGroup[] = [
+const columnZero: ChartProps["groups"] = [
   {
     kind: "column",
     data: { kind: "shared-categories", categories: [] },
@@ -28,7 +28,7 @@ const columnZero: readonly ChartGroup[] = [
   },
 ];
 
-const independentRings: readonly ChartGroup[] = [
+const independentRings: ChartProps["groups"] = [
   {
     kind: "doughnut",
     data: { kind: "independent-categories" },
@@ -39,7 +39,7 @@ const independentRings: readonly ChartGroup[] = [
   },
 ];
 
-const mixedScatter: readonly ChartGroup[] = [
+const mixedScatter: ChartProps["groups"] = [
   {
     kind: "scatter",
     data: { kind: "xy" },
@@ -50,7 +50,7 @@ const mixedScatter: readonly ChartGroup[] = [
   },
 ];
 
-async function buildChart(groups: readonly ChartGroup[]): Promise<{
+async function buildChart(groups: ChartProps["groups"]): Promise<{
   readonly pptx: Uint8Array;
   readonly chart: NonNullable<ReturnType<typeof chartFromResult>>;
 }> {

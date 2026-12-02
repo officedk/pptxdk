@@ -197,7 +197,7 @@ describe("chart combination and dual-axis topology", () => {
           categories: ["Q1", "Q1", "Q3"],
         },
         series: [{ name: kind, values: [1, null, 3 + index] }],
-      })) as ChartGroup[];
+      })) as Exclude<ChartGroup, { kind: "pie" | "doughnut" | "scatter" }>[];
       return buildSingleChart({
         style: {
           position: "absolute",
@@ -1193,13 +1193,10 @@ describe("chart combination and dual-axis topology", () => {
       ),
       "unknown-chart-axis",
     );
-    await expectError(
-      mutate((xml) =>
-        xml.replace("</c:chart>", '<c:dispBlanksAs val="span"/></c:chart>'),
-      ),
-      "invalid-chart-missing-values",
-    );
-
+    const withSpan = await validatePptx(mutate((xml) =>
+      xml.replace("</c:chart>", '<c:dispBlanksAs val="span"/></c:chart>'),
+    ));
+    assert.deepEqual(withSpan.errors, []);
     const shared = await buildSingleChart({
       style: {
         position: "absolute",
@@ -2440,14 +2437,7 @@ describe("chart combination and dual-axis topology", () => {
   it("checks known crossesAt endpoints against explicit sides", async () => {
     const make = (
       position: "bottom" | "top",
-      value: {
-        readonly kind: "value";
-        readonly min: number;
-        readonly max: number;
-        readonly crossesAt?: number;
-        readonly crosses?: "autoZero";
-        readonly reversed?: boolean;
-      },
+      value: Extract<NonNullable<ChartProps["axes"]>[string], {kind: "value"}>,
     ): ChartProps => ({
       style: {
         position: "absolute",

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   type ChartProps,
   type ScatterChartGroup,
+  type ChartXYAxisReferences,
 } from "@pptxdk/core/capabilities/chart";
 import { fade } from "@pptxdk/core/capabilities/motion";
 import {
@@ -97,16 +98,16 @@ function fileLabel(
   return value;
 }
 
-function xyGroup(
+function xyGroup<const Refs extends ChartXYAxisReferences = { x: "x"; y: "y" }>(
   series: ScatterChartGroup["series"],
-  extra: Omit<ScatterChartGroup, "kind" | "data" | "series"> = {},
-): ScatterChartGroup {
+  extra: Omit<ScatterChartGroup, "kind" | "data" | "series" | "axes"> & { axes?: Refs } = {},
+): ScatterChartGroup & { axes?: NoInfer<Refs> } {
   return {
     kind: "scatter",
     data: { kind: "xy" },
     series,
     ...extra,
-  };
+  } as ScatterChartGroup & { axes?: Refs };
 }
 
 async function buildInEntry(
@@ -1039,7 +1040,7 @@ describe("scatter depth", () => {
       style: { position: "absolute", left: 0, top: 0, width: 200, height: 120 },
       groups: [xyGroup([{ name: "S", x: [1], y: [2] }])],
     };
-    const cases: readonly [string, ChartProps][] = [
+    const cases: readonly [string, object][] = [
       [
         "invalid-prop",
         { ...base, groups: [xyGroup([{ name: "S", x: [1, NaN], y: [2, 3] }])] },
@@ -1313,7 +1314,7 @@ describe("scatter depth", () => {
       ],
     ];
     for (const [code, props] of cases) {
-      await rejectsWithCode(props, code);
+      await rejectsWithCode(props as ChartProps, code);
     }
     await rejectsInBothEntries(
       {
@@ -1465,12 +1466,7 @@ describe("scatter depth", () => {
       groups: [lineGroup, markerGroup],
     });
     const mixedFile = await validatePptx(withSpan(unzipSync(mixedPptx)));
-    assert.ok(
-      mixedFile.errors.some(
-        ({ code }) => code === "invalid-chart-missing-values",
-      ),
-    );
-
+    assert.deepEqual(mixedFile.errors, []);
     const markerGap = await buildInEntry("document", {
       style: {
         position: "absolute",

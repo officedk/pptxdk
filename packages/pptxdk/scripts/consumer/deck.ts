@@ -245,3 +245,29 @@ export const namedFace = deck().append(
     text("Sample", { id: "label", style: { fontFamily: "Arial", width: 100 } }),
   ),
 );
+
+function checkChartModes() {
+  const data = { kind: "shared-categories", categories: ["A"] } as const;
+  const series = [{ name: "Revenue", values: [2] }];
+  const bars = { kind: "column", data, series } as const;
+  const line = { kind: "line", data, series } as const;
+  chart({ groups: [bars, line], displayBlanksAs: "span" });
+  // @ts-expect-error A column-only chart cannot connect missing observations.
+  chart({ groups: [bars], displayBlanksAs: "span" });
+  const stacked = { ...bars, stacking: "stacked", series: [{ ...series[0]!, trendlines: [{ type: "linear" }] }] } as const;
+  // @ts-expect-error Trendlines require unstacked series.
+  chart({ groups: [stacked] });
+  const xy = { kind: "scatter", data: { kind: "xy" }, series: [{ name: "Visits", x: [1], y: [2] }] } as const;
+  // @ts-expect-error A scatter group must draw either markers or lines.
+  chart({ groups: [{ ...xy, markers: false }] });
+  // @ts-expect-error A markers-only group cannot style a connecting segment.
+  chart({ groups: [{ ...xy, series: [{ ...xy.series[0], points: { 0: { line: { width: 1 } } } }] }] });
+  // @ts-expect-error A line-only group cannot style a marker.
+  chart({ groups: [{ ...xy, line: "smooth", markers: false, series: [{ ...xy.series[0], marker: false }] }] });
+  const pie = { kind: "pie", data, series } as const;
+  // @ts-expect-error A circular chart occupies the entire plot area.
+  chart({ groups: [pie, pie] });
+  // @ts-expect-error Circular charts have no axes.
+  chart({ groups: [pie], axes: { amount: { kind: "value" } } });
+}
+void checkChartModes;

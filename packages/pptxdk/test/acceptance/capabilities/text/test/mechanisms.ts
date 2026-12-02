@@ -199,7 +199,7 @@ const chartEffects = {
       },
     },
   ],
-} satisfies ChartProps;
+} as const satisfies ChartProps;
 
 const secondChartEffects = {
   ...chartEffects,
@@ -214,7 +214,7 @@ const secondChartEffects = {
     height: 160,
     color: radial,
   },
-} satisfies ChartProps;
+} as const satisfies ChartProps;
 
 export const textBoxRoundtripScenario: CapabilityScenario = {
   id: "mechanism-text-box-roundtrip",

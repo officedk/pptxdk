@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 
 import {
   type ChartProps,
-  type ChartSeries,
+  type BarColumnChartSeries,
   type ChartTrendline,
 } from "@pptxdk/core/capabilities/chart";
 import {
@@ -65,7 +65,7 @@ async function rejectsInBothEntries(
   }
 }
 
-function categoryChart(series: readonly ChartSeries[]): ChartProps {
+function categoryChart(series: readonly BarColumnChartSeries[]): ChartProps {
   return {
     style: { position: "absolute", left: 10, top: 10, width: 420, height: 260 },
     groups: [
@@ -285,7 +285,7 @@ describe("trendlines", () => {
 
   it("diagnoses inapplicable trendline structures and parameters", async () => {
     const base = categoryChart([{ name: "S", values: [1, 2, 3, 4, 5] }]);
-    const cases: readonly [string, ChartProps][] = [
+    const cases: readonly [string, object][] = [
       [
         "invalid-prop",
         categoryChart([
@@ -419,7 +419,7 @@ describe("trendlines", () => {
       ],
     ];
     for (const [code, props] of cases) {
-      await rejectsInBothEntries(props, code);
+      await rejectsInBothEntries(props as ChartProps, code);
     }
   });
 

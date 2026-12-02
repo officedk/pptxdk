@@ -75,7 +75,12 @@ import type {
 import { scatterDeclaration } from "./groups/scatter/schema.ts";
 import { type ScatterChartGroup } from "./groups/scatter/types.ts";
 
+import {stockDeclaration} from "./groups/stock/schema.ts";
+import type {StockChartGroup} from "./groups/stock/types.ts";
+export type {StockChartGroup, StockSeries} from "./groups/stock/types.ts";
+
 export type ChartGroup =
+  | StockChartGroup
   | ColumnOrBarChartGroup
   | LineOrAreaChartGroup
   | PieChartGroup
@@ -91,6 +96,7 @@ const declarations = {
   area: areaDeclaration,
   pie: pieDeclaration,
   doughnut: doughnutDeclaration,
+  stock:stockDeclaration,
   radar: radarDeclaration,
   bubble: bubbleDeclaration,
   scatter: scatterDeclaration,
@@ -162,12 +168,12 @@ export const chartDataTableSchema: z.ZodType<boolean | ChartDataTable> =
       .readonly(),
   ]);
 
-type DataTableKind = "column" | "line" | "area";
+type DataTableKind = "column" | "line" | "area" | "stock";
 export function supportsDataTable<G extends { kind: ChartKind }>(
   groups: readonly G[],
 ): groups is readonly (G & { kind: DataTableKind })[] {
   return groups.every(
-    ({ kind }) => kind === "column" || kind === "line" || kind === "area",
+    ({ kind }) => kind === "column" || kind === "line" || kind === "area" || kind === "stock",
   );
 }
 
@@ -357,11 +363,12 @@ type GroupReferences<Axes, References, Defaults> = Axes extends ChartAxes
 type CartesianGroup<Axes extends ChartAxes | undefined> = ChartAxes extends Axes
   ?
       | ColumnOrBarChartGroup
+      | StockChartGroup
       | LineOrAreaChartGroup
       | ScatterChartGroup
       | BubbleChartGroup
   :
-      | ((ColumnOrBarChartGroup | LineOrAreaChartGroup) & {
+      | ((ColumnOrBarChartGroup | LineOrAreaChartGroup | StockChartGroup) & {
           readonly data: SharedCategoryData;
         } & GroupReferences<
             Axes,
@@ -369,7 +376,7 @@ type CartesianGroup<Axes extends ChartAxes | undefined> = ChartAxes extends Axes
             DefaultCategoryReferences
           >)
       | (Axes extends ChartAxes
-          ? (ColumnOrBarChartGroup | LineOrAreaChartGroup) & {
+          ? (ColumnOrBarChartGroup | LineOrAreaChartGroup | StockChartGroup) & {
               readonly data: DateCategoryData;
               readonly axes: CategoryReferences<Axes, "date">;
             }
@@ -767,7 +774,7 @@ const commonGroupShape = {
   series: true,
   axes: true,
   dataLabels: true,
-} satisfies Partial<Record<keyof ChartGroup | "data" | "axes", boolean>>;
+} satisfies Partial<Record<KeysOfUnion<ChartGroup>, boolean>>;
 
 /** Validates and parses one chart group entry via its kind-specific local Zod schema. */
 export function parseChartGroupBySchema(

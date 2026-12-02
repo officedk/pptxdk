@@ -39,6 +39,8 @@ import {
   serializeFragment,
 } from "./xml-tree.ts";
 
+import {emitStock} from "./groups/stock/emit.ts";
+
 const chartNamespace = "http://schemas.openxmlformats.org/drawingml/2006/chart";
 
 const drawingNamespace =
@@ -350,6 +352,7 @@ const groupWriters: FamilyHandlers<
   "bar-column": emitColumn,
   "line-area": emitLineArea,
   "pie-doughnut": emitPie,
+  stock:emitStock,
   radar: emitRadar,
   bubble: emitBubble,
   scatter: emitScatter,

@@ -134,6 +134,7 @@ export type ChartKind =
   | "area"
   | "pie"
   | "doughnut"
+  | "stock"
   | "radar"
   | "scatter"
   | "bubble";
@@ -144,6 +145,7 @@ const rawChartKindSchema = z.enum([
   "area",
   "pie",
   "doughnut",
+  "stock",
   "radar",
   "scatter",
   "bubble",
@@ -1929,7 +1931,7 @@ export function validateCategoryGroupSeries(
       );
     }
     if (item.marker !== undefined) {
-      if (kind !== "line" && kind !== "radar") {
+      if (kind !== "line" && kind !== "radar" && kind !== "stock") {
         addChartIssue(
           ctx,
           "invalid-marker",
@@ -2015,7 +2017,7 @@ export function validateCategoryGroupSeries(
           );
         }
         if (point.marker !== undefined) {
-          if (kind !== "line" && kind !== "radar") {
+          if (kind !== "line" && kind !== "radar" && kind !== "stock") {
             addChartIssue(
               ctx,
               "invalid-marker",

@@ -8,6 +8,7 @@ export const chartFamilyByKind = {
   area: "line-area",
   pie: "pie-doughnut",
   doughnut: "pie-doughnut",
+  stock: "stock",
   radar: "radar",
   bubble: "bubble",
   scatter: "scatter",

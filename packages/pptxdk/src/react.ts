@@ -370,6 +370,8 @@ export type {
   ResolvedMotionScope,
   ResolvedMotionStep,
   RunTextStyle,
+  StockChartGroup,
+  StockSeries,
   RadarChartGroup,
   RadarChartSeries,
   FilledRadarChartSeries,

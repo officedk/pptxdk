@@ -356,6 +356,8 @@ export type {
   RowAuthorProps,
   RowNode,
   RunTextStyle,
+  StockChartGroup,
+  StockSeries,
   RadarChartGroup,
   RadarChartSeries,
   FilledRadarChartSeries,

@@ -1,9 +1,11 @@
-import type { ThemeContext } from "#/kernel/capability.ts";
+import { isTextGradient, type ThemeContext } from "#/kernel/capability.ts";
 
+import { chartFillXml, type ChartFill } from "../../chart-fill.ts";
 import type {
   ParsedBubbleGroup,
   ParsedBubbleSeries,
 } from "../../chart-model.ts";
+import type { ChartLine } from "../../chart-types.ts";
 import { errorBarXml, trendlineXml } from "../../native-analysis.ts";
 import { strRef, numRef } from "../../native-data.ts";
 import { type ChartTextStyleXml, dataLabels } from "../../native-labels.ts";
@@ -15,8 +17,38 @@ import {
   rangeFormula,
   type ErrorBarChannelMap,
 } from "../../workbook.ts";
-import { type XmlElement, el } from "../../xml-tree.ts";
+import { type XmlElement, el, raw } from "../../xml-tree.ts";
 import type { GroupEmitContext } from "../emit-context.ts";
+
+/** Native bubble inversion turns a black base white. Screening an opaque gradient
+ * against those two bases preserves the positive gradient and the negative white. */
+function bubbleShape(
+  color: ChartFill | undefined,
+  line: ChartLine | undefined,
+  showNegatives: boolean | undefined,
+  theme: ThemeContext,
+) {
+  if (
+    !showNegatives ||
+    color === undefined ||
+    !isTextGradient(color) ||
+    !color.stops.every(
+      (stop) => (theme.resolveColor(stop.color).alpha ?? 1) === 1,
+    )
+  )
+    return seriesShape("bubble", color, line, theme);
+  const base = seriesShape("bubble", "#000000", line, theme)!;
+  return el(
+    "c:spPr",
+    null,
+    base.children,
+    el(
+      "a:effectLst",
+      null,
+      el("a:fillOverlay", { blend: "screen" }, raw(chartFillXml(color, theme))),
+    ),
+  );
+}
 
 export function bubbleChartSeries(
   group: ParsedBubbleGroup,
@@ -35,7 +67,12 @@ export function bubbleChartSeries(
     throw new Error("Bubble series is missing workbook columns");
   const points = Object.entries(series.points ?? {}).flatMap(
     ([index, point]) => {
-      const shape = seriesShape("bubble", point.color, point.line, theme);
+      const shape = bubbleShape(
+        point.color,
+        point.line,
+        group.showNegativeBubbles,
+        theme,
+      );
       if (shape === undefined && point.invertIfNegative === undefined)
         return [];
       return [
@@ -61,7 +98,7 @@ export function bubbleChartSeries(
       null,
       strRef(`${sheet}!$${columnName(cells.nameColumn)}$1`, [series.name]),
     ),
-    seriesShape("bubble", series.color, series.line, theme),
+    bubbleShape(series.color, series.line, group.showNegativeBubbles, theme),
     series.invertIfNegative === undefined
       ? undefined
       : el("c:invertIfNegative", { val: series.invertIfNegative }),

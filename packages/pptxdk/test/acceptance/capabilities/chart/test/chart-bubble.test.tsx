@@ -227,3 +227,81 @@ it("drops enabled 3D highlights locally while preserving editable bubble data", 
   assert.match(rebuilt, /<c:trendline>/u);
   assert.equal((rebuilt.match(/<c:errBars>/gu) ?? []).length, 2);
 });
+
+it("keeps native sign inversion editable for opaque series and point gradients", async () => {
+  const { linearGradient, radialGradient } =
+    await import("@pptxdk/core/document");
+  const { build } = await import("../../../test-helpers.ts");
+  const { strFromU8, unzipSync } = await import("fflate");
+  const linear = linearGradient(45, "accent1", "#00AA44");
+  const radial = radialGradient("#CC7788", "accent2");
+  for (const showNegativeBubbles of [true, false]) {
+    const bytes = (
+      await build(
+        deck({ width: 400, height: 300 }).append(
+          slide({ id: "native" }).append(
+            chart({
+              groups: [
+                {
+                  kind: "bubble",
+                  data: { kind: "xy" },
+                  showNegativeBubbles,
+                  series: [
+                    {
+                      name: "Ink",
+                      x: [1, 2, 3, 4],
+                      y: [2, 3, 4, 5],
+                      size: [1, -1, 1, -1],
+                      color: linear,
+                      line: { color: "#123456", width: 2 },
+                      points: {
+                        1: {
+                          color: radial,
+                          line: { color: "#BBAA00", width: 3 },
+                        },
+                        2: { color: "#112233" },
+                        3: { invertIfNegative: false },
+                      },
+                    },
+                  ],
+                },
+              ],
+            }),
+          ),
+        ),
+      )
+    ).pptx;
+    const xml = strFromU8(unzipSync(bytes)["ppt/charts/chart1.xml"]!);
+    const shapes = [...xml.matchAll(/<c:spPr>(.*?)<\/c:spPr>/gu)].map(
+      (m) => m[1]!,
+    );
+    const series = shapes.find((x) => x.includes("123456"))!;
+    const point = shapes.find((x) => x.includes("BBAA00"))!;
+    for (const [shape, geometry] of [
+      [series, "<a:lin "],
+      [point, "<a:path "],
+    ] as const) {
+      assert.ok(shape.includes(geometry));
+      if (showNegativeBubbles) {
+        assert.match(
+          shape,
+          /^<a:solidFill><a:srgbClr val="000000"\/><\/a:solidFill><a:ln .*?<\/a:ln><a:effectLst><a:fillOverlay blend="screen"><a:gradFill/u,
+        );
+      } else {
+        assert.match(shape, /^<a:gradFill/u);
+        assert.doesNotMatch(shape, /fillOverlay/u);
+      }
+    }
+    const { createImporter } = await import("@pptxdk/core/stages");
+    const { documentCapabilities } = await import("@pptxdk/core");
+    const imported = await createImporter(documentCapabilities)(bytes);
+    assert.deepEqual(imported.report.diagnostics, []);
+    const rebuilt = strFromU8(
+      unzipSync((await build(imported.document)).pptx)[
+        "ppt/charts/chart1.xml"
+      ]!,
+    );
+    for (const shape of [series, point]) assert.ok(rebuilt.includes(shape));
+    assert.equal((xml.match(/<c:dPt>/gu) ?? []).length, 3);
+  }
+});

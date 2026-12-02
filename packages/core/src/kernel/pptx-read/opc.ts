@@ -152,15 +152,15 @@ function detectStrictBaselineIssue(
   return undefined;
 }
 
-// Only ZIP and DEFLATE reader errors describe corrupt input. Stream API errors do not.
-const archiveFormatCodes = new Set<number>([
-  FlateErrorCode.UnexpectedEOF,
-  FlateErrorCode.InvalidBlockType,
-  FlateErrorCode.InvalidLengthLiteral,
-  FlateErrorCode.InvalidDistance,
-  FlateErrorCode.InvalidUTF8,
-  FlateErrorCode.InvalidZipData,
-  FlateErrorCode.UnknownCompressionMethod,
+// fflate's synchronous reader throws unbranded Errors. Pair its format codes with
+// their reader messages because the host decoder may throw its own numeric codes.
+const archiveFormatMessages = new Map<number, string>([
+  [FlateErrorCode.UnexpectedEOF, "unexpected EOF"],
+  [FlateErrorCode.InvalidBlockType, "invalid block type"],
+  [FlateErrorCode.InvalidLengthLiteral, "invalid length/literal"],
+  [FlateErrorCode.InvalidDistance, "invalid distance"],
+  [FlateErrorCode.InvalidUTF8, "invalid UTF-8 data"],
+  [FlateErrorCode.InvalidZipData, "invalid zip data"],
 ]);
 
 function archiveError(error: Error): ImportError {
@@ -192,13 +192,14 @@ export function openPptxPackage(
     // A worker would inherit Node flags such as --input-type=module from the caller.
     entries = unzipSync(snapshot);
   } catch (error) {
-    // fflate attaches its code to a plain Error. Host exceptions can reuse the same numbers.
     if (
       error instanceof Error &&
       error.constructor === Error &&
       "code" in error &&
       typeof error.code === "number" &&
-      archiveFormatCodes.has(error.code)
+      (archiveFormatMessages.get(error.code) === error.message ||
+        (error.code === FlateErrorCode.UnknownCompressionMethod &&
+          /^unknown compression type \d+$/u.test(error.message)))
     ) {
       throw archiveError(error);
     }

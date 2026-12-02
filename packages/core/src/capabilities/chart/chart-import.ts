@@ -94,6 +94,7 @@ import {
   readBarColumnGroup,
   buildBarColumnGroup,
 } from "./groups/bar-column/import.ts";
+import { buildBubbleGroup, readBubbleGroup } from "./groups/bubble/import.ts";
 import { visitChartGroup } from "./groups/families.ts";
 import {
   readLineAreaGroup,
@@ -604,6 +605,7 @@ function readAxisElement(
 /** Native bar direction selects the public column or bar kind inside its family. */
 type NativeGroupName = `${Exclude<ChartKind, "column">}Chart`;
 const nativeGroupReaders = {
+  bubbleChart: readBubbleGroup,
   barChart: readBarColumnGroup,
   lineChart: readLineAreaGroup,
   areaChart: readLineAreaGroup,
@@ -722,7 +724,7 @@ function buildChartAxesAndGroups(
       secondId !== undefined &&
       unsupportedAxisIds.has(secondId);
     const firstKind =
-      group.kind === "scatter"
+      group.kind === "scatter" || group.kind === "bubble"
         ? "value"
         : firstAxis?.kind === "date"
           ? "date"
@@ -741,6 +743,7 @@ function buildChartAxesAndGroups(
     const emptyDates =
       firstKind === "date" &&
       group.kind !== "scatter" &&
+      group.kind !== "bubble" &&
       !group.series.some((item) =>
         item.nativeCategories.some(
           (value) =>
@@ -897,7 +900,7 @@ function buildChartAxesAndGroups(
 
   for (const group of validGroupDrafts) {
     if (group.kind === "pie" || group.kind === "doughnut") continue;
-    if (group.kind === "scatter") {
+    if (group.kind === "scatter" || group.kind === "bubble") {
       const [xId, yId] = group.axisIds;
       if (xId !== undefined) assignName(xId, "x");
       if (yId !== undefined) assignName(yId, "y");
@@ -990,6 +993,7 @@ function buildChartAxesAndGroups(
   for (const group of validGroupDrafts) {
     if (
       group.kind === "scatter" ||
+      group.kind === "bubble" ||
       group.kind === "pie" ||
       group.kind === "doughnut"
     ) {
@@ -1036,6 +1040,7 @@ function buildChartAxesAndGroups(
         "bar-column": buildBarColumnGroup,
         "line-area": buildLineAreaGroup,
         "pie-doughnut": buildPieDoughnutGroup,
+        bubble: buildBubbleGroup,
         scatter: buildScatterGroup,
       },
     );

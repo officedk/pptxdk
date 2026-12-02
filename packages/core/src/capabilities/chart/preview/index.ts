@@ -6,6 +6,7 @@ import type { ChartPlotArea } from "#chart/chart-types.ts";
 
 import type { ParsedChartGroup } from "../chart-model.ts";
 import { renderColumnOrBarGroup } from "../groups/bar-column/paint.ts";
+import { paintBubble } from "../groups/bubble/paint.ts";
 import { visitChartGroup, type FamilyHandlers } from "../groups/families.ts";
 import { renderLineOrAreaGroup } from "../groups/line-area/paint.ts";
 import type {
@@ -44,6 +45,7 @@ const groupPainters: FamilyHandlers<
     renderColumnOrBarGroup({ group, ...context }),
   "line-area": (group, context) => renderLineOrAreaGroup({ group, ...context }),
   "pie-doughnut": paintCircular,
+  bubble: paintBubble,
   scatter: (group, context) => renderScatterGroup({ group, ...context }),
 };
 

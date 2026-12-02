@@ -54,6 +54,8 @@ import {
 } from "./chart-schema-fields.ts";
 import { barColumnDeclaration } from "./groups/bar-column/schema.ts";
 import { type ColumnOrBarChartGroup } from "./groups/bar-column/types.ts";
+import { bubbleDeclaration } from "./groups/bubble/schema.ts";
+import type { BubbleChartGroup } from "./groups/bubble/types.ts";
 import { lineDeclaration, areaDeclaration } from "./groups/line-area/schema.ts";
 import { type LineOrAreaChartGroup } from "./groups/line-area/types.ts";
 import {
@@ -72,6 +74,7 @@ export type ChartGroup =
   | LineOrAreaChartGroup
   | PieChartGroup
   | DoughnutChartGroup
+  | BubbleChartGroup
   | ScatterChartGroup;
 
 const declarations = {
@@ -81,6 +84,7 @@ const declarations = {
   area: areaDeclaration,
   pie: pieDeclaration,
   doughnut: doughnutDeclaration,
+  bubble: bubbleDeclaration,
   scatter: scatterDeclaration,
 } satisfies Record<
   ChartKind,
@@ -310,7 +314,11 @@ type GroupReferences<Axes, References, Defaults> = Axes extends ChartAxes
   : { readonly axes?: References | undefined };
 
 type CartesianGroup<Axes extends ChartAxes | undefined> = ChartAxes extends Axes
-  ? ColumnOrBarChartGroup | LineOrAreaChartGroup | ScatterChartGroup
+  ?
+      | ColumnOrBarChartGroup
+      | LineOrAreaChartGroup
+      | ScatterChartGroup
+      | BubbleChartGroup
   :
       | ((ColumnOrBarChartGroup | LineOrAreaChartGroup) & {
           readonly data: SharedCategoryData;
@@ -325,7 +333,7 @@ type CartesianGroup<Axes extends ChartAxes | undefined> = ChartAxes extends Axes
               readonly axes: CategoryReferences<Axes, "date">;
             }
           : never)
-      | (ScatterChartGroup &
+      | ((ScatterChartGroup | BubbleChartGroup) &
           GroupReferences<Axes, XYReferences<Axes>, DefaultXYReferences>);
 
 type AxislessGroup = PieChartGroup | DoughnutChartGroup;
@@ -873,3 +881,9 @@ export type {
 } from "./groups/scatter/types.ts";
 
 export * from "./chart-schema-fields.ts";
+
+export type {
+  BubbleChartGroup,
+  BubbleChartSeries,
+  BubbleChartPoint,
+} from "./groups/bubble/types.ts";

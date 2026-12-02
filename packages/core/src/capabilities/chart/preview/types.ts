@@ -127,7 +127,7 @@ export type ChartLegendEntry = {
   readonly fill?: ChartFill;
   readonly colorHex: string;
   readonly colorAlpha: number;
-  readonly kind: "swatch" | "line" | "marker";
+  readonly kind: "swatch" | "bubble" | "line" | "marker";
   readonly strokeHex?: string;
   readonly strokeAlpha?: number;
   readonly strokeWidth?: number;

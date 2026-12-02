@@ -23,6 +23,8 @@ import type {
   ChartTitle,
   ChartValueAxis,
   IndependentCategoryData,
+  BubbleChartGroup,
+  BubbleChartSeries,
   ScatterChartSeries,
   ScatterData,
   ScatterLine,
@@ -171,7 +173,15 @@ export type ParsedScatterGroup = ParsedGroupBase & {
   readonly markers: boolean;
 };
 
+export type ParsedBubbleSeries = BubbleChartSeries &
+  Pick<ParsedScatterSeries, "groupIndex" | "groupSeriesIndex" | "seriesIndex">;
+export type ParsedBubbleGroup = Omit<BubbleChartGroup, "axes" | "series"> & {
+  readonly axes: ResolvedScatterAxes;
+  readonly series: readonly ParsedBubbleSeries[];
+};
+
 export type ParsedChartGroup =
+  | ParsedBubbleGroup
   | ParsedColumnOrBarGroup
   | ParsedLineGroup
   | ParsedAreaGroup
@@ -193,7 +203,11 @@ export type ParsedChart = {
   readonly colorMapOverride?: NonNullable<ChartProps["colorMapOverride"]>;
   readonly groups: readonly ParsedChartGroup[];
   /** Flattened series view with the same objects owned by their groups. */
-  readonly series: readonly (ParsedChartSeries | ParsedScatterSeries)[];
+  readonly series: readonly (
+    | ParsedChartSeries
+    | ParsedScatterSeries
+    | ParsedBubbleSeries
+  )[];
   /** Labels of the first category group; each group keeps its own domain. */
   readonly categories: readonly string[];
   /** Largest category point count across category series; scatter groups contribute zero. */

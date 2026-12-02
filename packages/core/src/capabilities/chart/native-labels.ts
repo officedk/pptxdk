@@ -11,6 +11,7 @@ import type {
   ParsedChart,
   ParsedChartGroup,
   ParsedChartSeries,
+  ParsedBubbleSeries,
   ParsedScatterSeries,
 } from "./chart-model.ts";
 import type {
@@ -103,7 +104,7 @@ function categoryLabelsEnabled(
 
 export function dataLabels(
   group: ParsedChartGroup,
-  series: ParsedChartSeries | ParsedScatterSeries,
+  series: ParsedChartSeries | ParsedScatterSeries | ParsedBubbleSeries,
   groupIndex: number,
   textStyles: ChartTextStyleXml,
   theme: ThemeContext,
@@ -115,7 +116,8 @@ export function dataLabels(
     group.kind === "bar" ||
     group.kind === "line" ||
     group.kind === "pie" ||
-    group.kind === "scatter";
+    group.kind === "scatter" ||
+    group.kind === "bubble";
   const leaderLineSettings = (labels: ChartDataLabelSettings) => {
     if (labels.leaderLines === undefined) return [];
     const visible = hasVisibleSeriesDataLabels(
@@ -152,7 +154,10 @@ export function dataLabels(
       labels.text === undefined &&
       local[field] === undefined &&
       labels[field] === true;
-    const horizontal = group.kind === "scatter" ? "xValue" : "category";
+    const horizontal =
+      group.kind === "scatter" || group.kind === "bubble"
+        ? "xValue"
+        : "category";
     return [
       labels.numberFormat === undefined
         ? undefined
@@ -183,7 +188,7 @@ export function dataLabels(
         : el("c:showCatName", {
             val:
               categoryRange === undefined
-                ? ((group.kind === "scatter"
+                ? ((group.kind === "scatter" || group.kind === "bubble"
                     ? labels.xValue
                     : labels.category) ?? false)
                 : false,
@@ -272,7 +277,10 @@ export function dataLabels(
 }
 
 export function categoryLabelRange(
-  group: Extract<ParsedChartGroup, { kind: Exclude<ChartKind, "scatter"> }>,
+  group: Extract<
+    ParsedChartGroup,
+    { kind: Exclude<ChartKind, "scatter" | "bubble"> }
+  >,
   series: ParsedChartSeries,
   cells: SeriesCells,
 ): CategoryLabelRange | undefined {
@@ -299,7 +307,7 @@ export function categoryLabelRange(
 
 export function chartUsesCategoryLabelRange(parsed: ParsedChart): boolean {
   for (const group of parsed.groups) {
-    if (group.kind === "scatter") continue;
+    if (group.kind === "scatter" || group.kind === "bubble") continue;
     if (
       group.kind !== "doughnut" ||
       group.data.kind !== "independent-categories"

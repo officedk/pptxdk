@@ -210,7 +210,7 @@ export function renderErrorBarsSvg(options: {
     const group = parsed.groups[groupIndex]!;
     if (group.kind === "pie" || group.kind === "doughnut") continue;
 
-    if (group.kind === "scatter") {
+    if (group.kind === "scatter" || group.kind === "bubble") {
       const xScale = scales.get(group.axes.x.name);
       const yScale = scales.get(group.axes.y.name);
       if (xScale?.kind !== "value" || yScale?.kind !== "value") continue;

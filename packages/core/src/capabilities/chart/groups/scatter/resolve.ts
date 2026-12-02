@@ -7,7 +7,7 @@ export function resolveScatter(
   group: ScatterChartGroup,
   ctx: GroupResolveContext,
 ): ParsedScatterGroup {
-  if (ctx.axes?.kind !== "scatter")
+  if (ctx.axes?.kind !== "xy")
     throw new CapabilityError(
       "invalid-chart-axes",
       "Missing X and Y axes",

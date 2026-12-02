@@ -1,6 +1,6 @@
 import { posix } from "node:path";
 
-import { strFromU8, unzip } from "fflate";
+import { FlateErrorCode, strFromU8, unzipSync } from "fflate";
 import { z } from "zod";
 
 import {
@@ -152,48 +152,58 @@ function detectStrictBaselineIssue(
   return undefined;
 }
 
-function archiveError(error: unknown): ImportError {
+// Only ZIP and DEFLATE reader errors describe corrupt input. Stream API errors do not.
+const archiveFormatCodes = new Set<number>([
+  FlateErrorCode.UnexpectedEOF,
+  FlateErrorCode.InvalidBlockType,
+  FlateErrorCode.InvalidLengthLiteral,
+  FlateErrorCode.InvalidDistance,
+  FlateErrorCode.InvalidUTF8,
+  FlateErrorCode.InvalidZipData,
+  FlateErrorCode.UnknownCompressionMethod,
+]);
+
+function archiveError(error: Error): ImportError {
   return new ImportError(
     {
       code: "corrupt-archive",
       category: "corrupt-input",
       disposition: "aborted",
     },
-    `Failed to unzip PPTX archive: ${error instanceof Error ? error.message : String(error)}`,
+    `Failed to unzip PPTX archive: ${error.message}`,
   );
 }
 
 /**
- * Copies the caller's bytes before asynchronous decompression, validates OPC entry points,
+ * Decompresses a snapshot of the caller's bytes in memory, validates OPC entry points,
  * rejects ISO/IEC 29500 Strict OOXML with structured diagnostics, and loads `presentation.xml`.
  */
-export async function openPptxPackage(
+export function openPptxPackage(
   input: Uint8Array,
   signal?: AbortSignal,
-): Promise<PptxPackage> {
+): PptxPackage {
   if (signal?.aborted) throw signal.reason;
   if (!(input instanceof Uint8Array)) {
     throw archiveError(new TypeError("PPTX input must be a Uint8Array"));
   }
   const snapshot = new Uint8Array(input);
-  const entries = await new Promise<Record<string, Uint8Array>>(
-    (resolve, reject) => {
-      const onAbort = () => {
-        signal?.removeEventListener?.("abort", onAbort);
-        terminate();
-        reject(signal?.reason);
-      };
-      const terminate = unzip(snapshot, (error, files) => {
-        signal?.removeEventListener?.("abort", onAbort);
-        if (error) reject(error);
-        else resolve(files);
-      });
-      signal?.addEventListener?.("abort", onAbort, { once: true });
-    },
-  ).catch((error: unknown) => {
-    if (signal?.aborted) throw signal.reason;
-    throw archiveError(error);
-  });
+  let entries: Record<string, Uint8Array>;
+  try {
+    // A worker would inherit Node flags such as --input-type=module from the caller.
+    entries = unzipSync(snapshot);
+  } catch (error) {
+    // fflate attaches its code to a plain Error. Host exceptions can reuse the same numbers.
+    if (
+      error instanceof Error &&
+      error.constructor === Error &&
+      "code" in error &&
+      typeof error.code === "number" &&
+      archiveFormatCodes.has(error.code)
+    ) {
+      throw archiveError(error);
+    }
+    throw error;
+  }
   if (signal?.aborted) throw signal.reason;
   return openPackageEntries(entries);
 }

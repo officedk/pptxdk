@@ -1,5 +1,22 @@
 # @officedk/pptxdk
 
+## 0.3.0
+
+### Highlights
+
+- **Bundled offline fonts & default theme**: Ship static `Noto Sans SC` (Regular 400 and Bold 700, OFL 1.1) and default theme `major` / `minor` fonts to `Noto Sans SC` with East Asian slot inheritance, enabling offline CJK and Latin layout, static preview, and font embedding out of the box.
+- **On-demand system font lookup**: Add optional `useSystemFonts` (`--use-system-fonts` in CLI) across `resolve`, `build`, `preview`, `@officedk/pptxdk/node` source entries, and `createResolver` to query exact installed font faces via Linux Fontconfig, Windows DirectWrite, and macOS Core Text while honoring `embeddable: false` and reporting structured conflict and availability diagnostics.
+- **Unified builds & lazy capability selection**: Unify full and selective builds on root `build`, `resolve`, `preview`, and `/node` entries via optional `capabilities`, expose async `selectCapabilities()` with reusable `createResolver`, `createImporter`, and `createCodegen` factories in `@officedk/pptxdk/capabilities`, and defer capability loading until selected.
+- **Placement constraints, layout styles & editor docs**: Enforce OOXML parent-child placement across Vanilla APIs, TSX compilation, and React expansion; require `display: "flex"` or `"grid"` for initial container `gap` / `rowGap` / `columnGap` while preserving incremental `style()` updates; publish comprehensive JSDoc across `.d.ts` declarations; resolve only selected chart local-theme font faces.
+- **Verified Node.js `>= 24.11.0` support & package README**: Declare and verify consumer support from Node.js `24.11.0`, include `README.md` in the published npm package, and add bilingual repository READMEs with packed end-to-end verification.
+
+### Breaking Changes
+
+- Removed the `@officedk/pptxdk/build` subpath export and static capability object/array exports (`documentCapabilities`, `*Capability`); pass optional `capabilities` to root `build` / `resolve` or load modules lazily through `selectCapabilities()` in `@officedk/pptxdk/capabilities`.
+- Changed default theme `major` and `minor` fonts from `Aptos` / `Aptos Display` to `Noto Sans SC`; decks relying on implicit theme font defaults may reflow when rebuilt.
+- Rejected `gap`, `rowGap`, and `columnGap` on initial block containers without `display: "flex"` or `"grid"`, and rejected invalid direct parent-child node placement during authoring and TSX compilation.
+- Removed the separate VitePress handbook site in favor of the repository and package READMEs.
+
 ## 0.2.2
 
 ### Patch Changes

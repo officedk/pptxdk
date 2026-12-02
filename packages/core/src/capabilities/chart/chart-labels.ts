@@ -4,7 +4,7 @@ import type {
   ChartDataLabelSettings,
   ChartErrorBars,
   ChartKind,
-  ChartLegend,
+  ChartLegendPosition,
   ChartLineDash,
   ChartPoint,
   ChartTrendlineType,
@@ -70,7 +70,7 @@ export const chartAxisPositionFromNative: Readonly<
 
 /** Maps semantic legend positions to native c:legendPos values. */
 export const chartLegendPositions: Readonly<
-  Record<Exclude<ChartLegend, false>, "t" | "b" | "l" | "r" | "tr">
+  Record<ChartLegendPosition, "t" | "b" | "l" | "r" | "tr">
 > = {
   top: "t",
   bottom: "b",
@@ -81,7 +81,7 @@ export const chartLegendPositions: Readonly<
 
 /** Maps native c:legendPos values back to semantic legend positions. */
 export const chartLegendPositionFromNative: Readonly<
-  Record<string, Exclude<ChartLegend, false>>
+  Record<string, ChartLegendPosition>
 > = invertRecord(chartLegendPositions);
 
 /** Maps semantic trendline types to native c:trendlineType values. */

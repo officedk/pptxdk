@@ -32,6 +32,7 @@ import {
 } from "#/kernel/capability.ts";
 import { pxToEmu, xmlEscape } from "#/kernel/pptx-write/xml.ts";
 
+import { chartFillSchema, type ChartFill } from "./chart-fill.ts";
 import { chartDataLabelPositions } from "./chart-labels.ts";
 
 type AssertExact<A, B> =
@@ -194,27 +195,17 @@ export const chartStyleSchema: z.ZodType<ChartStyle> =
       : never
   >;
 
-export type ChartTitle =
+export type ChartAxisTitle =
   | string
-  | {
-      readonly text: string;
-      readonly style?: ChartTextStyle | undefined;
-    };
-const rawChartTitleSchema = z.union([
+  | { readonly text: string; readonly style?: ChartTextStyle | undefined };
+const titleFields = {
+  text: nonEmptyXmlStringSchema("invalid-parameter", "title.text"),
+  style: rawChartTextStyleSchema.optional(),
+};
+const axisTitleSchema = z.union([
   nonEmptyXmlStringSchema("invalid-parameter", "title"),
-  z
-    .strictObject({
-      text: nonEmptyXmlStringSchema("invalid-parameter", "title.text"),
-      style: rawChartTextStyleSchema.optional(),
-    })
-    .readonly(),
+  z.strictObject(titleFields).readonly(),
 ]);
-export const chartTitleSchema: z.ZodType<ChartTitle> =
-  rawChartTitleSchema satisfies z.ZodType<
-    AssertExact<ChartTitle, z.infer<typeof rawChartTitleSchema>> extends true
-      ? ChartTitle
-      : never
-  >;
 
 export type ChartLineDash =
   | "solid"
@@ -1198,7 +1189,7 @@ const axisBaseFields = {
   minorGridlines: z.union([z.boolean(), rawChartLineSchema]).optional(),
   line: z.union([z.boolean(), rawChartLineSchema]).optional(),
   style: rawChartTextStyleSchema.optional(),
-  title: rawChartTitleSchema.optional(),
+  title: axisTitleSchema.optional(),
   majorTickMark: rawChartTickMarkSchema.optional(),
   minorTickMark: rawChartTickMarkSchema.optional(),
   tickLabelPosition: rawChartTickLabelPositionSchema.optional(),
@@ -1219,7 +1210,7 @@ export type ChartCategoryAxis = Crossing & {
   readonly minorGridlines?: boolean | ChartLine | undefined;
   readonly line?: boolean | ChartLine | undefined;
   readonly style?: ChartTextStyle | undefined;
-  readonly title?: ChartTitle | undefined;
+  readonly title?: ChartAxisTitle | undefined;
   readonly majorTickMark?: ChartTickMark | undefined;
   readonly minorTickMark?: ChartTickMark | undefined;
   readonly tickLabelPosition?: ChartTickLabelPosition | undefined;
@@ -1261,7 +1252,7 @@ export type ChartValueAxis = Crossing & {
   readonly minorGridlines?: boolean | ChartLine | undefined;
   readonly line?: boolean | ChartLine | undefined;
   readonly style?: ChartTextStyle | undefined;
-  readonly title?: ChartTitle | undefined;
+  readonly title?: ChartAxisTitle | undefined;
   readonly majorTickMark?: ChartTickMark | undefined;
   readonly minorTickMark?: ChartTickMark | undefined;
   readonly tickLabelPosition?: ChartTickLabelPosition | undefined;
@@ -2222,52 +2213,120 @@ export const chartGroupSchema: z.ZodType<ChartGroup> = z.union([
   scatterChartGroupSchema,
 ]);
 
-export type ChartLegend =
-  | false
-  | "top"
-  | "bottom"
-  | "left"
-  | "right"
-  | "topRight";
-const rawChartLegendSchema = z.union([
-  z.literal(false),
-  z.enum(["top", "bottom", "left", "right", "topRight"]),
-]);
-export const chartLegendSchema: z.ZodType<ChartLegend> =
-  rawChartLegendSchema satisfies z.ZodType<
-    AssertExact<ChartLegend, z.infer<typeof rawChartLegendSchema>> extends true
-      ? ChartLegend
-      : never
-  >;
-
-/**
- * Explicit plot-area rectangle inside the chart box, in pixels (`px`) relative to the chart box's
- * top-left corner (`{ left, top, width, height }`, not `0..1` fractions).
- */
-export type ChartPlotArea = {
+/** Pixel coordinates relative to the chart box's top-left corner. */
+export type ChartManualRect = {
   readonly left: number;
   readonly top: number;
   readonly width: number;
   readonly height: number;
 };
-
+const manualRectShape = {
+  left: z.number().finite().nonnegative(),
+  top: z.number().finite().nonnegative(),
+  width: z.number().finite().positive(),
+  height: z.number().finite().positive(),
+};
+type ChartFrameStyle = {
+  readonly fill?: ChartFill | undefined;
+  readonly border?: ChartLine | "none" | undefined;
+};
+const frameStyleShape = {
+  fill: chartFillSchema.optional(),
+  border: z.union([rawChartLineSchema, z.literal("none")]).optional(),
+};
+export type ChartPlotArea = ChartFrameStyle & {
+  /** Omit the layout to retain the automatic plot margins. */
+  readonly layout?: ChartManualRect | undefined;
+};
 const rawChartPlotAreaSchema = z
   .strictObject({
-    left: z.number().finite().nonnegative(),
-    top: z.number().finite().nonnegative(),
-    width: z.number().finite().positive(),
-    height: z.number().finite().positive(),
+    ...frameStyleShape,
+    layout: z.strictObject(manualRectShape).readonly().optional(),
   })
   .readonly();
 export const chartPlotAreaSchema: z.ZodType<ChartPlotArea> =
-  rawChartPlotAreaSchema satisfies z.ZodType<
-    AssertExact<
-      ChartPlotArea,
-      z.infer<typeof rawChartPlotAreaSchema>
-    > extends true
-      ? ChartPlotArea
-      : never
-  >;
+  rawChartPlotAreaSchema;
+
+/** Title and legend positions may leave either dimension to native text measurement. */
+export type ChartFrameLayout = Pick<ChartManualRect, "left" | "top"> & {
+  readonly width?: number | undefined;
+  readonly height?: number | undefined;
+};
+export type ChartFloatingFrame = ChartFrameStyle & {
+  readonly overlay?: boolean | undefined;
+  readonly layout?: ChartFrameLayout | undefined;
+};
+const floatingFrameShape = {
+  ...frameStyleShape,
+  overlay: z.boolean().optional(),
+  layout: z
+    .strictObject(manualRectShape)
+    .partial({ width: true, height: true })
+    .readonly()
+    .optional(),
+};
+export type ChartTitle =
+  | string
+  | (Exclude<ChartAxisTitle, string> & ChartFloatingFrame);
+const rawChartTitleSchema = z.union([
+  nonEmptyXmlStringSchema("invalid-parameter", "title"),
+  z.strictObject({ ...titleFields, ...floatingFrameShape }).readonly(),
+]);
+export const chartTitleSchema: z.ZodType<ChartTitle> = rawChartTitleSchema;
+
+export type ChartLegendPosition =
+  | "top"
+  | "bottom"
+  | "left"
+  | "right"
+  | "topRight";
+const legendPositionSchema = z.enum([
+  "top",
+  "bottom",
+  "left",
+  "right",
+  "topRight",
+]);
+/** Each native legend entry selects either c:delete or c:txPr. */
+export type ChartLegendEntryConfig =
+  | { readonly hidden: boolean; readonly style?: never }
+  | { readonly style: ChartTextStyle; readonly hidden?: never };
+const legendEntrySchema = z.union([
+  z.strictObject({ hidden: z.boolean() }).readonly(),
+  z.strictObject({ style: rawChartTextStyleSchema }).readonly(),
+]);
+export type ChartLegendConfig = ChartFloatingFrame & {
+  /** Docking position. Defaults to the right edge. */
+  readonly position?: ChartLegendPosition | undefined;
+  readonly style?: ChartTextStyle | undefined;
+  /** Overrides by zero-based native legend index, before hidden entries are removed. */
+  readonly entries?:
+    | Readonly<Record<number, ChartLegendEntryConfig>>
+    | undefined;
+};
+export type ChartLegend = false | ChartLegendPosition | ChartLegendConfig;
+const rawChartLegendSchema = z.union([
+  z.literal(false),
+  legendPositionSchema,
+  z
+    .strictObject({
+      ...floatingFrameShape,
+      position: legendPositionSchema.optional(),
+      style: rawChartTextStyleSchema.optional(),
+      entries: z
+        .record(
+          z
+            .string()
+            .regex(/^(?:0|[1-9]\d*)$/u)
+            .refine((key) => Number(key) <= 0xffffffff),
+          legendEntrySchema,
+        )
+        .readonly()
+        .optional(),
+    })
+    .readonly(),
+]);
+export const chartLegendSchema: z.ZodType<ChartLegend> = rawChartLegendSchema;
 
 export const chartCoordinateSchema = z
   .number()
@@ -2304,12 +2363,7 @@ type ChartAppearance = MotionProps & {
   readonly colorMapOverride?: ColorMap | undefined;
   readonly title?: ChartTitle | undefined;
   readonly legend?: ChartLegend | undefined;
-  /** Text style overrides for the visible legend. */
-  readonly legendStyle?: ChartTextStyle | undefined;
-  /**
-   * Explicit plot-area rectangle `{ left, top, width, height }` in pixels (`px`) relative to the
-   * chart box's top-left corner (not `0..1` fractions). When omitted, automatic margins are computed.
-   */
+  /** Plot frame decoration and optional manual layout in pixels relative to the chart box's top-left corner. */
   readonly plotArea?: ChartPlotArea | undefined;
   readonly style?: ChartStyle | undefined;
 };
@@ -2384,7 +2438,6 @@ const chartPropsObjectSchema = z.strictObject({
   title: rawChartTitleSchema.optional(),
   displayBlanksAs: rawChartDisplayBlanksAsSchema.optional(),
   legend: rawChartLegendSchema.optional(),
-  legendStyle: rawChartTextStyleSchema.optional(),
   plotArea: rawChartPlotAreaSchema.optional(),
   style: rawChartStyleSchema.optional(),
   ...motionPropsShape,
@@ -2751,30 +2804,15 @@ export function parseChartTitleBySchema(
   return parsed.data;
 }
 
-/** Validates and parses `Chart.plotArea` using `chartPlotAreaSchema` + chart box bounds. */
+/** Validates the plot frame before its final pixel bounds are known. */
 export function parseChartPlotAreaBySchema(
   value: unknown,
-  box?: { readonly width: number; readonly height: number },
 ): ChartPlotArea | undefined {
   if (value === undefined) return undefined;
   const parsed = chartPlotAreaSchema.safeParse(value);
-  if (!parsed.success) {
+  if (!parsed.success)
     throwChartZodError(parsed.error, "invalid-plot-area", "plotArea");
-  }
-  const result = parsed.data;
-  if (
-    box !== undefined &&
-    (result.left + result.width > box.width ||
-      result.top + result.height > box.height)
-  ) {
-    throw new CapabilityError(
-      "invalid-plot-area",
-      "Chart.plotArea must be inside chart box with positive width and height",
-      undefined,
-      { field: "plotArea" },
-    );
-  }
-  return result;
+  return parsed.data;
 }
 
 /** Validates and parses `Chart.legend` using `chartLegendSchema`. */
@@ -2784,12 +2822,7 @@ export function parseChartLegendBySchema(
   if (value === undefined) return undefined;
   const parsed = chartLegendSchema.safeParse(value);
   if (!parsed.success) {
-    throw new CapabilityError(
-      "invalid-legend",
-      "Chart.legend must be false, top, bottom, left, right, or topRight",
-      undefined,
-      { field: "legend" },
-    );
+    throwChartZodError(parsed.error, "invalid-legend", "legend");
   }
   return parsed.data;
 }

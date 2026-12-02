@@ -1,3 +1,4 @@
+export type { ChartFill } from "./chart-fill.ts";
 export type {
   AreaChartGroup,
   ChartAxes,
@@ -48,6 +49,11 @@ export type {
   ChartTextStyle,
   ChartTickLabelPosition,
   ChartTickMark,
+  ChartFrameLayout,
+  ChartLegendConfig,
+  ChartLegendEntryConfig,
+  ChartLegendPosition,
+  ChartManualRect,
   ChartTitle,
   ChartTrendline,
   ChartTrendlineType,

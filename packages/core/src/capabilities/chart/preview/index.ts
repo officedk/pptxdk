@@ -1,6 +1,8 @@
 import { parseTextContent } from "#/capabilities/shared/text-service.ts";
 import type { Rect, PaintContext, PaintOutput } from "#/kernel/capability.ts";
+import { chartFillPaint } from "#chart/chart-fill.ts";
 import { textOnlyChartStyle, type ParsedChart } from "#chart/chart-model.ts";
+import type { ChartPlotArea } from "#chart/chart-types.ts";
 
 import { renderAxesSvg, renderGridlinesSvg } from "./axes-and-grid.ts";
 import { renderColumnOrBarGroup } from "./bar-column.ts";
@@ -81,6 +83,24 @@ export function drawChartPreview(
 
   const bodyParts: string[] = [];
 
+  function frameSvg(
+    frame: Pick<ChartPlotArea, "fill" | "border"> | undefined,
+    rect: Rect,
+  ): string {
+    if (frame?.fill === undefined && frame?.border === undefined) return "";
+    const { paint, opacity } = chartFillPaint(
+      frame.fill ?? "none",
+      context.theme,
+      clipAllocator.nextClipId(),
+      clipAllocator.defs,
+    );
+    const stroke =
+      frame.border === undefined || frame.border === "none"
+        ? undefined
+        : resolveChartLineStroke(frame.border, context.theme);
+    return `<rect x="${rect.x}" y="${rect.y}" width="${rect.width}" height="${rect.height}" fill="${paint}" fill-opacity="${opacity}" ${stroke === undefined ? 'stroke="none"' : strokeAttrs(stroke)}/>`;
+  }
+  bodyParts.push(frameSvg(parsed.plotArea, layout.plotRect));
   // 1. Background gridlines
   bodyParts.push(
     renderGridlinesSvg({
@@ -148,12 +168,12 @@ export function drawChartPreview(
         const plotOptions = { group, groupIndex, plotRect: layout.plotRect };
         let slices = layoutPieOrDoughnutGroup({
           ...plotOptions,
-          radiusScale: parsed.plotArea === undefined ? 0.88 : 1,
+          radiusScale: parsed.plotArea?.layout === undefined ? 0.88 : 1,
         });
         let labels = layoutSliceDataLabels(group, slices, labelContext);
         // Reserve the external label margin only after placing labels at the normal radius.
         if (
-          parsed.plotArea === undefined &&
+          parsed.plotArea?.layout === undefined &&
           labels.some((label) => label.outside)
         ) {
           slices = layoutPieOrDoughnutGroup({
@@ -262,6 +282,12 @@ export function drawChartPreview(
     const titleObj =
       typeof parsed.title === "string" ? { text: parsed.title } : parsed.title;
     bodyParts.push(
+      frameSvg(
+        typeof parsed.title === "object" ? parsed.title : undefined,
+        layout.titleBox,
+      ),
+    );
+    bodyParts.push(
       renderChartTextSvg({
         text: titleObj.text,
         box: layout.titleBox,
@@ -281,16 +307,16 @@ export function drawChartPreview(
   // 6. Legend
   if (
     parsed.legend !== undefined &&
-    parsed.legend !== false &&
     layout.legendBox !== undefined &&
     layout.measuredLegend !== undefined
   ) {
+    bodyParts.push(frameSvg(parsed.legend, layout.legendBox));
     bodyParts.push(
       renderLegendSvg({
         measured: layout.measuredLegend,
-        position: parsed.legend,
+        position: parsed.legend.position,
         legendBox: layout.legendBox,
-        style: mergeChartTextStyle(baseChartTextStyle, parsed.legendStyle),
+        style: mergeChartTextStyle(baseChartTextStyle, parsed.legend.style),
         theme: context.theme,
         slideNumber: context.slideNumber,
         clipAllocator,

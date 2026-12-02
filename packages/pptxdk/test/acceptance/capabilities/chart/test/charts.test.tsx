@@ -445,7 +445,9 @@ describe("native Cartesian charts", () => {
               height: 360,
             }}
             legend="right"
-            plotArea={{ left: 56, top: 24, width: 440, height: 290 }}
+            plotArea={{
+              layout: { left: 56, top: 24, width: 440, height: 290 },
+            }}
             axes={{
               category: { kind: "category" },
               value: {
@@ -620,7 +622,9 @@ describe("native Cartesian charts", () => {
               height: 200,
             }}
             legend="top"
-            plotArea={{ left: 24, top: 16, width: 260, height: 160 }}
+            plotArea={{
+              layout: { left: 24, top: 16, width: 260, height: 160 },
+            }}
             axes={{
               category: {
                 kind: "category",

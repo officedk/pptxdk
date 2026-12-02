@@ -483,6 +483,10 @@ const presentationComboProps = {
   id: "pres-combo",
   title: {
     text: "Presentation Combo",
+    overlay: true,
+    layout: { left: 24, top: 8 },
+    fill: "none" as const,
+    border: { color: "#135724" as const },
     style: {
       fontSize: 16,
       fontWeight: "bold" as const,
@@ -490,7 +494,34 @@ const presentationComboProps = {
       textDecoration: "underline" as const,
     },
   },
-  legend: "topRight" as const,
+  legend: {
+    position: "topRight" as const,
+    overlay: true,
+    layout: { left: 420, top: 16, width: 120 },
+    fill: {
+      type: "radial-gradient" as const,
+      stops: [
+        { position: 0, color: "#D3CAB4" as const },
+        { position: 1, color: "#FFFFFF" as const },
+      ],
+    },
+    border: "none" as const,
+    entries: {
+      1: { hidden: true },
+      2: { style: { color: "#2E354A" as const, fontWeight: "bold" as const } },
+    },
+  },
+  plotArea: {
+    fill: {
+      type: "linear-gradient" as const,
+      angle: 45,
+      stops: [
+        { position: 0, color: "#CDBA98" as const },
+        { position: 1, color: "#FFFFFF" as const },
+      ],
+    },
+    border: { color: "#341861" as const, dash: "dashDot" as const },
+  },
   displayBlanksAs: "gap" as const,
   style: {
     position: "absolute" as const,
@@ -651,7 +682,7 @@ const presentationComboProps = {
 
 const presentationScatterProps = {
   id: "pres-scatter",
-  plotArea: { left: 48, top: 36, width: 220, height: 220 },
+  plotArea: { layout: { left: 48, top: 36, width: 220, height: 220 } },
   style: {
     position: "absolute" as const,
     left: 16,
@@ -1058,8 +1089,7 @@ export const chartMechanismVerifications: Pick<
 
       const files = unzipSync(pptx);
       const chart1Xml = strFromU8(files["ppt/charts/chart1.xml"]!);
-      assert.ok(chart1Xml.includes("<c:layout/>"));
-      assert.ok(!chart1Xml.includes("<c:manualLayout>"));
+      assert.ok(chart1Xml.includes("<c:plotArea><c:layout/>"));
       const chart3Xml = strFromU8(files["ppt/charts/chart3.xml"]!);
       assert.ok(chart3Xml.includes("<c:separator> | </c:separator>"));
     },
@@ -1143,7 +1173,36 @@ export const chartMechanismVerifications: Pick<
   },
   "chart-markers-and-points": {
     scenario: chartPresentationRoundtripScenario,
-    assertNative({ stage, validation }) {
+    assertNative({ stage, validation, pptx }) {
+      const xml = strFromU8(unzipSync(pptx)["ppt/charts/chart1.xml"]!);
+      const title = xml.match(/<c:title>(.*?)<\/c:title>/su)?.[1] ?? "";
+      assert.match(
+        title,
+        /<c:x val="0.039474"\/><c:y val="0.02439"\/><\/c:manualLayout>/u,
+      );
+      assert.match(
+        title,
+        /<c:overlay val="1"\/><c:spPr><a:noFill\/><a:ln[^>]*><a:solidFill><a:srgbClr val="135724"/u,
+      );
+      const legend = xml.match(/<c:legend>(.*?)<\/c:legend>/su)?.[1] ?? "";
+      assert.match(
+        legend,
+        /<c:legendEntry><c:idx val="1"\/><c:delete val="1"\/><\/c:legendEntry>/u,
+      );
+      assert.match(
+        legend,
+        /<c:legendEntry><c:idx val="2"\/><c:txPr>.*?val="2E354A"/su,
+      );
+      assert.match(legend, /<c:w val="0.197368"\/><\/c:manualLayout>/u);
+      assert.match(
+        legend,
+        /<c:overlay val="1"\/><c:spPr><a:gradFill.*?<a:path path="circle".*?<a:ln><a:noFill\/><\/a:ln>/su,
+      );
+      assert.match(xml, /<c:plotArea><c:layout\/>/u);
+      assert.match(
+        xml,
+        /<a:lin ang="18900000".*?<a:prstDash val="dashDot"\/><\/a:ln><\/c:spPr><\/c:plotArea>/su,
+      );
       assert.equal(validation.errors.length, 0, `${stage} validation errors`);
       const combo = validation.slides[0]?.objects[0]?.chart;
       assert.ok(combo);
@@ -1156,6 +1215,24 @@ export const chartMechanismVerifications: Pick<
       assert.equal(pie.series[0]?.pointExplosions?.[0], 18);
     },
     assertPaint({ initial, roundtrip }) {
+      for (const result of [initial, roundtrip]) {
+        const svg = result.pages[0]?.svg ?? "";
+        for (const [tag, color] of [
+          ["linearGradient", "#CDBA98"],
+          ["radialGradient", "#D3CAB4"],
+        ]) {
+          const id = svg.match(
+            new RegExp(
+              `<${tag} id="([^"]+)"[^>]*><stop[^>]*stop-color="${color}"`,
+              "u",
+            ),
+          )?.[1];
+          assert.ok(id);
+          assert.ok(svg.includes(`fill="url(#${id})"`));
+        }
+        assert.ok(svg.includes('stroke="#135724"'));
+        assert.ok(svg.includes("#2E354A"));
+      }
       assert.deepEqual(initial.pages[0]?.errors, []);
       assert.deepEqual(roundtrip.pages[0]?.errors, []);
       assert.deepEqual(roundtrip.pages[1]?.errors, []);

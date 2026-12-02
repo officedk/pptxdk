@@ -13,6 +13,7 @@ import {
   xmlEscape,
 } from "#/kernel/pptx-write/xml.ts";
 
+import { chartFillXml } from "./chart-fill.ts";
 import {
   chartAxisPositionCodes,
   chartDataLabelPositions,
@@ -36,11 +37,14 @@ import type {
 import type {
   ChartAxis,
   ChartDataLabelSettings,
+  ChartFrameLayout,
+  ChartLegendEntryConfig,
   ChartErrorBars,
   ChartKind,
   ChartLine,
   ChartMarker,
   ChartPoint,
+  ChartPlotArea,
   ChartTrendline,
 } from "./chart-types.ts";
 
@@ -468,6 +472,22 @@ function shapeProperties(
   );
 }
 
+function frameShape(
+  frame: Pick<ChartPlotArea, "fill" | "border"> | undefined,
+  theme: ThemeContext,
+): XmlElement | undefined {
+  if (frame?.fill === undefined && frame?.border === undefined)
+    return undefined;
+  return el(
+    "c:spPr",
+    null,
+    frame.fill === undefined ? undefined : raw(chartFillXml(frame.fill, theme)),
+    frame.border === "none"
+      ? el("a:ln", null, el("a:noFill"))
+      : chartLine(frame.border, theme),
+  );
+}
+
 function transparent(): XmlElement {
   return el("c:spPr", null, el("a:noFill"), el("a:ln", null, el("a:noFill")));
 }
@@ -650,8 +670,9 @@ type CategoryLabelRange = {
 
 export type ChartTextStyleXml = {
   readonly chart: string;
-  readonly title?: string;
+  readonly title?: { readonly text: string; readonly properties: string };
   readonly legend?: string;
+  readonly legendEntries?: ReadonlyMap<number, string>;
   readonly axisTitles?: ReadonlyMap<string, string>;
   readonly axisStyles?: ReadonlyMap<string, string>;
   readonly groupDataLabels?: ReadonlyMap<number, string>;
@@ -1691,40 +1712,43 @@ function axes(
   );
 }
 
-function independentLegendEntries(parsed: ParsedChart): XmlElement[] {
-  if (parsed.groups.length !== 1) return [];
-  const group = parsed.groups[0]!;
+function legendEntries(
+  parsed: ParsedChart,
+  styles: ChartTextStyleXml,
+): XmlElement[] {
+  const entries: Record<number, ChartLegendEntryConfig> = {
+    ...parsed.legend?.entries,
+  };
+  const group = parsed.groups[0];
   if (
-    group.kind !== "doughnut" ||
-    group.data.kind !== "independent-categories"
+    group?.kind === "doughnut" &&
+    group.data.kind === "independent-categories"
   ) {
-    return [];
+    const firstCount = group.series[0]?.categories.length ?? 0;
+    const maximumCount = Math.max(
+      firstCount,
+      ...group.series.map((series) => series.categories.length),
+    );
+    for (let index = firstCount; index < maximumCount; index++)
+      entries[index] = { hidden: true };
   }
-  const first = group.series[0];
-  if (first === undefined) return [];
-  const firstCount = first.categories.length;
-  const maximumCount = Math.max(
-    firstCount,
-    ...group.series.map((series) => series.categories.length),
-  );
-  return Array.from(
-    { length: Math.max(0, maximumCount - firstCount) },
-    (_, offset) =>
-      el(
-        "c:legendEntry",
-        null,
-        el("c:idx", { val: firstCount + offset }),
-        el("c:delete", { val: true }),
-      ),
+  return Object.entries(entries).map(([index, entry]) =>
+    el(
+      "c:legendEntry",
+      null,
+      el("c:idx", { val: index }),
+      entry.hidden === undefined
+        ? raw(styles.legendEntries?.get(Number(index)))
+        : el("c:delete", { val: entry.hidden }),
+    ),
   );
 }
 
-function plotLayout(
-  parsed: ParsedChart,
+function manualLayout(
+  area: ChartFrameLayout,
   box: { readonly width: number; readonly height: number },
+  inner = false,
 ): XmlElement {
-  const area = parsed.plotArea;
-  if (area === undefined) return el("c:layout");
   const fraction = (value: number, total: number) =>
     Math.round((value / total) * 1e6) / 1e6;
   return el(
@@ -1733,13 +1757,17 @@ function plotLayout(
     el(
       "c:manualLayout",
       null,
-      el("c:layoutTarget", { val: "inner" }),
+      inner ? el("c:layoutTarget", { val: "inner" }) : undefined,
       el("c:xMode", { val: "edge" }),
       el("c:yMode", { val: "edge" }),
       el("c:x", { val: fraction(area.left, box.width) }),
       el("c:y", { val: fraction(area.top, box.height) }),
-      el("c:w", { val: fraction(area.width, box.width) }),
-      el("c:h", { val: fraction(area.height, box.height) }),
+      area.width === undefined
+        ? undefined
+        : el("c:w", { val: fraction(area.width, box.width) }),
+      area.height === undefined
+        ? undefined
+        : el("c:h", { val: fraction(area.height, box.height) }),
     ),
   );
 }
@@ -1757,6 +1785,7 @@ export function chartPartXml(
     "en-US";
   const cells = chartCells(parsed);
   const channels = errorBarChannels(parsed, cells.nextColumn + 1);
+  const title = typeof parsed.title === "object" ? parsed.title : undefined;
   return serialize(
     el(
       "c:chartSpace",
@@ -1774,26 +1803,50 @@ export function chartPartXml(
       el(
         "c:chart",
         null,
-        raw(textStyles.title),
+        textStyles.title === undefined
+          ? undefined
+          : el(
+              "c:title",
+              null,
+              raw(textStyles.title.text),
+              title?.layout === undefined
+                ? undefined
+                : manualLayout(title.layout, box),
+              title?.overlay === undefined
+                ? undefined
+                : el("c:overlay", { val: title.overlay }),
+              frameShape(title, theme),
+              raw(textStyles.title.properties),
+            ),
         el("c:autoTitleDeleted", { val: parsed.title === undefined }),
         el(
           "c:plotArea",
           null,
-          plotLayout(parsed, box),
+          parsed.plotArea?.layout === undefined
+            ? el("c:layout")
+            : manualLayout(parsed.plotArea.layout, box, true),
           parsed.groups.map((group, groupIndex) =>
             chartGroup(group, groupIndex, cells, textStyles, channels, theme),
           ),
           axes(parsed, cells, textStyles, theme),
-          transparent(),
+          frameShape(parsed.plotArea, theme),
         ),
-        parsed.legend === undefined || parsed.legend === false
+        parsed.legend === undefined
           ? undefined
           : el(
               "c:legend",
               null,
-              el("c:legendPos", { val: chartLegendPositions[parsed.legend] }),
-              independentLegendEntries(parsed),
-              el("c:overlay", { val: false }),
+              el("c:legendPos", {
+                val: chartLegendPositions[parsed.legend.position],
+              }),
+              legendEntries(parsed, textStyles),
+              parsed.legend.layout === undefined
+                ? undefined
+                : manualLayout(parsed.legend.layout, box),
+              parsed.legend.overlay === undefined
+                ? undefined
+                : el("c:overlay", { val: parsed.legend.overlay }),
+              frameShape(parsed.legend, theme),
               raw(textStyles.legend),
             ),
         el("c:plotVisOnly", { val: true }),

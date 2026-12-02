@@ -19,6 +19,7 @@ import {
   slide,
   table,
   themeFontSlots,
+  type ChartFill,
   type ColorMapOverride,
   type FontReference,
   type HexColor,
@@ -31,6 +32,14 @@ import {
   type ThemeOverride,
 } from "@officedk/pptxdk/vanilla";
 
+const plotFill: ChartFill = {
+  type: "linear-gradient",
+  angle: 90,
+  stops: [
+    { position: 0, color: "bg1" },
+    { position: 1, color: "accent2" },
+  ],
+};
 const sharedPadding = [8, 12] as const;
 
 const primarySlot: NativeColorSlot = "accent1";
@@ -233,7 +242,11 @@ export default deck({
             series: [{ name: "Revenue", values: [120, 150], color: "accent2" }],
           },
         ],
-        legend: "bottom",
+        legend: {
+          position: "bottom",
+          entries: { 0: { style: { color: "accent1" } } },
+        },
+        plotArea: { fill: plotFill, border: "none" },
         style: { flex: 1, width: "100%", height: "100%" },
       }),
     ),

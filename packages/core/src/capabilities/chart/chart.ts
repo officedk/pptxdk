@@ -93,7 +93,6 @@ import type {
   ChartLine,
   ChartMarker,
   ChartTitle,
-  SharedCategoryData,
 } from "./chart-types.ts";
 import { chartFrameXml, chartPartXml } from "./chart-xml.ts";
 import {

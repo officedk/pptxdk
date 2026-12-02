@@ -15,6 +15,7 @@ import {
   directElementChild,
   stableJsonEqual,
   readBoolVal,
+  readBubbleHighlight,
   readIntVal,
   readValAttr,
   readChartSpPr,
@@ -121,24 +122,12 @@ function readBubbleStyle(
   };
 }
 
-function readHighlight(host: XmlElementCursor, ctx: ChartImportContext) {
-  const node = host.child(C_NS, "bubble3D");
-  if (node !== undefined && readBoolVal(node, true))
-    ctx.diagnostics.push({
-      code: "unsupported-mechanism",
-      category: "unsupported",
-      disposition: "omitted",
-      namespaceUri: node.namespaceUri,
-      localName: node.localName,
-      location: { ...ctx.location, xpath: node.xpath },
-    });
-}
 export function readBubbleGroup(
   host: XmlElementCursor,
   style: NativeChartTextStyle | undefined,
   ctx: ChartImportContext,
 ) {
-  readHighlight(host, ctx);
+  readBubbleHighlight(host, ctx);
   const showNegativeBubbles = readBoolVal(
     host.child(C_NS, "showNegBubbles"),
     true,
@@ -157,7 +146,6 @@ export function readBubbleGroup(
     style,
     ctx,
     (cursor, parent) => {
-      readHighlight(cursor, ctx);
       const shape = readChartSpPr(cursor, ctx, true);
       const appearance =
         shape === undefined

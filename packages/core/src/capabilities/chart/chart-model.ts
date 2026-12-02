@@ -35,6 +35,7 @@ import type {
   ScatterLine,
   SharedCategoryData,
 } from "./chart-types.ts";
+import { isCircularGroup } from "./circular-kind.ts";
 
 export const chartTextStyleKeys: string[] = [...chartTextStyleKeyList];
 
@@ -232,6 +233,21 @@ export type ParsedChartGroup =
   | ParsedStockGroup
   | ParsedRadarGroup
   | ParsedScatterGroup;
+
+/** Desktop editors vary points of axis charts only for a single series in the whole chart. */
+export function variesAxisChartPoints(
+  group: ParsedChartGroup,
+  totalSeries: number,
+): boolean {
+  return (
+    group.varyColors === true &&
+    totalSeries === 1 &&
+    !isCircularGroup(group) &&
+    group.kind !== "area" &&
+    group.kind !== "stock" &&
+    !(group.kind === "radar" && group.filled)
+  );
+}
 
 export type ParsedChart = {
   readonly name?: string;

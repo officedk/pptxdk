@@ -1,8 +1,13 @@
 import type { TextStyle } from "#/capabilities/shared/text-service.ts";
 import type { Rect, ThemeContext } from "#/kernel/capability.ts";
 import { solidChartColor } from "#chart/chart-fill.ts";
-import type { ParsedChart } from "#chart/chart-model.ts";
+import {
+  variesAxisChartPoints,
+  type ParsedChart,
+  type ParsedChartGroup,
+} from "#chart/chart-model.ts";
 
+import { resolvePointSegmentStroke } from "./line-path.ts";
 import { renderMarkerSvg, resolveEffectiveMarker } from "./markers.ts";
 import {
   chartAccentSlot,
@@ -229,11 +234,106 @@ export function collectSeriesKeys(
   return entries;
 }
 
+/** Native legends identify points for a single varying series. Data table keys still identify rows. */
+function varyingPointKeys(
+  group: ParsedChartGroup,
+  theme: ThemeContext,
+): ChartLegendEntry[] {
+  const series = group.series[0];
+  if (!series) return [];
+  const labels =
+    "categories" in series
+      ? series.categories
+      : series.x.map((x) => String(x ?? ""));
+  return labels.map((label, index) => {
+    const point = series.points?.[index];
+    const fill = point?.color ?? series.color ?? chartAccentSlot(index);
+    const solid = solidChartColor(fill);
+    const color = resolveSeriesColor(solid, index, theme);
+    const isStroke =
+      group.kind === "radar" ||
+      group.kind === "line" ||
+      group.kind === "scatter";
+    const line = point?.line ?? series.line;
+    const stroke = isStroke
+      ? resolvePointSegmentStroke({
+          pointLine: point?.line,
+          pointColor: solidChartColor(point?.color),
+          varyingPointIndex: index,
+          seriesLine: series.line,
+          seriesColor: solidChartColor(series.color),
+          seriesIndex: series.seriesIndex,
+          baseStroke: resolveChartLineStroke(series.line, theme, {
+            color:
+              solidChartColor(series.color) ??
+              chartAccentSlot(series.seriesIndex),
+            width: 2,
+          })!,
+          theme,
+        })
+      : line === undefined
+        ? undefined
+        : resolveChartLineStroke(line, theme, {
+            color: solid ?? chartAccentSlot(index),
+            width: 1,
+          });
+    const marker = isStroke
+      ? toLegendMarker(
+          resolveEffectiveMarker({
+            groupDefaultEnabled:
+              (group.kind === "radar" || group.kind === "scatter") &&
+              group.markers,
+            seriesMarker:
+              series.marker ??
+              (group.kind === "radar" && group.markers
+                ? { symbol: "auto" }
+                : undefined),
+            pointMarker: point?.marker,
+            seriesColor: solidChartColor(series.color),
+            pointColor: solidChartColor(point?.color),
+            seriesIndex: index,
+            theme,
+          }),
+        )
+      : undefined;
+    return {
+      label,
+      fill,
+      kind:
+        group.kind === "bubble"
+          ? "bubble"
+          : group.kind === "scatter" && !group.line
+            ? "marker"
+            : isStroke
+              ? "line"
+              : "swatch",
+      colorHex: isStroke && stroke ? stroke.hex : color.hex,
+      colorAlpha: isStroke && stroke ? stroke.alpha : (color.alpha ?? 1),
+      ...(stroke
+        ? {
+            strokeHex: stroke.hex,
+            strokeWidth: stroke.width,
+            strokeAlpha: stroke.alpha,
+            ...(stroke.dashArray === undefined
+              ? {}
+              : { dashArray: stroke.dashArray }),
+          }
+        : {}),
+      ...(marker ? { marker } : {}),
+    };
+  });
+}
+
 export function collectLegendEntries(
   parsed: ParsedChart,
   theme: ThemeContext,
 ): (ChartLegendEntry & { readonly index: number })[] {
-  const entries = collectSeriesKeys(parsed, theme);
+  const group = parsed.groups.find((group) =>
+    variesAxisChartPoints(group, parsed.series.length),
+  );
+  const entries = group
+    ? varyingPointKeys(group, theme)
+    : collectSeriesKeys(parsed, theme);
   for (const series of parsed.series) {
     for (const trendline of series.trendlines ?? []) {
       const nativeNames = {

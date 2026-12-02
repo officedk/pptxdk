@@ -167,13 +167,8 @@ function renderLineGroup(options: {
 
       const segmentStroke = resolvePointSegmentStroke({
         pointLine: point?.line,
-        pointColor:
-          solidChartColor(point?.color) ??
-          (group.varyColors &&
-          series.line?.color === undefined &&
-          solidChartColor(series.color) === undefined
-            ? chartAccentSlot(catIdx)
-            : undefined),
+        pointColor: solidChartColor(point?.color),
+        varyingPointIndex: group.varyColors ? catIdx : undefined,
         seriesLine: series.line,
         seriesColor: solidChartColor(series.color),
         seriesIndex: series.seriesIndex,

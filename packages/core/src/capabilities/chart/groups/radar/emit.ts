@@ -12,9 +12,7 @@ export function emitRadar(
     el("c:radarStyle", {
       val: group.filled ? "filled" : group.markers ? "marker" : "standard",
     }),
-    group.varyColors === undefined
-      ? undefined
-      : el("c:varyColors", { val: group.varyColors }),
+    el("c:varyColors", { val: group.varyColors ?? false }),
     items,
     groupLabels,
     el("c:axId", { val: group.axes.category.id }),

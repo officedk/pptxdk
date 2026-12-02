@@ -1315,7 +1315,10 @@ export function readShapeTreeItems(args: {
           );
           if (node !== undefined) appendNode(node);
         }
-      } else if (selection.branch === "fallback") {
+      } else if (
+        selection.branch === "fallback" &&
+        selection.children.length > 0
+      ) {
         let adoptedFallback = false;
         for (const childCursor of selection.children) {
           const identity = peekShapeTreeObjectIdentity(childCursor.element);

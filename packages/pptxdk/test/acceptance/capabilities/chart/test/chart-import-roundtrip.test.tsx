@@ -879,7 +879,7 @@ describe("chart import, editing, and native-23-absent roundtrip", () => {
     );
   });
 
-  it("imports all 6 native-23-absent PowerPoint & WPS fixtures cleanly, distinguishes [] vs null vs 0, and fills empty series after input zeroing", async () => {
+  it("imports all 6 native-23-absent PowerPoint & WPS fixtures, distinguishes [] vs null vs 0, and fills empty series after input zeroing", async () => {
     const emptyFiles = [
       "23-absent-pp-untouched.pptx",
       "23-absent-pp-filled-cells.pptx",
@@ -887,6 +887,44 @@ describe("chart import, editing, and native-23-absent roundtrip", () => {
       "23-absent-wps-filled-cells.pptx",
     ] as const;
 
+    function checkEmptyReferences(
+      file: string,
+      diagnostics: Awaited<
+        ReturnType<typeof importPptx>
+      >["report"]["diagnostics"],
+    ) {
+      // PowerPoint preserves six cache-less multi-level references for these empty series.
+      const chartAndSlideDiagnostics = diagnostics.filter(
+        (d) =>
+          d.location.part.startsWith("ppt/charts/") ||
+          /^ppt\/slides\/slide\d+\.xml$/u.test(d.location.part),
+      );
+      const references = file.includes("-pp-")
+        ? [
+            ["chart4", "barChart[1]/c:ser[1]"],
+            ["chart4", "barChart[1]/c:ser[2]"],
+            ["chart4", "barChart[2]/c:ser"],
+            ["chart6", "doughnutChart/c:ser"],
+            ["chart10", "lineChart/c:ser[1]"],
+            ["chart10", "lineChart/c:ser[2]"],
+          ]
+        : [];
+      assert.deepEqual(
+        chartAndSlideDiagnostics.map((d) => [
+          d.code,
+          d.disposition,
+          d.location.part,
+          d.location.xpath,
+        ]),
+        references.map(([part, path]) => [
+          "unsupported-mechanism",
+          "omitted",
+          `ppt/charts/${part}.xml`,
+          `/c:chartSpace/c:chart/c:plotArea/c:${path}/c:cat/c:multiLvlStrRef`,
+        ]),
+        file,
+      );
+    }
     for (const file of emptyFiles) {
       const bytes = new Uint8Array(
         readFileSync(
@@ -897,17 +935,7 @@ describe("chart import, editing, and native-23-absent roundtrip", () => {
       bytes.fill(0);
       const imported = await pendingImported;
 
-      // Ignore presentation/master-header boilerplate diagnostics while strictly requiring zero diagnostics across all chart and slide parts.
-      const chartAndSlideDiagnostics = imported.report.diagnostics.filter(
-        (d) =>
-          d.location.part.startsWith("ppt/charts/") ||
-          /^ppt\/slides\/slide\d+\.xml$/u.test(d.location.part),
-      );
-      assert.deepEqual(
-        chartAndSlideDiagnostics,
-        [],
-        `${file} must import with zero chart or slide diagnostics`,
-      );
+      checkEmptyReferences(file, imported.report.diagnostics);
       assert.equal(imported.report.slideCount, 10);
 
       // Slide 1: empty column ([] vs [])
@@ -995,15 +1023,7 @@ describe("chart import, editing, and native-23-absent roundtrip", () => {
       const pendingImported = importPptx(bytes);
       bytes.fill(0);
       const imported = await pendingImported;
-      assert.deepEqual(
-        imported.report.diagnostics.filter(
-          (d) =>
-            d.location.part.startsWith("ppt/charts/") ||
-            /^ppt\/slides\/slide\d+\.xml$/u.test(d.location.part),
-        ),
-        [],
-        file,
-      );
+      checkEmptyReferences(file, imported.report.diagnostics);
 
       const s1Col = chartAt(imported.document, 0).props.groups[0]!;
       assert.equal(s1Col.kind, "column");

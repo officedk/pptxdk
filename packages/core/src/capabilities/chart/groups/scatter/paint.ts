@@ -134,13 +134,8 @@ export function renderScatterGroup(options: {
 
       const segmentStroke = resolvePointSegmentStroke({
         pointLine: point?.line,
-        pointColor:
-          point?.color ??
-          (group.varyColors &&
-          series.line?.color === undefined &&
-          series.color === undefined
-            ? chartAccentSlot(i)
-            : undefined),
+        pointColor: point?.color,
+        varyingPointIndex: group.varyColors ? i : undefined,
         seriesLine: series.line,
         seriesColor: series.color,
         seriesIndex: series.seriesIndex,

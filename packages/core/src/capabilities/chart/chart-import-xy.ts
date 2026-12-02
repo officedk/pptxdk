@@ -3,6 +3,7 @@ import { C_NS, type XmlElementCursor } from "#/kernel/pptx-read/index.ts";
 import {
   consumeSubtree,
   readIntVal,
+  readBubbleHighlight,
   type ChartImportContext,
   type NativeChartTextStyle,
   cascadeChartStyle,
@@ -89,9 +90,11 @@ function readXYSeries<Point extends XYPoint, Data extends XYData>(
   const nativeName = readSeriesName(serCursor.child(C_NS, "tx"));
   const name = nativeName?.trim() ? nativeName : `Series ${fallbackIndex + 1}`;
 
+  if (kind === "bubble") readBubbleHighlight(serCursor, ctx);
   const style = readStyle(serCursor);
   const pointsRecord: Record<number, XYPoint> = {};
   for (const dPt of serCursor.children(C_NS, "dPt")) {
+    readBubbleHighlight(dPt, ctx);
     const pointIdx = readIntVal(dPt.child(C_NS, "idx"));
     const pointStyle = readStyle(dPt, {
       style,

@@ -16,11 +16,18 @@ import {
   Group,
   Shape,
   Slide,
+  SlideMaster,
+  SlideLayout,
   type ChartProps,
 } from "@officedk/pptxdk/react";
 import {
   chart,
   deck,
+  defineSlideLayout,
+  slideMaster,
+  slideLayout,
+  fade,
+  linearGradient,
   font,
   group,
   shape,
@@ -104,6 +111,52 @@ const chartProps = {
   ],
 } as const satisfies ChartProps;
 
+const layout = defineSlideLayout({
+  id: "data",
+  name: "Data",
+  placeholders: { plot: { type: "chart", idx: 12, style: chartProps.style } },
+});
+const frames = {
+  title: { text: "Measurements", overlay: true },
+  legend: { position: "bottom", overlay: true },
+  plotArea: { fill: linearGradient(30, "#E1F4FA", "#F3E2EF") },
+} as const;
+const bubbles = {
+  ...frames,
+  name: "Measurements",
+  style: { fontFamily: chartProps.themeOverride.fonts.major },
+  enter: fade({ by: "category", duration: 100 }),
+  groups: [
+    {
+      kind: "bubble",
+      data: { kind: "xy" },
+      series: [
+        { name: "Observed", x: [1, 2, 3], y: [2, null, 4], size: [2, 4, 6] },
+      ],
+    },
+  ],
+} as const;
+const radar = {
+  ...frames,
+  name: "Ranges",
+  style: {
+    ...chartProps.style,
+    fontFamily: chartProps.themeOverride.fonts.major,
+  },
+  enter: fade({ by: "categoryElements", duration: 100 }),
+  groups: [
+    {
+      kind: "radar",
+      markers: true,
+      data: { kind: "shared-categories", categories: ["A", "B", "C"] },
+      series: [
+        { name: "Start", values: [1, 2, 3] },
+        { name: "End", values: [3, null, 4] },
+      ],
+    },
+  ],
+} as const;
+
 function assertEditableChart(validation: ValidationResult) {
   assert.equal(
     validation.profile.schemaValidator.package,
@@ -139,11 +192,57 @@ function assertEditableChart(validation: ValidationResult) {
     ]),
     [["Revenue", seriesValues]],
   );
+  const bubble = validation.slides[1]?.objects[0];
+  assert.deepEqual(bubble?.placeholder, { type: "chart", idx: 12 });
+  assert.deepEqual(bubble.chart?.types, ["bubbleChart"]);
+  assert.deepEqual(bubble.chart?.embeddedWorkbook?.series[0]?.y, [2, null, 4]);
+  const grouped = validation.slides[2]?.objects[0]?.members?.[0];
+  assert.deepEqual(grouped?.chart?.types, ["radarChart"]);
+  assert.deepEqual(
+    grouped?.chart?.embeddedWorkbook?.series.map((s) => s.name),
+    ["Start", "End"],
+  );
+  for (const [page, expected] of [
+    [
+      1,
+      [
+        ["gridLegend", -3, -3],
+        ["category", -4, 0],
+        ["category", -4, 1],
+        ["category", -4, 2],
+      ],
+    ],
+    [
+      2,
+      [
+        ["gridLegend", -3, -3],
+        ["ptInCategory", 0, 0],
+        ["ptInCategory", 1, 0],
+        ["ptInCategory", 0, 1],
+        ["ptInCategory", 1, 1],
+        ["ptInCategory", 0, 2],
+        ["ptInCategory", 1, 2],
+      ],
+    ],
+  ] as const) {
+    const effects = validation.slides[page]?.animations?.[0]?.effects;
+    assert.deepEqual(
+      effects?.map(({ targetRange: r }) =>
+        r?.type === "chart" ? [r.step, r.seriesIndex, r.categoryIndex] : r,
+      ),
+      expected,
+    );
+  }
 }
 
 async function assertPreview(input: Parameters<typeof preview>[0]) {
   const rendered = await preview(input);
   assert.deepEqual(rendered.pages[0]?.errors, []);
+  for (const page of rendered.pages.slice(1)) {
+    assert.deepEqual(page.errors, []);
+    assert.ok(page.png instanceof Uint8Array);
+    assert.match(page.svg ?? "", /<linearGradient/u);
+  }
   const png = rendered.pages[0]?.png;
   assert.ok(png);
   const { data, width } = PNG.sync.read(Buffer.from(png));
@@ -205,18 +304,36 @@ async function importGroupedChart(pptx: Uint8Array) {
   return imported.document;
 }
 
-it("preserves a grouped chart's local theme and custom label across both public authoring and source targets", async () => {
+it("preserves chart styles and native animation targets in groups and layout placeholders across authoring and source targets", async () => {
   const fromVanilla = deck({ width: 380, height: 260 }).append(
+    slideMaster({ id: "master", name: "Master" }).append(slideLayout(layout)),
     slide({ id: "results" }).append(
       group({ name: "Results" }).append(shape(marker), chart(chartProps)),
+    ),
+    slide({ id: "bubbles", layout, placeholders: { plot: chart(bubbles) } }),
+    slide({ id: "ranges" }).append(
+      group({ name: "Polar" }).append(chart(radar)),
     ),
   );
   const fromJsx = (
     <Deck width={380} height={260}>
+      <SlideMaster id="master" name="Master">
+        <SlideLayout layout={layout} />
+      </SlideMaster>
       <Slide id="results">
         <Group name="Results">
           <Shape {...marker} />
           <Chart {...chartProps} />
+        </Group>
+      </Slide>
+      <Slide
+        id="bubbles"
+        layout={layout}
+        placeholders={{ plot: <Chart {...bubbles} /> }}
+      />
+      <Slide id="ranges">
+        <Group name="Polar">
+          <Chart {...radar} />
         </Group>
       </Slide>
     </Deck>

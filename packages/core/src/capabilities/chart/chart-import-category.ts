@@ -8,6 +8,7 @@ import { readChartFill, type ChartFill } from "./chart-fill.ts";
 import {
   consumeSubtree,
   readBoolVal,
+  readBubbleHighlight,
   readIntVal,
   readChartSpPr,
   readSeriesSpPr,
@@ -76,7 +77,9 @@ function readSeriesCategoryData(
 ) {
   const catCursor = ser.child(C_NS, "cat");
   const categories =
-    catCursor === undefined ? { values: [] } : readStringDataSource(catCursor);
+    catCursor === undefined
+      ? { values: [] }
+      : readStringDataSource(catCursor, ctx);
   const range = readSeriesDataLabelRange(ser, ctx);
   return {
     categories,
@@ -148,8 +151,7 @@ function readCategorySeries(
   for (const dPt of serCursor.children(C_NS, "dPt")) {
     const pointIdx = readIntVal(dPt.child(C_NS, "idx"));
     const inv = readBoolVal(dPt.child(C_NS, "invertIfNegative"), true);
-    const bubble3D = dPt.child(C_NS, "bubble3D");
-    if (bubble3D !== undefined) consumeSubtree(bubble3D);
+    readBubbleHighlight(dPt, ctx);
     const pMarkerCursor = dPt.child(C_NS, "marker");
     const importedPointMarker =
       pMarkerCursor === undefined

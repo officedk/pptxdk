@@ -164,6 +164,23 @@ export function consumeSubtree(cursor: XmlElementCursor): void {
   }
 }
 
+/** A true native highlight has no flat editable equivalent. An explicit false is lossless. */
+export function readBubbleHighlight(
+  host: XmlElementCursor,
+  ctx: ChartImportContext,
+) {
+  const node = host.child(C_NS, "bubble3D");
+  if (node !== undefined && readBoolVal(node, true))
+    ctx.diagnostics.push({
+      code: "unsupported-mechanism",
+      category: "unsupported",
+      disposition: "omitted",
+      namespaceUri: node.namespaceUri,
+      localName: node.localName,
+      location: { ...ctx.location, xpath: node.xpath },
+    });
+}
+
 export function readValAttr(
   cursor: XmlElementCursor | undefined,
 ): string | undefined {
@@ -864,6 +881,7 @@ function readNumericCacheOrLit(
 
 export function readStringDataSource(
   sourceCursor: XmlElementCursor,
+  ctx: ChartImportContext,
 ): StringDataSourceResult {
   const strRef = sourceCursor.child(C_NS, "strRef");
   if (strRef !== undefined) {
@@ -900,10 +918,10 @@ export function readStringDataSource(
     let values: readonly string[] = [];
     if (cache !== undefined) {
       const ptCount = readPtCount(cache) ?? 0;
-      const lvls = cache.children(C_NS, "lvl");
-      if (ptCount > 0 && lvls.length > 0) {
+      const first = cache.child(C_NS, "lvl");
+      if (ptCount > 0 && first !== undefined) {
         const arr = Array.from<string>({ length: ptCount }).fill("");
-        for (const pt of lvls[0]!.children(C_NS, "pt")) {
+        for (const pt of first.children(C_NS, "pt")) {
           const rawIdx = pt.attr("idx");
           const parsedIdx =
             rawIdx === undefined
@@ -923,7 +941,31 @@ export function readStringDataSource(
       }
       consumeSubtree(cache);
     }
-    consumeSubtree(multiLvlStrRef);
+    // A cache-less reference also occurs when a desktop editor saves an empty series.
+    const location = { ...ctx.location, xpath: multiLvlStrRef.xpath };
+    if (values.length === 0) {
+      ctx.diagnostics.push({
+        code: "unsupported-mechanism",
+        category: "unsupported",
+        disposition: "omitted",
+        location,
+        namespaceUri: multiLvlStrRef.namespaceUri,
+        localName: multiLvlStrRef.localName,
+      });
+    } else
+      ctx.diagnostics.push({
+        code: "compatibility-fallback",
+        category: "unsupported",
+        disposition: "fallback",
+        location,
+        preferredMechanism: "multiLvlStrRef",
+        selectedFallback: "single-level categories",
+        loss: {
+          lost: "native-mechanism",
+          retainedAs: "single-level categories",
+        },
+      });
+    multiLvlStrRef.suppressUnconsumed();
     return { ...(formula === undefined ? {} : { formula }), values };
   }
   return { values: [] };

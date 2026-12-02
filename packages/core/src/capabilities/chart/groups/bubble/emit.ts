@@ -198,9 +198,7 @@ export function emitBubble(
   return el(
     "c:bubbleChart",
     null,
-    group.varyColors === undefined
-      ? undefined
-      : el("c:varyColors", { val: group.varyColors }),
+    el("c:varyColors", { val: group.varyColors ?? false }),
     items,
     groupLabels,
     group.bubbleScale === undefined

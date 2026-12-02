@@ -178,9 +178,7 @@ export function emitScatter(
     "c:scatterChart",
     null,
     el("c:scatterStyle", { val: scatterStyle(group) }),
-    group.varyColors === undefined
-      ? undefined
-      : el("c:varyColors", { val: group.varyColors }),
+    el("c:varyColors", { val: group.varyColors ?? false }),
     items,
     groupLabels,
     el("c:axId", { val: group.axes.x.id }),

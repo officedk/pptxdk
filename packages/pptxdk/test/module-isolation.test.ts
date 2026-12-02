@@ -670,11 +670,11 @@ process.stdout.write("ok");
     for (const conditions of [["--conditions=source"], []] as const) {
       assert.deepEqual(
         JSON.parse(runIsolated(conditions, trimmedVanillaScript)),
-        ["!!morph-1", "labeled", "rich"],
+        ["!!hero", "labeled", "rich"],
       );
       assert.deepEqual(
         JSON.parse(runIsolated(conditions, trimmedReactScript)),
-        ["!!morph-1", "labeled", "rich"],
+        ["!!hero", "labeled", "rich"],
       );
       assert.equal(runIsolated(conditions, selectiveImportScript), "ok");
     }

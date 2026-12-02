@@ -285,6 +285,53 @@ async function checkConsumer(consumer: string, node: string, spec: string) {
         call,
       );
     }
+    for (const [file, entry] of [
+      [commandFile, "vanilla"],
+      [reactFile, "react"],
+    ] as const) {
+      const source = await readFile(file, "utf8");
+      const moduleName = `@officedk/pptxdk/${entry}`;
+      const position = source.indexOf(moduleName);
+      assert(position >= 0, moduleName);
+      const module = project.checker.getSymbolAtPosition(file, position);
+      assert(module, moduleName);
+      const exports = project.checker.getExportsOfModule(module);
+      for (const [vanilla, react] of [
+        ["ShapeAuthorProps", "ShapeProps"],
+        ["BoxAuthorProps", "BoxProps"],
+        ["GroupAuthorProps", "GroupProps"],
+        ["PlaceholderAuthorProps", "PlaceholderProps"],
+        ["TextAuthorProps", "TextProps"],
+        ["LineAuthorProps", "LineProps"],
+        ["ImageAuthorProps", "ImageProps"],
+        ["TableAuthorProps", "TableProps"],
+        ["ChartAuthorProps", "ChartProps"],
+        ["VideoDeclarationProps", "VideoProps"],
+        ["MorphScope", "MorphScope"],
+      ] as const) {
+        const name = entry === "react" ? react : vanilla;
+        const symbol = exports.find((value) => value.name === name);
+        assert(symbol, name);
+        const props = project.checker.getDeclaredTypeOfSymbol(
+          project.checker.getAliasedSymbol(symbol),
+        );
+        const fields =
+          name === "MorphScope"
+            ? ["handle"]
+            : react === "BoxProps"
+              ? ["morphKey"]
+              : ["name", "morphKey"];
+        for (const field of fields) {
+          const label = `${moduleName} ${name}.${field}`;
+          const property = project.checker.getPropertyOfType(props, field);
+          assert(property, label);
+          const docs = property.getDocumentationComment(project.checker);
+          assert.match(docs, /<p:cNvPr name>/u, label);
+          if (field === "name") assert.match(docs, /morphKey/u, label);
+          else assert.match(docs, /!!/u, label);
+        }
+      }
+    }
     const commandSource = await readFile(commandFile, "utf8");
     const gapOffset = commandSource.indexOf("gap: 8");
     assert(gapOffset >= 0);

@@ -447,9 +447,9 @@ describe("bound object capability contract", () => {
       imperativeResult.report.slides[0]?.objects[0]?.link,
       "slide:second",
     );
-    assert.match(
-      imperativeResult.report.slides[0]?.objects[0]?.name ?? "",
-      /^!!morph-\d+$/u,
+    assert.equal(
+      imperativeResult.report.slides[0]?.objects[0]?.name,
+      "!!badge-morph",
     );
 
     // 2. JSX build inside Box Flex container (exercises measureLayout + container collaboration)

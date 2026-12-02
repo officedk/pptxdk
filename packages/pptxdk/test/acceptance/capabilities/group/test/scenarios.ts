@@ -756,9 +756,9 @@ export const groupPositiveScenario: CapabilityScenario = {
     expect(slide1Xml).toContain("<p:grpSp>");
     expect(slide1Xml).toContain('<a:schemeClr val="accent1"/>');
     expect(theme1Xml).toContain("1D4ED8");
-    expect(slide2Xml).toContain("!!morph-");
+    expect(slide2Xml).toContain('name="!!group-morph-card"');
     expect(slide2Xml).toContain("<a:hlinkClick");
-    expect(slide3Xml).toContain("!!morph-");
+    expect(slide3Xml).toContain('name="!!group-morph-card"');
   },
 };
 

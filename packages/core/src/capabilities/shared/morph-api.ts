@@ -22,6 +22,7 @@ export const morphKeySchema: z.ZodType<MorphKey> = z.custom<MorphKey>(
 );
 
 export type MorphProps = {
+  /** Cross-slide handle. Its `!!`-prefixed label occupies the OOXML `<p:cNvPr name>` attribute, so omit the explicit `name`. */
   readonly morphKey?: MorphKey | undefined;
 };
 

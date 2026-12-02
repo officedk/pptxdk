@@ -2452,8 +2452,10 @@ export const chartExtentSchema = z
 
 export type ChartProps = MotionProps & {
   readonly id?: AuthorId | undefined;
+  /** Selection pane name. Supply either this name or `morphKey` because both write the same OOXML `<p:cNvPr name>` attribute. */
   readonly name?: string | undefined;
   readonly placeholder?: string | undefined;
+  /** Cross-slide handle. Its `!!`-prefixed label occupies the OOXML `<p:cNvPr name>` attribute, so omit the explicit `name`. */
   readonly morphKey?: MorphKey | undefined;
   readonly link?: LinkTarget | undefined;
   readonly axes?: ChartAxes | undefined;

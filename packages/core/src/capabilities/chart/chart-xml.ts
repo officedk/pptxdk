@@ -179,6 +179,10 @@ export function chartPartXml(
     (typeof parsed.style?.lang === "string" ? parsed.style.lang : undefined) ??
     theme.textStyle.lang ??
     "en-US";
+  // PowerPoint defaults omitted blank display to zero and draws a closing tick on a closed day.
+  const blanks =
+    parsed.displayBlanksAs ??
+    (parsed.groups.some((group) => group.kind === "stock") ? "gap" : undefined);
   const cells = chartCells(parsed);
   const channels = errorBarChannels(parsed, cells.nextColumn + 1);
   const title = typeof parsed.title === "object" ? parsed.title : undefined;
@@ -264,9 +268,9 @@ export function chartPartXml(
               raw(textStyles.legend),
             ),
         el("c:plotVisOnly", { val: true }),
-        parsed.displayBlanksAs === undefined
+        blanks === undefined
           ? undefined
-          : el("c:dispBlanksAs", { val: parsed.displayBlanksAs }),
+          : el("c:dispBlanksAs", { val: blanks }),
       ),
       transparent(),
       raw(textStyles.chart),

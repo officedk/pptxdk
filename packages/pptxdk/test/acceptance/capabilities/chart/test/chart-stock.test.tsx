@@ -4,6 +4,7 @@ import { chartCapability } from "@pptxdk/core/capabilities/chart";
 import { chart, deck, slide } from "@pptxdk/core/document";
 import { BuildError } from "@pptxdk/core/kernel";
 import { createImporter, createResolver, emit } from "@pptxdk/core/stages";
+import { validatePptx } from "@pptxdk/validation";
 import { strFromU8, strToU8, zipSync, unzipSync } from "fflate";
 import { it } from "vitest";
 
@@ -45,18 +46,60 @@ it("writes high, low and close in price order while preserving a closed market d
   assert.doesNotMatch(xml, /<c:upDownBars>/u);
 });
 
-it("keeps explicit chart-wide zero display and hides the close marker on a closed day", async () => {
-  const doc=deck({width:480,height:320}).append(slide({id:"prices"}).append(chart({
-    displayBlanksAs:"zero", groups:[hlc,{kind:"line",data:hlc.data,series:[{name:"Indicator",values:[1,null,3]}]}],
-    style:{width:420,height:280}
-  })));
-  const result=await emit(await createResolver([chartCapability])(doc));
-  const xml=strFromU8(unzipSync(result.pptx)["ppt/charts/chart1.xml"]!);
-  assert.match(xml,/<c:dispBlanksAs val="zero"\/>/u);
-  const stock=xml.match(/<c:stockChart>(.*?)<\/c:stockChart>/su)![1]!;
-  const prices=[...stock.matchAll(/<c:ser>(.*?)<\/c:ser>/gsu)].map(m=>m[1]!);
-  assert.match(prices[2]!, /<c:dPt><c:idx val="1"\/><c:marker><c:symbol val="none"\/>/u);
-  assert.doesNotMatch(xml.match(/<c:lineChart>(.*?)<\/c:lineChart>/su)![1]!,/<c:dPt>/u);
+it("keeps a holiday unplotted and editable while the indicator uses chart-wide zero display", async () => {
+  const axes = { category: "day", value: "price" } as const;
+  const doc = deck({ width: 480, height: 320 }).append(
+    slide({ id: "prices" }).append(
+      chart({
+        axes: { day: { kind: "category" }, price: { kind: "value" } },
+        displayBlanksAs: "zero",
+        groups: [
+          { ...hlc, axes, open: { name: "Open", values: [12, null, 10] } },
+          {
+            kind: "line",
+            axes,
+            data: hlc.data,
+            series: [{ name: "Indicator", values: [1, null, 3] }],
+          },
+        ],
+        style: { width: 420, height: 280 },
+      }),
+    ),
+  );
+  const resolve = createResolver([chartCapability]);
+  const pptx = (await emit(await resolve(doc))).pptx;
+  const restored = await createImporter([chartCapability])(pptx);
+  for (const bytes of [
+    pptx,
+    (await emit(await resolve(restored.document))).pptx,
+  ]) {
+    const files = unzipSync(bytes);
+    const xml = strFromU8(files["ppt/charts/chart1.xml"]!);
+    assert.match(xml, /<c:dispBlanksAs val="zero"\/>/u);
+    const stock = xml.match(/<c:stockChart>(.*?)<\/c:stockChart>/su)![1]!;
+    assert.equal(
+      stock.match(/<c:pt idx="1"><c:v>#N\/A<\/c:v><\/c:pt>/gu)?.length,
+      4,
+    );
+    const indicator = xml.match(/<c:lineChart>(.*?)<\/c:lineChart>/su)![1]!;
+    assert.doesNotMatch(indicator, /#N\/A/u);
+    const book = Object.entries(files).find(([part]) =>
+      part.endsWith(".xlsx"),
+    )![1];
+    const sheet = strFromU8(unzipSync(book)["xl/worksheets/sheet1.xml"]!);
+    assert.deepEqual(
+      [...sheet.matchAll(/<c r="([A-Z]+3)" t="e"><v>#N\/A<\/v><\/c>/gu)].map(
+        (m) => m[1],
+      ),
+      ["B3", "C3", "D3", "E3"],
+    );
+    const result = await validatePptx(bytes);
+    assert.deepEqual(result.errors, []);
+    assert.deepEqual(
+      result.slides[0]?.objects[0]?.chart?.embeddedWorkbook?.series[0]?.values,
+      [12, null, 10],
+    );
+  }
 });
 
 it("rejects partial or inconsistent market observations with invalid-data", async () => {

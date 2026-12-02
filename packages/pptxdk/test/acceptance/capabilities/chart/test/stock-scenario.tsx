@@ -57,7 +57,7 @@ const financial = {
   id: "financial",
   style,
   enter: fade({ by: "series", duration: 100 }),
-  legend: "bottom",
+  legend: "top",
   axes: {
     days: { kind: "date", position: "bottom", numberFormat: "mm-dd" },
     volume: { kind: "value", position: "left", min: 0, max: 100 },

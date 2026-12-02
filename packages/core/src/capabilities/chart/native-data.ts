@@ -19,7 +19,7 @@ export function strRef(formula: string, values: readonly string[]): XmlElement {
 
 export function numRef(
   formula: string,
-  values: readonly (number | null)[],
+  values: readonly (number | null | "#N/A")[],
   labelFormats?: ScatterXLabelFormats,
 ): XmlElement {
   const baseFormatCode = labelFormats?.baseFormatCode ?? "General";

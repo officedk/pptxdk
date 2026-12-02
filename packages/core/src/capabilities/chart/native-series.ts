@@ -208,7 +208,9 @@ export function categoryChartSeries(
           null,
           numRef(
             rangeFormula(value.column, category.pointCount),
-            series.values,
+            value.missingValue === undefined
+              ? series.values
+              : series.values.map((price) => price ?? value.missingValue!),
           ),
         ),
     lineChart ? el("c:smooth", { val: series.smooth ?? false }) : undefined,

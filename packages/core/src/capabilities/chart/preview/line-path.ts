@@ -134,18 +134,26 @@ export function resolvePointSegmentStroke(options: {
   readonly seriesLine: ChartLine | undefined;
   readonly seriesColor: ColorValue | undefined;
   readonly seriesIndex: number;
+  readonly varyingPointIndex: number | undefined;
   readonly baseStroke: ResolvedStroke;
   readonly theme: ThemeContext;
 }): ResolvedStroke {
   const {
     pointLine,
-    pointColor,
+    varyingPointIndex,
     seriesLine,
     seriesColor,
     seriesIndex,
     baseStroke,
     theme,
   } = options;
+  const pointColor =
+    options.pointColor ??
+    (varyingPointIndex !== undefined &&
+    seriesLine?.color === undefined &&
+    seriesColor === undefined
+      ? chartAccentSlot(varyingPointIndex)
+      : undefined);
   if (pointLine === undefined && pointColor === undefined) {
     return baseStroke;
   }

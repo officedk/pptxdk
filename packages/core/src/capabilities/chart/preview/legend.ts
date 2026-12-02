@@ -7,6 +7,7 @@ import {
   type ParsedChartGroup,
 } from "#chart/chart-model.ts";
 
+import { resolvePointSegmentStroke } from "./line-path.ts";
 import { renderMarkerSvg, resolveEffectiveMarker } from "./markers.ts";
 import {
   chartAccentSlot,
@@ -254,13 +255,28 @@ function varyingPointKeys(
       group.kind === "line" ||
       group.kind === "scatter";
     const line = point?.line ?? series.line;
-    const stroke =
-      isStroke || line !== undefined
-        ? resolveChartLineStroke(line, theme, {
+    const stroke = isStroke
+      ? resolvePointSegmentStroke({
+          pointLine: point?.line,
+          pointColor: solidChartColor(point?.color),
+          varyingPointIndex: index,
+          seriesLine: series.line,
+          seriesColor: solidChartColor(series.color),
+          seriesIndex: series.seriesIndex,
+          baseStroke: resolveChartLineStroke(series.line, theme, {
+            color:
+              solidChartColor(series.color) ??
+              chartAccentSlot(series.seriesIndex),
+            width: 2,
+          })!,
+          theme,
+        })
+      : line === undefined
+        ? undefined
+        : resolveChartLineStroke(line, theme, {
             color: solid ?? chartAccentSlot(index),
-            width: isStroke ? 2 : 1,
-          })
-        : undefined;
+            width: 1,
+          });
     const marker = isStroke
       ? toLegendMarker(
           resolveEffectiveMarker({

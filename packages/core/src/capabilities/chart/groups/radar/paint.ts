@@ -3,6 +3,7 @@ import type { Rect } from "#/kernel/capability.ts";
 import { solidChartColor } from "../../chart-fill.ts";
 import type { ParsedRadarGroup } from "../../chart-model.ts";
 import { formatAxisValue } from "../../chart-number-format.ts";
+import { resolvePointSegmentStroke } from "../../preview/line-path.ts";
 import {
   renderMarkerSvg,
   resolveEffectiveMarker,
@@ -233,16 +234,16 @@ export function paintRadar(
         const start = coords[(index + coords.length - 1) % coords.length];
         if (start === undefined || end === undefined) continue;
         const point = series.points?.[index];
-        const edge = resolveChartLineStroke(
-          point?.line ?? series.line,
-          ctx.theme,
-          {
-            color:
-              solidChartColor(point?.color ?? series.color) ??
-              chartAccentSlot(index),
-            width: 2,
-          },
-        )!;
+        const edge = resolvePointSegmentStroke({
+          pointLine: point?.line,
+          pointColor: solidChartColor(point?.color),
+          varyingPointIndex: index,
+          seriesLine: series.line,
+          seriesColor: solidChartColor(series.color),
+          seriesIndex: series.seriesIndex,
+          baseStroke: stroke,
+          theme: ctx.theme,
+        });
         paths.push(
           `<path d="M${start}L${end}" fill="none" ${strokeAttrs(edge)}/>`,
         );

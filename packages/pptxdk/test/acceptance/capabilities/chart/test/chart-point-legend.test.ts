@@ -92,6 +92,28 @@ it("writes the same default series legend in both editors and paints point entri
     true,
     true,
   );
+  add(
+    {
+      groups: [
+        {
+          kind: "radar",
+          data,
+          series: [
+            {
+              name: "Observed",
+              values: [2, 4, 3],
+              line: { color: "#215289", width: 3 },
+              points: { 2: { color: "#E91B75" } },
+            },
+          ],
+          varyColors: true,
+        },
+      ],
+    },
+    "styled radar",
+    true,
+    true,
+  );
   const axes = { category: "category", value: "value" } as const;
   add(
     {
@@ -114,6 +136,10 @@ it("writes the same default series legend in both editors and paints point entri
     assert.deepEqual(pages[index]?.errors, []);
     const svg = pages[index]?.svg ?? "";
     assert.equal(svg.includes("#12ACD5"), pointLegend, kind);
+    if (kind === "styled radar") {
+      assert.match(svg, /<path [^>]*stroke="#E91B75"[^>]*stroke-width="3"/iu);
+      assert.match(svg, /<line [^>]*stroke="#E91B75"/iu);
+    }
     if (kind === "marker radar")
       assert.match(svg, /<path d="M[^"]+L[^"]+L[^"]+Z" fill="#9BBB59"/iu);
     if (kind === "radar" && pointLegend)

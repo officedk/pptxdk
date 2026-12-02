@@ -219,6 +219,39 @@ it("rejects impossible ISO calendar days during resolve", async () => {
   }
 });
 
+it("paints one calendar tick when a date interval is below numeric precision", async () => {
+  const doc = deck({ width: 400, height: 240 }).append(
+    slide({ id: "single-day" }).append(
+      chart({
+        style: { width: 360, height: 200, fontFamily: jostFont },
+        axes: {
+          day: {
+            kind: "date",
+            majorUnit: 1e-30,
+            numberFormat: "d",
+            style: { color: "#8362AB" },
+          },
+          value: { kind: "value" },
+        },
+        groups: [
+          {
+            kind: "line",
+            axes: { category: "day", value: "value" },
+            data: { kind: "date-categories", dates: ["2024-01-01"] },
+            series: [{ name: "Count", values: [1] }],
+          },
+        ],
+      }),
+    ),
+  );
+  const preview = await paint(await resolveDocument(doc));
+  assert.equal(
+    [...(preview.pages[0]?.svg ?? "").matchAll(/<path [^>]*fill="#8362AB"/giu)]
+      .length,
+    1,
+  );
+});
+
 it("spaces observations by elapsed calendar days and paints explicit axis text rotation", async () => {
   const node = chart({
     style: { width: 600, height: 320, fontFamily: jostFont },

@@ -58,15 +58,6 @@
       "cache": false,
       "tags": ["quality:heavy"]
     },
-    "//#readme:montage": {
-      "dependsOn": [
-        "@pptxdk/aether-link#build",
-        "@pptxdk/deepseek-systems#build"
-      ],
-      "outputs": ["resources/example-slides.png"],
-      "cache": false,
-      "tags": ["work:on-demand"]
-    },
     "//#publication:pack": {
       "tags": ["work:release"],
       "cache": false

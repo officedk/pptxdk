@@ -34,6 +34,7 @@ export function categorySeries(
     const categories =
       group.data.kind === "shared-categories"
         ? group.data.categories
+        : group.data.kind === "date-categories" ? group.data.dates
         : "categories" in item
           ? item.categories
           : undefined;

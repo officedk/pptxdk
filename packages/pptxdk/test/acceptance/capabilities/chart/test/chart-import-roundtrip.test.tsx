@@ -87,6 +87,28 @@ function chartAt(
   return { node, props: node.props as unknown as ChartProps };
 }
 
+it("writes editable Excel serial dates in the category cache and workbook", async () => {
+  const pptx = await buildChartDeck({
+    style: { width: 600, height: 320 },
+    axes: { day: { kind: "date", min: "1900-02-28", max: "2011-07-05" }, value: { kind: "value" } },
+    groups: [{ kind: "line", axes: { category: "day", value: "value" },
+      data: { kind: "date-categories", dates: ["1900-02-28", "1900-03-01", "2011-07-05"] },
+      series: [{ name: "Count", values: [1,2,3] }] }],
+  });
+  const parts = unzipSync(pptx);
+  const xml = strFromU8(parts["ppt/charts/chart1.xml"]!);
+  assert.match(xml, /<c:dateAx>/u);
+  assert.match(xml, /<c:min val="59"/u);
+  const category = xml.match(/<c:cat>(.*?)<\/c:cat>/su)?.[1] ?? "";
+  assert.match(category, /<c:numRef>/u);
+  assert.deepEqual([...category.matchAll(/<c:v>(\d+)<\/c:v>/gu)].map(match => match[1]), ["59","61","40729"]);
+  const embedded = Object.keys(parts).find(key => key.endsWith(".xlsx"))!;
+  const sheet = strFromU8(unzipSync(parts[embedded]!)["xl/worksheets/sheet1.xml"]!);
+  for (const [row, serial] of [[2,59],[3,61],[4,40729]]) {
+    assert.match(sheet, new RegExp(`<c r="A${row}"[^>]*><v>${serial}</v></c>`, "u"));
+  }
+});
+
 it("imports chart paragraph spacing with local diagnostics for malformed attributes", async () => {
   const pptx = await buildChartDeck({
     title: "Revenue",

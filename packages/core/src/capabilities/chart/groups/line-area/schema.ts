@@ -3,7 +3,7 @@ import { z } from "zod";
 import {
   rawChartDataLabelsBaseSchema,
   categorySeriesInputSchema,
-  rawSharedCategoryDataSchema,
+  rawCartesianCategoryDataSchema,
   rawChartCategoryAxisReferencesSchema,
   validateCategoryGroupSeries,
 } from "../../chart-schema-fields.ts";
@@ -13,7 +13,7 @@ const LineChartGroupRawSchema = z
   .strictObject({
     varyColors: z.boolean().optional(),
     kind: z.literal("line"),
-    data: rawSharedCategoryDataSchema,
+    data: rawCartesianCategoryDataSchema,
     series: z.array(categorySeriesInputSchema).min(1).readonly(),
     axes: rawChartCategoryAxisReferencesSchema.optional(),
     stacking: z.enum(["stacked", "percent"]).optional(),
@@ -31,7 +31,7 @@ const AreaChartGroupRawSchema = z
   .strictObject({
     varyColors: z.boolean().optional(),
     kind: z.literal("area"),
-    data: rawSharedCategoryDataSchema,
+    data: rawCartesianCategoryDataSchema,
     series: z.array(categorySeriesInputSchema).min(1).readonly(),
     axes: rawChartCategoryAxisReferencesSchema.optional(),
     stacking: z.enum(["stacked", "percent"]).optional(),

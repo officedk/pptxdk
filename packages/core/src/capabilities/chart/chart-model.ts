@@ -10,6 +10,7 @@ import { chartTextStyleKeys as chartTextStyleKeyList } from "./chart-schemas.ts"
 import type {
   ChartAxisCrossing,
   ChartAxisPosition,
+  ChartDateAxis,
   ChartCategoryAxis,
   ChartLegendConfig,
   ChartLegendPosition,
@@ -82,7 +83,7 @@ export type ParsedCategoryAxis = {
   readonly crossing: ParsedAxisCrossing;
   /** Materialized default rotation for vertical axis titles (-90 deg); undefined for horizontal. */
   readonly titleRotationDegrees?: -90 | 90;
-  readonly spec: ChartCategoryAxis;
+  readonly spec: ChartCategoryAxis | ChartDateAxis;
 };
 
 export type ParsedValueAxis = {

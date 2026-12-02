@@ -3,7 +3,7 @@ import { z } from "zod";
 import {
   rawChartDataLabelsBaseSchema,
   categorySeriesInputSchema,
-  rawSharedCategoryDataSchema,
+  rawCartesianCategoryDataSchema,
   rawChartCategoryAxisReferencesSchema,
   validateCategoryGroupSeries,
 } from "../../chart-schema-fields.ts";
@@ -12,7 +12,7 @@ import { type ColumnOrBarChartGroup } from "./types.ts";
 const columnOrBarCommonFields = {
   varyColors: z.boolean().optional(),
   kind: z.enum(["column", "bar"]),
-  data: rawSharedCategoryDataSchema,
+  data: rawCartesianCategoryDataSchema,
   series: z.array(categorySeriesInputSchema).min(1).readonly(),
   axes: rawChartCategoryAxisReferencesSchema.optional(),
   gapWidth: z.number().finite().min(0).max(500).optional(),

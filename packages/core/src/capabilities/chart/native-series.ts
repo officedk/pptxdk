@@ -1,3 +1,4 @@
+import { excelDateSerial, defaultDateFormat } from "./date-axis.ts";
 import type { ThemeContext } from "#/kernel/capability.ts";
 
 import { chartFillXml, solidChartColor, type ChartFill } from "./chart-fill.ts";
@@ -64,6 +65,8 @@ export function categoryChartSeries(
 ): XmlElement {
   const category = seriesCells.category;
   const value = seriesCells.value;
+  const domain = "axes" in group ? group.axes.category.spec : undefined;
+  const dateFormat = domain?.kind === "date" ? domain.numberFormat ?? defaultDateFormat : undefined;
   if (category === undefined || value === undefined) {
     throw new Error("Category chart series is missing workbook columns");
   }
@@ -163,7 +166,8 @@ export function categoryChartSeries(
       : el(
           "c:cat",
           null,
-          strRef(
+          dateFormat !== undefined ? numRef(rangeFormula(category.column, category.pointCount),
+            series.categories.map(excelDateSerial), {baseFormatCode: dateFormat, pointFormatCodes: []}) : strRef(
             rangeFormula(category.column, category.pointCount),
             series.categories,
           ),

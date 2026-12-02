@@ -1,3 +1,4 @@
+import { excelDateSerial, defaultDateFormat } from "./date-axis.ts";
 import type { ThemeContext } from "#/kernel/capability.ts";
 
 import { chartAxisPositionCodes } from "./chart-labels.ts";
@@ -56,10 +57,10 @@ function axisScaling(spec: ChartAxis, valueAxis: boolean): XmlElement {
       ? undefined
       : el("c:logBase", { val: valueSpec.logBase }),
     el("c:orientation", { val: spec.reversed === true ? "maxMin" : "minMax" }),
-    valueSpec?.max === undefined
+    spec.kind === "date" && spec.max !== undefined ? el("c:max", {val: excelDateSerial(spec.max)}) : valueSpec?.max === undefined
       ? undefined
       : el("c:max", { val: valueSpec.max }),
-    valueSpec?.min === undefined
+    spec.kind === "date" && spec.min !== undefined ? el("c:min", {val: excelDateSerial(spec.min)}) : valueSpec?.min === undefined
       ? undefined
       : el("c:min", { val: valueSpec.min }),
   );
@@ -108,7 +109,7 @@ function axisXml(
     case "category": {
       const spec = axis.spec;
       return el(
-        "c:catAx",
+        spec.kind === "date" ? "c:dateAx" : "c:catAx",
         null,
         el("c:axId", { val: axis.id }),
         axisScaling(spec, false),
@@ -118,8 +119,8 @@ function axisXml(
         gridlines(spec, "minor", theme),
         axisTitle(spec, textStyles, axis.name),
         el("c:numFmt", {
-          formatCode: "General",
-          sourceLinked: true,
+          formatCode: spec.kind === "date" ? spec.numberFormat ?? defaultDateFormat : "General",
+          sourceLinked: spec.kind !== "date",
         }),
         el("c:majorTickMark", { val: spec.majorTickMark ?? "none" }),
         el("c:minorTickMark", { val: spec.minorTickMark ?? "none" }),
@@ -128,7 +129,13 @@ function axisXml(
         raw(textStyles.axisStyles?.get(axis.name)),
         el("c:crossAx", { val: axis.crossAxisId }),
         axisCrossing(axis.crossing),
-        [
+        spec.kind === "date" ? [
+          el("c:auto",{val:false}), el("c:baseTimeUnit",{val:spec.baseUnit ?? "days"}),
+          spec.majorUnit === undefined ? undefined : el("c:majorUnit",{val:spec.majorUnit}),
+          spec.majorTimeUnit === undefined ? undefined : el("c:majorTimeUnit",{val:spec.majorTimeUnit}),
+          spec.minorUnit === undefined ? undefined : el("c:minorUnit",{val:spec.minorUnit}),
+          spec.minorTimeUnit === undefined ? undefined : el("c:minorTimeUnit",{val:spec.minorTimeUnit}),
+        ] : [
           el("c:auto", { val: true }),
           el("c:lblAlgn", { val: "ctr" }),
           el("c:lblOffset", { val: 100 }),

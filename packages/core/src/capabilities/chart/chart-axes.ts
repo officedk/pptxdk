@@ -127,7 +127,7 @@ function axisEntries(
         );
       }
       const kind = spec["kind"];
-      if (kind !== "category" && kind !== "value") {
+      if (kind !== "category" && kind !== "date" && kind !== "value") {
         fail(
           "invalid-chart-axis-role",
           `Chart.axes.${name}.kind must be "category" or "value"`,
@@ -177,7 +177,7 @@ export function parsedAxes(
 
   const resolve = (
     name: string,
-    expected: "category" | "value",
+    expected: ChartAxis["kind"],
     label: string,
   ): ParsedAxisDraft => {
     const entry = entryByName.get(name);
@@ -265,7 +265,7 @@ export function parsedAxes(
     }
     const category = resolve(
       references.category,
-      "category",
+      group.data.kind === "date-categories" ? "date" : "category",
       `${label}.axes.category`,
     );
     const valueAxis = resolve(references.value, "value", `${label}.axes.value`);
@@ -579,7 +579,7 @@ export function parsedAxes(
   const parsed: ParsedChartAxis[] = firstUse.map((axis) => {
     const titleRotationDegrees =
       axis.direction === "vertical" ? (-90 as const) : undefined;
-    return axis.spec.kind === "category"
+    return axis.spec.kind !== "value"
       ? {
           kind: "category",
           name: axis.name,

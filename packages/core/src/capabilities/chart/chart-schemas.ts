@@ -42,6 +42,9 @@ import {
   type ChartDisplayBlanksAs,
   rawChartDisplayBlanksAsSchema,
   chartDisplayBlanksAsSchema,
+  type DateCategoryData,
+  type SharedCategoryData,
+  chartDateAxisSchema,
   chartCategoryAxisSchema,
   rawChartValueAxisSchema,
   chartValueAxisSchema,
@@ -274,10 +277,10 @@ type DefaultCategoryReferences = {
 };
 type DefaultXYReferences = { readonly x: "x"; readonly y: "y" };
 
-type CategoryReferences<Axes extends ChartAxes | undefined> =
+type CategoryReferences<Axes extends ChartAxes | undefined, Role extends "category" | "date" = "category"> =
   Axes extends ChartAxes
     ? {
-        readonly category: AxisNames<Axes, "category">;
+        readonly category: AxisNames<Axes, Role>;
         readonly value: AxisNames<Axes, "value">;
       }
     : DefaultCategoryReferences;
@@ -305,12 +308,13 @@ type GroupReferences<Axes, References, Defaults> = Axes extends ChartAxes
   : { readonly axes?: References | undefined };
 
 type CartesianGroup<Axes extends ChartAxes | undefined> =
-  | ((ColumnOrBarChartGroup | LineOrAreaChartGroup) &
+  | ((ColumnOrBarChartGroup | LineOrAreaChartGroup) & { readonly data: SharedCategoryData } &
       GroupReferences<
         Axes,
         CategoryReferences<Axes>,
         DefaultCategoryReferences
       >)
+  | (Axes extends ChartAxes ? (ColumnOrBarChartGroup | LineOrAreaChartGroup) & { readonly data: DateCategoryData; readonly axes: CategoryReferences<Axes, "date"> } : never)
   | (ScatterChartGroup &
       GroupReferences<Axes, XYReferences<Axes>, DefaultXYReferences>);
 
@@ -597,7 +601,7 @@ function throwChartZodError(
 export function parseChartAxisBySchema(
   value: unknown,
   label: string,
-  expected: "category" | "value",
+  expected: ChartAxis["kind"],
 ): ChartAxis {
   if (!isPlainRecord(value)) {
     throw new CapabilityError(
@@ -616,7 +620,7 @@ export function parseChartAxisBySchema(
     );
   }
   const schema =
-    expected === "category" ? chartCategoryAxisSchema : chartValueAxisSchema;
+    expected === "category" ? chartCategoryAxisSchema : expected === "date" ? chartDateAxisSchema : chartValueAxisSchema;
   const parsed = schema.safeParse(value);
   if (!parsed.success) {
     const first = parsed.error.issues[0];

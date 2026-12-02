@@ -14,7 +14,8 @@ import {
 } from "#/capabilities/shared/font/font-embedding.ts";
 import {
   findMissingFontGlyphs,
-  fontFaceCoversCodePoint,
+  declaredFontBold,
+  declaredFontCoverage,
   isTrueTypeFontEmbeddable,
   openMeasureFontFace,
   matchingDeclaredFontResources,
@@ -245,6 +246,7 @@ type NormalizedFont = {
   readonly substitute: boolean;
   readonly embeddable: boolean;
   readonly hasResource: boolean;
+  readonly bold: boolean;
   readonly identity: string;
   readonly data?: Uint8Array;
 };
@@ -569,14 +571,10 @@ function fontFamilyValue(value: FontReference | undefined): Font {
   return typeof value === "string" ? { family: value } : value;
 }
 
-function normalizedFontsForReference(
-  fontRef: FontReference | undefined,
-  fontWeight: TextStyle["fontWeight"],
-  fontStyle: FontFaceStyle | undefined,
-): NormalizedFont[] {
-  const family = fontFamilyValue(fontRef);
-  const weight = weightValue(fontWeight);
-  const faceStyle = fontStyle ?? "normal";
+function normalizedFonts(style: RunStyle): NormalizedFont[] {
+  const family = fontFamilyValue(style.fontFamily);
+  const weight = weightValue(style.fontWeight);
+  const faceStyle = style.fontStyle ?? "normal";
   const faces = family.faces ?? [];
   const resources = matchingDeclaredFontResources(faces, {
     family: family.family,
@@ -593,6 +591,7 @@ function normalizedFontsForReference(
         embeddable: family.embeddable ?? true,
         hasResource: false,
         identity: "missing",
+        bold: weight >= 600,
       },
     ];
   }
@@ -604,16 +603,9 @@ function normalizedFontsForReference(
     embeddable: family.embeddable ?? true,
     hasResource: true,
     identity: resource.sha256,
+    bold: family.substitute ? weight >= 600 : resource.bold,
     data: resource.bytes,
   }));
-}
-
-function normalizedFonts(style: RunStyle): NormalizedFont[] {
-  return normalizedFontsForReference(
-    style.fontFamily,
-    style.fontWeight,
-    style.fontStyle,
-  );
 }
 
 function isEastAsianCodePoint(cp: number): boolean {
@@ -781,31 +773,12 @@ function createEastAsianCoverageChecker(
   style: RunStyle,
 ): ((cp: number) => boolean) | undefined {
   if (style.eastAsianFontFamily === undefined) return undefined;
-  const fonts = normalizedFontsForReference(
-    style.eastAsianFontFamily,
-    style.fontWeight,
-    style.fontStyle,
-  ).filter((font) => font.hasResource && font.data !== undefined);
-  if (fonts.length === 0) return undefined;
-  const faces: FontMeasureFace[] = [];
-  for (const font of fonts) {
-    try {
-      faces.push(
-        validateFontFaceResource({
-          family: font.family,
-          weight: font.weight,
-          style: font.style,
-          substitute: font.substitute,
-          data: font.data!,
-          identity: font.identity,
-        }),
-      );
-    } catch {
-      return undefined;
-    }
-  }
-  return (cp: number) =>
-    faces.some((face) => fontFaceCoversCodePoint(face, cp));
+  const family = fontFamilyValue(style.eastAsianFontFamily);
+  return declaredFontCoverage(family.faces ?? [], {
+    family: family.family,
+    weight: weightValue(style.fontWeight),
+    style: style.fontStyle ?? "normal",
+  });
 }
 
 type ScriptSegment = {
@@ -832,7 +805,7 @@ function* prepareNamedFace(
   style: RunStyle,
 ): ResolveWork<void> {
   const prepare = namedFacePreparation(theme, style.fontFamily);
-  if (prepare && !normalizedFonts(style).some((face) => face.hasResource)) {
+  if (prepare) {
     yield* prepare(weightValue(style.fontWeight), style.fontStyle ?? "normal");
   }
 }
@@ -1130,24 +1103,16 @@ function isResolvedColor(value: unknown): value is ResolvedColor {
   return record(value) && typeof value["hex"] === "string";
 }
 
-function outputBold(font: NormalizedFont): boolean {
-  const fallback = font.weight >= 600;
-  if (!font.hasResource || font.substitute || font.data === undefined) {
-    return fallback;
-  }
-  try {
-    // Numerical font weight cannot substitute for family bold style link declared by the font file.
-    return validateFontFaceResource({
-      family: font.family,
-      weight: font.weight,
-      style: font.style,
-      substitute: font.substitute,
-      data: font.data,
-      identity: font.identity,
-    }).os2Bold;
-  } catch {
-    return fallback;
-  }
+function runBold(style: RunStyle): boolean {
+  const family = fontFamilyValue(style.fontFamily);
+  const weight = weightValue(style.fontWeight);
+  return family.substitute
+    ? weight >= 600
+    : declaredFontBold(family.faces ?? [], {
+        family: family.family,
+        weight,
+        style: style.fontStyle ?? "normal",
+      });
 }
 
 export type ResolvedTextStyle = TextStyle & {
@@ -1652,7 +1617,7 @@ function runFontSlotsXml(style: RunStyle, differential = false): string {
   let latinXml = "";
   let csXml = "";
   if (!differential || hasLatin) {
-    const latinFont = normalizedFonts(style)[0]!;
+    const latinFont = fontFamilyValue(style.fontFamily);
     const latinClsAttrs = fontClassificationAttrsForRun(
       style.fontFamily,
       style.themeFont,
@@ -1679,11 +1644,7 @@ function runFontSlotsXml(style: RunStyle, differential = false): string {
   if (!differential || hasEa) {
     const eaRef = hasEa ? style.eastAsianFontFamily : style.fontFamily;
     const eaTheme = hasEa ? style.eastAsianThemeFont : style.themeFont;
-    const eaFont = normalizedFontsForReference(
-      eaRef,
-      style.fontWeight,
-      style.fontStyle,
-    )[0]!;
+    const eaFont = fontFamilyValue(eaRef);
     const eaClsAttrs = fontClassificationAttrsForRun(
       eaRef,
       eaTheme,
@@ -1731,8 +1692,7 @@ function runPropertiesXml(
       attributes.push(`sz="${centipoints(fontSizePoints(style.fontSize))}"`);
     }
     if (style.fontWeight !== undefined) {
-      const font = normalizedFonts(style)[0]!;
-      attributes.push(`b="${outputBold(font) ? 1 : 0}"`);
+      attributes.push(`b="${runBold(style) ? 1 : 0}"`);
     }
     if (style.fontStyle !== undefined) {
       attributes.push(`i="${style.fontStyle === "italic" ? 1 : 0}"`);
@@ -1770,9 +1730,8 @@ function runPropertiesXml(
       ? `<${tag}${attrText}/>`
       : `<${tag}${attrText}>${childrenXml}</${tag}>`;
   }
-  const font = normalizedFonts(style)[0]!;
   const points = fontSizePoints(style.fontSize);
-  const bold = outputBold(font);
+  const bold = runBold(style);
   const strokeXml = textStrokeXml(theme, style.textStroke);
   const fontSlots = runFontSlotsXml(style);
   const transform = resolveTransform(style.textTransform);
@@ -1791,7 +1750,7 @@ function runPropertiesXml(
       : []),
     `sz="${centipoints(points)}"`,
     `b="${bold ? 1 : 0}"`,
-    `i="${font.style === "italic" ? 1 : 0}"`,
+    `i="${style.fontStyle === "italic" ? 1 : 0}"`,
     ...textDecorationAttributes(style.textDecoration),
     ...(includeKern ? ['kern="100"'] : []),
     ...transformAttribute(transform),
@@ -1925,7 +1884,7 @@ function textResourceClaims(
         ...(font.data === undefined ? {} : { bytes: font.data }),
         substitute: font.substitute,
         embeddable: font.embeddable,
-        bold: outputBold(font),
+        bold: font.bold,
         italic: font.style === "italic",
       });
     }
@@ -2473,14 +2432,6 @@ function fontDetailsFromRunStyle(style: RunStyle): {
   readonly weight: number;
   readonly style: FontFaceStyle;
 } {
-  const normalized = normalizedFonts(style)[0];
-  if (normalized !== undefined) {
-    return {
-      family: normalized.family,
-      weight: normalized.weight,
-      style: normalized.style,
-    };
-  }
   const family = fontFamilyValue(style.fontFamily);
   return {
     family: family.family,
@@ -2891,7 +2842,7 @@ function paragraphPieces(paragraph: Paragraph): {
   );
   for (let runIndex = 0; runIndex < segmentedRuns.length; runIndex += 1) {
     const segments = segmentedRuns[runIndex]!;
-    const bold = outputBold(normalizedFonts(sourceRuns[runIndex]!.style)[0]!);
+    const bold = runBold(sourceRuns[runIndex]!.style);
     for (const seg of segments) {
       const face = measureRunFace(seg.style);
       const letterSpacing =
@@ -4526,17 +4477,15 @@ function validateEmittableParagraphs(
       escapedXml(paragraph.style.list.character ?? "•", "style.list.character");
     }
     if (paragraph.runs.length === 0) {
-      for (const font of normalizedFonts(paragraph.endStyle)) {
-        escapedXml(font.family, "style.fontFamily");
-      }
+      escapedXml(
+        fontFamilyValue(paragraph.endStyle.fontFamily).family,
+        "style.fontFamily",
+      );
       if (paragraph.endStyle.eastAsianFontFamily !== undefined) {
-        for (const eaFont of normalizedFontsForReference(
-          paragraph.endStyle.eastAsianFontFamily,
-          paragraph.endStyle.fontWeight,
-          paragraph.endStyle.fontStyle,
-        )) {
-          escapedXml(eaFont.family, "style.eastAsianFontFamily");
-        }
+        escapedXml(
+          fontFamilyValue(paragraph.endStyle.eastAsianFontFamily).family,
+          "style.eastAsianFontFamily",
+        );
       }
       if (paragraph.endStyle.lang !== undefined) {
         escapedXml(paragraph.endStyle.lang, "style.lang");
@@ -4552,17 +4501,15 @@ function validateEmittableParagraphs(
     }
     for (const run of paragraph.runs) {
       escapedXml(run.text);
-      for (const font of normalizedFonts(run.style)) {
-        escapedXml(font.family, "style.fontFamily");
-      }
+      escapedXml(
+        fontFamilyValue(run.style.fontFamily).family,
+        "style.fontFamily",
+      );
       if (run.style.eastAsianFontFamily !== undefined) {
-        for (const eaFont of normalizedFontsForReference(
-          run.style.eastAsianFontFamily,
-          run.style.fontWeight,
-          run.style.fontStyle,
-        )) {
-          escapedXml(eaFont.family, "style.eastAsianFontFamily");
-        }
+        escapedXml(
+          fontFamilyValue(run.style.eastAsianFontFamily).family,
+          "style.eastAsianFontFamily",
+        );
       }
       if (run.style.lang !== undefined) {
         escapedXml(run.style.lang, "style.lang");

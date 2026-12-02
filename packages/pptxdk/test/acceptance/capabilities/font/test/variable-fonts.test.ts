@@ -81,12 +81,60 @@ it.each(["TTF", "TTC"])(
   },
 );
 
+it.each([40, "auto"] as const)(
+  "resolves only the font slot used by the text at height %s",
+  async (height) => {
+    const jost = font("Jost", [
+      {
+        data: readFileSync(
+          new URL(
+            "../../../../assets/fonts/Jost-400-Italic.ttf",
+            import.meta.url,
+          ),
+        ),
+      },
+    ]);
+    const upright = font(family, [{ data: hebrew }]);
+    for (const [sample, latin, ea] of [
+      ["A", jost, upright],
+      ["—", upright, jost],
+      ["±", jost, upright],
+    ] as const) {
+      const doc = deck({}).append(
+        slide({ id: "sample" }).append(
+          text(sample, {
+            style: {
+              width: 160,
+              height,
+              lang: "zh-CN",
+              fontFamily: latin,
+              eastAsianFontFamily: ea,
+              fontStyle: "italic",
+            },
+          }),
+        ),
+      );
+      const resolved = await resolve(doc);
+      assert.deepEqual(
+        resolved.report.fonts.map((face) => face.family),
+        ["Jost"],
+      );
+      const { pptx } = await build(doc, { embedFonts: "full" });
+      const xml = new TextDecoder().decode(
+        unzipSync(pptx)["ppt/slides/slide1.xml"],
+      );
+      assert.ok(xml.includes(`<a:latin typeface="${latin.family}" panose=`));
+      assert.ok(xml.includes(`<a:ea typeface="${ea.family}" panose=`));
+    }
+  },
+);
+
 it("reports weight and style requests outside the variable face range, including explicitly declared coordinates", async () => {
-  for (const [face, weight, style, reason] of [
-    [{ data: hebrew }, 99, "normal", "weight-mismatch"],
-    [{ data: hebrew, weight: 901 }, 400, "normal", "weight-mismatch"],
-    [{ data: hebrew }, 500, "italic", "style-mismatch"],
-    [{ data: hebrew, style: "italic" }, 400, "normal", "style-mismatch"],
+  for (const [face, weight, style, field] of [
+    [{ data: hebrew }, 99, "normal", "style.fontWeight"],
+    [{ data: hebrew, weight: 901 }, 400, "normal", "faces.0.weight"],
+    [{ data: hebrew }, 500, "italic", "style.fontStyle"],
+    [{ data: hebrew, style: "italic" }, 400, "normal", "faces.0.style"],
   ] as const) {
     const doc = weightSlides(font(family, [face]), [weight], style);
     await assert.rejects(
@@ -101,11 +149,7 @@ it("reports weight and style requests outside the variable face range, including
           "weight" in face ? face.weight : weight,
         );
         assert.equal(issue.font.style, "style" in face ? face.style : style);
-        assert.ok(
-          issue.message.includes(
-            reason === "weight-mismatch" ? "weight" : "style",
-          ),
-        );
+        assert.equal(issue.field, field);
         return true;
       },
     );
@@ -126,7 +170,7 @@ function sfntTables(bytes: Buffer) {
 }
 
 // Small, original glyf fixtures have weight and italic/slant deltas on A and B,
-// plus an additional Chinese family record with no pre-existing subfamily or full name.
+// plus Chinese family and subfamily records in different Windows Unicode encodings.
 it.each(["ital", "slnt"])(
   "embeds and reads back four static slots from a %s-axis font",
   async (axis) => {
@@ -215,22 +259,24 @@ it.each(["ital", "slnt"])(
           if (name.readUInt16BE(record) !== 3) continue;
           const start = name.readUInt16BE(4) + name.readUInt16BE(record + 10);
           names.set(
-            `${name.readUInt16BE(record + 4)}/${name.readUInt16BE(record + 6)}`,
+            `${name.readUInt16BE(record + 2)}/${name.readUInt16BE(record + 4)}/${name.readUInt16BE(record + 6)}`,
             new TextDecoder("utf-16be").decode(
               name.subarray(start, start + name.readUInt16BE(record + 8)),
             ),
           );
         }
+        assert.equal(names.get("10/2052/2"), slot[2]);
+        assert.equal(names.get("10/2052/4"), `轴样本 ${slot[2]}`);
         // French supplies only a subfamily, so its full name uses the primary family.
-        assert.equal(names.get("1036/2"), slot[2]);
-        assert.equal(names.get("1036/4"), `Axis Sample ${slot[2]}`);
+        assert.equal(names.get("1/1036/2"), slot[2]);
+        assert.equal(names.get("1/1036/4"), `Axis Sample ${slot[2]}`);
         for (const [lang, familyName] of [
           [0x409, "Axis Sample"],
           [0x804, "轴样本"],
         ] as const) {
-          assert.equal(names.get(`${lang}/1`), familyName);
-          assert.equal(names.get(`${lang}/2`), slot[2]);
-          assert.equal(names.get(`${lang}/4`), `${familyName} ${slot[2]}`);
+          assert.equal(names.get(`1/${lang}/1`), familyName);
+          assert.equal(names.get(`1/${lang}/2`), slot[2]);
+          assert.equal(names.get(`1/${lang}/4`), `${familyName} ${slot[2]}`);
         }
       }
       assert.equal(seen.size, 4);

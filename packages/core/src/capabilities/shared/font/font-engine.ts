@@ -16,7 +16,7 @@ import { packSfnt } from "#/kernel/sfnt.ts";
 
 import type {} from "./emscripten.d.ts";
 import { instantiateFont, subsetFont } from "./font-subset.ts";
-import { instanceNames } from "./instance-names.ts";
+import { instanceNames, unicodeNameLocale } from "./instance-names.ts";
 
 /** Normalizes a font family name for case-insensitive, whitespace-collapsed lookup. */
 export function fontFamilyKey(value: string): string {
@@ -327,10 +327,8 @@ function parseSfntUnicodeNames(
       nameTableError ??= "Font name string out of bounds";
       continue;
     }
-    const isUnicode =
-      platformID === 0 ||
-      (platformID === 3 && (encodingID === 1 || encodingID === 10));
-    if (!isUnicode) continue;
+    const locale = unicodeNameLocale(platformID, encodingID, languageID);
+    if (locale === undefined) continue;
 
     const raw = bytes.subarray(
       table.offset + offset,
@@ -348,7 +346,7 @@ function parseSfntUnicodeNames(
       eotNames.push({
         id: nameID,
         text: decoded,
-        locale: `${platformID}/${encodingID}/${languageID}`,
+        locale,
         priority,
       });
     }
@@ -818,6 +816,7 @@ type AxisMismatch = "font-weight-mismatch" | "font-style-mismatch";
 function failAxisMismatch(
   request: FontEmbeddingContext,
   code: AxisMismatch,
+  field: string,
 ): never {
   const coordinate =
     code === "font-weight-mismatch"
@@ -827,34 +826,48 @@ function failAxisMismatch(
     request,
     code,
     `Variable font "${request.family}" cannot provide ${coordinate}`,
+    { field },
   );
 }
 
-/** Resolves the requested coordinates across all declared files, including separate upright and italic variable faces. */
-export function matchingDeclaredFontResources(
+type DeclaredFontSource = {
+  resource: FaceResource;
+  parsed: ParsedFontBinary | undefined;
+};
+
+function selectDeclaredFontSources(
   faces: readonly FontFace[],
   request: FontEmbeddingContext,
-): FaceResource[] {
-  const matches: FaceResource[] = [];
+  purpose: "use" | "metadata",
+): DeclaredFontSource[] {
+  const matches: DeclaredFontSource[] = [];
+  const outsideRange: DeclaredFontSource[] = [];
   let mismatch: AxisMismatch | undefined;
-  for (const face of faces) {
+  for (const [index, face] of faces.entries()) {
     const resource = peekFontFaceResource(face);
     if (!resource) continue;
     const parsed = tryGetOrParseFontBinary(resource.bytes, resource.sha256);
     if (parsed && isSupportedVariableFont(parsed)) {
       if (
+        purpose === "use" &&
         face.weight !== undefined &&
         !supportsFontWeight(parsed, face.weight)
       ) {
         failAxisMismatch(
           { ...request, weight: face.weight },
           "font-weight-mismatch",
+          `faces.${index}.weight`,
         );
       }
-      if (face.style !== undefined && !supportsFontStyle(parsed, face.style)) {
+      if (
+        purpose === "use" &&
+        face.style !== undefined &&
+        !supportsFontStyle(parsed, face.style)
+      ) {
         failAxisMismatch(
           { ...request, style: face.style },
           "font-style-mismatch",
+          `faces.${index}.style`,
         );
       }
       if (
@@ -867,8 +880,10 @@ export function matchingDeclaredFontResources(
       } else if (!supportsFontWeight(parsed, request.weight)) {
         mismatch = "font-weight-mismatch";
       } else {
-        matches.push(staticFontResource(parsed, request));
+        matches.push({ resource, parsed });
+        continue;
       }
+      outsideRange.push({ resource, parsed });
     } else {
       // A corrupt or unsupported variable source must reach validation, even when its slot was omitted.
       const inferredWeight =
@@ -881,12 +896,90 @@ export function matchingDeclaredFontResources(
         (face.weight ?? inferredWeight) === request.weight &&
         (face.style ?? inferredStyle) === request.style
       ) {
-        matches.push(resource);
+        matches.push({ resource, parsed });
       }
     }
   }
-  if (!matches.length && mismatch) failAxisMismatch(request, mismatch);
+  if (!matches.length && mismatch) {
+    // A script candidate can lack the glyph even when it cannot provide the requested coordinates.
+    if (purpose === "metadata") return outsideRange;
+    failAxisMismatch(
+      request,
+      mismatch,
+      mismatch === "font-weight-mismatch"
+        ? "style.fontWeight"
+        : "style.fontStyle",
+    );
+  }
   return matches;
+}
+
+function sourceBold(
+  parsed: ParsedFontBinary | undefined,
+  request: FontEmbeddingContext,
+): boolean {
+  // Static fonts supply the native family style link. Variable instances use the requested RIBBI slot.
+  return parsed &&
+    !parsed.hasFvar &&
+    parsed.weightClass === request.weight &&
+    parsed.style === request.style
+    ? parsed.os2Bold
+    : request.weight >= 600;
+}
+
+/** Materializes variable faces only after script selection identifies the referenced font. */
+export function matchingDeclaredFontResources(
+  faces: readonly FontFace[],
+  request: FontEmbeddingContext,
+): (FaceResource & { readonly bold: boolean })[] {
+  return selectDeclaredFontSources(faces, request, "use").map(
+    ({ resource, parsed }) => ({
+      ...(parsed && isSupportedVariableFont(parsed)
+        ? staticFontResource(parsed, request)
+        : resource),
+      bold: sourceBold(parsed, request),
+    }),
+  );
+}
+
+/** DrawingML has one bold flag per run, including runs whose Latin slot supplies no glyphs. */
+export function declaredFontBold(
+  faces: readonly FontFace[],
+  request: FontEmbeddingContext,
+): boolean {
+  return sourceBold(
+    selectDeclaredFontSources(faces, request, "metadata")[0]?.parsed,
+    request,
+  );
+}
+
+/** Script selection inspects the source cmap before deciding which font to use. */
+export function declaredFontCoverage(
+  faces: readonly FontFace[],
+  request: FontEmbeddingContext,
+): ((cp: number) => boolean) | undefined {
+  const fonts: fontkit.Font[] = [];
+  for (const { parsed } of selectDeclaredFontSources(
+    faces,
+    request,
+    "metadata",
+  )) {
+    if (
+      !parsed ||
+      (parsed.hasFvar
+        ? !isSupportedVariableFont(parsed)
+        : parsed.weightClass !== request.weight ||
+          parsed.style !== request.style)
+    )
+      return undefined;
+    fonts.push(parsed.font);
+  }
+  if (!fonts.length) return undefined;
+  return (cp) =>
+    fonts.some(
+      (font) =>
+        font.hasGlyphForCodePoint(cp) && font.glyphForCodePoint(cp).id !== 0,
+    );
 }
 
 /** Materializes only the requested instance. All remaining axes use the font's default coordinates. */
@@ -1061,18 +1154,6 @@ export function openMeasureFontFace(
   }
   ensureHarfBuzzFont(parsed);
   return face;
-}
-
-/** Returns whether `face` maps `codePoint` to a non-.notdef glyph. */
-export function fontFaceCoversCodePoint(
-  face: FontMeasureFace,
-  codePoint: number,
-): boolean {
-  const parsed = parsedOfMeasureFace(face);
-  return (
-    parsed.font.hasGlyphForCodePoint(codePoint) &&
-    parsed.font.glyphForCodePoint(codePoint).id !== 0
-  );
 }
 
 /** Returns unique visible characters in `text` that lack a non-.notdef glyph in `face`. */
@@ -1462,15 +1543,17 @@ function getEotNameUtf16Le(
   if (names.nameTableError !== undefined) {
     return failFont(context, "unsupported-font-format", names.nameTableError);
   }
-  const locale = names.eotNames.find(
+  const family = names.eotNames.find(
     (record) =>
       record.id === 1 &&
       fontFamilyKey(record.text) === fontFamilyKey(context.family),
-  )?.locale;
+  );
   const field =
-    names.eotNames.find(
-      (record) => record.id === id && record.locale === locale,
-    ) ?? names.eotNames.find((record) => record.id === id);
+    (id === 1
+      ? family
+      : names.eotNames.find(
+          (record) => record.id === id && record.locale === family?.locale,
+        )) ?? names.eotNames.find((record) => record.id === id);
   if (field === undefined) {
     return failFont(
       context,

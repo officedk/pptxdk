@@ -22,7 +22,7 @@ import { importPptxFile } from "@officedk/pptxdk/node";
 import { preview } from "@officedk/pptxdk/preview";
 import { Deck, Slide, Text } from "@officedk/pptxdk/react";
 import { validatePptx } from "@pptxdk/validation";
-import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
+import { FlateErrorCode, strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { PNG } from "pngjs";
 import { createElement } from "react";
 import { describe, it, vi } from "vitest";
@@ -177,6 +177,9 @@ describe("pptxdk import -> edit -> resolve/preview/emit/build roundtrip", () => 
     const archive = zipSync({ "例.xml": strToU8("<example/>") });
     const failures = [
       Object.assign(new Error("host decoder failed"), { code: 999 }),
+      Object.assign(new Error("host decoder unavailable"), {
+        code: FlateErrorCode.InvalidZipData,
+      }),
       // DOMException exposes a legacy numeric code (0 for EncodingError), just like fflate.
       new DOMException("host decoder failed", "EncodingError"),
     ];

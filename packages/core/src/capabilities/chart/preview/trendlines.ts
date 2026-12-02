@@ -5,6 +5,7 @@ import {
   type Rect,
   type ThemeContext,
 } from "#/kernel/capability.ts";
+import { solidChartColor } from "#chart/chart-fill.ts";
 import type { ParsedChart } from "#chart/chart-model.ts";
 import { formatChartNumber } from "#chart/chart-number-format.ts";
 import type { ChartTrendline } from "#chart/chart-types.ts";
@@ -600,7 +601,7 @@ export function renderTrendlinesSvg(options: {
         }
         seriesTargets.push({
           seriesIndex: series.seriesIndex,
-          seriesColor: series.color,
+          seriesColor: solidChartColor(series.color),
           trendlines: series.trendlines,
           fitPoints: collectScatterFitPoints(series.x, series.y),
           isLinearCartesian: false,
@@ -634,7 +635,7 @@ export function renderTrendlinesSvg(options: {
         }
         seriesTargets.push({
           seriesIndex: series.seriesIndex,
-          seriesColor: series.color,
+          seriesColor: solidChartColor(series.color),
           trendlines: series.trendlines,
           fitPoints: collectCategoryFitPoints(series.values),
           isLinearCartesian,

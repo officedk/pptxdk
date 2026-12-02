@@ -20,7 +20,9 @@ import {
   type TextResourceClaim,
 } from "#/capabilities/shared/text-service.ts";
 import type { TextStyle } from "#/capabilities/shared/text-service.ts";
+import { resolveGradientSpec } from "#/capabilities/shared/visual.ts";
 import {
+  isTextGradient,
   zodIssueField,
   CapabilityError,
   colorMapSchema,
@@ -61,6 +63,7 @@ import type { ResolveWork } from "#/kernel/resolve-work.ts";
 import { themeContextOverride } from "#/kernel/theme.ts";
 
 import { chartCodegen } from "./chart-codegen.ts";
+import type { ChartFill } from "./chart-fill.ts";
 import {
   chartImportHandler,
   chartPlaceholderImportHandler,
@@ -1924,12 +1927,18 @@ function validateChartColors(parsed: ParsedChart, theme: ThemeContext): void {
   const checkColor = (color: ColorValue | undefined) => {
     if (color !== undefined) theme.resolveColor(color);
   };
+  const checkFill = (fill: ChartFill | undefined) => {
+    if (fill === undefined || fill === "none") return;
+    if (isTextGradient(fill))
+      resolveGradientSpec(theme, fill, undefined, "fill");
+    else checkColor(fill);
+  };
   const checkLine = (line: boolean | ChartLine | undefined) => {
     if (typeof line === "object") checkColor(line.color);
   };
   const checkMarker = (marker: boolean | ChartMarker | undefined) => {
     if (typeof marker === "object") {
-      checkColor(marker.fill);
+      checkFill(marker.fill);
       checkLine(marker.line);
     }
   };
@@ -1945,12 +1954,12 @@ function validateChartColors(parsed: ParsedChart, theme: ThemeContext): void {
   const checkCommonSeries = (
     series: ParsedChartSeries | ParsedScatterSeries,
   ) => {
-    checkColor(series.color);
+    checkFill(series.color);
     checkLine(series.line);
     checkMarker(series.marker);
     checkLabels(series.dataLabels);
     for (const point of Object.values(series.points ?? {})) {
-      checkColor(point.color);
+      checkFill(point.color);
       checkLine(point.line);
       checkMarker(point.marker);
       checkLabels(point.dataLabels);

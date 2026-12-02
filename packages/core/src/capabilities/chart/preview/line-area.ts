@@ -1,4 +1,5 @@
 import type { ColorValue, Rect, ThemeContext } from "#/kernel/capability.ts";
+import { solidChartColor } from "#chart/chart-fill.ts";
 import type { ParsedAreaGroup, ParsedLineGroup } from "#chart/chart-model.ts";
 import type { ChartDisplayBlanksAs, ChartLine } from "#chart/chart-types.ts";
 
@@ -9,6 +10,7 @@ import {
 } from "./markers.ts";
 import {
   chartAccentSlot,
+  type ChartFillPainter,
   resolveChartLineStroke,
   resolveSeriesColor,
   strokeAttrs,
@@ -189,6 +191,7 @@ type LinePlottedNode = Point2D & {
 
 function renderLineGroup(options: {
   readonly group: ParsedLineGroup;
+  readonly paintFill: ChartFillPainter;
   readonly groupIndex: number;
   readonly scales: ReadonlyMap<string, AxisScale>;
   readonly plotRect: Rect;
@@ -240,7 +243,8 @@ function renderLineGroup(options: {
   for (let s = 0; s < seriesCount; s += 1) {
     const series = group.series[s]!;
     const baseStroke = resolveChartLineStroke(series.line, theme, {
-      color: series.color ?? chartAccentSlot(series.seriesIndex),
+      color:
+        solidChartColor(series.color) ?? chartAccentSlot(series.seriesIndex),
       width: 2,
     })!;
 
@@ -310,10 +314,10 @@ function renderLineGroup(options: {
         groupDefaultEnabled: false,
         seriesMarker: series.marker,
         pointMarker: point?.marker,
-        seriesColor: series.color,
+        seriesColor: solidChartColor(series.color),
         pointColor:
-          point?.color ??
-          (group.varyColors && series.color === undefined
+          solidChartColor(point?.color) ??
+          (group.varyColors && solidChartColor(series.color) === undefined
             ? chartAccentSlot(catIdx)
             : undefined),
         seriesIndex: series.seriesIndex,
@@ -323,12 +327,12 @@ function renderLineGroup(options: {
       const segmentStroke = resolvePointSegmentStroke({
         pointLine: point?.line,
         pointColor:
-          point?.color ??
-          (group.varyColors && series.color === undefined
+          solidChartColor(point?.color) ??
+          (group.varyColors && solidChartColor(series.color) === undefined
             ? chartAccentSlot(catIdx)
             : undefined),
         seriesLine: series.line,
-        seriesColor: series.color,
+        seriesColor: solidChartColor(series.color),
         seriesIndex: series.seriesIndex,
         baseStroke,
         theme,
@@ -388,11 +392,13 @@ function renderLineGroup(options: {
 
     for (const item of markerQueue) {
       if (item.marker !== undefined) {
-        parts.push(renderMarkerSvg(item.x, item.y, item.marker));
+        parts.push(
+          renderMarkerSvg(item.x, item.y, item.marker, options.paintFill),
+        );
       } else if (item.isolated) {
         // Isolated valid point in gap mode without a marker renders a minimal dot so it stays visible.
         const dotColor = resolveSeriesColor(
-          series.line?.color ?? series.color,
+          series.line?.color ?? solidChartColor(series.color),
           series.seriesIndex,
           theme,
         );
@@ -415,6 +421,7 @@ type AreaRunNode = Point2D & {
 
 function renderAreaGroup(options: {
   readonly group: ParsedAreaGroup;
+  readonly paintFill: ChartFillPainter;
   readonly groupIndex: number;
   readonly scales: ReadonlyMap<string, AxisScale>;
   readonly plotRect: Rect;
@@ -465,7 +472,9 @@ function renderAreaGroup(options: {
 
   for (let s = 0; s < seriesCount; s += 1) {
     const series = group.series[s]!;
-    const fill = resolveSeriesColor(series.color, series.seriesIndex, theme);
+    const fill = options.paintFill(
+      series.color ?? chartAccentSlot(series.seriesIndex),
+    );
     const stroke =
       series.line === undefined
         ? undefined
@@ -474,7 +483,7 @@ function renderAreaGroup(options: {
             width: 1,
           });
     const strokeAttr = stroke === undefined ? "" : ` ${strokeAttrs(stroke)}`;
-    const fillAttr = `fill="#${fill.hex}" fill-opacity="${fill.alpha ?? 1}"`;
+    const fillAttr = `fill="${fill.paint}" fill-opacity="${fill.opacity}"`;
 
     if (!isStacked) {
       const runs: AreaRunNode[][] = [];
@@ -628,6 +637,7 @@ function renderAreaGroup(options: {
 
 export function renderLineOrAreaGroup(options: {
   readonly group: ParsedLineGroup | ParsedAreaGroup;
+  readonly paintFill: ChartFillPainter;
   readonly groupIndex: number;
   readonly scales: ReadonlyMap<string, AxisScale>;
   readonly plotRect: Rect;

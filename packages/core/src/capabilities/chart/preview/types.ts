@@ -1,4 +1,5 @@
 import type { Rect } from "#/kernel/capability.ts";
+import type { ChartFill } from "#chart/chart-fill.ts";
 import type {
   ParsedCategoryAxis,
   ParsedValueAxis,
@@ -107,8 +108,7 @@ export type AxisScale = CategoryAxisScale | ValueAxisScale;
 
 export type ChartLegendMarker = {
   readonly symbol: Exclude<ChartMarkerSymbol, "none" | "auto">;
-  readonly fillHex: string;
-  readonly fillAlpha: number;
+  readonly fill: ChartFill;
   readonly strokeHex?: string;
   readonly strokeAlpha?: number;
   readonly strokeWidth?: number;
@@ -116,6 +116,7 @@ export type ChartLegendMarker = {
 
 export type ChartLegendEntry = {
   readonly label: string;
+  readonly fill?: ChartFill;
   readonly colorHex: string;
   readonly colorAlpha: number;
   readonly kind: "swatch" | "line" | "marker";

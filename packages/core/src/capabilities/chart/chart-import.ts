@@ -58,6 +58,7 @@ import {
 } from "#/kernel/pptx-read/index.ts";
 
 import { createChartNode } from "./chart-declaration.ts";
+import { readChartFill, type ChartFill } from "./chart-fill.ts";
 import {
   chartAxisPositionFromNative,
   chartDataLabelFieldOrder,
@@ -370,6 +371,7 @@ function consumeBenignLineElement(spPr: XmlElementCursor): boolean {
 function readChartSpPr(
   host: XmlElementCursor,
   ctx: ChartImportContext,
+  supportsGradient = false,
 ): XmlElementCursor | undefined {
   const spPr = host.child(C_NS, "spPr");
   const fills =
@@ -377,7 +379,7 @@ function readChartSpPr(
       (element) =>
         element.namespaceURI === A_NS &&
         (element.localName === "blipFill" ||
-          element.localName === "gradFill" ||
+          (!supportsGradient && element.localName === "gradFill") ||
           element.localName === "pattFill"),
     ) ?? [];
   for (const fill of fills) {
@@ -471,6 +473,21 @@ function readSeriesSpPr(
   const { line } = ignoreLine
     ? (consumeBenignLineElement(spPr), { line: undefined })
     : readLineFromSpPr(spPr);
+  consumeBenignChartSpPr(spPr);
+  return {
+    ...(color === undefined ? {} : { color }),
+    ...(line === undefined ? {} : { line }),
+  };
+}
+
+function readCategoryShape(
+  spPr: XmlElementCursor,
+  fillable: boolean,
+  ctx: ChartImportContext,
+): { color?: ChartFill; line?: ChartLine } {
+  if (!fillable) return readSeriesSpPr(spPr, false);
+  const color = readChartFill(spPr, ctx);
+  const { line } = readLineFromSpPr(spPr);
   consumeBenignChartSpPr(spPr);
   return {
     ...(color === undefined ? {} : { color }),
@@ -1137,12 +1154,11 @@ function readMarkerElement(
       : MarkerSymbolSchema.safeParse(symbolCursor.attrsObject(["val"]));
   const symbol = parsedSymbol?.success ? parsedSymbol.data.val : undefined;
   const size = readIntVal(markerCursor.child(C_NS, "size"));
-  const spPr = readChartSpPr(markerCursor, ctx);
-  let fill: ColorValue | undefined;
+  const spPr = readChartSpPr(markerCursor, ctx, true);
+  let fill: ChartFill | undefined;
   let line: ChartLine | undefined;
   if (spPr !== undefined) {
-    const solidFill = spPr.child(A_NS, "solidFill");
-    if (solidFill !== undefined) fill = readSolidFillColor(solidFill);
+    fill = readChartFill(spPr, ctx);
     const lineRes = readLineFromSpPr(spPr);
     line = lineRes.line;
     consumeSubtree(spPr);
@@ -2258,7 +2274,7 @@ type ImportedCategorySeriesDraft = {
   readonly categories: readonly string[];
   readonly categoryFormula?: string;
   readonly values: readonly (number | null)[];
-  readonly color?: ColorValue;
+  readonly color?: ChartFill;
   readonly line?: ChartLine;
   readonly explosion?: number;
   readonly marker?: boolean | ChartMarker;
@@ -2348,8 +2364,9 @@ function readCategorySeries(
   const nativeName = readSeriesName(serCursor.child(C_NS, "tx"));
   const name = nativeName?.trim() ? nativeName : `Series ${fallbackIndex + 1}`;
 
-  const spPr = readChartSpPr(serCursor, ctx);
-  const { color, line } = spPr === undefined ? {} : readSeriesSpPr(spPr, false);
+  const spPr = readChartSpPr(serCursor, ctx, kind !== "line");
+  const { color, line } =
+    spPr === undefined ? {} : readCategoryShape(spPr, kind !== "line", ctx);
 
   const bar = kind === "column" || kind === "bar";
   const invertIfNegative = readBoolVal(
@@ -2392,8 +2409,10 @@ function readCategorySeries(
       pExplosionVal >= 0
         ? pExplosionVal
         : undefined;
-    const pSpPr = readChartSpPr(dPt, ctx);
-    const pStyle = pSpPr === undefined ? {} : readSeriesSpPr(pSpPr, false);
+    const fillable = kind !== "line" && kind !== "area";
+    const pSpPr = readChartSpPr(dPt, ctx, fillable);
+    const pStyle =
+      pSpPr === undefined ? {} : readCategoryShape(pSpPr, fillable, ctx);
     consumeSubtree(dPt);
     if (pointIdx !== undefined && pointIdx >= 0) {
       const pointColor = kind === "area" ? undefined : pStyle.color;

@@ -6,7 +6,8 @@ import type {
 
 import {
   resolveChartLineStroke,
-  resolveSeriesColor,
+  chartAccentSlot,
+  type ChartFillPainter,
   strokeAttrs,
 } from "./style.ts";
 import type { PlottedSliceAnchor } from "./types.ts";
@@ -198,6 +199,7 @@ export function renderPieOrDoughnutGroup(
   group: ParsedPieGroup | ParsedDoughnutGroup,
   anchors: readonly SliceGeometry[],
   theme: ThemeContext,
+  paintFill: ChartFillPainter,
 ): string {
   return anchors
     .map((anchor) => {
@@ -212,10 +214,12 @@ export function renderPieOrDoughnutGroup(
         endRad: anchor.endAngleRad,
         spanDeg: anchor.spanDeg,
       });
-      const fill = resolveSeriesColor(
-        point?.color ?? series.color,
-        group.varyColors === false ? series.seriesIndex : anchor.pointIndex,
-        theme,
+      const fill = paintFill(
+        point?.color ??
+          series.color ??
+          chartAccentSlot(
+            group.varyColors === false ? series.seriesIndex : anchor.pointIndex,
+          ),
       );
       const lineSpec = point?.line ?? series.line;
       const stroke =
@@ -227,7 +231,7 @@ export function renderPieOrDoughnutGroup(
       const strokeAttr = stroke === undefined ? "" : ` ${strokeAttrs(stroke)}`;
       const fillRuleAttr =
         fullCircle && anchor.innerR > 0.001 ? ' fill-rule="evenodd"' : "";
-      return `<path d="${d}" fill="#${fill.hex}" fill-opacity="${fill.alpha ?? 1}"${fillRuleAttr}${strokeAttr}/>`;
+      return `<path d="${d}" fill="${fill.paint}" fill-opacity="${fill.opacity}"${fillRuleAttr}${strokeAttr}/>`;
     })
     .join("");
 }

@@ -28,6 +28,11 @@ import {
 } from "#/kernel/capability.ts";
 import { pxToEmu, xmlEscape } from "#/kernel/pptx-write/xml.ts";
 
+import {
+  chartFillSchema,
+  solidChartColor,
+  type ChartFill,
+} from "./chart-fill.ts";
 import { chartDataLabelPositions } from "./chart-labels.ts";
 
 type AssertExact<A, B> =
@@ -303,14 +308,14 @@ export const chartMarkerSymbolSchema: z.ZodType<ChartMarkerSymbol> =
 export type ChartMarker = {
   readonly symbol?: ChartMarkerSymbol | undefined;
   readonly size?: number | undefined;
-  readonly fill?: ColorValue | undefined;
+  readonly fill?: ChartFill | undefined;
   readonly line?: ChartLine | undefined;
 };
 const rawChartMarkerSchema = z
   .strictObject({
     symbol: rawChartMarkerSymbolSchema.optional(),
     size: z.number().int().min(2).max(72).optional(),
-    fill: colorValueSchema.optional(),
+    fill: chartFillSchema.optional(),
     line: rawChartLineSchema.optional(),
   })
   .readonly();
@@ -584,7 +589,7 @@ export const scatterDataLabelOverrideSchema: z.ZodType<ScatterDataLabelOverride>
 const ChartPointRawSchema = z
   .strictObject({
     invertIfNegative: z.boolean().optional(),
-    color: colorValueSchema.optional(),
+    color: chartFillSchema.optional(),
     line: rawChartLineSchema.optional(),
     marker: z.unknown().optional(),
     explosion: roundedIntInRangeSchema({
@@ -602,7 +607,7 @@ const ChartPointRawSchema = z
 
 export type ChartPoint = {
   readonly invertIfNegative?: boolean | undefined;
-  readonly color?: ColorValue | undefined;
+  readonly color?: ChartFill | undefined;
   readonly line?: ChartLine | undefined;
   readonly explosion?: number | undefined;
   readonly marker?: boolean | ChartMarker | undefined;
@@ -1008,7 +1013,7 @@ const chartSeriesFormatFields = {
     "invalid-data",
     "Series.name must be a non-empty string",
   ),
-  color: colorValueSchema.optional(),
+  color: chartFillSchema.optional(),
   line: rawChartLineSchema.optional(),
   explosion: roundedIntInRangeSchema({
     minimum: 0,
@@ -1037,7 +1042,7 @@ const ChartSeriesRawSchema = z
 export type ChartSeries = {
   readonly invertIfNegative?: boolean | undefined;
   readonly name: string;
-  readonly color?: ColorValue | undefined;
+  readonly color?: ChartFill | undefined;
   readonly line?: ChartLine | undefined;
   readonly explosion?: number | undefined;
   readonly dataLabels?: false | ChartSeriesDataLabelOverride | undefined;
@@ -1075,7 +1080,7 @@ const IndependentCategorySeriesRawSchema = z
 export type IndependentCategorySeries = {
   readonly invertIfNegative?: boolean | undefined;
   readonly name: string;
-  readonly color?: ColorValue | undefined;
+  readonly color?: ChartFill | undefined;
   readonly line?: ChartLine | undefined;
   readonly explosion?: number | undefined;
   readonly dataLabels?: false | ChartSeriesDataLabelOverride | undefined;
@@ -1859,6 +1864,15 @@ function validateCategoryGroupSeries(
       data.kind === "shared-categories"
         ? data.categories
         : (item as IndependentCategorySeries).categories;
+    if (
+      kind === "line" &&
+      item.color !== undefined &&
+      solidChartColor(item.color) === undefined
+    )
+      addChartIssue(ctx, "invalid-data", "Line series colors must be solid", [
+        ...seriesPath,
+        "color",
+      ]);
     if (item.values.length !== categories.length) {
       addChartIssue(
         ctx,
@@ -1953,6 +1967,17 @@ function validateCategoryGroupSeries(
             "invalid-chart-option",
             "invertIfNegative requires a bar or column point",
             [...seriesPath, "points", rawIndex, "invertIfNegative"],
+          );
+        if (
+          kind === "line" &&
+          point.color !== undefined &&
+          solidChartColor(point.color) === undefined
+        )
+          addChartIssue(
+            ctx,
+            "invalid-data",
+            "Line point colors must be solid",
+            [...seriesPath, "points", rawIndex, "color"],
           );
         if (kind === "area" && point.color !== undefined) {
           addChartIssue(

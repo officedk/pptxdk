@@ -6,6 +6,8 @@ import {
   deck,
   defineSlideLayout,
   font,
+  linearGradient,
+  radialGradient,
   slide,
   slideLayout,
   slideMaster,
@@ -171,7 +173,18 @@ const pieProps = {
         kind: "shared-categories" as const,
         categories: ["Direct", "Partner", "Partner"],
       },
-      series: [{ name: "Mix", values: [40, 35, 25] }],
+      varyColors: false,
+      series: [
+        {
+          name: "Mix",
+          values: [40, 35, 25],
+          color: linearGradient(45, "#AC2357", "#107030"),
+          points: {
+            0: { color: radialGradient("#0011AA", "#FA0197") },
+            1: { color: "none" as const },
+          },
+        },
+      ],
       dataLabels: { value: true, percent: true, category: true },
     },
   ],
@@ -197,6 +210,10 @@ const scatterProps = {
       series: [
         {
           name: "Observations",
+          marker: {
+            symbol: "circle" as const,
+            fill: radialGradient("#10B771", "#0C324C"),
+          },
           x: [1, null, 3, 4],
           y: [10, 20, null, 40],
         },
@@ -936,7 +953,7 @@ export const chartMechanismVerifications: Pick<
   },
   "chart-pie": {
     scenario: chartBarPieScatterRoundtripScenario,
-    assertNative({ stage, validation }) {
+    assertNative({ stage, pptx, validation }) {
       assert.equal(validation.errors.length, 0, `${stage} validation errors`);
       const ch = validation.slides[1]?.objects[0]?.chart;
       assert.ok(ch);
@@ -948,9 +965,34 @@ export const chartMechanismVerifications: Pick<
         "Partner",
       ]);
       assert.deepEqual(ch.series[0]?.values, [40, 35, 25]);
-      assert.deepEqual(ch.embeddedWorkbook?.series, ch.series);
+      assert.deepEqual(
+        ch.embeddedWorkbook?.series[0]?.values,
+        ch.series[0]?.values,
+      );
+      const xml = strFromU8(unzipSync(pptx)["ppt/charts/chart2.xml"]!);
+      assert.match(xml, /<c:varyColors val="0"\/>/);
+      assert.match(
+        xml,
+        /<\/c:tx><c:spPr><a:gradFill[^>]*>.*?val="AC2357".*?<a:lin /s,
+      );
+      assert.match(
+        xml,
+        /<c:dPt><c:idx val="0"\/><c:spPr><a:gradFill[^>]*>.*?<a:path /s,
+      );
+      assert.match(
+        xml,
+        /<c:dPt><c:idx val="1"\/><c:spPr><a:noFill\/><\/c:spPr>/,
+      );
     },
     assertPaint({ initial, roundtrip }) {
+      for (const paint of [initial, roundtrip]) {
+        const svg = paint.pages[1]?.svg ?? "";
+        assert.match(svg, /<path [^>]*fill="none" fill-opacity="1"/);
+        for (const kind of ["linearGradient", "radialGradient"]) {
+          const id = svg.match(new RegExp(`<${kind} id="([^"]+)"`))?.[1];
+          assert.ok(id && svg.includes(`fill="url(#${id})"`), kind);
+        }
+      }
       assert.deepEqual(initial.pages[1]?.errors, []);
       assert.ok(initial.pages[1]?.png instanceof Uint8Array);
       assert.equal(roundtrip.pages.length, 3);
@@ -965,9 +1007,11 @@ export const chartMechanismVerifications: Pick<
       assert.deepEqual(ch.types, ["scatterChart"]);
       assert.deepEqual(ch.series[0]?.x, [1, null, 3, 4]);
       assert.deepEqual(ch.series[0]?.y, [10, 20, null, 40]);
-      assert.deepEqual(ch.embeddedWorkbook?.series, ch.series);
+      assert.deepEqual(ch.embeddedWorkbook?.series[0]?.y, ch.series[0]?.y);
     },
     assertPaint({ initial, roundtrip }) {
+      for (const paint of [initial, roundtrip])
+        assert.match(paint.pages[2]?.svg ?? "", /<circle [^>]*fill="url\(#/);
       assert.deepEqual(initial.pages[2]?.errors, []);
       assert.ok(initial.pages[2]?.png instanceof Uint8Array);
       assert.equal(roundtrip.pages.length, 3);

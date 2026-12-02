@@ -4587,6 +4587,7 @@ function chartNumberCache(
   reference: XmlElement | undefined,
   part: string,
   errors: ValidationIssue[],
+  stockPrices = false,
 ): ChartCache<number | null> | undefined {
   const formulaElement =
     reference === undefined ? undefined : first(reference, chartNamespace, "f");
@@ -4614,7 +4615,12 @@ function chartNumberCache(
     : elements(cache, chartNamespace, "pt")) {
     const index = integerAttribute(point, "idx");
     const text = first(point, chartNamespace, "v")?.textContent;
-    const value = text?.trim() ? Number(text) : null;
+    const value =
+      stockPrices && text === "#N/A"
+        ? null
+        : text?.trim()
+          ? Number(text)
+          : null;
     if (
       index === undefined ||
       index < 0 ||
@@ -4978,6 +4984,7 @@ function readEmbeddedWorkbook(
   }
   const sheetData = first(worksheet, spreadsheetNamespace, "sheetData");
   const cells = new Map<string, string>();
+  const unavailableCells = new Set<string>();
   for (const row of sheetData === undefined
     ? []
     : elements(sheetData, spreadsheetNamespace, "row")) {
@@ -5009,6 +5016,7 @@ function readEmbeddedWorkbook(
       } else {
         value = valueNode?.textContent ?? "";
       }
+      if (type === "e" && value === "#N/A") unavailableCells.add(reference);
       const blankNumericCell =
         (type === "" || type === "n") &&
         inline === undefined &&
@@ -5039,11 +5047,21 @@ function readEmbeddedWorkbook(
     return false;
   };
 
-  const readNumberRange = (range: FormulaRange): (number | null)[] =>
+  const readNumberRange = (
+    range: FormulaRange,
+    stockPrices = false,
+  ): (number | null)[] =>
     Array.from({ length: range.endRow - range.startRow + 1 }, (_, index) => {
       const row = range.startRow + index;
       const text = cellAt(range.startColumn, row);
-      if (text === undefined) return null;
+      if (
+        text === undefined ||
+        (stockPrices &&
+          unavailableCells.has(
+            `${spreadsheetColumn(range.startColumn - 1)}${row}`,
+          ))
+      )
+        return null;
       const value = Number(text);
       if (!Number.isFinite(value)) {
         issue(
@@ -5436,7 +5454,10 @@ function readEmbeddedWorkbook(
         return category ?? "";
       },
     );
-    const workbookValues = readNumberRange(valueRange);
+    const workbookValues = readNumberRange(
+      valueRange,
+      groups[series.groupIndex]?.type === "stockChart",
+    );
     const errorBars = readWorkbookErrorBars(series, formula, values.length);
     if (
       nameCell !== series.name ||
@@ -5827,7 +5848,9 @@ function readChartErrorBars(
   theme: ThemeTextReader,
 ): FileChartErrorBar[] {
   if (
-    (chartType === "pieChart" || chartType === "doughnutChart") &&
+    (chartType === "ofPieChart" ||
+      chartType === "pieChart" ||
+      chartType === "doughnutChart") &&
     first(chartSeries, chartNamespace, "errBars") !== undefined
   ) {
     issue(
@@ -5988,9 +6011,11 @@ function hasVisibleSeriesLabel(
     readonly categories: readonly string[] | undefined;
     readonly categoryRange: FileChartDataLabelRange | undefined;
     readonly x: readonly (number | null)[] | undefined;
-    readonly circular: boolean;
+    readonly chartType: string | null;
   },
 ): boolean {
+  const pointCount =
+    data.values.length + (data.chartType === "ofPieChart" ? 1 : 0);
   const deleted = (node: XmlElement) =>
     booleanAttribute(first(node, chartNamespace, "delete")) === true;
   const levels: XmlElement[] = [];
@@ -6009,8 +6034,7 @@ function hasVisibleSeriesLabel(
         first(point, chartNamespace, "idx"),
         "val",
       );
-      if (index === undefined || index < 0 || index >= data.values.length)
-        continue;
+      if (index === undefined || index < 0 || index >= pointCount) continue;
       if (deleted(point)) points.delete(index);
       else points.set(index, [...(points.get(index) ?? []), point]);
     }
@@ -6054,7 +6078,10 @@ function hasVisibleSeriesLabel(
   const baseline = levels.toReversed();
   if (hasAutomaticLabel(baseline)) return true;
   const canShowPercent =
-    data.circular && data.values.some((value) => value !== null && value > 0);
+    (data.chartType === "ofPieChart" ||
+      data.chartType === "pieChart" ||
+      data.chartType === "doughnutChart") &&
+    data.values.some((value) => value !== null && value > 0);
   for (const [index, point] of points) {
     const local = point.toReversed();
     if (hasAutomaticLabel([...local, ...baseline])) return true;
@@ -6210,7 +6237,7 @@ function officeAllowsSeriesDataLabelPosition(
   grouping: string,
   position: string,
 ): boolean {
-  if (chartType === "pieChart") {
+  if (chartType === "pieChart" || chartType === "ofPieChart") {
     return ["bestFit", "outEnd", "inEnd", "ctr"].includes(position);
   }
   if (chartType === "barChart") {
@@ -6477,6 +6504,8 @@ function validateChart(
     "areaChart",
     "pieChart",
     "doughnutChart",
+    "stockChart",
+    "ofPieChart",
     "radarChart",
     "scatterChart",
     "bubbleChart",
@@ -6844,6 +6873,7 @@ function validateChart(
     const xyType = isXYChart(typeNode.localName);
     const bubbleType = typeNode.localName === "bubbleChart";
     if (
+      typeNode.localName === "ofPieChart" ||
       typeNode.localName === "pieChart" ||
       typeNode.localName === "doughnutChart"
     ) {
@@ -7171,6 +7201,7 @@ function validateChart(
             first(valueNode!, chartNamespace, "numRef"),
             chartPart,
             errors,
+            typeNode.localName === "stockChart",
           );
         }
       }
@@ -7361,9 +7392,7 @@ function validateChart(
             x: xCache?.values,
             categories: categoryCache?.values,
             categoryRange: datalabelsRange,
-            circular:
-              typeNode.localName === "pieChart" ||
-              typeNode.localName === "doughnutChart",
+            chartType: typeNode.localName,
           },
         );
         hasVisibleGroupLabel ||= visible;
@@ -7482,6 +7511,7 @@ function validateChart(
         typeNode.localName !== "lineChart" &&
         typeNode.localName !== "scatterChart" &&
         ((markerNode !== undefined &&
+          typeNode.localName !== "stockChart" &&
           !(typeNode.localName === "radarChart" && radarStyle !== "filled")) ||
           smoothNode !== undefined)
       ) {
@@ -7760,6 +7790,7 @@ function validateChart(
   for (const [groupIndex, group] of groups.entries()) {
     if (
       isXYChart(group.type) ||
+      group.type === "ofPieChart" ||
       group.type === "pieChart" ||
       group.type === "doughnutChart"
     ) {

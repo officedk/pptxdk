@@ -1,4 +1,5 @@
 import type { ThemeContext } from "#/kernel/capability.ts";
+import { isCircularGroup } from "#chart/circular-kind.ts";
 
 import { chartAxisPositionCodes } from "./chart-labels.ts";
 import type {
@@ -90,8 +91,7 @@ function axisCrossBetween(
     if (
       group.kind === "scatter" ||
       group.kind === "bubble" ||
-      group.kind === "pie" ||
-      group.kind === "doughnut"
+      isCircularGroup(group)
     ) {
       continue;
     }

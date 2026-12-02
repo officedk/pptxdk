@@ -16,7 +16,8 @@ export function dataTableRows(parsed: ParsedChart) {
     if (
       group.kind !== "column" &&
       group.kind !== "line" &&
-      group.kind !== "area"
+      group.kind !== "area" &&
+      group.kind !== "stock"
     )
       continue;
     const axis = group.axes.category;

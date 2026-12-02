@@ -1,6 +1,7 @@
 import { strToU8, zipSync } from "fflate";
 
 import { namespaces } from "#/kernel/pptx-write/xml.ts";
+import { isCircularGroup } from "#chart/circular-kind.ts";
 
 import { mergeDataLabels } from "./chart-labels.ts";
 import type {
@@ -30,6 +31,8 @@ export type ChartSeriesCells = {
   };
   readonly value?: {
     readonly column: number;
+    /** Keep a closed market day off the plot when other groups must display blanks as zero. */
+    readonly missingValue?: "#N/A";
   };
   readonly x?: {
     readonly column: number;
@@ -99,7 +102,7 @@ export function chartCells(parsed: ParsedChart): ChartCells {
   for (const [groupIndex, group] of parsed.groups.entries()) {
     if (group.kind === "scatter" || group.kind === "bubble") continue;
     if (group.data.kind === "independent-categories") continue;
-    if (group.kind === "pie" || group.kind === "doughnut") {
+    if (isCircularGroup(group)) {
       // Pie and doughnut groups have no axis identity; only one group may exist.
       axislessCategoryColumns.set(groupIndex, {
         column: nextColumn,
@@ -188,10 +191,9 @@ export function chartCells(parsed: ParsedChart): ChartCells {
       }
       continue;
     }
-    const category =
-      group.kind === "pie" || group.kind === "doughnut"
-        ? axislessCategoryColumns.get(groupIndex)
-        : categoryColumns.get(group.axes.category.name);
+    const category = isCircularGroup(group)
+      ? axislessCategoryColumns.get(groupIndex)
+      : categoryColumns.get(group.axes.category.name);
     if (category === undefined) {
       throw new Error(
         "Category chart group is missing its workbook category column",
@@ -204,7 +206,12 @@ export function chartCells(parsed: ParsedChart): ChartCells {
           column: category.column,
           pointCount: group.data.categories.length,
         },
-        value: { column: nextColumn },
+        value: {
+          column: nextColumn,
+          ...(group.kind === "stock" && parsed.displayBlanksAs === "zero"
+            ? { missingValue: "#N/A" as const }
+            : {}),
+        },
       });
       nextColumn += 1;
     }
@@ -578,20 +585,18 @@ export function chartWorkbook(parsed: ParsedChart): Uint8Array {
         }
         const category = series;
         for (let index = 0; index < category.values.length; index += 1) {
-          const value = category.values[index];
-          if (
-            value === null ||
-            value === undefined ||
-            item.value === undefined
-          ) {
-            continue;
-          }
+          if (item.value === undefined) continue;
+          const value = category.values[index] ?? item.value.missingValue;
+          if (value === undefined) continue;
           const row = index + 2;
           addCell(
             row,
             el(
               "c",
-              { r: `${columnName(item.value.column)}${row}` },
+              {
+                r: `${columnName(item.value.column)}${row}`,
+                t: value === "#N/A" ? "e" : undefined,
+              },
               el("v", null, String(value)),
             ),
           );

@@ -1,4 +1,5 @@
 import { CapabilityError } from "#/kernel/capability.ts";
+import { isCircularGroup } from "#chart/circular-kind.ts";
 
 import {
   type ParsedAxisCrossing,
@@ -63,31 +64,27 @@ function axisEntries(
   const xyOnly = groups.every(
     (group) => group.kind === "scatter" || group.kind === "bubble",
   );
-  if (
-    groups.every((group) => group.kind === "pie" || group.kind === "doughnut")
-  ) {
+  if (groups.every(isCircularGroup)) {
     if (groups.length !== 1) {
       fail(
         "unsupported-chart-group-combination",
-        "Pie and doughnut charts support one chart group",
+        "Circular charts support one chart group",
         "groups",
       );
     }
     if (value !== undefined) {
       fail(
         "invalid-chart-axes",
-        "Pie and doughnut charts do not use category or value axes",
+        "Circular charts do not use category or value axes",
         "axes",
       );
     }
     return { entries: [], axisless: true };
   }
-  if (
-    groups.some((group) => group.kind === "pie" || group.kind === "doughnut")
-  ) {
+  if (groups.some(isCircularGroup)) {
     fail(
       "unsupported-chart-group-combination",
-      "Pie and doughnut charts support one chart group",
+      "Circular charts support one chart group",
       "groups",
     );
   }

@@ -466,6 +466,28 @@ function checkChartAxes(forwarded: ChartProps) {
     period: { kind: "date" },
     amount: { kind: "value" },
   } as const;
+  const prices = {
+    kind: "stock",
+    data: line.data,
+    axes: line.axes,
+    high: { name: "High", values: [8] },
+    low: { name: "Low", values: [3] },
+    close: { name: "Close", values: [5] },
+  } as const;
+  const candle = {
+    ...prices,
+    open: { name: "Open", values: [4] },
+    upDownBars: true,
+    data: { kind: "date-categories", dates: ["2024-02-29"] },
+  } as const;
+  chart({ axes, groups: [prices], dataTable: true });
+  <Chart axes={calendarAxes} groups={[candle]} dataTable />;
+  // @ts-expect-error Up/down bars require the open price slot.
+  chart({ axes, groups: [{ ...prices, upDownBars: true }] });
+  // @ts-expect-error Category strings cannot bind to a stock date axis.
+  <Chart axes={calendarAxes} groups={[prices]} />;
+  // @ts-expect-error An unbound stock group needs ordinary categories.
+  chart({ groups: [{ ...candle, axes: undefined }] });
   const dated = {
     ...line,
     data: { kind: "date-categories", dates: ["2024-02-29"] },
@@ -723,3 +745,53 @@ function checkRadarDeclarations() {
   chart({ groups: [radar], dataTable: true });
 }
 void checkRadarDeclarations;
+
+function checkOfPieDeclarations() {
+  const data = {
+    kind: "shared-categories",
+    categories: ["East", "West"],
+  } as const;
+  const series = [{ name: "Share", values: [2, 1] }] as const;
+  const group = { kind: "pieOfPie", data, series } as const;
+  chart({ groups: [group] });
+  <Chart
+    groups={[
+      {
+        ...group,
+        kind: "barOfPie",
+        split: { kind: "custom", indices: [1] },
+        seriesLines: true,
+      },
+    ]}
+  />;
+  // @ts-expect-error A composite pie owns one axisless group.
+  chart({ groups: [group, group] });
+  // @ts-expect-error An axisless chart cannot declare axes.
+  <Chart
+    groups={[group]}
+    axes={{ category: { kind: "category" }, value: { kind: "value" } }}
+  />;
+  // @ts-expect-error An axisless chart has no data table.
+  chart({ groups: [group], dataTable: true });
+  // @ts-expect-error A pie cannot connect gaps.
+  <Chart groups={[group]} displayBlanksAs="span" />;
+  // @ts-expect-error The secondary plot uses the original series.
+  chart({ groups: [{ ...group, series: [series[0], series[0]] }] });
+  const marked = {
+    ...group,
+    series: [{ ...series[0], points: { 0: { marker: true } } }],
+  } as const;
+  // @ts-expect-error Composite pies have no point markers.
+  chart({ groups: [marked] });
+  // @ts-expect-error Composite pies have no smoothed segments.
+  <Chart groups={[{ ...group, series: [{ ...series[0], smooth: true }] }]} />;
+  // @ts-expect-error Composite pies have no trendlines.
+  chart({ groups: [{ ...group, series: [{ ...series[0], trendlines: [] }] }] });
+  const errors = {
+    ...group,
+    series: [{ ...series[0], errorBars: { type: "standardError" } }],
+  } as const;
+  // @ts-expect-error Composite pies have no error bars.
+  <Chart groups={[errors]} />;
+}
+void checkOfPieDeclarations;

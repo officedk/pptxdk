@@ -32,6 +32,7 @@ import {
   type ImportDiagnostic,
   type ImportLocation,
 } from "#/kernel/pptx-read/index.ts";
+import { isCircularKind } from "#chart/circular-kind.ts";
 
 import { readChartFill, type ChartFill } from "./chart-fill.ts";
 import {
@@ -1496,8 +1497,7 @@ function readDataLabelSettingsBody(
   const xValue =
     kind === "scatter" || kind === "bubble" ? showCatName : undefined;
   const value = showVal;
-  const percent =
-    kind === "pie" || kind === "doughnut" ? showPercent : undefined;
+  const percent = isCircularKind(kind) ? showPercent : undefined;
   const seriesName = showSerName;
 
   const settings: ChartDataLabelSettings = {
@@ -1510,7 +1510,7 @@ function readDataLabelSettingsBody(
     ...(numberFormat === undefined ? {} : { numberFormat }),
   };
   const leaderLines =
-    !isPointLevel && (kind === "pie" || kind === "doughnut")
+    !isPointLevel && isCircularKind(kind)
       ? (leaderLineStyle ?? showLeaderLines)
       : undefined;
 
@@ -1797,8 +1797,7 @@ export function readSeriesTrendlines(
 ): readonly ChartTrendline[] | undefined {
   const nodes = serCursor.children(C_NS, "trendline");
   if (nodes.length === 0) return undefined;
-  const supported =
-    kind !== "pie" && kind !== "doughnut" && stacking === undefined;
+  const supported = !isCircularKind(kind) && stacking === undefined;
   const result: ChartTrendline[] = [];
 
   for (const tl of nodes) {
@@ -2061,7 +2060,7 @@ export function readCategoryErrorBars(
   let result: ChartErrorBars | undefined;
   for (const node of nodes) {
     const parsed = readSingleErrorBars(node, pointCount, ctx);
-    if (kind !== "pie" && kind !== "doughnut" && result === undefined) {
+    if (!isCircularKind(kind) && result === undefined) {
       result = parsed.bars;
     }
   }

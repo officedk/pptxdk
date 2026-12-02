@@ -8,6 +8,9 @@ import type {
 
 import { chartTextStyleKeys as chartTextStyleKeyList } from "./chart-schemas.ts";
 import type {
+  ChartAnalysisLine,
+  OfPieSplit,
+  OfPieSummarySlice,
   ChartAxisCrossing,
   ChartAxisPosition,
   ChartDateAxis,
@@ -19,6 +22,7 @@ import type {
   ChartProps,
   ColumnOrBarChartGroup,
   LineOrAreaChartGroup,
+  StockChartGroup,
   RadarChartGroup,
   PieChartGroup,
   ChartTitle,
@@ -163,6 +167,18 @@ export type ParsedPieGroup = ParsedGroupBase & {
   readonly explosion?: number;
 };
 
+export type ParsedOfPieGroup = ParsedGroupBase & {
+  readonly kind: "pieOfPie" | "barOfPie";
+  readonly data: SharedCategoryData;
+  readonly series: readonly [ParsedChartSeries];
+  readonly summarySlice?: OfPieSummarySlice | undefined;
+  readonly split: OfPieSplit;
+  readonly secondPlotSize: number;
+  readonly gapWidth: number;
+  readonly seriesLines: ChartAnalysisLine;
+  readonly explosion?: number;
+};
+
 export type ParsedDoughnutGroup = ParsedGroupBase & {
   readonly kind: "doughnut";
   readonly data: SharedCategoryData | IndependentCategoryData;
@@ -180,6 +196,14 @@ export type ParsedScatterGroup = ParsedGroupBase & {
   readonly line: ScatterLine;
   readonly markers: boolean;
 };
+
+export type ParsedStockGroup = ParsedGroupBase &
+  Pick<StockChartGroup, "dropLines" | "hiLowLines" | "upDownBars"> & {
+    readonly kind: "stock";
+    readonly series: readonly ParsedChartSeries[];
+    readonly axes: ResolvedCartesianAxes;
+    readonly data: SharedCategoryData;
+  };
 
 export type ParsedRadarGroup = ParsedGroupBase & {
   readonly kind: "radar";
@@ -202,8 +226,10 @@ export type ParsedChartGroup =
   | ParsedColumnOrBarGroup
   | ParsedLineGroup
   | ParsedAreaGroup
+  | ParsedOfPieGroup
   | ParsedPieGroup
   | ParsedDoughnutGroup
+  | ParsedStockGroup
   | ParsedRadarGroup
   | ParsedScatterGroup;
 

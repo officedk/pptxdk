@@ -3,12 +3,14 @@ import type { Rect, PaintContext, PaintOutput } from "#/kernel/capability.ts";
 import { chartFillPaint } from "#chart/chart-fill.ts";
 import { textOnlyChartStyle, type ParsedChart } from "#chart/chart-model.ts";
 import type { ChartPlotArea } from "#chart/chart-types.ts";
+import { isCircularGroup } from "#chart/circular-kind.ts";
 
 import type { ParsedChartGroup } from "../chart-model.ts";
 import { renderColumnOrBarGroup } from "../groups/bar-column/paint.ts";
 import { paintBubble } from "../groups/bubble/paint.ts";
 import { visitChartGroup, type FamilyHandlers } from "../groups/families.ts";
 import { renderLineOrAreaGroup } from "../groups/line-area/paint.ts";
+import { paintOfPie } from "../groups/of-pie/paint.ts";
 import type {
   GroupPaintContext,
   PaintedGroup,
@@ -16,6 +18,7 @@ import type {
 import { paintCircular } from "../groups/pie-doughnut/paint.ts";
 import { paintRadar, renderRadarAxes } from "../groups/radar/paint.ts";
 import { renderScatterGroup } from "../groups/scatter/paint.ts";
+import { paintStock } from "../groups/stock/paint.ts";
 import { renderAxesSvg, renderGridlinesSvg } from "./axes-and-grid.ts";
 import type { PlacedDataLabel } from "./data-labels.ts";
 import { renderDataLabelsSvg } from "./data-labels.ts";
@@ -46,7 +49,9 @@ const groupPainters: FamilyHandlers<
   "bar-column": (group, context) =>
     renderColumnOrBarGroup({ group, ...context }),
   "line-area": (group, context) => renderLineOrAreaGroup({ group, ...context }),
+  "of-pie": paintOfPie,
   "pie-doughnut": paintCircular,
+  stock: paintStock,
   radar: paintRadar,
   bubble: paintBubble,
   scatter: (group, context) => renderScatterGroup({ group, ...context }),
@@ -158,8 +163,7 @@ export function drawChartPreview(
     const group =
       parsed.series.length > 1 &&
       declared.varyColors &&
-      declared.kind !== "pie" &&
-      declared.kind !== "doughnut"
+      !isCircularGroup(declared)
         ? { ...declared, varyColors: false }
         : declared;
     const rendered = visitChartGroup(

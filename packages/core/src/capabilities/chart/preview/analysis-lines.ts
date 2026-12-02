@@ -57,8 +57,9 @@ export function renderCategoryAnalysis(options: {
     const first = points.find((p) => p.groupSeriesIndex === 0),
       last = points.find((p) => p.groupSeriesIndex === options.seriesCount - 1);
     if (!first || !last) continue;
+    // Both desktop engines draw a flat open/close bar with the down-bar border.
     const up =
-      (last.plottedValue ?? last.value) >= (first.plottedValue ?? first.value);
+      (last.plottedValue ?? last.value) > (first.plottedValue ?? first.value);
     const style = up ? bars.up : bars.down;
     const fill = options.paintFill(style?.fill ?? (up ? "lt1" : "dk1"));
     const border =

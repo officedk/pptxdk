@@ -7,6 +7,7 @@ import type {
   ParsedValueAxis,
 } from "#chart/chart-model.ts";
 import type { ChartDisplayBlanksAs } from "#chart/chart-types.ts";
+import { isCircularGroup } from "#chart/circular-kind.ts";
 
 import {
   calendarDay,
@@ -168,9 +169,10 @@ function collectAxisValues(
         }
         break;
       }
+      case "stock":
       case "radar": {
         if (group.axes.value !== axis) break;
-        hasBaselineZero = true;
+        if (group.kind === "radar") hasBaselineZero = true;
         for (const series of group.series)
           for (const value of series.values)
             if (value !== null) values.push(value);
@@ -269,6 +271,8 @@ function collectAxisValues(
         break;
       }
       case "pie":
+      case "pieOfPie":
+      case "barOfPie":
       case "doughnut":
         break;
     }
@@ -290,8 +294,7 @@ export function buildCategoryAxisScale(
     if (
       group.kind === "scatter" ||
       group.kind === "bubble" ||
-      group.kind === "pie" ||
-      group.kind === "doughnut"
+      isCircularGroup(group)
     ) {
       continue;
     }

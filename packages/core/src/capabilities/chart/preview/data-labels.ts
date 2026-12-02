@@ -10,6 +10,7 @@ import {
 } from "#chart/chart-labels.ts";
 import type {
   ParsedChart,
+  ParsedOfPieGroup,
   ParsedDoughnutGroup,
   ParsedPieGroup,
 } from "#chart/chart-model.ts";
@@ -484,7 +485,7 @@ export type DataLabelTextContext = {
 };
 
 export function layoutSliceDataLabels(
-  group: ParsedPieGroup | ParsedDoughnutGroup,
+  group: ParsedPieGroup | ParsedDoughnutGroup | ParsedOfPieGroup,
   anchors: readonly PlottedSliceAnchor[],
   context: DataLabelTextContext,
 ): readonly PlacedDataLabel[] {
@@ -522,7 +523,7 @@ export function layoutSliceDataLabels(
     let centerRadius = sliceLabelCenterRadius(anchor);
     let centerVerticalOffset = 0;
     let resolvedPosition = position;
-    if (group.kind === "pie" && position === "bestFit") {
+    if (group.kind !== "doughnut" && position === "bestFit") {
       const minContentWidth = Math.max(
         0,
         ...natural.paragraphs.map(measureParagraphMinContentWidth),
@@ -606,7 +607,12 @@ export function renderDataLabelsSvg(options: {
 
     let series;
     if (anchor.kind === "bar") {
-      if (group.kind !== "column" && group.kind !== "bar") continue;
+      if (
+        group.kind !== "column" &&
+        group.kind !== "bar" &&
+        group.kind !== "barOfPie"
+      )
+        continue;
       series = group.series[anchor.groupSeriesIndex];
     } else {
       if (
@@ -652,7 +658,9 @@ export function renderDataLabelsSvg(options: {
             ? group.stacking === "clustered"
               ? "outsideEnd"
               : "center"
-            : "center"),
+            : group.kind === "barOfPie"
+              ? "outsideEnd"
+              : "center"),
         measured.width,
         textH,
       );

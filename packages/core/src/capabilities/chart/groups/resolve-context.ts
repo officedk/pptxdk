@@ -27,7 +27,7 @@ export function categoryAxes(
 }
 
 export function categorySeries(
-  group: Exclude<ChartGroup, { kind: "scatter" | "bubble" }>,
+  group: Exclude<ChartGroup, { kind: "scatter" | "bubble" | "stock" }>,
   context: GroupResolveContext,
 ): ParsedChartSeries[] {
   return group.series.map((item, groupSeriesIndex) => {

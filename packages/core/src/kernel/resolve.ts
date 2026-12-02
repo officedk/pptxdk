@@ -242,8 +242,7 @@ type DocumentResolveState = {
   >;
   readonly fontUsages: Map<string, FontUsageAccumulator>;
   readonly morphNames: Map<MorphKey, string>;
-  nextMorphName: number;
-  readonly reservedObjectNames: ReadonlySet<string>;
+  readonly reservedObjectNames: Set<string>;
   readonly slideIndexById: ReadonlyMap<string, number>;
 };
 
@@ -499,7 +498,7 @@ function collectExplicitObjectNames(
     ObjectCapabilityModule | TransparentCapabilityModule
   >,
   extraChildren: readonly DeclarationNode[] = [],
-): ReadonlySet<string> {
+): Set<string> {
   const names = new Set<string>();
   for (const slide of slides) {
     collectExplicitObjectNamesFromChildren(slide.node.children, modules, names);
@@ -514,11 +513,12 @@ function nativeObjectName(
 ): string {
   let name = document.morphNames.get(key);
   if (name === undefined) {
-    // Skip any explicit object name authored anywhere in the deck so auto-generated Morph
-    // handles never collide with or accidentally pair with manually named native objects.
-    do {
-      name = `!!morph-${document.nextMorphName++}`;
-    } while (document.reservedObjectNames.has(name));
+    const preferred = `!!${getMorphKeyLabel(key)}`;
+    name = preferred;
+    for (let suffix = 2; document.reservedObjectNames.has(name); suffix++) {
+      name = `${preferred}-${suffix}`;
+    }
+    document.reservedObjectNames.add(name);
     document.morphNames.set(key, name);
   }
   return name;
@@ -3885,7 +3885,6 @@ function* resolveDocument(
     resourceClaims: new Map(),
     fontUsages: new Map(),
     morphNames: new Map(),
-    nextMorphName: 1,
     reservedObjectNames: collectExplicitObjectNames(
       slides,
       modules.declarations,

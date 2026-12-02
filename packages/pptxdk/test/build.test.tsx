@@ -12,6 +12,8 @@ import {
   buildDiagnosticSchema,
   resolve,
   createMorphScope,
+  codegen,
+  importPptx,
   font,
   targets,
   transitions,
@@ -5569,11 +5571,18 @@ describe("public build entry", () => {
     );
   });
 
-  it("assigns stable !!morph-N names per MorphKey across slides and isolates identical labels across scopes", async () => {
+  it("rejects empty or XML-invalid Morph labels when creating the handle", () => {
+    const scope = createMorphScope();
+    for (const label of ["", "bad\u0001", "bad\ud800", "bad\ufffe"]) {
+      assert.throws(() => scope.handle(label), TypeError);
+    }
+  });
+
+  it("round-trips readable Morph labels and isolates identical labels across scopes", async () => {
     const scopeA = createMorphScope();
     const scopeB = createMorphScope();
-    const cardA = scopeA.handle("card");
-    const cardB = scopeB.handle("card");
+    const cardA = scopeA.handle("200 米等高线");
+    const cardB = scopeB.handle("200 米等高线");
 
     const result = await build(
       createElement(
@@ -5641,10 +5650,18 @@ describe("public build entry", () => {
       allowedExtensions: ["p14", "p159"],
     });
     assert.deepEqual(file.errors, []);
-    assert.equal(file.slides[0]?.objects[0]?.name, "!!morph-1");
-    assert.equal(file.slides[0]?.objects[1]?.name, "!!morph-2");
-    assert.equal(file.slides[1]?.objects[0]?.name, "!!morph-2");
-    assert.equal(file.slides[1]?.objects[1]?.name, "!!morph-1");
+    assert.equal(file.slides[0]?.objects[0]?.name, "!!200 米等高线");
+    assert.equal(file.slides[0]?.objects[1]?.name, "!!200 米等高线-2");
+    assert.equal(file.slides[1]?.objects[0]?.name, "!!200 米等高线-2");
+    assert.equal(file.slides[1]?.objects[1]?.name, "!!200 米等高线");
+    const imported = await importPptx(result.pptx);
+    for (const target of ["vanilla", "react"] as const) {
+      const generated = codegen(imported.document, { target });
+      const source =
+        generated.files[target === "react" ? "deck.tsx" : "deck.ts"];
+      assert.equal(typeof source, "string");
+      assert.match(String(source), /\.handle\("200 米等高线"\)/u);
+    }
   });
 
   it("skips explicit object names across later slides, Group members, Box children, and hidden slides while preserving manual names", async () => {
@@ -5716,7 +5733,7 @@ describe("public build entry", () => {
           ),
           createElement(Shape, {
             id: "manual-top",
-            name: "!!morph-1",
+            name: "!!card",
             style: {
               position: "absolute",
               left: 500,
@@ -5734,7 +5751,7 @@ describe("public build entry", () => {
             { id: "manual-group" },
             createElement(Shape, {
               id: "manual-group-member",
-              name: "!!morph-2",
+              name: "!!cluster",
               style: {
                 position: "absolute",
                 left: 40,
@@ -5751,7 +5768,7 @@ describe("public build entry", () => {
               Text,
               {
                 id: "manual-box-text",
-                name: "!!morph-3",
+                name: "!!card-2",
                 style: { width: 200, height: 50 },
               },
               "Manual inside box",
@@ -5763,7 +5780,7 @@ describe("public build entry", () => {
           { id: "s4-hidden", hidden: true },
           createElement(Shape, {
             id: "manual-hidden",
-            name: "!!morph-4",
+            name: "!!cluster-2",
             style: {
               position: "absolute",
               left: 40,
@@ -5781,21 +5798,21 @@ describe("public build entry", () => {
     });
     assert.deepEqual(file.errors, []);
 
-    assert.equal(file.slides[0]?.objects[0]?.name, "!!morph-5");
-    assert.equal(file.slides[0]?.objects[1]?.name, "!!morph-6");
-    assert.equal(file.slides[1]?.objects[0]?.name, "!!morph-5");
-    assert.equal(file.slides[1]?.objects[1]?.name, "!!morph-6");
-    assert.equal(file.slides[1]?.objects[2]?.name, "!!morph-1");
-    assert.equal(file.slides[2]?.objects[0]?.members?.[0]?.name, "!!morph-2");
-    assert.equal(file.slides[2]?.objects[1]?.name, "!!morph-3");
-    assert.equal(file.slides[3]?.objects[0]?.name, "!!morph-4");
+    assert.equal(file.slides[0]?.objects[0]?.name, "!!card-3");
+    assert.equal(file.slides[0]?.objects[1]?.name, "!!cluster-3");
+    assert.equal(file.slides[1]?.objects[0]?.name, "!!card-3");
+    assert.equal(file.slides[1]?.objects[1]?.name, "!!cluster-3");
+    assert.equal(file.slides[1]?.objects[2]?.name, "!!card");
+    assert.equal(file.slides[2]?.objects[0]?.members?.[0]?.name, "!!cluster");
+    assert.equal(file.slides[2]?.objects[1]?.name, "!!card-2");
+    assert.equal(file.slides[3]?.objects[0]?.name, "!!cluster-2");
 
     const parts = unzipSync(result.pptx);
     const slide1Xml = strFromU8(parts["ppt/slides/slide1.xml"]!);
     const slide2Xml = strFromU8(parts["ppt/slides/slide2.xml"]!);
-    assert.match(slide1Xml, /<p:cNvPr[^>]*name="!!morph-5"/u);
-    assert.match(slide2Xml, /<p:cNvPr[^>]*name="!!morph-5"/u);
-    assert.match(slide2Xml, /<p:cNvPr[^>]*name="!!morph-1"/u);
+    assert.match(slide1Xml, /<p:cNvPr[^>]*name="!!card-3"/u);
+    assert.match(slide2Xml, /<p:cNvPr[^>]*name="!!card-3"/u);
+    assert.match(slide2Xml, /<p:cNvPr[^>]*name="!!card"/u);
   });
 
   it("excludes Section.name, Notes subtrees, and display:none subtrees from reserved object names", async () => {
@@ -5808,7 +5825,7 @@ describe("public build entry", () => {
         { width: 960, height: 540 },
         createElement(
           Section,
-          { name: "!!morph-1" },
+          { name: "!!card" },
           createElement(
             Slide,
             { id: "s1" },
@@ -5828,7 +5845,7 @@ describe("public build entry", () => {
               { style: { display: "none" } },
               createElement(Shape, {
                 id: "pruned-child",
-                name: "!!morph-1",
+                name: "!!card",
                 style: {
                   position: "absolute",
                   left: 10,
@@ -5838,7 +5855,7 @@ describe("public build entry", () => {
                 },
               }),
             ),
-            createElement(Notes, {}, "!!morph-1"),
+            createElement(Notes, {}, "!!card"),
           ),
           createElement(
             Slide,
@@ -5867,14 +5884,14 @@ describe("public build entry", () => {
     });
     assert.deepEqual(file.errors, []);
     assert.equal(file.slides[0]?.objects.length, 1);
-    assert.equal(file.slides[0]?.objects[0]?.name, "!!morph-1");
-    assert.equal(file.slides[1]?.objects[0]?.name, "!!morph-1");
+    assert.equal(file.slides[0]?.objects[0]?.name, "!!card");
+    assert.equal(file.slides[1]?.objects[0]?.name, "!!card");
   });
 
-  it("produces identical !!morph-N names across repeated serial and concurrent builds", async () => {
+  it("produces identical Morph names across repeated serial and concurrent builds", async () => {
     const scope = createMorphScope();
     const firstKey = scope.handle("first");
-    const secondKey = scope.handle("second");
+    const secondKey = scope.handle("!!row\n\t🗺");
 
     const makeElement = () =>
       createElement(
@@ -5936,7 +5953,7 @@ describe("public build entry", () => {
           }),
           createElement(Shape, {
             id: "reserved",
-            name: "!!morph-1",
+            name: "!!first",
             style: {
               position: "absolute",
               left: 460,
@@ -5963,8 +5980,8 @@ describe("public build entry", () => {
     ]);
 
     const expected = [
-      ["!!morph-2", "!!morph-3"],
-      ["!!morph-2", "!!morph-3", "!!morph-1"],
+      ["!!first-2", "!!!!row\n\t🗺"],
+      ["!!first-2", "!!!!row\n\t🗺", "!!first"],
     ];
     for (const file of files) {
       assert.deepEqual(file.errors, []);

@@ -162,7 +162,9 @@ export const lineStyleSchema: z.ZodType<LineStyle> =
 
 export type LineDeclarationProps = MotionProps & {
   readonly id?: AuthorId | undefined;
+  /** Selection pane name. Supply either this name or `morphKey` because both write the same OOXML `<p:cNvPr name>` attribute. */
   readonly name?: string | undefined;
+  /** Cross-slide handle. Its `!!`-prefixed label occupies the OOXML `<p:cNvPr name>` attribute, so omit the explicit `name`. */
   readonly morphKey?: MorphKey | undefined;
   readonly link?: LinkTarget | undefined;
   readonly routing?: LineRouting | undefined;

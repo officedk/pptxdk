@@ -1,7 +1,7 @@
 import { C_NS, type XmlElementCursor } from "#/kernel/pptx-read/index.ts";
 
 import {
-  type ImportedCategorySeriesDraft,
+  normalizeCircularLeaderLines,
   readCategoryGroup,
   normalizeCategoryData,
 } from "../../chart-import-category.ts";
@@ -13,64 +13,8 @@ import {
   trimSeriesPointsToLength,
   type GroupImportAxes,
 } from "../../chart-import-fields.ts";
-import {
-  hasVisibleSeriesDataLabels,
-  mergeDataLabels,
-} from "../../chart-labels.ts";
-import { type ChartDataLabelSettings } from "../../chart-schema-fields.ts";
-
 function sameStringArray(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((item, idx) => item === b[idx]);
-}
-
-/** Resolves leader-line visibility once the final point indexes are known. */
-function normalizeCircularLeaderLines<
-  T extends Pick<ImportedCategorySeriesDraft, "dataLabels" | "points">,
->(
-  kind: "pie" | "doughnut",
-  series: readonly T[],
-  groupLabels: false | ChartDataLabelSettings | undefined,
-) {
-  if (
-    (!groupLabels || groupLabels.leaderLines === undefined) &&
-    !series.some(
-      ({ dataLabels }) => dataLabels && dataLabels.leaderLines !== undefined,
-    )
-  ) {
-    return { series, dataLabels: groupLabels };
-  }
-  const withVisibility = series.map((item) => {
-    const labels = mergeDataLabels(groupLabels, item.dataLabels);
-    const visible = hasVisibleSeriesDataLabels(kind, labels, item.points);
-    return { item, visible };
-  });
-  const dataLabels = withVisibility.some(({ visible }) => visible)
-    ? groupLabels
-    : omitLeaderLines(groupLabels);
-  const enabledGroupLines = dataLabels && dataLabels.leaderLines;
-  return {
-    dataLabels,
-    series: withVisibility.map(({ item, visible }) => {
-      const labels = item.dataLabels;
-      if (visible || labels === false) return item;
-      const normalized = enabledGroupLines
-        ? { ...labels, leaderLines: false }
-        : omitLeaderLines(labels);
-      if (normalized === labels) return item;
-      const { dataLabels: _labels, ...rest } = item;
-      return normalized === undefined
-        ? rest
-        : { ...rest, dataLabels: normalized };
-    }),
-  };
-}
-
-function omitLeaderLines(
-  labels: false | ChartDataLabelSettings | undefined,
-): false | ChartDataLabelSettings | undefined {
-  if (!labels || labels.leaderLines === undefined) return labels;
-  const { leaderLines: _leaderLines, ...remaining } = labels;
-  return Object.keys(remaining).length === 0 ? undefined : remaining;
 }
 
 export function readPieDoughnutGroup(

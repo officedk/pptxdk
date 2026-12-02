@@ -6011,9 +6011,11 @@ function hasVisibleSeriesLabel(
     readonly categories: readonly string[] | undefined;
     readonly categoryRange: FileChartDataLabelRange | undefined;
     readonly x: readonly (number | null)[] | undefined;
-    readonly circular: boolean;
+    readonly chartType: string | null;
   },
 ): boolean {
+  const pointCount =
+    data.values.length + (data.chartType === "ofPieChart" ? 1 : 0);
   const deleted = (node: XmlElement) =>
     booleanAttribute(first(node, chartNamespace, "delete")) === true;
   const levels: XmlElement[] = [];
@@ -6032,8 +6034,7 @@ function hasVisibleSeriesLabel(
         first(point, chartNamespace, "idx"),
         "val",
       );
-      if (index === undefined || index < 0 || index >= data.values.length)
-        continue;
+      if (index === undefined || index < 0 || index >= pointCount) continue;
       if (deleted(point)) points.delete(index);
       else points.set(index, [...(points.get(index) ?? []), point]);
     }
@@ -6077,7 +6078,10 @@ function hasVisibleSeriesLabel(
   const baseline = levels.toReversed();
   if (hasAutomaticLabel(baseline)) return true;
   const canShowPercent =
-    data.circular && data.values.some((value) => value !== null && value > 0);
+    (data.chartType === "ofPieChart" ||
+      data.chartType === "pieChart" ||
+      data.chartType === "doughnutChart") &&
+    data.values.some((value) => value !== null && value > 0);
   for (const [index, point] of points) {
     const local = point.toReversed();
     if (hasAutomaticLabel([...local, ...baseline])) return true;
@@ -7388,10 +7392,7 @@ function validateChart(
             x: xCache?.values,
             categories: categoryCache?.values,
             categoryRange: datalabelsRange,
-            circular:
-              typeNode.localName === "ofPieChart" ||
-              typeNode.localName === "pieChart" ||
-              typeNode.localName === "doughnutChart",
+            chartType: typeNode.localName,
           },
         );
         hasVisibleGroupLabel ||= visible;

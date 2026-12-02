@@ -667,6 +667,10 @@ export function toBuildDiagnostic(
     };
   }
 
+  if (code === "invalid-observation-data") {
+    return { code: "invalid-data", path, message, ...(field === undefined ? {} : { field }) };
+  }
+
   // 14. invalid-prop (covers all remaining prop/author parameter errors)
   const resolvedField =
     field ??

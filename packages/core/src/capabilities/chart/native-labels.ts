@@ -11,6 +11,7 @@ import type {
   ParsedChart,
   ParsedChartGroup,
   ParsedChartSeries,
+  ParsedBubbleSeries,
   ParsedScatterSeries,
 } from "./chart-model.ts";
 import type {
@@ -102,7 +103,7 @@ function categoryLabelsEnabled(
 
 export function dataLabels(
   group: ParsedChartGroup,
-  series: ParsedChartSeries | ParsedScatterSeries,
+  series: ParsedChartSeries | ParsedScatterSeries | ParsedBubbleSeries,
   groupIndex: number,
   textStyles: ChartTextStyleXml,
   theme: ThemeContext,
@@ -271,7 +272,7 @@ export function dataLabels(
 }
 
 export function categoryLabelRange(
-  group: Extract<ParsedChartGroup, { kind: Exclude<ChartKind, "scatter"> }>,
+  group: Extract<ParsedChartGroup, { kind: Exclude<ChartKind, "scatter" | "bubble"> }>,
   series: ParsedChartSeries,
   cells: SeriesCells,
 ): CategoryLabelRange | undefined {

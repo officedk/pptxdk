@@ -43,7 +43,7 @@ type ResolvedGroupAxes =
       readonly value: ParsedAxisDraft;
     }
   | {
-      readonly kind: "scatter";
+      readonly kind: "xy";
       readonly x: ParsedAxisDraft;
       readonly y: ParsedAxisDraft;
     };
@@ -57,7 +57,7 @@ function axisEntries(
   readonly entries: { name: string; spec: ChartAxis }[];
   readonly axisless: boolean;
 } {
-  const scatterOnly = groups.every((group) => group.kind === "scatter");
+  const xyOnly = groups.every((group) => (group.kind === "scatter" || group.kind === "bubble"));
   if (
     groups.every((group) => group.kind === "pie" || group.kind === "doughnut")
   ) {
@@ -88,7 +88,7 @@ function axisEntries(
   }
   if (
     value === undefined &&
-    !scatterOnly &&
+    !xyOnly &&
     new Set(groups.map((group) => group.kind)).size > 1
   ) {
     fail(
@@ -99,7 +99,7 @@ function axisEntries(
   }
   let entries: { name: string; spec: ChartAxis }[];
   if (value === undefined) {
-    entries = scatterOnly
+    entries = xyOnly
       ? [
           { name: "x", spec: { kind: "value" } },
           { name: "y", spec: { kind: "value" } },
@@ -155,7 +155,7 @@ function axisEntries(
 
 export type ResolvedParsedGroupAxes =
   | ({ readonly kind: "category" } & ResolvedCartesianAxes)
-  | ({ readonly kind: "scatter" } & ResolvedScatterAxes)
+  | ({ readonly kind: "xy" } & ResolvedScatterAxes)
   | undefined;
 
 export function parsedAxes(
@@ -225,7 +225,7 @@ export function parsedAxes(
 
   for (const [groupIndex, group] of groups.entries()) {
     const label = `groups.${groupIndex}`;
-    if (group.kind === "scatter") {
+    if ((group.kind === "scatter" || group.kind === "bubble")) {
       let references = group.axes;
       if (references === undefined) {
         if (!defaultPair("x", "y", "value")) {
@@ -248,7 +248,7 @@ export function parsedAxes(
       }
       assignDirection(x, "horizontal");
       assignDirection(y, "vertical");
-      resolvedGroups.push({ kind: "scatter", x, y });
+      resolvedGroups.push({ kind: "xy", x, y });
       continue;
     }
 
@@ -619,7 +619,7 @@ export function parsedAxes(
           value: parsedByDraft.get(group.value) as ParsedValueAxis,
         }
       : {
-          kind: "scatter",
+          kind: "xy",
           x: parsedByDraft.get(group.x) as ParsedValueAxis,
           y: parsedByDraft.get(group.y) as ParsedValueAxis,
         },

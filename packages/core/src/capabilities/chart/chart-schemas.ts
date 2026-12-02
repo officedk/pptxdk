@@ -61,6 +61,8 @@ import {
   type PieChartGroup,
   type DoughnutChartGroup,
 } from "./groups/pie-doughnut/types.ts";
+import { bubbleDeclaration } from "./groups/bubble/schema.ts";
+import type { BubbleChartGroup } from "./groups/bubble/types.ts";
 import { scatterDeclaration } from "./groups/scatter/schema.ts";
 import { type ScatterChartGroup } from "./groups/scatter/types.ts";
 
@@ -69,6 +71,7 @@ export type ChartGroup =
   | LineOrAreaChartGroup
   | PieChartGroup
   | DoughnutChartGroup
+  | BubbleChartGroup
   | ScatterChartGroup;
 
 const declarations = {
@@ -78,6 +81,7 @@ const declarations = {
   area: areaDeclaration,
   pie: pieDeclaration,
   doughnut: doughnutDeclaration,
+  bubble: bubbleDeclaration,
   scatter: scatterDeclaration,
 } satisfies Record<
   ChartKind,
@@ -311,7 +315,7 @@ type CartesianGroup<Axes extends ChartAxes | undefined> =
         CategoryReferences<Axes>,
         DefaultCategoryReferences
       >)
-  | (ScatterChartGroup &
+  | ((ScatterChartGroup | BubbleChartGroup) &
       GroupReferences<Axes, XYReferences<Axes>, DefaultXYReferences>);
 
 type AxislessGroup = PieChartGroup | DoughnutChartGroup;
@@ -849,3 +853,5 @@ export type {
 } from "./groups/scatter/types.ts";
 
 export * from "./chart-schema-fields.ts";
+
+export type { BubbleChartGroup, BubbleChartSeries, BubbleChartPoint } from "./groups/bubble/types.ts";

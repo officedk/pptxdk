@@ -74,6 +74,7 @@ import {
   type ParsedChart,
   type ParsedChartGroup,
   type ParsedChartSeries,
+  type ParsedBubbleSeries,
   type ParsedScatterSeries,
 } from "./chart-model.ts";
 import {
@@ -365,7 +366,7 @@ export const chartCapability: ObjectCapabilityModule<
 
     const { axes, groups, blanks } = resolveChartTopology(input.props);
     const series = groups.flatMap(
-      (group): readonly (ParsedChartSeries | ParsedScatterSeries)[] =>
+      (group): readonly (ParsedChartSeries | ParsedScatterSeries | ParsedBubbleSeries)[] =>
         group.series,
     );
     const categorySeries = series.filter(
@@ -839,14 +840,14 @@ function numberLabelCharacters(
 
 function effectiveSeriesLabels(
   group: ParsedChartGroup,
-  series: ParsedChartSeries | ParsedScatterSeries,
+  series: ParsedChartSeries | ParsedScatterSeries | ParsedBubbleSeries,
 ): false | ChartDataLabelSettings | undefined {
   return mergeDataLabels(group.dataLabels, series.dataLabels);
 }
 
 function effectivePointLabels(
   group: ParsedChartGroup,
-  series: ParsedChartSeries | ParsedScatterSeries,
+  series: ParsedChartSeries | ParsedScatterSeries | ParsedBubbleSeries,
   index: number,
 ): false | ChartDataLabelSettings | undefined {
   return mergeDataLabels(
@@ -857,7 +858,7 @@ function effectivePointLabels(
 
 function pointDataLabelTexts(
   group: ParsedChartGroup,
-  series: ParsedChartSeries | ParsedScatterSeries,
+  series: ParsedChartSeries | ParsedScatterSeries | ParsedBubbleSeries,
   labels: ChartDataLabelSettings,
   index: number,
 ): string[] {
@@ -913,7 +914,7 @@ function pointDataLabelTexts(
 
 function seriesDataLabelTexts(
   group: ParsedChartGroup,
-  series: ParsedChartSeries | ParsedScatterSeries,
+  series: ParsedChartSeries | ParsedScatterSeries | ParsedBubbleSeries,
 ): string[] {
   const count = "x" in series ? series.x.length : series.values.length;
   const texts: string[] = [];
@@ -999,7 +1000,7 @@ function validateChartColors(parsed: ParsedChart, theme: ThemeContext): void {
   };
 
   const checkCommonSeries = (
-    series: ParsedChartSeries | ParsedScatterSeries,
+    series: ParsedChartSeries | ParsedScatterSeries | ParsedBubbleSeries,
   ) => {
     checkFill(series.color);
     checkLine(series.line);
@@ -1416,6 +1417,9 @@ export {
   type AreaChartGroup,
   type LineOrAreaChartGroup,
   type PieChartGroup,
+  type BubbleChartGroup,
+  type BubbleChartPoint,
+  type BubbleChartSeries,
   type ScatterChartGroup,
   type ScatterChartPoint,
   type ScatterChartSeries,

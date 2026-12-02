@@ -1,8 +1,15 @@
+import type {
+  NoAnalysisLines,
+  ChartAnalysisLine,
+} from "../../analysis-lines.ts";
 import type { ChartFill } from "../../chart-fill.ts";
-import type { ChartLine, ChartDataLabelOverride } from "../../chart-schema-fields.ts";
-import type { NoAnalysisLines, ChartAnalysisLine } from "../../analysis-lines.ts";
+import type {
+  ChartLine,
+  ChartDataLabelOverride,
+  ChartDataLabels,
+  SharedCategoryData,
+} from "../../chart-schema-fields.ts";
 import type { CircularChartSeries } from "../../circular-series.ts";
-import type { ChartDataLabels, SharedCategoryData } from "../../chart-schema-fields.ts";
 
 /** Position counts from the end. Thresholds are exclusive; percentages use the whole series. */
 export type OfPieSplit =
@@ -15,7 +22,7 @@ export type OfPieSummarySlice = {
   /** Custom display text for the aggregate slice. Point-label settings control its placement and appearance. */
   readonly label?: string | undefined;
   readonly fill?: ChartFill | undefined;
-  readonly border?: ChartLine | undefined;
+  readonly border?: ChartLine | "none" | undefined;
   readonly dataLabels?: false | ChartDataLabelOverride | undefined;
 };
 
@@ -30,7 +37,10 @@ type OfPieOptions = Omit<NoAnalysisLines, "seriesLines"> & {
   readonly seriesLines?: ChartAnalysisLine | undefined;
   readonly varyColors?: boolean | undefined;
   readonly explosion?: number | undefined;
-  readonly dataLabels?: false | ChartDataLabels<"center" | "insideEnd" | "outsideEnd" | "bestFit"> | undefined;
+  readonly dataLabels?:
+    | false
+    | ChartDataLabels<"center" | "insideEnd" | "outsideEnd" | "bestFit">
+    | undefined;
 };
 export type PieOfPieChartGroup = OfPieOptions & { readonly kind: "pieOfPie" };
 export type BarOfPieChartGroup = OfPieOptions & { readonly kind: "barOfPie" };

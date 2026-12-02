@@ -1,4 +1,3 @@
-import { isCircularGroup } from "#chart/circular-kind.ts";
 import type { Rect } from "#/kernel/capability.ts";
 import type {
   ParsedCategoryAxis,
@@ -8,6 +7,7 @@ import type {
   ParsedValueAxis,
 } from "#chart/chart-model.ts";
 import type { ChartDisplayBlanksAs } from "#chart/chart-types.ts";
+import { isCircularGroup } from "#chart/circular-kind.ts";
 
 import {
   calendarDay,

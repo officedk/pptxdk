@@ -4,9 +4,11 @@ import type {
   SharedCategoryData,
   IndependentCategoryData,
 } from "../../chart-schema-fields.ts";
-
 import type { CircularChartSeries } from "../../circular-series.ts";
-export type { CircularChartSeries, CircularChartPoint } from "../../circular-series.ts";
+export type {
+  CircularChartSeries,
+  CircularChartPoint,
+} from "../../circular-series.ts";
 export type IndependentCategorySeries = CircularChartSeries & {
   readonly categories: readonly string[];
 };

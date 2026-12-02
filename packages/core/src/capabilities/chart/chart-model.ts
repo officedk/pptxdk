@@ -8,7 +8,9 @@ import type {
 
 import { chartTextStyleKeys as chartTextStyleKeyList } from "./chart-schemas.ts";
 import type {
-  ChartAnalysisLine, OfPieSplit,
+  ChartAnalysisLine,
+  OfPieSplit,
+  OfPieSummarySlice,
   ChartAxisCrossing,
   ChartAxisPosition,
   ChartDateAxis,
@@ -168,6 +170,7 @@ export type ParsedOfPieGroup = ParsedGroupBase & {
   readonly kind: "pieOfPie" | "barOfPie";
   readonly data: SharedCategoryData;
   readonly series: readonly [ParsedChartSeries];
+  readonly summarySlice?: OfPieSummarySlice | undefined;
   readonly split: OfPieSplit;
   readonly secondPlotSize: number;
   readonly gapWidth: number;

@@ -1,5 +1,5 @@
-import { isCircularGroup } from "#chart/circular-kind.ts";
 import type { ThemeContext } from "#/kernel/capability.ts";
+import { isCircularGroup } from "#chart/circular-kind.ts";
 
 import {
   chartDataLabelPositions,
@@ -117,7 +117,9 @@ export function dataLabels(
     group.kind === "column" ||
     group.kind === "bar" ||
     group.kind === "line" ||
-    group.kind === "pie" || group.kind === "pieOfPie" || group.kind === "barOfPie" ||
+    group.kind === "pie" ||
+    group.kind === "pieOfPie" ||
+    group.kind === "barOfPie" ||
     group.kind === "scatter" ||
     group.kind === "bubble";
   const leaderLineSettings = (labels: ChartDataLabelSettings) => {
@@ -202,10 +204,7 @@ export function dataLabels(
       inherits("percent")
         ? undefined
         : el("c:showPercent", {
-            val:
-              isCircularGroup(group)
-                ? (labels.percent ?? false)
-                : false,
+            val: isCircularGroup(group) ? (labels.percent ?? false) : false,
           }),
       el("c:showBubbleSize", { val: false }),
       labels.separator === undefined

@@ -1,8 +1,8 @@
-import { isOfPieKind, isCircularKind } from "#chart/circular-kind.ts";
-import { isCircularGroup } from "#chart/circular-kind.ts";
 import { z } from "zod";
 
 import { C_NS, type XmlElementCursor } from "#/kernel/pptx-read/index.ts";
+import { isOfPieKind, isCircularKind } from "#chart/circular-kind.ts";
+import { isCircularGroup } from "#chart/circular-kind.ts";
 
 import { readChartFill, type ChartFill } from "./chart-fill.ts";
 import {
@@ -138,9 +138,7 @@ function readCategorySeries(
   const explosionCursor = serCursor.child(C_NS, "explosion");
   const explosionVal = readIntVal(explosionCursor);
   const explosion =
-    (isCircularKind(kind)) &&
-    explosionVal !== undefined &&
-    explosionVal >= 0
+    isCircularKind(kind) && explosionVal !== undefined && explosionVal >= 0
       ? explosionVal
       : undefined;
 
@@ -158,9 +156,7 @@ function readCategorySeries(
     const pMarker = lineSeries ? importedPointMarker : undefined;
     const pExplosionVal = readIntVal(dPt.child(C_NS, "explosion"));
     const pExplosion =
-      (isCircularKind(kind)) &&
-      pExplosionVal !== undefined &&
-      pExplosionVal >= 0
+      isCircularKind(kind) && pExplosionVal !== undefined && pExplosionVal >= 0
         ? pExplosionVal
         : undefined;
     const fillable = !lineSeries && kind !== "area";
@@ -275,10 +271,9 @@ function readCategorySeries(
     });
   }
   const pointCount = Math.max(categories.length, valData.length);
-  const total =
-    isCircularKind(kind)
-      ? valData.reduce<number>((sum, value) => sum + Math.max(0, value ?? 0), 0)
-      : 0;
+  const total = isCircularKind(kind)
+    ? valData.reduce<number>((sum, value) => sum + Math.max(0, value ?? 0), 0)
+    : 0;
   for (const [index, dataLabels] of readEffectivePointLabels(
     kind,
     groupLabels,
@@ -355,9 +350,23 @@ export function readCategoryGroup<
   stacking?: "stacked" | "percent",
   filledRadar = false,
 ) {
-  const seriesSources = groupCursor
-    .children(C_NS, "ser")
-    .map((ser) => ({ ser, source: readSeriesCategoryData(ser, ctx) }));
+  const nativeSeries = groupCursor.children(C_NS, "ser");
+  if (isOfPieKind(kind)) {
+    for (const extra of nativeSeries.slice(1)) {
+      ctx.diagnostics.push({
+        code: "unsupported-mechanism",
+        category: "unsupported",
+        disposition: "omitted",
+        namespaceUri: C_NS,
+        localName: "ser",
+        location: { ...ctx.location, xpath: extra.xpath },
+      });
+      consumeSubtree(extra);
+    }
+  }
+  const seriesSources = (
+    isOfPieKind(kind) ? nativeSeries.slice(0, 1) : nativeSeries
+  ).map((ser) => ({ ser, source: readSeriesCategoryData(ser, ctx) }));
   const dLblsCursor = groupCursor.child(C_NS, "dLbls");
   const groupLabelsResult =
     dLblsCursor === undefined
@@ -397,7 +406,7 @@ export function readCategoryGroup<
     dLblsCursor,
     rawSeries.reduce(
       (max, series) =>
-        Math.max(max, series.categories.length, series.values.length) ,
+        Math.max(max, series.categories.length, series.values.length),
       0,
     ) + (isOfPieKind(kind) ? 1 : 0),
     ctx.location,
@@ -416,10 +425,7 @@ export function normalizeCategoryData(
   context: GroupImportAxes,
 ) {
   const { chartLocation, diagnostics, sharedDomainByCatAxis } = context;
-  const catAxisId =
-    isCircularGroup(group)
-      ? undefined
-      : group.axisIds[0];
+  const catAxisId = isCircularGroup(group) ? undefined : group.axisIds[0];
   const domain =
     (catAxisId !== undefined
       ? sharedDomainByCatAxis.get(catAxisId)
@@ -459,10 +465,9 @@ export function normalizeCategoryData(
         : item.values.length === domain.length
           ? item.values
           : domain.map((_, idx) => item.values[idx] ?? null);
-    const safeValues =
-      isCircularGroup(group)
-        ? values.map((v) => (v !== null && v < 0 ? null : v))
-        : values;
+    const safeValues = isCircularGroup(group)
+      ? values.map((v) => (v !== null && v < 0 ? null : v))
+      : values;
     const trimmedPoints = trimSeriesPointsToLength(
       item.points,
       domain.length,

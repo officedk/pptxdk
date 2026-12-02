@@ -723,3 +723,53 @@ function checkRadarDeclarations() {
   chart({ groups: [radar], dataTable: true });
 }
 void checkRadarDeclarations;
+
+function checkOfPieDeclarations() {
+  const data = {
+    kind: "shared-categories",
+    categories: ["East", "West"],
+  } as const;
+  const series = [{ name: "Share", values: [2, 1] }] as const;
+  const group = { kind: "pieOfPie", data, series } as const;
+  chart({ groups: [group] });
+  <Chart
+    groups={[
+      {
+        ...group,
+        kind: "barOfPie",
+        split: { kind: "custom", indices: [1] },
+        seriesLines: true,
+      },
+    ]}
+  />;
+  // @ts-expect-error A composite pie owns one axisless group.
+  chart({ groups: [group, group] });
+  // @ts-expect-error An axisless chart cannot declare axes.
+  <Chart
+    groups={[group]}
+    axes={{ category: { kind: "category" }, value: { kind: "value" } }}
+  />;
+  // @ts-expect-error An axisless chart has no data table.
+  chart({ groups: [group], dataTable: true });
+  // @ts-expect-error A pie cannot connect gaps.
+  <Chart groups={[group]} displayBlanksAs="span" />;
+  // @ts-expect-error The secondary plot uses the original series.
+  chart({ groups: [{ ...group, series: [series[0], series[0]] }] });
+  const marked = {
+    ...group,
+    series: [{ ...series[0], points: { 0: { marker: true } } }],
+  } as const;
+  // @ts-expect-error Composite pies have no point markers.
+  chart({ groups: [marked] });
+  // @ts-expect-error Composite pies have no smoothed segments.
+  <Chart groups={[{ ...group, series: [{ ...series[0], smooth: true }] }]} />;
+  // @ts-expect-error Composite pies have no trendlines.
+  chart({ groups: [{ ...group, series: [{ ...series[0], trendlines: [] }] }] });
+  const errors = {
+    ...group,
+    series: [{ ...series[0], errorBars: { type: "standardError" } }],
+  } as const;
+  // @ts-expect-error Composite pies have no error bars.
+  <Chart groups={[errors]} />;
+}
+void checkOfPieDeclarations;

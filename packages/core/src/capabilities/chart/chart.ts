@@ -1,4 +1,3 @@
-import { isCircularGroup } from "#chart/circular-kind.ts";
 import {
   fontPresentationContributions,
   type FontEmbeddingUse,
@@ -62,6 +61,7 @@ import {
 } from "#/kernel/pptx-write/xml.ts";
 import type { ResolveWork } from "#/kernel/resolve-work.ts";
 import { themeContextOverride } from "#/kernel/theme.ts";
+import { isCircularGroup } from "#chart/circular-kind.ts";
 
 import { chartCodegen } from "./chart-codegen.ts";
 import type { ChartFill } from "./chart-fill.ts";
@@ -252,8 +252,10 @@ export const chartColumnMechanism = defineChartCanvasMechanism("chart-column");
 export const chartBarMechanism = defineChartCanvasMechanism("chart-bar");
 export const chartLineMechanism = defineChartCanvasMechanism("chart-line");
 export const chartAreaMechanism = defineChartCanvasMechanism("chart-area");
-export const chartPieOfPieMechanism = defineChartCanvasMechanism("chart-pie-of-pie");
-export const chartBarOfPieMechanism = defineChartCanvasMechanism("chart-bar-of-pie");
+export const chartPieOfPieMechanism =
+  defineChartCanvasMechanism("chart-pie-of-pie");
+export const chartBarOfPieMechanism =
+  defineChartCanvasMechanism("chart-bar-of-pie");
 export const chartPieMechanism = defineChartCanvasMechanism("chart-pie");
 export const chartDoughnutMechanism =
   defineChartCanvasMechanism("chart-doughnut");
@@ -292,7 +294,8 @@ const chartMechanismsByKind = {
   bar: chartBarMechanism,
   line: chartLineMechanism,
   area: chartAreaMechanism,
-  pieOfPie: chartPieOfPieMechanism, barOfPie: chartBarOfPieMechanism,
+  pieOfPie: chartPieOfPieMechanism,
+  barOfPie: chartBarOfPieMechanism,
   pie: chartPieMechanism,
   doughnut: chartDoughnutMechanism,
   radar: chartRadarMechanism,
@@ -332,7 +335,8 @@ export const chartCapability: ObjectCapabilityModule<
     chartBarMechanism,
     chartLineMechanism,
     chartAreaMechanism,
-    chartPieOfPieMechanism, chartBarOfPieMechanism,
+    chartPieOfPieMechanism,
+    chartBarOfPieMechanism,
     chartPieMechanism,
     chartDoughnutMechanism,
     chartRadarMechanism,
@@ -928,8 +932,11 @@ function pointDataLabelTexts(
     }
     return texts;
   }
-  const value = (series as ParsedChartSeries).values[index];
-  if (value === null || value === undefined) {
+  const source = series as ParsedChartSeries;
+  const aggregate =
+    (group.kind === "pieOfPie" || group.kind === "barOfPie") &&
+    index === source.values.length;
+  if (!aggregate && source.values[index] == null) {
     return [];
   }
   const texts: string[] = [];
@@ -942,7 +949,7 @@ function pointDataLabelTexts(
     );
   }
   if (labels.category === true) {
-    texts.push((series as ParsedChartSeries).categories[index]!);
+    texts.push(aggregate ? "Other" : source.categories[index]!);
   }
   if (labels.separator !== undefined) {
     texts.push(labels.separator);
@@ -954,7 +961,11 @@ function seriesDataLabelTexts(
   group: ParsedChartGroup,
   series: ParsedChartSeries | ParsedScatterSeries | ParsedBubbleSeries,
 ): string[] {
-  const count = "x" in series ? series.x.length : series.values.length;
+  const count =
+    "x" in series
+      ? series.x.length
+      : series.values.length +
+        (group.kind === "pieOfPie" || group.kind === "barOfPie" ? 1 : 0);
   const texts: string[] = [];
   for (let index = 0; index < count; index += 1) {
     const local = series.points?.[index]?.dataLabels;
@@ -1521,7 +1532,8 @@ export {
   type ColumnOrBarChartGroup,
   type PieOfPieChartGroup,
   type BarOfPieChartGroup,
-  type OfPieSplit, type OfPieSummarySlice,
+  type OfPieSplit,
+  type OfPieSummarySlice,
   type DoughnutChartGroup,
   type IndependentCategoryData,
   type IndependentCategorySeries,

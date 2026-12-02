@@ -5827,7 +5827,9 @@ function readChartErrorBars(
   theme: ThemeTextReader,
 ): FileChartErrorBar[] {
   if (
-    (chartType === "ofPieChart" || chartType === "pieChart" || chartType === "doughnutChart") &&
+    (chartType === "ofPieChart" ||
+      chartType === "pieChart" ||
+      chartType === "doughnutChart") &&
     first(chartSeries, chartNamespace, "errBars") !== undefined
   ) {
     issue(
@@ -6845,7 +6847,8 @@ function validateChart(
     const xyType = isXYChart(typeNode.localName);
     const bubbleType = typeNode.localName === "bubbleChart";
     if (
-      typeNode.localName === "ofPieChart" || typeNode.localName === "pieChart" ||
+      typeNode.localName === "ofPieChart" ||
+      typeNode.localName === "pieChart" ||
       typeNode.localName === "doughnutChart"
     ) {
       if (axisIds.length !== 0) {
@@ -7363,7 +7366,8 @@ function validateChart(
             categories: categoryCache?.values,
             categoryRange: datalabelsRange,
             circular:
-              typeNode.localName === "ofPieChart" || typeNode.localName === "pieChart" ||
+              typeNode.localName === "ofPieChart" ||
+              typeNode.localName === "pieChart" ||
               typeNode.localName === "doughnutChart",
           },
         );
@@ -7761,7 +7765,8 @@ function validateChart(
   for (const [groupIndex, group] of groups.entries()) {
     if (
       isXYChart(group.type) ||
-      group.type === "ofPieChart" || group.type === "pieChart" ||
+      group.type === "ofPieChart" ||
+      group.type === "pieChart" ||
       group.type === "doughnutChart"
     ) {
       continue;

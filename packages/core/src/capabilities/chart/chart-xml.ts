@@ -1,4 +1,3 @@
-import { emitOfPie } from "./groups/of-pie/emit.ts";
 import type {
   NativeLink,
   NativePlaceholderRef,
@@ -18,6 +17,7 @@ import { bubbleChartSeries, emitBubble } from "./groups/bubble/emit.ts";
 import { type GroupEmitContext } from "./groups/emit-context.ts";
 import { visitChartGroup, type FamilyHandlers } from "./groups/families.ts";
 import { emitLineArea } from "./groups/line-area/emit.ts";
+import { emitOfPie } from "./groups/of-pie/emit.ts";
 import { emitPie } from "./groups/pie-doughnut/emit.ts";
 import { emitRadar } from "./groups/radar/emit.ts";
 import { scatterChartSeries, emitScatter } from "./groups/scatter/emit.ts";

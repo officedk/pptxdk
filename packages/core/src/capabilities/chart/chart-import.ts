@@ -1,5 +1,3 @@
-import { readOfPieGroup, buildOfPieGroup } from "./groups/of-pie/import.ts";
-import { isCircularGroup } from "#chart/circular-kind.ts";
 import { z } from "zod";
 
 import {
@@ -36,6 +34,7 @@ import {
   type ShapeTreeImportHandler,
   type ShapeTreeImportOutcome,
 } from "#/kernel/pptx-read/index.ts";
+import { isCircularGroup } from "#chart/circular-kind.ts";
 
 import { supportsBlankValues } from "./blank-values.ts";
 import { createChartNode } from "./chart-declaration.ts";
@@ -104,6 +103,7 @@ import {
   readLineAreaGroup,
   buildLineAreaGroup,
 } from "./groups/line-area/import.ts";
+import { readOfPieGroup, buildOfPieGroup } from "./groups/of-pie/import.ts";
 import {
   readPieDoughnutGroup,
   buildPieDoughnutGroup,
@@ -592,7 +592,9 @@ function readAxisElement(
 }
 
 /** Native bar direction selects the public column or bar kind inside its family. */
-type NativeGroupName = `${Exclude<ChartKind, "column" | "pieOfPie" | "barOfPie">}Chart` | "ofPieChart";
+type NativeGroupName =
+  | `${Exclude<ChartKind, "column" | "pieOfPie" | "barOfPie">}Chart`
+  | "ofPieChart";
 const nativeGroupReaders = {
   ofPieChart: readOfPieGroup,
   radarChart: readRadarGroup,
@@ -1058,7 +1060,6 @@ const unsupportedChartGroups: ReadonlySet<string> = new Set([
   "bar3DChart",
   "bubbleChart",
   "line3DChart",
-  "ofPieChart",
   "pie3DChart",
   "stockChart",
   "surfaceChart",
@@ -1717,9 +1718,7 @@ export function readChartGraphicFrame(
     attachDeferredSlideLink(node, clickResult?.deferredSlideLink, context);
     return { node, diagnostics };
   }
-  const circular = groups.find(
-    (group) => isCircularGroup(group),
-  );
+  const circular = groups.find(isCircularGroup);
   if (circular !== undefined && (groups.length !== 1 || axes !== undefined)) {
     diagnostics.push({
       code: "corrupt-part",
@@ -1749,9 +1748,7 @@ export function readChartGraphicFrame(
         : createChartNode({
             ...appearance,
             groups: groups.filter(
-              (group) =>
-                !isCircularGroup(group) &&
-                group.kind !== "radar",
+              (group) => !isCircularGroup(group) && group.kind !== "radar",
             ),
             ...(axes === undefined ? {} : { axes }),
             ...(displayBlanksAs === undefined ? {} : { displayBlanksAs }),

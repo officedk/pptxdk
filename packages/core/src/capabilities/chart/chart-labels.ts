@@ -1,4 +1,5 @@
 import { isCircularKind } from "#chart/circular-kind.ts";
+
 import type {
   ChartAxisPosition,
   ChartDataLabelPosition,
@@ -165,7 +166,7 @@ export function hasAutomaticDataLabels(
     (kind === "scatter" || kind === "bubble"
       ? labels.xValue === true
       : labels.category === true) ||
-    ((isCircularKind(kind)) && labels.percent === true)
+    (isCircularKind(kind) && labels.percent === true)
   );
 }
 

@@ -1,4 +1,5 @@
 import { isCircularKind } from "#chart/circular-kind.ts";
+
 import {
   excelDateSerial,
   type IsoDateString,
@@ -1652,10 +1653,7 @@ export function validateDataLabelSettingsForKind(
       [...path, "category"],
     );
   }
-  if (
-    labels.leaderLines !== undefined &&
-    !isCircularKind(kind)
-  ) {
+  if (labels.leaderLines !== undefined && !isCircularKind(kind)) {
     addChartIssue(
       ctx,
       "invalid-data-labels",
@@ -2046,10 +2044,7 @@ export function validateCategoryGroupSeries(
             }
           }
         }
-        if (
-          point.explosion !== undefined &&
-          !isCircularKind(kind)
-        ) {
+        if (point.explosion !== undefined && !isCircularKind(kind)) {
           addChartIssue(
             ctx,
             "invalid-chart-option",

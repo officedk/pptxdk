@@ -1,5 +1,5 @@
-import { isCircularGroup } from "#chart/circular-kind.ts";
 import type { ThemeContext } from "#/kernel/capability.ts";
+import { isCircularGroup } from "#chart/circular-kind.ts";
 
 import { chartAxisPositionCodes } from "./chart-labels.ts";
 import type {

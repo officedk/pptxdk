@@ -1,7 +1,7 @@
-import { isCircularGroup } from "#chart/circular-kind.ts";
 import { strToU8, zipSync } from "fflate";
 
 import { namespaces } from "#/kernel/pptx-write/xml.ts";
+import { isCircularGroup } from "#chart/circular-kind.ts";
 
 import { mergeDataLabels } from "./chart-labels.ts";
 import type {
@@ -189,10 +189,9 @@ export function chartCells(parsed: ParsedChart): ChartCells {
       }
       continue;
     }
-    const category =
-      isCircularGroup(group)
-        ? axislessCategoryColumns.get(groupIndex)
-        : categoryColumns.get(group.axes.category.name);
+    const category = isCircularGroup(group)
+      ? axislessCategoryColumns.get(groupIndex)
+      : categoryColumns.get(group.axes.category.name);
     if (category === undefined) {
       throw new Error(
         "Category chart group is missing its workbook category column",

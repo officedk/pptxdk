@@ -1,4 +1,3 @@
-import { isCircularKind } from "#chart/circular-kind.ts";
 import { z } from "zod";
 
 import {
@@ -33,6 +32,7 @@ import {
   type ImportDiagnostic,
   type ImportLocation,
 } from "#/kernel/pptx-read/index.ts";
+import { isCircularKind } from "#chart/circular-kind.ts";
 
 import { readChartFill, type ChartFill } from "./chart-fill.ts";
 import {
@@ -1497,8 +1497,7 @@ function readDataLabelSettingsBody(
   const xValue =
     kind === "scatter" || kind === "bubble" ? showCatName : undefined;
   const value = showVal;
-  const percent =
-    isCircularKind(kind) ? showPercent : undefined;
+  const percent = isCircularKind(kind) ? showPercent : undefined;
   const seriesName = showSerName;
 
   const settings: ChartDataLabelSettings = {
@@ -1511,7 +1510,7 @@ function readDataLabelSettingsBody(
     ...(numberFormat === undefined ? {} : { numberFormat }),
   };
   const leaderLines =
-    !isPointLevel && (isCircularKind(kind))
+    !isPointLevel && isCircularKind(kind)
       ? (leaderLineStyle ?? showLeaderLines)
       : undefined;
 
@@ -1798,8 +1797,7 @@ export function readSeriesTrendlines(
 ): readonly ChartTrendline[] | undefined {
   const nodes = serCursor.children(C_NS, "trendline");
   if (nodes.length === 0) return undefined;
-  const supported =
-    !isCircularKind(kind) && stacking === undefined;
+  const supported = !isCircularKind(kind) && stacking === undefined;
   const result: ChartTrendline[] = [];
 
   for (const tl of nodes) {

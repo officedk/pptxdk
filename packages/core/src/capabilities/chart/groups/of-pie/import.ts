@@ -1,48 +1,105 @@
-import { C_NS, type XmlElementCursor } from "#/kernel/pptx-read/index.ts";
-import { readCategoryGroup, normalizeCategoryData } from "../../chart-import-category.ts";
-import { readValAttr, readFloatVal, readIntVal, type GroupImportAxes, type ChartImportContext, type NativeChartTextStyle } from "../../chart-import-fields.ts";
+import { A_NS, C_NS, type XmlElementCursor } from "#/kernel/pptx-read/index.ts";
+
+import {
+  readCategoryGroup,
+  normalizeCategoryData,
+} from "../../chart-import-category.ts";
+import {
+  readValAttr,
+  readFloatVal,
+  readIntVal,
+  type GroupImportAxes,
+  type ChartImportContext,
+  type NativeChartTextStyle,
+} from "../../chart-import-fields.ts";
 import { readAnalysisLine } from "../../native-analysis-lines.ts";
 import type { OfPieSplit } from "./types.ts";
 
-function readSplit(node:XmlElementCursor, count:number): OfPieSplit {
-  const kind = readValAttr(node.child(C_NS,"splitType"));
-  const pos = readFloatVal(node.child(C_NS,"splitPos")) ?? 0;
-  switch(kind){
-    case "pos": return {kind:"position",count:pos};
-    case "val": return {kind:"value",threshold:pos};
-    case "percent": return {kind:"percent",threshold:pos};
+function readSplit(node: XmlElementCursor, count: number): OfPieSplit {
+  const kind = readValAttr(node.child(C_NS, "splitType"));
+  const pos = readFloatVal(node.child(C_NS, "splitPos")) ?? 0;
+  switch (kind) {
+    case "pos":
+      return { kind: "position", count: pos };
+    case "val":
+      return { kind: "value", threshold: pos };
+    case "percent":
+      return { kind: "percent", threshold: pos };
     case "cust": {
-      const points = node.child(C_NS,"custSplit")?.children(C_NS,"secondPiePt") ?? [];
-      const indices = points.map(readIntVal).filter((i):i is number=>i !== undefined && i>=0 && i<count);
-      return {kind:"custom",indices:[...new Set(indices)]};
+      const points =
+        node.child(C_NS, "custSplit")?.children(C_NS, "secondPiePt") ?? [];
+      const indices = points
+        .map(readIntVal)
+        .filter((i): i is number => i !== undefined && i >= 0 && i < count);
+      return { kind: "custom", indices: [...new Set(indices)] };
     }
-    default: return {kind:"auto"};
+    default:
+      return { kind: "auto" };
   }
 }
-export function readOfPieGroup(node:XmlElementCursor,style:NativeChartTextStyle|undefined,ctx:ChartImportContext){
-  const kind = readValAttr(node.child(C_NS,"ofPieType")) === "bar" ? "barOfPie" : "pieOfPie";
-  const data = readCategoryGroup(node,style,ctx,kind);
+export function readOfPieGroup(
+  node: XmlElementCursor,
+  style: NativeChartTextStyle | undefined,
+  ctx: ChartImportContext,
+) {
+  const kind =
+    readValAttr(node.child(C_NS, "ofPieType")) === "bar"
+      ? "barOfPie"
+      : "pieOfPie";
+  const data = readCategoryGroup(node, style, ctx, kind);
   const first = data.series[0];
-  for(const extra of data.series.slice(1))
-    ctx.diagnostics.push({code:"unsupported-element",category:"unsupported",disposition:"omitted", location:{...ctx.location,xpath:node.xpath},qualifiedName:"c:ser",mechanismHint:`secondary series ${extra.name} of an of-pie group`});
   const count = first?.categories.length ?? 0;
   const summary = first?.points?.[count];
+  const summaryNode = node
+    .children(C_NS, "ser")[0]
+    ?.children(C_NS, "dPt")
+    .find((pt) => readIntVal(pt.child(C_NS, "idx")) === count);
+  const noOutline =
+    summaryNode
+      ?.child(C_NS, "spPr")
+      ?.child(A_NS, "ln")
+      ?.child(A_NS, "noFill") !== undefined;
   const { [count]: _aggregate, ...points } = first?.points ?? {};
   const labels = summary?.dataLabels;
-  const {text, ...settings} = labels || {};
+  const { text, ...settings } = labels || {};
   return {
-    ...data, series:first ? [{...first, points}] : [],
-    summarySlice: summary === undefined ? undefined : {
-      fill:summary.color, border:summary.line, label:text,
-      dataLabels:labels === false ? false : Object.keys(settings).length ? settings : undefined,
-    },
-    split: readSplit(node,count), secondPlotSize:readIntVal(node.child(C_NS,"secondPieSize")),gapWidth:readIntVal(node.child(C_NS,"gapWidth")),
-    seriesLines:readAnalysisLine(node,"serLines",ctx) ?? false,
+    ...data,
+    series: first ? [{ ...first, points }] : [],
+    summarySlice:
+      summary === undefined && !noOutline
+        ? undefined
+        : {
+            fill: summary?.color,
+            border: noOutline ? "none" : summary?.line,
+            label: text,
+            dataLabels:
+              labels === false
+                ? false
+                : Object.keys(settings).length
+                  ? settings
+                  : undefined,
+          },
+    split: readSplit(node, count),
+    secondPlotSize: readIntVal(node.child(C_NS, "secondPieSize")),
+    gapWidth: readIntVal(node.child(C_NS, "gapWidth")),
+    seriesLines: readAnalysisLine(node, "serLines", ctx) ?? false,
   };
 }
-export function buildOfPieGroup(group:ReturnType<typeof readOfPieGroup>,context:GroupImportAxes) {
-  const {data,normalizedSeries} = normalizeCategoryData(group,context);
-  return {kind:group.kind,data,series:normalizedSeries,split:group.split,secondPlotSize:group.secondPlotSize,gapWidth:group.gapWidth,
-    seriesLines:group.seriesLines,varyColors:group.varyColors,dataLabels:group.dataLabels,summarySlice:group.summarySlice,
+export function buildOfPieGroup(
+  group: ReturnType<typeof readOfPieGroup>,
+  context: GroupImportAxes,
+) {
+  const { data, normalizedSeries } = normalizeCategoryData(group, context);
+  return {
+    kind: group.kind,
+    data,
+    series: normalizedSeries,
+    split: group.split,
+    secondPlotSize: group.secondPlotSize,
+    gapWidth: group.gapWidth,
+    seriesLines: group.seriesLines,
+    varyColors: group.varyColors,
+    dataLabels: group.dataLabels,
+    summarySlice: group.summarySlice,
   };
 }

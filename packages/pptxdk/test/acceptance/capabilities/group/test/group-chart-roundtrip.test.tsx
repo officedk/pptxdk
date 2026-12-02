@@ -56,7 +56,7 @@ const chartProps = {
     height: 200,
     fontFamily: "major",
   },
-  plotArea: { left: 20, top: 20, width: 280, height: 160 },
+  plotArea: { layout: { left: 20, top: 20, width: 280, height: 160 } },
   colorMapOverride: { ...defaultColorMap, accent1: "accent2" },
   themeOverride: {
     colors: { accent2: "#327051", accent3: "#B11D60" },
@@ -196,7 +196,7 @@ async function importGroupedChart(pptx: Uint8Array) {
   const member = parent.children[1];
   assert.ok(member instanceof CommonNode);
   const props = member.props as ChartProps;
-  assert.deepEqual({ ...props.plotArea }, chartProps.plotArea);
+  assert.deepEqual({ ...props.plotArea?.layout }, chartProps.plotArea.layout);
   const column = props.groups[0];
   assert.equal(column?.kind, "column");
   const label = column.series[0]?.points?.[1]?.dataLabels;

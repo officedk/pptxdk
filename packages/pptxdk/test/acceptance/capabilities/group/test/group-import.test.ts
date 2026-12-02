@@ -191,7 +191,7 @@ describe("Group OOXML import", () => {
             width: 100,
             height: 80,
           },
-          plotArea: { left: 10, top: 20, width: 70, height: 40 },
+          plotArea: { layout: { left: 10, top: 20, width: 70, height: 40 } },
           groups: [
             {
               kind: "pie",
@@ -242,7 +242,7 @@ describe("Group OOXML import", () => {
 
     const node = findNodesByType(imported.document, "chart")[0]!;
     assert.deepEqual(
-      { ...(node.props["plotArea"] as ChartProps["plotArea"]) },
+      { ...(node.props["plotArea"] as ChartProps["plotArea"])?.layout },
       {
         left: 20,
         top: 40,

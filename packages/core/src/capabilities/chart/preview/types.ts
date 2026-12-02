@@ -3,7 +3,7 @@ import type {
   ParsedCategoryAxis,
   ParsedValueAxis,
 } from "#chart/chart-model.ts";
-import type { ChartMarkerSymbol } from "#chart/chart-types.ts";
+import type { ChartMarkerSymbol, ChartTextStyle } from "#chart/chart-types.ts";
 
 /** Plotted anchor emitted by column/bar renderers for label and annotation placement. */
 export type PlottedBarAnchor = {
@@ -115,6 +115,7 @@ export type ChartLegendMarker = {
 };
 
 export type ChartLegendEntry = {
+  readonly style?: ChartTextStyle;
   readonly label: string;
   readonly colorHex: string;
   readonly colorAlpha: number;

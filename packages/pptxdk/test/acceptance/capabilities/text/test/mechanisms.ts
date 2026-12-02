@@ -141,8 +141,7 @@ const tableEffects = {
 } as const;
 const chartEffects = {
   id: "effect-chart",
-  legend: "bottom",
-  legendStyle: { color: radial, textStroke: "none" },
+  legend: { position: "bottom", style: { color: radial, textStroke: "none" } },
   title: {
     text: "Chart Heading",
     style: { color: radial, textStroke: stroke },

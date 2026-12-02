@@ -30,8 +30,22 @@ describe("chart capability codegen", () => {
             style: { fontSize: 16, fontWeight: "bold", color: "#0F172A" },
           },
           displayBlanksAs: "gap",
-          legend: "bottom",
-          plotArea: { left: 48, top: 44, width: 420, height: 220 },
+          legend: {
+            position: "bottom",
+            overlay: true,
+            layout: { left: 20, top: 10 },
+            entries: { 0: { hidden: true } },
+          },
+          plotArea: {
+            layout: { left: 48, top: 44, width: 420, height: 220 },
+            fill: {
+              type: "radial-gradient",
+              stops: [
+                { position: 0, color: "accent1" },
+                { position: 1, color: "#FFFFFF" },
+              ],
+            },
+          },
           style: {
             position: "absolute",
             left: 40,
@@ -165,7 +179,7 @@ describe("chart capability codegen", () => {
     assert.match(vanillaSource, /morphScope\.handle\("sales-chart"\)/u);
     assert.match(vanillaSource, /lighter\("accent1", 0\.4\)/u);
     assert.match(vanillaSource, /displayBlanksAs: "gap"/u);
-    assert.match(vanillaSource, /legend: "bottom"/u);
+    assert.match(vanillaSource, /position: "bottom"/u);
     assert.match(vanillaSource, /values: \[0, null, 75\]/u);
     assert.match(vanillaSource, /plus: \[5, null, 8\]/u);
     assert.match(vanillaSource, /minus: \[2, 0, 4\]/u);

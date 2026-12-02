@@ -7,6 +7,7 @@ import {
 } from "#/capabilities/shared/visual.ts";
 import {
   colorValueSchema,
+  isTextGradient,
   linearGradientSchema,
   radialGradientSchema,
   type ColorValue,
@@ -23,7 +24,6 @@ import {
   type XmlElementCursor,
 } from "#/kernel/pptx-read/index.ts";
 import { resolvedColorXml } from "#/kernel/pptx-write/xml.ts";
-import { isTextGradient } from "#/kernel/theme.ts";
 
 /** Paint for a native chart shape. An explicit "none" suppresses its inherited fill. */
 export type ChartFill = ColorValue | LinearGradient | RadialGradient | "none";
@@ -56,7 +56,9 @@ export function chartFillPaint(
 ): { paint: string; opacity: number } {
   if (fill === "none") return { paint: "none", opacity: 1 };
   if (isTextGradient(fill)) {
-    defs.push(gradientDefSvg(id, resolveGradientSpec(theme, fill, undefined, "fill")));
+    defs.push(
+      gradientDefSvg(id, resolveGradientSpec(theme, fill, undefined, "fill")),
+    );
     return { paint: `url(#${id})`, opacity: 1 };
   }
   const color = theme.resolveColor(fill);

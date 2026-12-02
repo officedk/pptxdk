@@ -68,7 +68,9 @@ describe("column and bar depth", () => {
               fontSize: "12pt",
               color: "#112233",
             }}
-            plotArea={{ left: 72, top: 64, width: 456, height: 220 }}
+            plotArea={{
+              layout: { left: 72, top: 64, width: 456, height: 220 },
+            }}
             axes={{
               category: {
                 kind: "category",

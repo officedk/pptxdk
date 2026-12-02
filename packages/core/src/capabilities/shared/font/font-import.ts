@@ -619,13 +619,31 @@ function upgradeChartPropsFonts(
 ): void {
   const patch: Record<string, unknown> = {};
 
-  const legendUp = upgradeStyleRecordFontAndWeight(
-    node.props["legendStyle"],
-    chartContext,
-    lookup,
-  );
-  if (legendUp.changed && legendUp.value !== undefined) {
-    patch["legendStyle"] = legendUp.value;
+  const legend = node.props["legend"];
+  if (isPlainRecord(legend)) {
+    const legendUp = upgradeChartTextStyleContainer(
+      legend,
+      chartContext,
+      lookup,
+    );
+    const entries = legend["entries"];
+    const entryPatch: Record<string, unknown> = {};
+    if (isPlainRecord(entries)) {
+      for (const [index, entry] of Object.entries(entries)) {
+        const up = upgradeChartTextStyleContainer(
+          entry,
+          legendUp.nextContext,
+          lookup,
+        );
+        if (up.changed) entryPatch[index] = up.value;
+      }
+    }
+    if (Object.keys(entryPatch).length > 0)
+      patch["legend"] = {
+        ...(legendUp.value ?? legend),
+        entries: { ...(isPlainRecord(entries) ? entries : {}), ...entryPatch },
+      };
+    else if (legendUp.changed) patch["legend"] = legendUp.value;
   }
 
   const titleUp = upgradeChartTextStyleContainer(

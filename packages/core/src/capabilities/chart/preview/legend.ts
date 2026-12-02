@@ -38,7 +38,7 @@ function toLegendMarker(
 export function collectLegendEntries(
   parsed: ParsedChart,
   theme: ThemeContext,
-): ChartLegendEntry[] {
+): (ChartLegendEntry & { readonly index: number })[] {
   const entries: ChartLegendEntry[] = [];
   for (const group of parsed.groups) {
     switch (group.kind) {
@@ -203,7 +203,17 @@ export function collectLegendEntries(
       }
     }
   }
-  return entries;
+  return entries.flatMap((entry, index) => {
+    const config = parsed.legend?.entries?.[index];
+    if (config?.hidden === true) return [];
+    return [
+      {
+        ...entry,
+        index,
+        ...(config?.style === undefined ? {} : { style: config.style }),
+      },
+    ];
+  });
 }
 
 type MeasuredLegendItem = {
@@ -247,7 +257,7 @@ export function measureLegend(options: {
   const items: MeasuredLegendItem[] = entries.map((entry) => {
     const measured = measureChartText({
       text: entry.label,
-      style,
+      style: { ...style, ...entry.style },
       theme,
       slideNumber,
       labelPath: "Chart.legend",
@@ -458,7 +468,7 @@ export function renderLegendSvg(options: {
             width: availableTextWidth,
             height: measured.rowHeight,
           },
-          style,
+          style: { ...style, ...item.entry.style },
           theme,
           slideNumber,
           labelPath: "Chart.legend",

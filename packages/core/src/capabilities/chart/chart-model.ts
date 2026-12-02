@@ -11,6 +11,8 @@ import type {
   ChartAxisCrossing,
   ChartAxisPosition,
   ChartCategoryAxis,
+  ChartLegendConfig,
+  ChartLegendPosition,
   ChartDataLabelSettings,
   ChartDisplayBlanksAs,
   ChartProps,
@@ -188,8 +190,9 @@ export type ParsedChart = {
   readonly categoryCount: number;
   readonly title?: ChartTitle;
   readonly displayBlanksAs?: ChartDisplayBlanksAs;
-  readonly legend?: ChartProps["legend"];
-  readonly legendStyle?: ChartProps["legendStyle"];
+  readonly legend?: ChartLegendConfig & {
+    readonly position: ChartLegendPosition;
+  };
   readonly plotArea?: ChartProps["plotArea"];
   readonly style?: TextStyle & LayoutStyle;
   readonly contract: CapabilityLayoutContract;

@@ -1100,7 +1100,7 @@ export const chartBarColumnVariantsScenario: CapabilityScenario = {
           id: "bar-percent",
           title: "Bar Percent",
           legend: "topRight",
-          plotArea: { left: 72, top: 44, width: 410, height: 236 },
+          plotArea: { layout: { left: 72, top: 44, width: 410, height: 236 } },
           style: {
             position: "absolute",
             left: 24,
@@ -1266,7 +1266,7 @@ export const chartBarColumnVariantsScenario: CapabilityScenario = {
           id: "bar-percent",
           title: "Bar Percent",
           legend: "topRight",
-          plotArea: { left: 72, top: 44, width: 410, height: 236 },
+          plotArea: { layout: { left: 72, top: 44, width: 410, height: 236 } },
           style: {
             position: "absolute",
             left: 24,
@@ -3056,7 +3056,7 @@ const discreteParityPage1Charts: readonly ChartProps[] = [
       },
     },
     legend: "top",
-    plotArea: { left: 50, top: 64, width: 210, height: 190 },
+    plotArea: { layout: { left: 50, top: 64, width: 210, height: 190 } },
     style: {
       position: "absolute",
       left: 16,

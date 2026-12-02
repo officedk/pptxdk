@@ -22,7 +22,6 @@ import {
   chartLegendSchema,
   chartPlotAreaSchema,
   chartStyleSchema,
-  chartTextStyleSchema,
   chartTitleSchema,
   parseChartGroupBySchema,
 } from "./chart-schemas.ts";
@@ -81,12 +80,6 @@ function validateChartStructure(
     ctx,
   );
   validatePropWithSchema(chartLegendSchema, props["legend"], "legend", ctx);
-  validatePropWithSchema(
-    chartTextStyleSchema,
-    props["legendStyle"],
-    "legendStyle",
-    ctx,
-  );
   validatePropWithSchema(
     chartPlotAreaSchema,
     props["plotArea"],

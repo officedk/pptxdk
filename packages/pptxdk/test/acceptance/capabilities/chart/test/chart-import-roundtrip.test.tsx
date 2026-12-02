@@ -1216,7 +1216,7 @@ describe("chart import, editing, and native-23-absent roundtrip", () => {
       slide({ id: "presentation-scatter-pie" }).append(
         chart({
           id: "scatter-rich",
-          plotArea: { left: 48, top: 36, width: 220, height: 220 },
+          plotArea: { layout: { left: 48, top: 36, width: 220, height: 220 } },
           style: {
             position: "absolute",
             left: 16,
@@ -1491,16 +1491,16 @@ describe("chart import, editing, and native-23-absent roundtrip", () => {
     const entries = unzipSync(pptx);
     const baseChartXml = strFromU8(entries["ppt/charts/chart1.xml"]!);
 
-    const gradFill =
-      '<a:gradFill><a:gsLst><a:gs pos="0"><a:srgbClr val="FF0000"/></a:gs><a:gs pos="100000"><a:srgbClr val="0000FF"/></a:gs></a:gsLst></a:gradFill>';
+    const pattern = '<a:pattFill prst="pct25"/>';
 
     const chartXml = baseChartXml
       .replaceAll(
         "<c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr>",
-        `<c:spPr>${gradFill}</c:spPr>`,
+        `<c:spPr>${pattern}</c:spPr>`,
       )
-      .replace("</c:legend>", `<c:spPr>${gradFill}</c:spPr></c:legend>`)
-      .replace("</c:ser>", `<c:spPr>${gradFill}</c:spPr></c:ser>`);
+      .replace("</c:plotArea>", `<c:spPr>${pattern}</c:spPr></c:plotArea>`)
+      .replace("</c:legend>", `<c:spPr>${pattern}</c:spPr></c:legend>`)
+      .replace("</c:ser>", `<c:spPr>${pattern}</c:spPr></c:ser>`);
     const { document, report } = await importPptx(
       zipSync({ ...entries, "ppt/charts/chart1.xml": strToU8(chartXml) }),
     );
@@ -1517,13 +1517,13 @@ describe("chart import, editing, and native-23-absent roundtrip", () => {
         ])
         .sort((a, b) => String(a[3]).localeCompare(String(b[3]))),
       [
-        "/c:chartSpace/c:chart/c:legend/c:spPr/a:gradFill",
-        "/c:chartSpace/c:chart/c:plotArea/c:barChart/c:ser/c:spPr/a:gradFill",
-        "/c:chartSpace/c:chart/c:plotArea/c:spPr/a:gradFill",
-        "/c:chartSpace/c:spPr/a:gradFill",
+        "/c:chartSpace/c:chart/c:legend/c:spPr/a:pattFill",
+        "/c:chartSpace/c:chart/c:plotArea/c:barChart/c:ser/c:spPr/a:pattFill",
+        "/c:chartSpace/c:chart/c:plotArea/c:spPr/a:pattFill",
+        "/c:chartSpace/c:spPr/a:pattFill",
       ].map((xpath) => [
         "unsupported-mechanism",
-        "gradFill",
+        "pattFill",
         "chart-shape-fill",
         xpath,
       ]),
@@ -3129,7 +3129,7 @@ it("claims the glyphs used by a custom point label without automatic fields", as
 it("reports native manual offsets on individual point labels and rebuilds their remaining settings", async () => {
   const pptx = await buildChartDeck({
     style: { width: 600, height: 320 },
-    plotArea: { left: 20, top: 20, width: 250, height: 250 },
+    plotArea: { layout: { left: 20, top: 20, width: 250, height: 250 } },
     groups: [
       {
         kind: "pie",
@@ -3184,8 +3184,8 @@ it("reports native manual offsets on individual point labels and rebuilds their 
   );
 
   const { props } = chartAt(imported.document, 0);
-  assert.ok(props.plotArea);
-  assert.ok(Math.abs(props.plotArea.width - 250) < 0.001);
+  assert.ok(props.plotArea?.layout);
+  assert.ok(Math.abs(props.plotArea.layout.width - 250) < 0.001);
   const group = props.groups[0];
   assert.equal(group?.kind, "pie");
   const series = group.series[0];

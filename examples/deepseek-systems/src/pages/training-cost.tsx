@@ -65,7 +65,7 @@ export function TrainingCostPage() {
           id="training-hours-chart"
           enter={wipe({ duration: 460 })}
           legend={false}
-          plotArea={{ left: 58, top: 24, width: 442, height: 214 }}
+          plotArea={{ layout: { left: 58, top: 24, width: 442, height: 214 } }}
           axes={{
             category: {
               kind: "category",
@@ -166,7 +166,7 @@ export function TrainingCostPage() {
         <Chart
           id="training-share-chart"
           legend="bottom"
-          plotArea={{ left: 68, top: 12, width: 432, height: 68 }}
+          plotArea={{ layout: { left: 68, top: 12, width: 432, height: 68 } }}
           axes={{
             category: {
               kind: "category",

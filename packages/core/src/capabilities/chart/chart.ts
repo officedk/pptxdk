@@ -21,6 +21,7 @@ import {
 } from "#/capabilities/shared/text-service.ts";
 import type { TextStyle } from "#/capabilities/shared/text-service.ts";
 import {
+  isTextGradient,
   zodIssueField,
   CapabilityError,
   colorMapSchema,
@@ -81,7 +82,6 @@ import {
 } from "./chart-model.ts";
 import {
   chartAllowedPropKeys,
-  chartTextStyleSchema,
   chartStyleKeys,
   parseChartAxisBySchema,
   parseChartCoordinateBySchema,
@@ -1361,16 +1361,16 @@ export const chartCapability: ObjectCapabilityModule<
     const declaredY =
       rawY !== undefined ? parseChartCoordinateBySchema(rawY, "y") : undefined;
 
-    const legend = parseChartLegendBySchema(input.props["legend"]);
-    const legendStyle = chartTextStyleSchema
-      .optional()
-      .safeParse(input.props["legendStyle"]);
-    if (!legendStyle.success) {
-      throw new CapabilityError(
-        "invalid-style",
-        legendStyle.error.issues[0]?.message ?? "Invalid Chart.legendStyle",
-      );
-    }
+    const declaredLegend = parseChartLegendBySchema(input.props["legend"]);
+    const legend =
+      typeof declaredLegend === "string"
+        ? { position: declaredLegend }
+        : declaredLegend === false || declaredLegend === undefined
+          ? undefined
+          : {
+              ...declaredLegend,
+              position: declaredLegend.position ?? ("right" as const),
+            };
     const checkedPlotArea = parseChartPlotAreaBySchema(input.props["plotArea"]);
     const title = parseChartTitleBySchema(input.props["title"], "title");
     const blanks = displayBlanksAs(input.props["displayBlanksAs"], drafts);
@@ -1420,9 +1420,6 @@ export const chartCapability: ObjectCapabilityModule<
       ...(declaredWidth === undefined ? {} : { declaredWidth }),
       ...(declaredHeight === undefined ? {} : { declaredHeight }),
       ...(legend === undefined ? {} : { legend }),
-      ...(legendStyle.data === undefined
-        ? {}
-        : { legendStyle: legendStyle.data }),
       ...(checkedPlotArea === undefined ? {} : { plotArea: checkedPlotArea }),
       ...(input.props["style"] === undefined
         ? {}
@@ -1499,23 +1496,40 @@ export const chartCapability: ObjectCapabilityModule<
         const height = parseChartExtentBySchema(rawBoxHeight, "height");
         const box: Rect = { x, y, width, height };
 
-        if (parsed.plotArea !== undefined) {
+        const plot = parsed.plotArea?.layout;
+        if (
+          plot !== undefined &&
+          (plot.left + plot.width > box.width ||
+            plot.top + plot.height > box.height)
+        ) {
+          fail(
+            "invalid-plot-area",
+            "Chart.plotArea.layout must be inside the chart box",
+            "plotArea.layout",
+          );
+        }
+
+        for (const [field, layout] of [
+          [
+            "title",
+            typeof parsed.title === "object" ? parsed.title.layout : undefined,
+          ],
+          ["legend", parsed.legend?.layout],
+        ] as const) {
           if (
-            parsed.plotArea.left < 0 ||
-            parsed.plotArea.top < 0 ||
-            parsed.plotArea.width <= 0 ||
-            parsed.plotArea.height <= 0 ||
-            parsed.plotArea.left + parsed.plotArea.width > box.width ||
-            parsed.plotArea.top + parsed.plotArea.height > box.height
+            layout !== undefined &&
+            (layout.left >= box.width ||
+              layout.top >= box.height ||
+              layout.left + (layout.width ?? 0) > box.width ||
+              layout.top + (layout.height ?? 0) > box.height)
           ) {
             fail(
-              "invalid-plot-area",
-              "Chart.plotArea must be inside chart box with positive width and height",
-              "plotArea",
+              "invalid-coordinate",
+              `Chart.${field}.layout must be inside the chart box`,
+              `${field}.layout`,
             );
           }
         }
-
         const name =
           resolveContext.morphName ??
           requestedName ??
@@ -1915,6 +1929,17 @@ function validateChartColors(parsed: ParsedChart, theme: ThemeContext): void {
   const checkLine = (line: boolean | ChartLine | undefined) => {
     if (typeof line === "object") checkColor(line.color);
   };
+  for (const frame of [
+    parsed.plotArea,
+    parsed.legend,
+    typeof parsed.title === "object" ? parsed.title : undefined,
+  ]) {
+    if (frame === undefined) continue;
+    if (frame.border !== "none") checkLine(frame.border);
+    if (isTextGradient(frame.fill)) {
+      for (const stop of frame.fill.stops) checkColor(stop.color);
+    } else if (frame.fill !== "none") checkColor(frame.fill);
+  }
   const checkMarker = (marker: boolean | ChartMarker | undefined) => {
     if (typeof marker === "object") {
       checkColor(marker.fill);
@@ -1998,11 +2023,19 @@ function* chartResourceClaims(
       ? []
       : groupDataLabelTexts(group),
   );
+  const labels =
+    parsed.legend === undefined ? [] : collectLegendEntries(parsed, theme);
+  // Keep editable workbook names and categories in the default font subset.
   const chartText = [
-    ...parsed.series.flatMap((item) =>
-      "categories" in item ? item.categories : [],
+    ...parsed.series.flatMap((series) =>
+      "categories" in series ? series.categories : [],
     ),
     ...parsed.series.map(({ name }) => name),
+    ...(parsed.legend?.style === undefined
+      ? labels
+          .filter((label) => label.style === undefined)
+          .map(({ label }) => label)
+      : []),
     ...dataLabelText,
   ];
   const percentStacked = parsed.groups.some(
@@ -2027,9 +2060,8 @@ function* chartResourceClaims(
       spec.kind === "value" &&
       spec.visible !== false &&
       spec.style === undefined
-    ) {
+    )
       chartText.push(...axisCharacters(spec));
-    }
   }
   const chartStyle = textOnlyChartStyle(parsed.style);
   const chart = yield* writeChartTextProperties(
@@ -2047,30 +2079,52 @@ function* chartResourceClaims(
   const missingGlyphErrors: MissingGlyphIssue[] = [...chart.missingGlyphErrors];
   const textStyles: {
     chart: string;
-    title?: string;
+    title?: { text: string; properties: string };
     legend?: string;
+    legendEntries?: Map<number, string>;
     axisTitles?: Map<string, string>;
     axisStyles?: Map<string, string>;
     groupDataLabels?: Map<number, string>;
     seriesDataLabels?: Map<number, string>;
     pointLabels?: Map<string, PointLabelXml>;
   } = { chart: chart.xml };
-  if (parsed.legendStyle !== undefined) {
-    const output = yield* writeChartTextProperties(
-      mergeTextStyle(chartStyle, parsed.legendStyle),
-      parsed.legend === false || parsed.legend === undefined
-        ? []
-        : collectLegendEntries(parsed, theme).map(({ label }) => label),
-      "Chart.legendStyle",
-      theme,
-    );
-    textStyles.legend = output.xml;
-    resourceClaims.push(...output.resourceClaims);
-    fontUses.push(
-      ...output.fontUses.map((use) => ({ ...use, path: "Chart.legendStyle" })),
-    );
-    fontUsages.push(...output.fontUsages);
-    missingGlyphErrors.push(...output.missingGlyphErrors);
+  if (parsed.legend !== undefined) {
+    const legend = parsed.legend;
+    const legendTextStyle = { ...chartStyle, ...legend.style };
+    function* legendProperties(
+      style: TextStyle,
+      texts: readonly string[],
+      path: string,
+    ): ResolveWork<string> {
+      const output = yield* writeChartTextProperties(style, texts, path, theme);
+      resourceClaims.push(...output.resourceClaims);
+      fontUses.push(...output.fontUses.map((use) => ({ ...use, path })));
+      fontUsages.push(...output.fontUsages);
+      missingGlyphErrors.push(...output.missingGlyphErrors);
+      return output.xml;
+    }
+    if (legend.style !== undefined) {
+      textStyles.legend = yield* legendProperties(
+        legendTextStyle,
+        labels
+          .filter((entry) => entry.style === undefined)
+          .map(({ label }) => label),
+        "Chart.legend.style",
+      );
+    }
+    for (const [index, entry] of Object.entries(legend.entries ?? {})) {
+      if (entry.style === undefined) continue;
+      textStyles.legendEntries ??= new Map();
+      const text = labels.find((item) => item.index === Number(index))?.label;
+      textStyles.legendEntries.set(
+        Number(index),
+        yield* legendProperties(
+          { ...legendTextStyle, ...entry.style },
+          text === undefined ? [] : [text],
+          `Chart.legend.entries.${index}.style`,
+        ),
+      );
+    }
   }
   const chartTitle = titleParts(parsed.title);
   if (chartTitle !== undefined) {
@@ -2080,7 +2134,7 @@ function* chartResourceClaims(
       "Chart.title",
       theme,
     );
-    textStyles.title = output.xml;
+    textStyles.title = { text: output.titleTextXml, properties: output.xml };
     resourceClaims.push(...output.resourceClaims);
     fontUses.push(
       ...output.fontUses.map((use) => ({ ...use, path: "Chart.title" })),
@@ -2123,7 +2177,10 @@ function* chartResourceClaims(
         titleRotationDegrees,
       );
       textStyles.axisTitles ??= new Map();
-      textStyles.axisTitles.set(name, output.xml);
+      textStyles.axisTitles.set(
+        name,
+        `<c:title>${output.titleTextXml}<c:overlay val="0"/>${output.xml}</c:title>`,
+      );
       resourceClaims.push(...output.resourceClaims);
       fontUses.push(
         ...output.fontUses.map((use) => ({
@@ -2251,6 +2308,13 @@ export {
   type ChartTickLabelPosition,
   type ChartTickMark,
   type ChartFill,
+  type ChartFrameLayout,
+  type ChartLegend,
+  type ChartLegendConfig,
+  type ChartLegendEntryConfig,
+  type ChartLegendPosition,
+  type ChartManualRect,
+  type ChartPlotArea,
   type ChartTitle,
   type ChartTrendline,
   type ChartTrendlineType,

@@ -58,6 +58,7 @@ import {
 } from "#/kernel/pptx-read/index.ts";
 
 import { createChartNode } from "./chart-declaration.ts";
+import { readChartFill } from "./chart-fill.ts";
 import {
   chartAxisPositionFromNative,
   chartDataLabelFieldOrder,
@@ -75,6 +76,8 @@ import {
 } from "./chart-labels.ts";
 import { formatChartNumber } from "./chart-number-format.ts";
 import type {
+  ChartFrameLayout,
+  ChartLegendEntryConfig,
   ChartAxes,
   ChartAxis,
   ChartAxisCrossing,
@@ -370,6 +373,7 @@ function consumeBenignLineElement(spPr: XmlElementCursor): boolean {
 function readChartSpPr(
   host: XmlElementCursor,
   ctx: ChartImportContext,
+  supportsGradient = false,
 ): XmlElementCursor | undefined {
   const spPr = host.child(C_NS, "spPr");
   const fills =
@@ -377,7 +381,7 @@ function readChartSpPr(
       (element) =>
         element.namespaceURI === A_NS &&
         (element.localName === "blipFill" ||
-          element.localName === "gradFill" ||
+          (!supportsGradient && element.localName === "gradFill") ||
           element.localName === "pattFill"),
     ) ?? [];
   for (const fill of fills) {
@@ -458,6 +462,22 @@ function readLineFromSpPr(spPr: XmlElementCursor): {
       ...(width === undefined ? {} : { width }),
       ...(dash === undefined ? {} : { dash }),
     },
+  };
+}
+
+function readFrameShape(host: XmlElementCursor, ctx: ChartImportContext) {
+  const spPr = readChartSpPr(host, ctx, true);
+  if (spPr === undefined) return {};
+  const fill = readChartFill(spPr, ctx);
+  const { line, noLine } = readLineFromSpPr(spPr);
+  consumeBenignChartSpPr(spPr);
+  return {
+    ...(fill === undefined ? {} : { fill }),
+    ...(noLine
+      ? { border: "none" as const }
+      : line === undefined
+        ? {}
+        : { border: line }),
   };
 }
 
@@ -843,13 +863,79 @@ function normalizeRootChartStyle(
   return Object.keys(out).length === 0 ? undefined : out;
 }
 
+function readFrameLayout(
+  host: XmlElementCursor,
+  box: { width: number; height: number },
+  inner = false,
+): ChartFrameLayout | undefined {
+  const layout = host.child(C_NS, "layout");
+  const manual = layout?.child(C_NS, "manualLayout");
+  if (manual === undefined) return undefined;
+  const target = readValAttr(manual.child(C_NS, "layoutTarget"));
+  const xMode = readValAttr(manual.child(C_NS, "xMode"));
+  const yMode = readValAttr(manual.child(C_NS, "yMode"));
+  const wMode = readValAttr(manual.child(C_NS, "wMode"));
+  const hMode = readValAttr(manual.child(C_NS, "hMode"));
+  const x = readFloatVal(manual.child(C_NS, "x"));
+  const y = readFloatVal(manual.child(C_NS, "y"));
+  const w = readFloatVal(manual.child(C_NS, "w"));
+  const h = readFloatVal(manual.child(C_NS, "h"));
+  consumeSubtree(manual);
+  if (
+    (inner && target !== undefined && target !== "inner") ||
+    (xMode !== undefined && xMode !== "edge") ||
+    (yMode !== undefined && yMode !== "edge") ||
+    (wMode !== undefined && wMode !== "factor") ||
+    (hMode !== undefined && hMode !== "factor") ||
+    x === undefined ||
+    y === undefined ||
+    x < 0 ||
+    y < 0 ||
+    x >= 1 ||
+    y >= 1 ||
+    (w !== undefined && w <= 0) ||
+    (h !== undefined && h <= 0)
+  )
+    return undefined;
+  const left = x * box.width;
+  const top = y * box.height;
+  return {
+    left,
+    top,
+    ...(w === undefined
+      ? {}
+      : { width: Math.min(box.width - left, w * box.width) }),
+    ...(h === undefined
+      ? {}
+      : { height: Math.min(box.height - top, h * box.height) }),
+  };
+}
+function readFloatingFrame(
+  host: XmlElementCursor,
+  box: { width: number; height: number },
+  ctx: ChartImportContext,
+) {
+  const layout = readFrameLayout(host, box);
+  const overlay = readBoolVal(host.child(C_NS, "overlay"), true);
+  return {
+    ...readFrameShape(host, ctx),
+    ...(layout === undefined ? {} : { layout }),
+    ...(overlay === undefined ? {} : { overlay }),
+  };
+}
+
 function readChartTitle(
   titleCursor: XmlElementCursor,
   inheritedStyle: NativeChartTextStyle | undefined,
   ctx: ChartImportContext,
+  box?: { width: number; height: number },
 ): ChartTitle | undefined {
-  const spPr = readChartSpPr(titleCursor, ctx);
-  if (spPr !== undefined) consumeBenignChartSpPr(spPr);
+  const frame =
+    box === undefined ? {} : readFloatingFrame(titleCursor, box, ctx);
+  if (box === undefined) {
+    const spPr = readChartSpPr(titleCursor, ctx);
+    if (spPr !== undefined) consumeBenignChartSpPr(spPr);
+  }
   let titleText: string | undefined;
   let richStyle: NativeChartTextStyle | undefined;
   const tx = titleCursor.child(C_NS, "tx");
@@ -927,9 +1013,13 @@ function readChartTitle(
       ? cascadeChartStyle(txPrStyle, richStyle)
       : undefined;
   const styleDiff = diffNativeChartStyle(combinedStyle, inheritedStyle);
-  return styleDiff === undefined
+  return styleDiff === undefined && Object.keys(frame).length === 0
     ? titleText
-    : { text: titleText, style: styleDiff };
+    : {
+        text: titleText,
+        ...frame,
+        ...(styleDiff === undefined ? {} : { style: styleDiff }),
+      };
 }
 
 type StringDataSourceResult = {
@@ -4269,43 +4359,51 @@ export function readChartGraphicFrame(
   const title =
     titleEl === undefined
       ? undefined
-      : readChartTitle(titleEl, rawChartStyle, chartCtx);
+      : readChartTitle(titleEl, rawChartStyle, chartCtx, {
+          width: boxWidth,
+          height: boxHeight,
+        });
   const autoTitleDeleted = chartEl.child(C_NS, "autoTitleDeleted");
   if (autoTitleDeleted !== undefined) consumeSubtree(autoTitleDeleted);
   const pivotFmts = chartEl.child(C_NS, "pivotFmts");
   if (pivotFmts !== undefined) consumeSubtree(pivotFmts);
 
   let legend: ChartProps["legend"];
-  let legendStyle: ChartProps["legendStyle"];
   const legendEl = chartEl.child(C_NS, "legend");
+  const entries: Record<number, ChartLegendEntryConfig> = {};
   if (legendEl !== undefined) {
-    const posVal = legendEl.child(C_NS, "legendPos")?.attrsObject(["val"])[
-      "val"
-    ];
-    legend =
+    const posVal = readValAttr(legendEl.child(C_NS, "legendPos"));
+    const position =
       (posVal === undefined
         ? undefined
         : chartLegendPositionFromNative[posVal]) ?? "right";
-    legendEl.child(C_NS, "overlay")?.attr("val");
-    const legendLayoutEl = directElementChild(legendEl.element, C_NS, "layout");
-    if (legendLayoutEl !== undefined && isEmptyXmlElement(legendLayoutEl)) {
-      legendEl.child(C_NS, "layout");
+    const frame = readFloatingFrame(
+      legendEl,
+      { width: boxWidth, height: boxHeight },
+      chartCtx,
+    );
+    const txPr = legendEl.child(C_NS, "txPr");
+    const textStyle =
+      txPr === undefined ? undefined : readChartTextProperties(txPr, chartCtx);
+    const style = diffNativeChartStyle(textStyle, rawChartStyle);
+    for (const entry of legendEl.children(C_NS, "legendEntry")) {
+      const index = readIntVal(entry.child(C_NS, "idx"));
+      const hidden = readBoolVal(entry.child(C_NS, "delete"), true);
+      const entryTx = entry.child(C_NS, "txPr");
+      const entryStyle =
+        entryTx === undefined
+          ? undefined
+          : diffNativeChartStyle(
+              readChartTextProperties(entryTx, chartCtx),
+              cascadeChartStyle(rawChartStyle, textStyle),
+            );
+      if (index !== undefined && index >= 0) {
+        if (hidden !== undefined) entries[index] = { hidden };
+        else if (entryStyle !== undefined)
+          entries[index] = { style: entryStyle };
+      }
     }
-    const legendTxPr = legendEl.child(C_NS, "txPr");
-    if (legendTxPr !== undefined) {
-      legendStyle = diffNativeChartStyle(
-        readChartTextProperties(legendTxPr, chartCtx),
-        rawChartStyle,
-      );
-    }
-    for (const legendEntry of legendEl.children(C_NS, "legendEntry")) {
-      legendEntry.child(C_NS, "idx")?.attr("val");
-      legendEntry.child(C_NS, "delete")?.attr("val");
-    }
-    const legendSpPr = readChartSpPr(legendEl, chartCtx);
-    if (legendSpPr !== undefined) {
-      consumeBenignChartSpPr(legendSpPr);
-    }
+    legend = { position, ...frame, ...(style === undefined ? {} : { style }) };
   }
 
   const plotVisOnly = chartEl.child(C_NS, "plotVisOnly");
@@ -4352,48 +4450,25 @@ export function readChartGraphicFrame(
     return { diagnostics };
   }
 
-  let plotArea: ChartProps["plotArea"];
-  const layoutEl = plotAreaEl.child(C_NS, "layout");
-  if (layoutEl !== undefined) {
-    const manual = layoutEl.child(C_NS, "manualLayout");
-    if (manual !== undefined) {
-      const target = readValAttr(manual.child(C_NS, "layoutTarget"));
-      const xMode = readValAttr(manual.child(C_NS, "xMode"));
-      const yMode = readValAttr(manual.child(C_NS, "yMode"));
-      const wMode = readValAttr(manual.child(C_NS, "wMode"));
-      const hMode = readValAttr(manual.child(C_NS, "hMode"));
-      const xFrac = readFloatVal(manual.child(C_NS, "x"));
-      const yFrac = readFloatVal(manual.child(C_NS, "y"));
-      const wFrac = readFloatVal(manual.child(C_NS, "w"));
-      const hFrac = readFloatVal(manual.child(C_NS, "h"));
-      if (
-        (target === undefined || target === "inner") &&
-        (xMode === undefined || xMode === "edge") &&
-        (yMode === undefined || yMode === "edge") &&
-        (wMode === undefined || wMode === "factor") &&
-        (hMode === undefined || hMode === "factor") &&
-        xFrac !== undefined &&
-        yFrac !== undefined &&
-        wFrac !== undefined &&
-        hFrac !== undefined &&
-        wFrac > 0 &&
-        hFrac > 0
-      ) {
-        const left = Math.max(0, xFrac * boxWidth);
-        const top = Math.max(0, yFrac * boxHeight);
-        const width = Math.min(boxWidth - left, wFrac * boxWidth);
-        const height = Math.min(boxHeight - top, hFrac * boxHeight);
-        if (width > 0 && height > 0) {
-          plotArea = { left, top, width, height };
-        }
-      }
-      consumeSubtree(manual);
-    }
-    consumeSubtree(layoutEl);
-  }
-
-  const plotSpPr = readChartSpPr(plotAreaEl, chartCtx);
-  if (plotSpPr !== undefined) consumeBenignChartSpPr(plotSpPr);
+  const plotLayout = readFrameLayout(
+    plotAreaEl,
+    { width: boxWidth, height: boxHeight },
+    true,
+  );
+  const plotShape = readFrameShape(plotAreaEl, chartCtx);
+  const plotArea =
+    plotLayout?.width === undefined || plotLayout.height === undefined
+      ? Object.keys(plotShape).length > 0
+        ? plotShape
+        : undefined
+      : {
+          ...plotShape,
+          layout: {
+            ...plotLayout,
+            width: plotLayout.width,
+            height: plotLayout.height,
+          },
+        };
 
   const groupDrafts: ImportedGroupDraft[] = [];
   const importedAxes: ImportedAxisRecord[] = [];
@@ -4491,6 +4566,32 @@ export function readChartGraphicFrame(
     return { diagnostics };
   }
 
+  if (typeof legend === "object") {
+    const group = groups[0];
+    if (
+      group?.kind === "doughnut" &&
+      group.data.kind === "independent-categories"
+    ) {
+      const first = group.series[0];
+      const firstCount =
+        first !== undefined && "categories" in first
+          ? first.categories.length
+          : 0;
+      const maxCount = Math.max(
+        firstCount,
+        ...group.series.map((series) =>
+          "categories" in series ? series.categories.length : 0,
+        ),
+      );
+      for (let index = firstCount; index < maxCount; index++) {
+        // Extra slices on later rings are hidden natively to keep the first ring's legend.
+        if (entries[index]?.hidden === true) delete entries[index];
+      }
+    }
+    if (Object.keys(entries).length > 0) legend = { ...legend, entries };
+    else if (Object.keys(legend).length === 1) legend = legend.position;
+  }
+
   // Guard displayBlanksAs against chart kind / stacking constraints.
   if (displayBlanksAs !== undefined) {
     const supported = groups.every((group) => {
@@ -4534,7 +4635,6 @@ export function readChartGraphicFrame(
     },
     ...(displayBlanksAs === undefined ? {} : { displayBlanksAs }),
     ...(legend === undefined ? {} : { legend }),
-    ...(legendStyle === undefined ? {} : { legendStyle }),
     ...(plotArea === undefined ? {} : { plotArea }),
   };
 

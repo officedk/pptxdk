@@ -275,7 +275,9 @@ describe("chartCapability resolved contract", () => {
                   width: 300,
                   height: 200,
                 },
-                plotArea: { left: 100, top: 10, width: 250, height: 100 },
+                plotArea: {
+                  layout: { left: 100, top: 10, width: 250, height: 100 },
+                },
                 groups: [
                   {
                     kind: "column",

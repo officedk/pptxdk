@@ -488,6 +488,10 @@ function readChartOuterShadow(
 }
 
 export type ChartImportContext = {
+  readonly readBubbleSize?: (
+    series: XmlElement,
+    sizes: readonly (number | null)[],
+  ) => readonly (number | null)[];
   readonly dateOffset: number;
   readonly reportedLabelFallbacks: Set<string>;
   readonly location: ImportLocation;

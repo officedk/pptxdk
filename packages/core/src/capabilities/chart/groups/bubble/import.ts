@@ -173,7 +173,8 @@ export function readBubbleGroup(
     (ser) => {
       const x = readNumericVector(ser, "xVal");
       const y = readNumericVector(ser, "yVal");
-      const size = readNumericVector(ser, "bubbleSize");
+      const cached = readNumericVector(ser, "bubbleSize");
+      const size = ctx.readBubbleSize?.(ser.element, cached) ?? cached;
       const length = Math.max(x.length, y.length, size.length);
       return {
         x: alignNumericVector(x, length),

@@ -119,7 +119,9 @@ export function drawChartPreview(
   const anchors: PlottedPointAnchor[] = [];
   const plotParts: string[] = [];
   const sliceLabels: PlacedDataLabel[] = [];
-  for (const [groupIndex, group] of parsed.groups.entries()) {
+  for (const [groupIndex, declared] of parsed.groups.entries()) {
+    // Desktop renderers vary Cartesian points only when the whole chart has one series.
+    const group = parsed.series.length > 1 && declared.varyColors && declared.kind !== "pie" && declared.kind !== "doughnut" ? { ...declared, varyColors: false } : declared;
     const rendered = visitChartGroup(group, {
       groupIndex, scales, plotRect: layout.plotRect, displayBlanksAs: parsed.displayBlanksAs,
       baseChartTextStyle, theme: context.theme, slideNumber: context.slideNumber, manualPlot: parsed.plotArea?.layout !== undefined, paintFill,

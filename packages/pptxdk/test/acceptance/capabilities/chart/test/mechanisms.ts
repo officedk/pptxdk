@@ -69,6 +69,7 @@ const comboProps = {
   groups: [
     {
       kind: "column" as const,
+      varyColors: true,
       axes: { category: "period", value: "amount" },
       data: { kind: "shared-categories" as const, categories: comboCategories },
       series: [{ name: "Actual", values: [12, null, 28] }],
@@ -90,6 +91,7 @@ const comboProps = {
 
 export const chartComboRoundtripScenario: CapabilityScenario = {
   id: "mechanism-chart-combo-roundtrip",
+  emitOptions: { embedFonts: "subset" },
   capability: "chart",
   description:
     "Multi-group combo chart (column + line + area) with primary/secondary axes and duplicate category labels.",
@@ -123,6 +125,9 @@ export const chartComboRoundtripScenario: CapabilityScenario = {
 
 const barProps = {
   id: "bar-dup",
+  themeOverride: {
+    colors: { accent2: "#246EA9" as const, accent4: "#23A176" as const },
+  },
   legend: "bottom" as const,
   style: {
     position: "absolute" as const,
@@ -138,13 +143,13 @@ const barProps = {
       kind: "bar" as const,
       data: {
         kind: "shared-categories" as const,
-        categories: ["North", "North", "South"],
+        categories: ["North", "North", "South", "East"],
       },
       varyColors: true,
       series: [
         {
           name: "Units",
-          values: [-4, -15, null],
+          values: [-4, -15, null, 8],
           invertIfNegative: true,
           points: { 1: { invertIfNegative: false } },
         },
@@ -206,12 +211,13 @@ const scatterProps = {
       kind: "scatter" as const,
       line: "straight" as const,
       markers: true,
+      varyColors: true,
       data: { kind: "xy" as const },
       series: [
         {
           name: "Observations",
           marker: {
-            symbol: "circle" as const,
+            symbol: "auto" as const,
             fill: radialGradient("#10B771", "#0C324C"),
           },
           x: [1, null, 3, 4],
@@ -936,6 +942,19 @@ export const chartMechanismVerifications: Pick<
       assertComboNative(validation, stage);
     },
     assertPaint({ initial, roundtrip }) {
+      for (const paint of [initial, roundtrip]) {
+        const fills = [
+          ...(paint.pages[0]?.svg ?? "").matchAll(
+            /<rect [^>]*fill="(#[0-9a-f]+)" fill-opacity="1"/gi,
+          ),
+        ];
+        assert.ok(fills.length >= 2);
+        assert.equal(
+          fills[0]?.[1],
+          fills[1]?.[1],
+          "multi-series chart retains the series color",
+        );
+      }
       assert.deepEqual(initial.pages[0]?.errors, []);
       assert.ok(initial.pages[0]?.png instanceof Uint8Array);
       assert.equal(roundtrip.pages.length, 1);
@@ -971,15 +990,25 @@ export const chartMechanismVerifications: Pick<
       assert.ok(ch);
       assert.deepEqual(ch.types, ["barChart"]);
       assert.equal(ch.groups[0]?.direction, "bar");
-      assert.deepEqual(ch.series[0]?.categories, ["North", "North", "South"]);
-      assert.deepEqual(ch.series[0]?.values, [-4, -15, null]);
+      assert.deepEqual(ch.series[0]?.categories, [
+        "North",
+        "North",
+        "South",
+        "East",
+      ]);
+      assert.deepEqual(ch.series[0]?.values, [-4, -15, null, 8]);
       const xml = strFromU8(unzipSync(pptx)["ppt/charts/chart1.xml"]!);
       assert.match(xml, /<c:varyColors val="1"\/>/);
       assert.match(
         xml,
         /<c:invertIfNegative val="1"\/><c:dPt><c:idx val="1"\/><c:invertIfNegative val="0"\/>/,
       );
-      assert.deepEqual(ch.embeddedWorkbook?.series[0]?.values, [-4, -15, null]);
+      assert.deepEqual(ch.embeddedWorkbook?.series[0]?.values, [
+        -4,
+        -15,
+        null,
+        8,
+      ]);
     },
     assertPaint({ initial, roundtrip }) {
       assert.deepEqual(initial.pages[0]?.errors, []);
@@ -988,6 +1017,16 @@ export const chartMechanismVerifications: Pick<
       for (const paint of [initial, roundtrip]) {
         const svg = paint.pages[0]?.svg ?? "";
         assert.match(svg, /<rect [^>]*fill="#FFFFFF" fill-opacity="1"/);
+        assert.match(
+          svg,
+          /<rect [^>]*fill="#246EA9" fill-opacity="1"/,
+          "the point explicitly disables inversion",
+        );
+        assert.match(
+          svg,
+          /<rect [^>]*fill="#23A176" fill-opacity="1"/,
+          "the positive bar follows the null slot",
+        );
       }
     },
   },
@@ -1050,8 +1089,19 @@ export const chartMechanismVerifications: Pick<
       assert.deepEqual(ch.embeddedWorkbook?.series[0]?.y, ch.series[0]?.y);
     },
     assertPaint({ initial, roundtrip }) {
-      for (const paint of [initial, roundtrip])
-        assert.match(paint.pages[2]?.svg ?? "", /<circle [^>]*fill="url\(#/);
+      for (const paint of [initial, roundtrip]) {
+        const svg = paint.pages[2]?.svg ?? "";
+        assert.match(
+          svg,
+          /<path [^>]*fill="url\(#/,
+          "point zero has the automatic diamond marker",
+        );
+        assert.match(
+          svg,
+          /<path [^>]*fill="none" stroke="url\(#/,
+          "point three retains its automatic cross marker after null slots",
+        );
+      }
       assert.deepEqual(initial.pages[2]?.errors, []);
       assert.ok(initial.pages[2]?.png instanceof Uint8Array);
       assert.equal(roundtrip.pages.length, 3);

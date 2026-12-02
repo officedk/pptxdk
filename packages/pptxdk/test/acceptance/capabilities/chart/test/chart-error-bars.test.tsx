@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 
 import {
   type ChartProps,
-  type ChartGroup,
+  type LineChartSeries,
   type BarColumnChartSeries,
   type ScatterChartGroup,
 } from "@pptxdk/core/capabilities/chart";
@@ -58,7 +58,7 @@ async function buildInEntry(
 }
 
 function columnChart(
-  series: readonly BarColumnChartSeries[],
+  series: readonly (BarColumnChartSeries & LineChartSeries)[],
   kind: "column" | "bar" | "line" = "column",
 ): ChartProps {
   return {
@@ -308,11 +308,11 @@ describe("native chart error bars", () => {
   it("keeps declared error values after the source arrays are mutated", async () => {
     const plus = [0.4, 0.5, 0.6];
     const minus = [0.1, 0.2, 0.3];
-    const series: BarColumnChartSeries = {
+    const series = {
       name: "Snapshotted",
       values: [1, 2, 3],
       errorBars: { type: "custom", plus, minus },
-    };
+    } satisfies BarColumnChartSeries;
     const node = documentChart(columnChart([series]));
     const document = deck({ width: 480, height: 320 }).append(
       documentSlide({ id: "snapshot" }).append(node),

@@ -139,12 +139,8 @@ function renderLineGroup(options: {
         seriesMarker: series.marker,
         pointMarker: point?.marker,
         seriesColor: solidChartColor(series.color),
-        pointColor:
-          solidChartColor(point?.color) ??
-          (group.varyColors && solidChartColor(series.color) === undefined
-            ? chartAccentSlot(catIdx)
-            : undefined),
-        seriesIndex: series.seriesIndex,
+        pointColor: solidChartColor(point?.color),
+        seriesIndex: group.varyColors ? catIdx : series.seriesIndex,
         theme,
       });
 
@@ -152,7 +148,9 @@ function renderLineGroup(options: {
         pointLine: point?.line,
         pointColor:
           solidChartColor(point?.color) ??
-          (group.varyColors && solidChartColor(series.color) === undefined
+          (group.varyColors &&
+          series.line?.color === undefined &&
+          solidChartColor(series.color) === undefined
             ? chartAccentSlot(catIdx)
             : undefined),
         seriesLine: series.line,

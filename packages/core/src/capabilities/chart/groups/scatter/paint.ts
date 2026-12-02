@@ -124,12 +124,8 @@ export function renderScatterGroup(options: {
             seriesMarker: series.marker,
             pointMarker: point?.marker,
             seriesColor: series.color,
-            pointColor:
-              point?.color ??
-              (group.varyColors && series.color === undefined
-                ? chartAccentSlot(i)
-                : undefined),
-            seriesIndex: series.seriesIndex,
+            pointColor: point?.color,
+            seriesIndex: group.varyColors ? i : series.seriesIndex,
             theme,
           })
         : undefined;
@@ -138,7 +134,9 @@ export function renderScatterGroup(options: {
         pointLine: point?.line,
         pointColor:
           point?.color ??
-          (group.varyColors && series.color === undefined
+          (group.varyColors &&
+          series.line?.color === undefined &&
+          series.color === undefined
             ? chartAccentSlot(i)
             : undefined),
         seriesLine: series.line,

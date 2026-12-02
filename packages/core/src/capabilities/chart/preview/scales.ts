@@ -160,6 +160,7 @@ function collectAxisValues(
         }
         break;
       }
+      case "bubble":
       case "scatter": {
         const isX = group.axes.x === axis;
         const isY = group.axes.y === axis;
@@ -260,7 +261,7 @@ function buildCategoryAxisScale(
 
   for (const group of groups) {
     if (
-      group.kind === "scatter" ||
+      (group.kind === "scatter" || group.kind === "bubble") ||
       group.kind === "pie" ||
       group.kind === "doughnut"
     ) {

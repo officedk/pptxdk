@@ -652,7 +652,7 @@ function buildChartAxesAndGroups(
       secondAxis === undefined &&
       secondId !== undefined &&
       unsupportedAxisIds.has(secondId);
-    const firstKind = group.kind === "scatter" ? "value" : "category";
+    const firstKind = (group.kind === "scatter" || group.kind === "bubble") ? "value" : "category";
     const firstDir = group.kind === "bar" ? "vertical" : "horizontal";
     const secondDir = group.kind === "bar" ? "horizontal" : "vertical";
     const brokenAxes =
@@ -813,7 +813,7 @@ function buildChartAxesAndGroups(
 
   for (const group of validGroupDrafts) {
     if (group.kind === "pie" || group.kind === "doughnut") continue;
-    if (group.kind === "scatter") {
+    if ((group.kind === "scatter" || group.kind === "bubble")) {
       const [xId, yId] = group.axisIds;
       if (xId !== undefined) assignName(xId, "x");
       if (yId !== undefined) assignName(yId, "y");
@@ -882,7 +882,7 @@ function buildChartAxesAndGroups(
   const sharedDomainByCatAxis = new Map<number, readonly string[]>();
   for (const group of validGroupDrafts) {
     if (
-      group.kind === "scatter" ||
+      (group.kind === "scatter" || group.kind === "bubble") ||
       group.kind === "pie" ||
       group.kind === "doughnut"
     ) {

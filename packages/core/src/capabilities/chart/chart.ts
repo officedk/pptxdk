@@ -252,6 +252,7 @@ export const chartAreaMechanism = defineChartCanvasMechanism("chart-area");
 export const chartPieMechanism = defineChartCanvasMechanism("chart-pie");
 export const chartDoughnutMechanism =
   defineChartCanvasMechanism("chart-doughnut");
+export const chartBubbleMechanism = defineChartCanvasMechanism("chart-bubble");
 export const chartScatterMechanism =
   defineChartCanvasMechanism("chart-scatter");
 /** Typed native canvas mechanism connecting emit, paint, and import for `chart-placeholder`. */
@@ -280,6 +281,7 @@ const chartMechanismsByKind = {
   area: chartAreaMechanism,
   pie: chartPieMechanism,
   doughnut: chartDoughnutMechanism,
+  bubble: chartBubbleMechanism,
   scatter: chartScatterMechanism,
 } as const;
 
@@ -293,6 +295,7 @@ export const chartCapability: ObjectCapabilityModule<
     SealedCanvasMechanism<"chart-area">,
     SealedCanvasMechanism<"chart-pie">,
     SealedCanvasMechanism<"chart-doughnut">,
+    SealedCanvasMechanism<"chart-bubble">,
     SealedCanvasMechanism<"chart-scatter">,
     SealedCanvasMechanism<"chart-placeholder">,
     SealedCanvasMechanism<"chart-data-labels">,
@@ -310,6 +313,7 @@ export const chartCapability: ObjectCapabilityModule<
     chartAreaMechanism,
     chartPieMechanism,
     chartDoughnutMechanism,
+    chartBubbleMechanism,
     chartScatterMechanism,
     chartPlaceholderMechanism,
     chartDataLabelsMechanism,
@@ -863,7 +867,7 @@ function pointDataLabelTexts(
   index: number,
 ): string[] {
   if (labels.text !== undefined) return [labels.text];
-  if (group.kind === "scatter") {
+  if ((group.kind === "scatter" || group.kind === "bubble")) {
     const scatter = series as ParsedScatterSeries;
     const texts: string[] = [];
     const numericText = () =>
@@ -1024,7 +1028,7 @@ function validateChartColors(parsed: ParsedChart, theme: ThemeContext): void {
   }
   for (const group of parsed.groups) {
     checkLabels(group.dataLabels);
-    if (group.kind === "scatter") {
+    if ((group.kind === "scatter" || group.kind === "bubble")) {
       for (const series of group.series) {
         checkCommonSeries(series);
         checkLine(series.errorBars?.x?.line);
@@ -1052,7 +1056,7 @@ function* chartResourceClaims(
   const categoryLabels = new Map<string, readonly string[]>();
   for (const group of parsed.groups) {
     if (
-      group.kind === "scatter" ||
+      (group.kind === "scatter" || group.kind === "bubble") ||
       group.kind === "pie" ||
       group.kind === "doughnut"
     ) {

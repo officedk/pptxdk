@@ -17,6 +17,7 @@ import { type GroupEmitContext } from "./groups/emit-context.ts";
 import { visitChartGroup, type FamilyHandlers } from "./groups/families.ts";
 import { emitLineArea } from "./groups/line-area/emit.ts";
 import { emitPie } from "./groups/pie-doughnut/emit.ts";
+import { bubbleChartSeries, emitBubble } from "./groups/bubble/emit.ts";
 import { scatterChartSeries, emitScatter } from "./groups/scatter/emit.ts";
 import { axes } from "./native-axes.ts";
 import { type ChartTextStyleXml } from "./native-labels.ts";
@@ -66,7 +67,7 @@ function chartGroup(
     return value;
   };
   const items =
-    group.kind === "scatter"
+    group.kind === "bubble" ? group.series.map(series => bubbleChartSeries(group, series, seriesCell(series.seriesIndex), groupIndex, textStyles, channels, theme)) : group.kind === "scatter"
       ? group.series.map((series) =>
           scatterChartSeries(
             group,
@@ -318,5 +319,6 @@ const groupWriters: FamilyHandlers<
   "bar-column": emitColumn,
   "line-area": emitLineArea,
   "pie-doughnut": emitPie,
+  bubble: emitBubble,
   scatter: emitScatter,
 };

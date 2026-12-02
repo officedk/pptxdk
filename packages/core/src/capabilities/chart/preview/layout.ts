@@ -119,12 +119,12 @@ function hasPointDataLabels(parsed: ParsedChart): {
     if (
       group.kind !== "line" &&
       group.kind !== "area" &&
-      group.kind !== "scatter"
+      (group.kind !== "scatter" && group.kind !== "bubble")
     ) {
       continue;
     }
     const defaultPos =
-      group.kind === "scatter"
+      (group.kind === "scatter" || group.kind === "bubble")
         ? "right"
         : group.kind === "area"
           ? "center"

@@ -36,6 +36,7 @@ export type ChartSeriesCells = {
     readonly pointCount: number;
     readonly labelFormats: ScatterXLabelFormats;
   };
+  readonly size?: { readonly column: number; readonly pointCount: number };
   readonly y?: {
     readonly column: number;
     readonly pointCount: number;
@@ -96,7 +97,7 @@ export function chartCells(parsed: ParsedChart): ChartCells {
   >();
   let nextColumn = 0;
   for (const [groupIndex, group] of parsed.groups.entries()) {
-    if (group.kind === "scatter") continue;
+    if ((group.kind === "scatter" || group.kind === "bubble")) continue;
     if (group.data.kind === "independent-categories") continue;
     if (group.kind === "pie" || group.kind === "doughnut") {
       // Pie and doughnut groups have no axis identity; only one group may exist.
@@ -118,7 +119,7 @@ export function chartCells(parsed: ParsedChart): ChartCells {
   if (
     categoryColumns.size === 0 &&
     axislessCategoryColumns.size === 0 &&
-    parsed.groups.some((group) => group.kind === "scatter")
+    parsed.groups.some((group) => (group.kind === "scatter" || group.kind === "bubble"))
   ) {
     // Preserve the established scatter workbook layout: column A stays blank and the first
     // series starts in B. Mixed charts begin series columns after their category columns.
@@ -127,7 +128,7 @@ export function chartCells(parsed: ParsedChart): ChartCells {
   const series = new Map<number, ChartSeriesCells>();
   const projectedScatterXAxes = new Set<number>();
   for (const [groupIndex, group] of parsed.groups.entries()) {
-    if (group.kind === "scatter") {
+    if ((group.kind === "scatter" || group.kind === "bubble")) {
       for (const item of group.series) {
         const seriesLabels = mergeDataLabels(group.dataLabels, item.dataLabels);
         const pointBase = seriesLabels === false ? {} : seriesLabels;
@@ -157,8 +158,9 @@ export function chartCells(parsed: ParsedChart): ChartCells {
             labelFormats,
           },
           y: { column: nextColumn + 1, pointCount: item.y.length },
+          ...("size" in item ? {size: {column: nextColumn + 2, pointCount: item.size.length}} : {}),
         });
-        nextColumn += 2;
+        nextColumn += "size" in item ? 3 : 2;
       }
       continue;
     }
@@ -333,7 +335,7 @@ export function seriesCells(
   series: ParsedChartSeries,
 ): SeriesCells {
   if (
-    group.kind !== "scatter" &&
+    (group.kind !== "scatter" && group.kind !== "bubble") &&
     group.data.kind === "independent-categories"
   ) {
     return {
@@ -413,7 +415,8 @@ export function chartWorkbook(parsed: ParsedChart): Uint8Array {
         headerCells.push(
           inlineString(`${columnName(item.nameColumn)}1`, series.name),
         );
-        if (group.kind === "scatter" && item.y !== undefined) {
+        if (item.size !== undefined) headerCells.push(inlineString(`${columnName(item.size.column)}1`, "Size"));
+        if (item.y !== undefined) {
           headerCells.push(inlineString(`${columnName(item.y.column)}1`, "Y"));
         }
       }
@@ -483,12 +486,16 @@ export function chartWorkbook(parsed: ParsedChart): Uint8Array {
       for (const series of group.series) {
         const item = cells.series.get(series.seriesIndex);
         if (item === undefined) continue;
-        if (group.kind === "scatter") {
-          const scatter = series as ParsedScatterSeries;
+        if ("x" in series) {
+          const scatter = series;
           for (let index = 0; index < scatter.x.length; index += 1) {
             const row = index + 2;
             const x = scatter.x[index];
             const y = scatter.y[index];
+            const size = "size" in series ? series.size[index] : undefined;
+            if (size !== undefined && size !== null && item.size !== undefined)
+              addCell(row, el("c", { r: `${columnName(item.size.column)}${row}` }, el("v", null, String(size))));
+
             if (item.x !== undefined) {
               const reference = `${columnName(item.x.column)}${row}`;
               const formatCode =

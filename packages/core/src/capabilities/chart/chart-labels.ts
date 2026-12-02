@@ -161,7 +161,7 @@ export function hasAutomaticDataLabels(
   return (
     labels.value === true ||
     labels.seriesName === true ||
-    (kind === "scatter" ? labels.xValue === true : labels.category === true) ||
+    ((kind === "scatter" || kind === "bubble") ? labels.xValue === true : labels.category === true) ||
     ((kind === "pie" || kind === "doughnut") && labels.percent === true)
   );
 }

@@ -43,6 +43,7 @@ export function collectLegendEntries(
   const entries: ChartLegendEntry[] = [];
   for (const group of parsed.groups) {
     switch (group.kind) {
+      case "bubble":
       case "column":
       case "bar":
       case "area": {

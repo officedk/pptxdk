@@ -1,3 +1,4 @@
+export type { ChartFill } from "./chart-fill.ts";
 export type {
   AreaChartGroup,
   ChartAxes,

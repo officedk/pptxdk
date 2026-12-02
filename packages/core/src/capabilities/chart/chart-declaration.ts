@@ -45,6 +45,7 @@ export type {
   ChartTextStyle,
   ChartTickLabelPosition,
   ChartTickMark,
+  ChartFill,
   ChartTitle,
   ChartTrendline,
   ChartTrendlineType,

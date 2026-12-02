@@ -384,6 +384,7 @@ export type {
   ChartSeriesDataLabelOverride,
   ChartTickLabelPosition,
   ChartTickMark,
+  ChartFill,
   ChartTitle,
   ChartTrendline,
   ChartTrendlineType,

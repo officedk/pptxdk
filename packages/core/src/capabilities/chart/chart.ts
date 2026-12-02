@@ -2250,6 +2250,7 @@ export {
   type ChartTextStyle,
   type ChartTickLabelPosition,
   type ChartTickMark,
+  type ChartFill,
   type ChartTitle,
   type ChartTrendline,
   type ChartTrendlineType,

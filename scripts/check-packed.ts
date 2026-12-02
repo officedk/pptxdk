@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 
 import { z } from "zod";
 
@@ -34,22 +35,58 @@ const metadataSchema = z.object({
   }),
 });
 
-async function verifyRegistry(version: string, tarball?: string) {
-  const metadata = execFileSync(
-    "npm",
-    [
-      "view",
-      tarball ? latest : packageName + "@" + version,
-      "version",
-      "dist",
-      "--json",
-      "--prefer-online",
-      "--registry=https://registry.npmjs.org",
-    ],
-    { encoding: "utf8" },
-  );
-  const info = metadataSchema.parse(JSON.parse(metadata));
-  assert.equal(info.version, version);
+/** Wait for npm's packument and attestation endpoints to expose the same release. */
+export async function verifyRegistry(
+  version: string,
+  tarball?: string,
+  { timeoutMs, intervalMs } = { timeoutMs: 5 * 60_000, intervalMs: 5_000 },
+) {
+  const deadline = performance.now() + timeoutMs;
+  async function poll<T>(
+    stage: string,
+    read: (requestTimeout: number) => T | Promise<T>,
+  ): Promise<T> {
+    let lastError: unknown;
+    let remaining = Math.ceil(deadline - performance.now());
+    while (remaining > 0) {
+      try {
+        return await read(Math.min(30_000, remaining));
+      } catch (error) {
+        lastError = error;
+      }
+      remaining = Math.ceil(deadline - performance.now());
+      if (remaining > 0) await delay(Math.min(intervalMs, remaining));
+      remaining = Math.ceil(deadline - performance.now());
+    }
+    throw new Error(
+      `Timed out waiting for npm ${stage} for ${packageName}@${version} after ${timeoutMs}ms`,
+      { cause: lastError },
+    );
+  }
+
+  const spec = tarball ? latest : packageName + "@" + version;
+  const info = await poll("metadata", (timeout) => {
+    const metadata = execFileSync(
+      "npm",
+      [
+        "view",
+        spec,
+        "version",
+        "dist",
+        "--json",
+        "--prefer-online",
+        "--registry=https://registry.npmjs.org",
+      ],
+      { encoding: "utf8", timeout, killSignal: "SIGKILL" },
+    );
+    const result = metadataSchema.parse(JSON.parse(metadata));
+    assert.equal(
+      result.version,
+      version,
+      `Expected ${spec} to resolve to ${version}, got ${result.version}`,
+    );
+    return result;
+  });
   const integrity = info.dist.integrity;
   assert.match(integrity, /^sha512-[A-Za-z0-9+/]+={0,2}$/u);
   const hash = Buffer.from(integrity.slice("sha512-".length), "base64");
@@ -59,35 +96,46 @@ async function verifyRegistry(version: string, tarball?: string) {
         .update(await readFile(tarball))
         .digest(),
       hash,
+      "Release tarball SHA-512 digest differs from npm dist.integrity",
     );
   }
 
-  const response = await fetch(info.dist.attestations.url, {
-    signal: AbortSignal.timeout(30_000),
-  });
-  assert(
-    response.ok,
-    "Unable to retrieve npm release attestations: " + response.status,
-  );
-  const { attestations } = z
-    .object({
-      attestations: z.array(
-        z.object({
-          predicateType: z.string(),
-          bundle: z.object({ dsseEnvelope: z.object({ payload: z.string() }) }),
-        }),
-      ),
-    })
-    .parse(await response.json());
   const type = info.dist.attestations.provenance.predicateType;
-  const provenance = attestations.find(
-    ({ predicateType }) => predicateType === type,
-  );
-  assert(provenance, "Missing SLSA provenance bundle");
+  const provenance = await poll("provenance", async (timeout) => {
+    const response = await fetch(info.dist.attestations.url, {
+      signal: AbortSignal.timeout(timeout),
+    });
+    assert(
+      response.ok,
+      "Unable to retrieve npm release attestations: " + response.status,
+    );
+    const { attestations } = z
+      .object({
+        attestations: z.array(
+          z.object({
+            predicateType: z.string(),
+            bundle: z.object({
+              dsseEnvelope: z.object({ payload: z.string() }),
+            }),
+          }),
+        ),
+      })
+      .parse(await response.json());
+    const provenance = attestations.find(
+      ({ predicateType }) => predicateType === type,
+    );
+    assert(provenance, "Missing SLSA provenance bundle");
+    return provenance;
+  });
   const payload: unknown = JSON.parse(
     Buffer.from(provenance.bundle.dsseEnvelope.payload, "base64").toString(
       "utf8",
     ),
+  );
+  assert.partialDeepStrictEqual(
+    payload,
+    { subject: [{ digest: { sha512: hash.toString("hex") } }] },
+    "SLSA provenance subject SHA-512 digest differs from npm dist.integrity",
   );
   const tag = packageName + "@" + version;
   const api = "https://api.github.com/repos/officedk/pptxdk";
@@ -125,7 +173,6 @@ async function verifyRegistry(version: string, tarball?: string) {
   }
   assert.partialDeepStrictEqual(payload, {
     predicateType: type,
-    subject: [{ digest: { sha512: hash.toString("hex") } }],
     predicate: {
       buildDefinition: {
         externalParameters: {
@@ -317,4 +364,4 @@ async function main(): Promise<void> {
   }
 }
 
-await main();
+if (import.meta.main) await main();

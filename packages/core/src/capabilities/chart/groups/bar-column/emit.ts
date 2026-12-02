@@ -13,9 +13,7 @@ export function emitColumn(
     null,
     el("c:barDir", { val: group.kind === "bar" ? "bar" : "col" }),
     el("c:grouping", { val: grouping(group.stacking) }),
-    group.varyColors === undefined
-      ? undefined
-      : el("c:varyColors", { val: group.varyColors }),
+    el("c:varyColors", { val: group.varyColors ?? false }),
     items,
     groupLabels,
     el("c:gapWidth", { val: Math.round(group.gapWidth) }),

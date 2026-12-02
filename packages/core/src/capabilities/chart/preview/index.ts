@@ -1,7 +1,11 @@
 import { parseTextContent } from "#/capabilities/shared/text-service.ts";
 import type { Rect, PaintContext, PaintOutput } from "#/kernel/capability.ts";
 import { chartFillPaint } from "#chart/chart-fill.ts";
-import { textOnlyChartStyle, type ParsedChart } from "#chart/chart-model.ts";
+import {
+  variesAxisChartPoints,
+  textOnlyChartStyle,
+  type ParsedChart,
+} from "#chart/chart-model.ts";
 import type { ChartPlotArea } from "#chart/chart-types.ts";
 import { isCircularGroup } from "#chart/circular-kind.ts";
 
@@ -159,11 +163,10 @@ export function drawChartPreview(
   const plotParts: string[] = [];
   const sliceLabels: PlacedDataLabel[] = [];
   for (const [groupIndex, declared] of parsed.groups.entries()) {
-    // Desktop renderers vary Cartesian points only when the whole chart has one series.
     const group =
-      parsed.series.length > 1 &&
       declared.varyColors &&
-      !isCircularGroup(declared)
+      !isCircularGroup(declared) &&
+      !variesAxisChartPoints(declared, parsed.series.length)
         ? { ...declared, varyColors: false }
         : declared;
     const rendered = visitChartGroup(

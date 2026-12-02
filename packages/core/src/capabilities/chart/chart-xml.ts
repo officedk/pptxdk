@@ -7,7 +7,11 @@ import { namespaces } from "#/kernel/pptx-write/xml.ts";
 import { placeholderRefXml, pxToEmu } from "#/kernel/pptx-write/xml.ts";
 
 import { chartLegendPositions } from "./chart-labels.ts";
-import type { ParsedChart, ParsedChartGroup } from "./chart-model.ts";
+import {
+  variesAxisChartPoints,
+  type ParsedChart,
+  type ParsedChartGroup,
+} from "./chart-model.ts";
 import type {
   ChartFrameLayout,
   ChartLegendEntryConfig,
@@ -77,7 +81,7 @@ function chartGroup(
             series,
             seriesCell(series.seriesIndex),
             groupIndex,
-            group.varyColors === true && cells.series.size === 1,
+            variesAxisChartPoints(group, cells.series.size),
             textStyles,
             channels,
             theme,

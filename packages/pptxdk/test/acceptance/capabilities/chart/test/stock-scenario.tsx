@@ -191,7 +191,7 @@ export function assertStockPaint(hlc: string, combo: string) {
     assert.ok(combo.includes(color), color);
   assert.equal(combo.match(/<rect [^>]*fill="#30875B"/giu)?.length, 1);
   assert.equal(combo.match(/<rect [^>]*fill="#C34746"/giu)?.length, 1);
-  assert.equal(combo.match(/<path [^>]*h[^>]*stroke="#205F42"/giu)?.length, 1);
+  assert.equal(combo.match(/<path [^>]*h[^>]*stroke="#A03030"/giu)?.length, 1);
   const days = [
     ...combo.matchAll(
       /<path d="M([\d.]+) [^"]*V[^"]*" fill="none" stroke="#74265C"/giu,

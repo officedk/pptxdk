@@ -28,8 +28,8 @@
   "scripts": {
     "format:check": "oxfmt --list-different .",
     "format:write": "oxfmt --write .",
-    "lint": "oxlint --quiet --format=unix --ignore-pattern node_modules .",
-    "lint:fix": "oxlint --format=unix . --fix",
+    "lint": "oxlint --type-aware --quiet --format=unix --ignore-pattern node_modules .",
+    "lint:fix": "oxlint --type-aware --format=unix . --fix",
     "typecheck": "tsc -p tsconfig.node.json --noEmit --pretty false",
     "build": "rm -rf dist && tsc -p tsconfig.build.json --pretty false",
     "test": "vitest run"

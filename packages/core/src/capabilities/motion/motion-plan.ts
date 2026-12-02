@@ -186,11 +186,8 @@ function planStartForGate(gate: MotionPlanStartGate): MotionPlanStart {
       return { kind: "event", dependency: gate.dependency };
     case "plan-start":
       return gate.start;
-    default: {
-      const exhaustive: never = gate;
-      return exhaustive;
-    }
   }
+  return gate satisfies never;
 }
 
 function gateSourceDependencies(

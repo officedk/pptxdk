@@ -562,10 +562,6 @@ function tableBorderAttributes(border: TableCellBorder): string {
     case "dot":
       dashAttr = ` stroke-dasharray="${roundSvgNumber(w)} ${roundSvgNumber(w * 2)}"`;
       break;
-    default: {
-      const exhaustive: never = border.dash;
-      return exhaustive;
-    }
   }
   return `fill="none" stroke="#${border.color.hex}" stroke-opacity="${roundSvgNumber(border.color.alpha ?? 1)}" stroke-width="${roundSvgNumber(border.width)}"${dashAttr}`;
 }

@@ -3,6 +3,14 @@ import { defineConfig } from "oxlint";
 export default defineConfig({
   categories: { correctness: "error", suspicious: "warn" },
   rules: {
+    "typescript/switch-exhaustiveness-check": [
+      "error",
+      {
+        allowDefaultCaseForExhaustiveSwitch: false,
+        considerDefaultExhaustiveForUnions: false,
+      },
+    ],
+    "unicorn/no-useless-switch-case": "error",
     "typescript/consistent-return": "error",
   },
   overrides: [

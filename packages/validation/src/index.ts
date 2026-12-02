@@ -8420,6 +8420,8 @@ function readObjects(
     }
     let object: FileObject | undefined;
     switch (child.localName) {
+      case null:
+        continue;
       case "sp": {
         const spEl = child as XmlElement;
         const nvSpPr = first(spEl, presentationNamespace, "nvSpPr");

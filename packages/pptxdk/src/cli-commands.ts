@@ -530,10 +530,6 @@ function formatImportDiagnostic(diagnostic: ImportDiagnostic): string {
         `xml=${diagnostic.kind}:${diagnostic.namespaceUri}:${diagnostic.localName}`,
       );
       break;
-    default: {
-      const exhaustive: never = diagnostic;
-      throw new Error(`Unsupported import diagnostic: ${String(exhaustive)}`);
-    }
   }
   if ("cascaded" in diagnostic && diagnostic.cascaded !== undefined) {
     extras.push(`cascaded=${diagnostic.cascaded.length}`);
@@ -576,11 +572,9 @@ function formatFatalImportIssue(issue: FatalImportIssue): string {
     }
     case "unsupported-format-baseline":
       return `Unsupported format baseline ${issue.baseline} (${issue.detectedNamespace}) at ${formatImportLocation(issue.location)}`;
-    default: {
-      const exhaustive: never = issue;
-      throw new Error(`Unsupported fatal import issue: ${String(exhaustive)}`);
-    }
   }
+  const exhaustive: never = issue;
+  throw new Error(`Unsupported fatal import issue: ${String(exhaustive)}`);
 }
 
 const define = defineCli<CliDependencies>();

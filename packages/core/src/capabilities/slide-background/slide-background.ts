@@ -230,11 +230,8 @@ function emitSlideBackground(
       };
     case "ref":
       return { xml: slideBackgroundRefXml(resolved.idx, resolved.refColor) };
-    default: {
-      const exhaustive: never = resolved;
-      return exhaustive;
-    }
   }
+  return resolved satisfies never;
 }
 
 function paintSlideBackground(
@@ -298,17 +295,11 @@ function paintSlideBackground(
             svg: `<defs>${def}</defs><rect x="0" y="0" width="${width}" height="${height}" fill="url(#${gradId})"/>`,
           };
         }
-        default: {
-          const exhaustiveFill: never = resolved.fill;
-          return exhaustiveFill;
-        }
       }
-    }
-    default: {
-      const exhaustive: never = resolved;
-      return exhaustive;
+      return resolved.fill satisfies never;
     }
   }
+  return resolved satisfies never;
 }
 
 type SolidBackgroundModel = Extract<

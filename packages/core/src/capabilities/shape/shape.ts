@@ -249,11 +249,8 @@ function emitShapeModel(
         presentationContributions: emittedBody.presentationContributions,
       };
     }
-    default: {
-      const exhaustive: never = model.text;
-      return exhaustive;
-    }
   }
+  return model.text satisfies never;
 }
 
 function paintShapeModel(
@@ -310,11 +307,8 @@ function paintShapeModel(
           : { placeholders: visualPaint.placeholders }),
       };
     }
-    default: {
-      const exhaustive: never = model.text;
-      return exhaustive;
-    }
   }
+  return model.text satisfies never;
 }
 
 /** Native canvas mechanism for DrawingML `<a:prstGeom>` shapes. */

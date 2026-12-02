@@ -274,11 +274,9 @@ function yogaJustify(
       return Justify.SpaceAround;
     case "space-evenly":
       return Justify.SpaceEvenly;
-    default: {
-      const exhaustiveCheck: never = value;
-      throw new Error(`Unsupported justifyContent: ${String(exhaustiveCheck)}`);
-    }
   }
+  const exhaustiveCheck: never = value;
+  throw new Error(`Unsupported justifyContent: ${String(exhaustiveCheck)}`);
 }
 
 function yogaAlign(
@@ -299,11 +297,9 @@ function yogaAlign(
       return Align.Stretch;
     case "baseline":
       return Align.Baseline;
-    default: {
-      const exhaustiveCheck: never = value;
-      throw new Error(`Unsupported alignItems: ${String(exhaustiveCheck)}`);
-    }
   }
+  const exhaustiveCheck: never = value;
+  throw new Error(`Unsupported alignItems: ${String(exhaustiveCheck)}`);
 }
 
 function yogaAlignContent(
@@ -326,11 +322,9 @@ function yogaAlignContent(
       return Align.SpaceEvenly;
     case "stretch":
       return Align.Stretch;
-    default: {
-      const exhaustiveCheck: never = value;
-      throw new Error(`Unsupported alignContent: ${String(exhaustiveCheck)}`);
-    }
   }
+  const exhaustiveCheck: never = value;
+  throw new Error(`Unsupported alignContent: ${String(exhaustiveCheck)}`);
 }
 
 const yogaFlexDirections = {

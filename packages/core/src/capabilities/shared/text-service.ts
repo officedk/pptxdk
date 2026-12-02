@@ -214,12 +214,14 @@ export type TextFieldContext = {
 };
 
 /**
- * Author metadata accepted on paragraphs and inline text declarations declarations.
+ * Author metadata accepted on paragraphs and inline text declarations.
  *
  * Scoped id validation belongs to the formal build around these nodes; the shared text parser must
  * skip the field while resolving styles instead of reporting it as an unimplemented parameter.
  */
-const textAuthorMetadataKeys: ReadonlySet<string> = new Set(["id"]);
+const textAuthorMetadataKeys: ReadonlySet<string> = new Set(
+  Object.keys(dateTimeAuthorPropsObjectSchema.pick({ id: true }).shape),
+);
 const spanAllowedPropKeySet: ReadonlySet<string> = new Set(spanAuthorPropsKeys);
 const dateTimeAllowedPropKeySet: ReadonlySet<string> = new Set(
   dateTimeAuthorPropsKeys,
@@ -1570,11 +1572,8 @@ function resolveListModel(
         startAt: value.startAt ?? 1,
         level: value.level ?? 0,
       };
-    default: {
-      const exhaustive: never = value;
-      return exhaustive;
-    }
   }
+  return value satisfies never;
 }
 
 function transformAttribute(transform: ResolvedTextTransform): string[] {
@@ -1583,11 +1582,8 @@ function transformAttribute(transform: ResolvedTextTransform): string[] {
       return [];
     case "uppercase":
       return ['cap="all"'];
-    default: {
-      const exhaustive: never = transform;
-      return exhaustive;
-    }
   }
+  return transform satisfies never;
 }
 
 function fontClassificationAttrsForRun(
@@ -2010,11 +2006,8 @@ function alignmentValue(value: TextAlignment | undefined): string | undefined {
       return "r";
     case "justify":
       return "just";
-    default: {
-      const exhaustive: never = value;
-      return exhaustive;
-    }
   }
+  return value satisfies never;
 }
 
 function paragraphXml(
@@ -2064,10 +2057,6 @@ function paragraphXml(
       case "number":
         list = `<a:buAutoNum type="${resolvedList.style}" startAt="${resolvedList.startAt}"/>`;
         break;
-      default: {
-        const exhaustive: never = resolvedList;
-        return exhaustive;
-      }
     }
   }
   const endStyle = differential
@@ -3128,11 +3117,8 @@ function decorationForSegment(
         textStroke,
       };
     }
-    default: {
-      const exhaustive: never = decoration;
-      return exhaustive;
-    }
   }
+  return decoration satisfies never;
 }
 
 type BidiType =
@@ -3884,10 +3870,6 @@ export function previewTextBoxOutlines(options: {
           prefixText = `${activeNumberSeq.get(resolvedList.level)!.current}.`;
           break;
         }
-        default: {
-          const exhaustive: never = resolvedList;
-          return exhaustive;
-        }
       }
     }
     const listPrefix =
@@ -3937,10 +3919,6 @@ export function previewTextBoxOutlines(options: {
             prefixOffset =
               innerWidth - listIndent.levelIndent - (listPrefix?.advance ?? 0);
             break;
-          default: {
-            const exhaustive: never = align;
-            return exhaustive;
-          }
         }
       } else {
         switch (align) {
@@ -3965,10 +3943,6 @@ export function previewTextBoxOutlines(options: {
             horizontalOffset = contentIndent;
             prefixOffset = listIndent.levelIndent;
             break;
-          default: {
-            const exhaustive: never = align;
-            return exhaustive;
-          }
         }
       }
       const left = box.x + insets.left + horizontalOffset;
@@ -4194,11 +4168,8 @@ export function renderTextOutlinesSvg(options: {
         );
         return id;
       }
-      default: {
-        const exhaustive: never = resolved;
-        return exhaustive;
-      }
     }
+    return resolved satisfies never;
   };
 
   const parts: string[] = [];

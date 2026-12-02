@@ -45,10 +45,6 @@ function serializeTransitionDeclaration(
         serializeTransitionDeclaration(transition.fallback, ctx),
       ]);
       break;
-    default: {
-      const exhaustive: never = transition;
-      return exhaustive;
-    }
   }
 
   const args =

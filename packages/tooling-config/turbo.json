@@ -37,6 +37,18 @@
       "inputs": [],
       "outputs": [],
       "tags": ["quality:light"]
+    },
+    "test": {
+      "inputs": [
+        "rules/**/*.ts",
+        "test/**/*.ts",
+        "verule.ts",
+        "package.json",
+        "vitest.config.ts",
+        "tsconfig.json"
+      ],
+      "outputs": [],
+      "tags": ["quality:light"]
     }
   }
 }

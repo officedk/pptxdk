@@ -72,10 +72,6 @@ export function decodeImageToPngBytes(
       case "gif":
         decoded = decodeGifFirstFrame(image.bytes);
         break;
-      default: {
-        const exhaustive: never = format;
-        return exhaustive;
-      }
     }
   } catch (error) {
     if (error instanceof CapabilityError) {

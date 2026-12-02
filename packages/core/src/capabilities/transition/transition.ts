@@ -368,11 +368,8 @@ function serializeTransitionElement(
     case "morph":
       return transitionMorphMechanism.emit({ ...input, transition }, undefined)
         .xml;
-    default: {
-      const exhaustive: never = transition;
-      return exhaustive;
-    }
   }
+  return transition satisfies never;
 }
 
 function standardObservation(

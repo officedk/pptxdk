@@ -2,11 +2,11 @@ import assert from "node:assert/strict";
 
 import { describe, it } from "vitest";
 
-import { boxCapability, createBoxNode } from "#/capabilities/box/box.ts";
+import { boxCapability, createBoxNode } from "#/capabilities/box/entry.ts";
 import {
   groupCapability,
   createGroupNode,
-} from "#/capabilities/group/group.ts";
+} from "#/capabilities/group/entry.ts";
 import {
   createLineNode,
   lineAdjustSchema,
@@ -22,7 +22,7 @@ import {
 import {
   shapeCapability,
   createShapeNode,
-} from "#/capabilities/shape/shape.ts";
+} from "#/capabilities/shape/entry.ts";
 import { createResolver } from "#/document/stages.ts";
 import { BuildError } from "#/kernel/build.ts";
 import { createDeckNode, createSlideNode } from "#/kernel/document.ts";

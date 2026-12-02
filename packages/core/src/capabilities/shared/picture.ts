@@ -125,10 +125,6 @@ function borderStrokeAttributes(border: ResolvedBorder): string {
     case "dotted":
       dashAttr = ` stroke-dasharray="${roundSvgNumber(w)} ${roundSvgNumber(w * 2)}"`;
       break;
-    default: {
-      const exhaustive: never = border.style;
-      return exhaustive;
-    }
   }
   return `stroke="#${border.color.hex}" stroke-opacity="${roundSvgNumber(border.color.alpha ?? 1)}" stroke-width="${roundSvgNumber(border.width)}"${dashAttr}`;
 }
@@ -500,10 +496,6 @@ function imagePlacement(
           box.width = fittedWidth;
         }
         break;
-      default: {
-        const exhaustive: never = fit;
-        throw new Error(`Unsupported image fit: ${String(exhaustive)}`);
-      }
     }
   }
   // Dimensions derived by contain must also be representable as non-zero EMU.

@@ -1,7 +1,10 @@
 import { defineConfig } from "@boringparts/verule";
 
+import { capabilityEncapsulation } from "./rules/capability-encapsulation.ts";
 import { coreBoundaries } from "./rules/core-boundaries.ts";
 import { packageFsBoundary } from "./rules/package-fs-boundary.ts";
+import { publicApiExports } from "./rules/public-api-exports.ts";
+import { schemaShapeKeys } from "./rules/schema-shape-keys.ts";
 
 export default defineConfig({
   projects: [
@@ -15,5 +18,11 @@ export default defineConfig({
     "packages/tooling-config/tsconfig.json",
     "packages/validation/tsconfig.json",
   ],
-  rules: [coreBoundaries, packageFsBoundary],
+  rules: [
+    capabilityEncapsulation,
+    coreBoundaries,
+    packageFsBoundary,
+    publicApiExports,
+    schemaShapeKeys,
+  ],
 });

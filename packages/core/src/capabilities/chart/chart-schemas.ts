@@ -2707,15 +2707,8 @@ export function parseChartAxisBySchema(
     if (
       expected === "category" &&
       first?.code === "unrecognized_keys" &&
-      first.keys.some((k) =>
-        [
-          "min",
-          "max",
-          "majorUnit",
-          "minorUnit",
-          "numberFormat",
-          "logBase",
-        ].includes(k),
+      first.keys.some((key) =>
+        Object.hasOwn(rawChartValueAxisSchema.unwrap().shape, key),
       )
     ) {
       throw new CapabilityError(

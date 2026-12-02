@@ -387,11 +387,8 @@ function finalizeSupportedTransition(
       return advProps;
     case "empty":
       return {};
-    default: {
-      const exhaustive: never = parsed;
-      return exhaustive;
-    }
   }
+  return parsed satisfies never;
 }
 
 function choiceNamespacesSupported(choice: XmlElementCursor): {

@@ -476,11 +476,10 @@ export function textDecorationAttributes(
       return ['u="none"', 'strike="sngStrike"'];
     case "none":
       return ['u="none"', 'strike="noStrike"'];
-    default:
-      throw new Error(
-        `Unsupported text decoration: ${String(value satisfies never)}`,
-      );
   }
+  throw new Error(
+    `Unsupported text decoration: ${String(value satisfies never)}`,
+  );
 }
 
 function levelDefRPrXml(

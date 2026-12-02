@@ -13,11 +13,7 @@ import {
   renderChartTextSvg,
   type ChartTextClipAllocator,
 } from "./text-render.ts";
-import {
-  assertNever,
-  type ChartLegendEntry,
-  type ChartLegendMarker,
-} from "./types.ts";
+import { type ChartLegendEntry, type ChartLegendMarker } from "./types.ts";
 
 export type LegendPosition = "top" | "bottom" | "left" | "right" | "topRight";
 
@@ -205,8 +201,6 @@ export function collectLegendEntries(
         }
         break;
       }
-      default:
-        assertNever(group);
     }
   }
   return entries;

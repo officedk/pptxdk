@@ -1257,7 +1257,8 @@ function readPointLabelField(
   nativeType: string | undefined,
   scatter: boolean,
 ): PointLabelField | undefined {
-  switch (nativeType?.toUpperCase()) {
+  if (nativeType === undefined) return undefined;
+  switch (nativeType.toUpperCase()) {
     case "SERIESNAME":
       return "seriesName";
     case "CATEGORYNAME":

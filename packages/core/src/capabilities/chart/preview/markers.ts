@@ -180,7 +180,6 @@ export function renderMarkerSvg(
       return `<rect x="${cx}" y="${cy - r * 0.25}" width="${r}" height="${r * 0.5}" ${fillAttr}${strokeAttr}/>`;
     case "dash":
       return `<rect x="${cx - r}" y="${cy - r * 0.25}" width="${2 * r}" height="${r * 0.5}" ${fillAttr}${strokeAttr}/>`;
-    default:
-      return assertNever(marker.symbol);
   }
+  return assertNever(marker.symbol);
 }

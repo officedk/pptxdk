@@ -625,11 +625,8 @@ export function matchMasterPlaceholderSpec(
     case "sldNum":
     case "hdr":
       return undefined;
-    default: {
-      const exhaustive: never = role;
-      return exhaustive;
-    }
   }
+  return role satisfies never;
 }
 
 /** Selects the master `<p:txStyles>` bucket (`titleStyle`, `bodyStyle`, `otherStyle`) for a role. */
@@ -656,9 +653,6 @@ export function masterTextStyleCategoryForRole(
     case "sldNum":
     case "hdr":
       return "otherStyle";
-    default: {
-      const exhaustive: never = role;
-      return exhaustive;
-    }
   }
+  return role satisfies never;
 }

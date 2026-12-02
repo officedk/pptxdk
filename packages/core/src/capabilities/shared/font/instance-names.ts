@@ -1,7 +1,8 @@
-/** Rebuilds the OpenType name table with RIBBI names in each encoding and language that names the family. */
+/** Rebuilds the OpenType name table with RIBBI names in each existing name language. */
 export function instanceNames(
   source: Uint8Array,
   subfamily: string,
+  primaryFamily: string | undefined,
 ): Uint8Array {
   const input = Buffer.from(
     source.buffer,
@@ -12,7 +13,8 @@ export function instanceNames(
   const count = input.readUInt16BE(2);
   const storage = input.readUInt16BE(4);
   const records = new Map<string, { key: Buffer; value: Buffer }>();
-  const families: { key: Buffer; value: Buffer }[] = [];
+  const languages = new Map<string, Buffer>();
+  const families = new Map<string, Buffer>();
   const readString = (record: number) => {
     const start = storage + input.readUInt16BE(record + 2);
     const end = start + input.readUInt16BE(record);
@@ -25,14 +27,23 @@ export function instanceNames(
     const key = input.subarray(record, record + 8);
     const entry = { key, value: readString(record + 8) };
     records.set(key.toString("hex"), entry);
-    if (key.readUInt16BE(6) === 1) families.push(entry);
+    const language = key.toString("hex", 0, 6);
+    languages.set(language, key);
+    if (key.readUInt16BE(6) === 1) families.set(language, entry.value);
   }
-  for (const { key, value: family } of families) {
+  for (const [language, key] of languages) {
     const platform = key.readUInt16BE(0);
     const encoding = key.readUInt16BE(2);
     const unicode =
       platform === 0 || (platform === 3 && (encoding === 1 || encoding === 10));
     if (!unicode && platform !== 1) continue;
+    // Some languages translate only the subfamily. Use the primary family when composing their full names.
+    const family =
+      families.get(language) ??
+      (unicode && primaryFamily
+        ? Buffer.from(primaryFamily, "utf16le").swap16()
+        : undefined);
+    if (!family) continue;
     const suffix = unicode
       ? Buffer.from(subfamily, "utf16le").swap16()
       : Buffer.from(subfamily);

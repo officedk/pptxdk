@@ -161,7 +161,16 @@ it.each(["ital", "slnt"])(
     );
     for (const embedFonts of ["full", "subset"] as const) {
       const { pptx } = await build(doc, { embedFonts });
-      const parts = Object.entries(unzipSync(pptx)).filter(([name]) =>
+      const archive = unzipSync(pptx);
+      const presentation = new TextDecoder().decode(
+        archive["ppt/presentation.xml"],
+      );
+      assert.match(presentation, /embedTrueTypeFonts="1"/u);
+      assert.equal(
+        presentation.includes('saveSubsetFonts="1"'),
+        embedFonts === "subset",
+      );
+      const parts = Object.entries(archive).filter(([name]) =>
         name.endsWith(".fntdata"),
       );
       assert.equal(parts.length, 4);
@@ -212,6 +221,9 @@ it.each(["ital", "slnt"])(
             ),
           );
         }
+        // French supplies only a subfamily, so its full name uses the primary family.
+        assert.equal(names.get("1036/2"), slot[2]);
+        assert.equal(names.get("1036/4"), `Axis Sample ${slot[2]}`);
         for (const [lang, familyName] of [
           [0x409, "Axis Sample"],
           [0x804, "轴样本"],

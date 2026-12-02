@@ -959,6 +959,7 @@ function staticFontResource(
           originalNames.offset + originalNames.length,
         ),
         subfamily,
+        parsed.names.primaryLegacyFamily,
       ),
     );
     const bytes = packSfnt(directory.signature, tables);

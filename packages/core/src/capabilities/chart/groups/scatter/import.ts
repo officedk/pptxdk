@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { C_NS, type XmlElementCursor } from "#/kernel/pptx-read/index.ts";
+import { A_NS, C_NS, type XmlElementCursor } from "#/kernel/pptx-read/index.ts";
 
 import {
   consumeSubtree,
@@ -67,6 +67,44 @@ function readScatterErrorBars(
   };
 }
 
+/** The native scatter style controls which series and point channels can be edited. */
+function readScatterStyle(
+  host: XmlElementCursor,
+  showLine: boolean,
+  showMarkers: boolean,
+  ctx: ChartImportContext,
+) {
+  const spPr = readChartSpPr(host, ctx);
+  const { color, line } = spPr === undefined ? {} : readSeriesSpPr(spPr);
+  const markerCursor = host.child(C_NS, "marker");
+  const marker =
+    markerCursor === undefined
+      ? undefined
+      : readMarkerElement(markerCursor, ctx);
+  const inactive =
+    !showLine && line !== undefined
+      ? spPr?.child(A_NS, "ln")
+      : !showMarkers && marker !== undefined && marker !== false
+        ? markerCursor
+        : undefined;
+  if (inactive !== undefined) {
+    ctx.diagnostics.push({
+      code: "unsupported-mechanism",
+      category: "unsupported",
+      disposition: "omitted",
+      location: { ...ctx.location, xpath: inactive.xpath },
+      namespaceUri: inactive.namespaceUri,
+      localName: inactive.localName,
+      mechanismHint: "inactive-scatter-channel",
+    });
+  }
+  return {
+    ...(color === undefined ? {} : { color }),
+    ...(!showLine || line === undefined ? {} : { line }),
+    ...(!showMarkers || marker === undefined ? {} : { marker }),
+  };
+}
+
 function readScatterSeries(
   serCursor: XmlElementCursor,
   groupLine: ScatterLine | undefined,
@@ -85,41 +123,19 @@ function readScatterSeries(
   const nativeName = readSeriesName(serCursor.child(C_NS, "tx"));
   const name = nativeName?.trim() ? nativeName : `Series ${fallbackIndex + 1}`;
 
-  const spPr = readChartSpPr(serCursor, ctx);
   const showLine = groupLine !== undefined && groupLine !== false;
-  const spStyle = spPr === undefined ? {} : readSeriesSpPr(spPr, !showLine);
-
-  const markerCursor = serCursor.child(C_NS, "marker");
-  const rawMarker =
-    markerCursor === undefined
-      ? undefined
-      : readMarkerElement(markerCursor, ctx);
-  const marker = !groupMarkers ? undefined : rawMarker;
-
+  const style = readScatterStyle(serCursor, showLine, groupMarkers, ctx);
   const pointsRecord: Record<number, ScatterChartPoint> = {};
   for (const dPt of serCursor.children(C_NS, "dPt")) {
     const pointIdx = readIntVal(dPt.child(C_NS, "idx"));
-    const pMarkerCursor = dPt.child(C_NS, "marker");
-    const rawPMarker =
-      pMarkerCursor === undefined
-        ? undefined
-        : readMarkerElement(pMarkerCursor, ctx);
-    const pMarker = !groupMarkers ? undefined : rawPMarker;
-    const pSpPr = readChartSpPr(dPt, ctx);
-    const pStyle = pSpPr === undefined ? {} : readSeriesSpPr(pSpPr, false);
+    const pointStyle = readScatterStyle(dPt, showLine, groupMarkers, ctx);
     consumeSubtree(dPt);
-    if (pointIdx !== undefined && pointIdx >= 0) {
-      if (
-        pStyle.color !== undefined ||
-        pStyle.line !== undefined ||
-        pMarker !== undefined
-      ) {
-        pointsRecord[pointIdx] = {
-          ...(pStyle.color === undefined ? {} : { color: pStyle.color }),
-          ...(pStyle.line === undefined ? {} : { line: pStyle.line }),
-          ...(pMarker === undefined ? {} : { marker: pMarker }),
-        };
-      }
+    if (
+      pointIdx !== undefined &&
+      pointIdx >= 0 &&
+      Object.keys(pointStyle).length > 0
+    ) {
+      pointsRecord[pointIdx] = pointStyle;
     }
   }
 
@@ -210,12 +226,10 @@ function readScatterSeries(
       name,
       x,
       y,
-      ...(spStyle.color === undefined ? {} : { color: spStyle.color }),
-      ...(spStyle.line === undefined ? {} : { line: spStyle.line }),
+      ...style,
       ...(seriesDataLabels === undefined
         ? {}
         : { dataLabels: seriesDataLabels as false | ScatterDataLabels }),
-      ...(marker === undefined ? {} : { marker }),
       ...(Object.keys(normalizedPoints).length === 0
         ? {}
         : { points: normalizedPoints }),

@@ -268,25 +268,51 @@ type AxisNames<
   string
 >;
 
+type DefaultCategoryReferences = {
+  readonly category: "category";
+  readonly value: "value";
+};
+type DefaultXYReferences = { readonly x: "x"; readonly y: "y" };
+
 type CategoryReferences<Axes extends ChartAxes | undefined> =
   Axes extends ChartAxes
     ? {
         readonly category: AxisNames<Axes, "category">;
         readonly value: AxisNames<Axes, "value">;
       }
-    : { readonly category: "category"; readonly value: "value" };
+    : DefaultCategoryReferences;
+
+type DistinctXYReferences<Names extends string> = {
+  [X in Names]: { readonly x: X; readonly y: Exclude<Names, X> };
+}[Names];
 type XYReferences<Axes extends ChartAxes | undefined> = Axes extends ChartAxes
-  ? {
-      readonly x: AxisNames<Axes, "value">;
-      readonly y: AxisNames<Axes, "value">;
-    }
-  : { readonly x: "x"; readonly y: "y" };
+  ? string extends AxisNames<Axes, "value">
+    ? { readonly x: string; readonly y: string }
+    : DistinctXYReferences<AxisNames<Axes, "value">>
+  : DefaultXYReferences;
+
+// References may be omitted only when the declarations are the default pair
+// for this coordinate system. A string index signature leaves that decision to resolve.
+type GroupReferences<Axes, References, Defaults> = Axes extends ChartAxes
+  ? string extends keyof Axes
+    ? { readonly axes?: References | undefined }
+    : [Exclude<keyof Axes, keyof Defaults>, Defaults] extends [
+          never,
+          References,
+        ]
+      ? { readonly axes?: References | undefined }
+      : { readonly axes: References }
+  : { readonly axes?: References | undefined };
 
 type CartesianGroup<Axes extends ChartAxes | undefined> =
-  | ((ColumnOrBarChartGroup | LineOrAreaChartGroup) & {
-      readonly axes?: CategoryReferences<Axes> | undefined;
-    })
-  | (ScatterChartGroup & { readonly axes?: XYReferences<Axes> | undefined });
+  | ((ColumnOrBarChartGroup | LineOrAreaChartGroup) &
+      GroupReferences<
+        Axes,
+        CategoryReferences<Axes>,
+        DefaultCategoryReferences
+      >)
+  | (ScatterChartGroup &
+      GroupReferences<Axes, XYReferences<Axes>, DefaultXYReferences>);
 
 type AxislessGroup = PieChartGroup | DoughnutChartGroup;
 type ChartCoordinates<Axes extends ChartAxes | undefined> =

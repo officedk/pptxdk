@@ -86,7 +86,7 @@ function readCategoryShape(
   fillable: boolean,
   ctx: ChartImportContext,
 ): { color?: ChartFill; line?: ChartLine } {
-  if (!fillable) return readSeriesSpPr(spPr, false);
+  if (!fillable) return readSeriesSpPr(spPr);
   const color = readChartFill(spPr, ctx);
   const { line } = readLineFromSpPr(spPr);
   consumeBenignChartSpPr(spPr);

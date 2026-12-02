@@ -74,7 +74,7 @@ export function scatterChartSeries(
       const marker =
         point.marker === undefined
           ? undefined
-          : chartMarker(point.marker, theme);
+          : chartMarker(point.marker, theme, series.marker);
       if (shape === undefined && marker === undefined) return [];
       return [
         el(

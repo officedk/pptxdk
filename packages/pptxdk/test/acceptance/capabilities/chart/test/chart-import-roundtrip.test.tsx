@@ -1474,6 +1474,180 @@ describe("chart import, editing, and native-23-absent roundtrip", () => {
     assert.equal(fileScatter.series[0]?.errorBars?.length, 2);
   });
 
+  it("retains scatter data and active point styles when native files also style disabled channels", async () => {
+    const series = { name: "Samples", x: [1, 2], y: [2, 3] };
+    const pptx = await buildChartDeck({
+      style: { width: 600, height: 320 },
+      groups: [
+        {
+          kind: "scatter",
+          data: { kind: "xy" },
+          series: [
+            {
+              ...series,
+              points: { 0: { marker: { symbol: "square", fill: "#AABBCC" } } },
+            },
+          ],
+        },
+        {
+          kind: "scatter",
+          data: { kind: "xy" },
+          line: "straight",
+          markers: false,
+          series: [
+            {
+              ...series,
+              points: { 0: { line: { color: "#225588" } } },
+            },
+          ],
+        },
+      ],
+    });
+    const part = "ppt/charts/chart1.xml";
+    const entries = unzipSync(pptx);
+    const xml = strFromU8(entries[part]!)
+      .replace(
+        "</c:marker></c:dPt>",
+        '</c:marker><c:spPr><a:ln w="19050"><a:solidFill><a:srgbClr val="ABBCCA"/></a:solidFill></a:ln></c:spPr></c:dPt>',
+      )
+      .replace(
+        '<c:idx val="0"/><c:spPr><a:ln w="9525">',
+        '<c:idx val="0"/><c:marker><c:symbol val="triangle"/></c:marker><c:spPr><a:ln w="9525">',
+      );
+    const imported = await importPptx(
+      zipSync({ ...entries, [part]: strToU8(xml) }),
+    );
+    const groups = chartAt(imported.document, 0).props.groups;
+    assert.equal(groups.length, 2);
+    assert.deepEqual(
+      imported.report.diagnostics.map((d) => [
+        d.code,
+        d.disposition,
+        d.location.xpath,
+      ]),
+      [
+        [
+          "unsupported-mechanism",
+          "omitted",
+          "/c:chartSpace/c:chart/c:plotArea/c:scatterChart[1]/c:ser/c:dPt/c:spPr/a:ln",
+        ],
+        [
+          "unsupported-mechanism",
+          "omitted",
+          "/c:chartSpace/c:chart/c:plotArea/c:scatterChart[2]/c:ser/c:dPt/c:marker",
+        ],
+      ],
+    );
+    const generate = createCodegen(documentCapabilities);
+    await verifyBatchGeneratedSourcesAndRelocatedRebuilds(
+      (["vanilla", "react"] as const).map((target) => ({
+        scenarioId: "scatter-point-channels",
+        originLabel: "roundtrip-imported",
+        result: generate(imported.document, { target }),
+        assertRebuilt(validation, bytes) {
+          const fileChart = validation.slides[0]?.objects[0]?.chart;
+          assert.deepEqual(
+            fileChart?.series.map((item) => [item.x, item.y]),
+            [
+              [
+                [1, 2],
+                [2, 3],
+              ],
+              [
+                [1, 2],
+                [2, 3],
+              ],
+            ],
+          );
+          const rebuilt = strFromU8(unzipSync(bytes)[part]!);
+          assert.match(
+            rebuilt,
+            /<c:symbol val="square"\/><c:spPr><a:solidFill><a:srgbClr val="AABBCC"/u,
+          );
+          assert.match(
+            rebuilt,
+            /<c:dPt><c:idx val="0"\/><c:spPr><a:ln[^>]*><a:solidFill><a:srgbClr val="225588"/u,
+          );
+        },
+      })),
+      ["scatter-point-channels"],
+      "roundtrip-imported",
+    );
+  });
+
+  it("retains the inherited marker geometry when a point clears its fill", async () => {
+    const series = {
+      name: "Sales",
+      marker: { symbol: "diamond", size: 12, fill: "#882211" },
+      points: {
+        0: { marker: { fill: "none", line: { color: "#ABCDEF", width: 2 } } },
+      },
+    } as const;
+    const groups = [
+      {
+        kind: "line",
+        data: { kind: "shared-categories", categories: ["A", "B"] },
+        series: [{ ...series, values: [1, 2] }],
+      },
+      {
+        kind: "scatter",
+        data: { kind: "xy" },
+        series: [{ ...series, x: [1, 2], y: [1, 2] }],
+      },
+    ] as const;
+    for (const group of groups) {
+      const authored = deck({ width: 500, height: 300 }).append(
+        slide({ id: "s1" }).append(
+          chart({
+            style: { width: 500, height: 300, fontFamily: jostFont },
+            groups: [group],
+          }),
+        ),
+      );
+      const resolved = await resolveDocument(authored);
+      const exported = await emit(resolved, { embedFonts: "subset" });
+      const imported = await importPptx(exported.pptx);
+      assert.deepEqual(imported.report.diagnostics, []);
+      const painted = await paint(resolved);
+      const restored = await paint(await resolveDocument(imported.document));
+      assert.deepEqual(painted.pages[0]?.errors, []);
+      assert.deepEqual(restored.pages[0]?.errors, []);
+      const marker = /<[^>]+stroke="#ABCDEF"[^>]*>/u;
+      const authoredGlyph = painted.pages[0]?.svg?.match(marker)?.[0] ?? "";
+      assert.match(authoredGlyph, /<path [^>]*fill="none"/u);
+      assert.equal(restored.pages[0]?.svg?.match(marker)?.[0], authoredGlyph);
+    }
+  });
+
+  it("preserves an unpainted frame stroke with native width and dash settings", async () => {
+    const pptx = await buildChartDeck({
+      groups: [
+        {
+          kind: "column",
+          data: { kind: "shared-categories", categories: ["Q1"] },
+          series: [{ name: "Sales", values: [2] }],
+        },
+      ],
+      style: { width: 600, height: 320 },
+      plotArea: { border: "none" },
+    });
+    const entries = unzipSync(pptx);
+    const part = "ppt/charts/chart1.xml";
+    const frame = "<c:spPr><a:ln><a:noFill/></a:ln></c:spPr></c:plotArea>";
+    const xml = strFromU8(entries[part]!).replace(
+      frame,
+      '<c:spPr><a:ln w="19050"><a:noFill/><a:prstDash val="dash"/></a:ln></c:spPr></c:plotArea>',
+    );
+    assert.ok(xml.includes('<a:prstDash val="dash"/>'));
+    const imported = await importPptx(
+      zipSync({ ...entries, [part]: strToU8(xml) }),
+    );
+    assert.equal(chartAt(imported.document, 0).props.plotArea?.border, "none");
+    assert.deepEqual(imported.report.diagnostics, []);
+    const rebuilt = await emit(await resolveDocument(imported.document));
+    assert.ok(strFromU8(unzipSync(rebuilt.pptx)[part]!).includes(frame));
+  });
+
   it("locates unsupported chart shape fills and retains chart data", async () => {
     const pptx = await buildChartDeck({
       id: "unconsumed-sppr",

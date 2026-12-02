@@ -334,15 +334,9 @@ export function readLineFromSpPr(spPr: XmlElementCursor): {
   readonly noLine: boolean;
   readonly line?: ChartLine;
 } {
-  const lnEl = directElementChild(spPr.element, A_NS, "ln");
-  if (lnEl === undefined) return { noLine: false };
-  if (
-    directElementChild(lnEl, A_NS, "noFill") !== undefined &&
-    consumeBenignLineElement(spPr)
-  ) {
-    return { noLine: true };
-  }
-  const ln = spPr.child(A_NS, "ln")!;
+  const ln = spPr.child(A_NS, "ln");
+  if (ln === undefined) return { noLine: false };
+  const noFill = ln.child(A_NS, "noFill");
   const rawW = ln.attr("w");
   ln.consumeAttr("cap");
   const solidFill = ln.child(A_NS, "solidFill");
@@ -360,6 +354,8 @@ export function readLineFromSpPr(spPr: XmlElementCursor): {
   if (roundEl !== undefined && isEmptyXmlElement(roundEl)) {
     ln.child(A_NS, "round");
   }
+  // Width and dash can remain on a line whose paint has been explicitly cleared.
+  if (noFill !== undefined) return { noLine: true };
   let width: number | undefined;
   if (rawW !== undefined) {
     const parsedW = ooxmlPositiveLineWidthEmuSchema.safeParse(rawW);
@@ -380,16 +376,14 @@ export function readLineFromSpPr(spPr: XmlElementCursor): {
   };
 }
 
-export function readSeriesSpPr(
-  spPr: XmlElementCursor,
-  ignoreLine: boolean,
-): { readonly color?: ColorValue; readonly line?: ChartLine } {
+export function readSeriesSpPr(spPr: XmlElementCursor): {
+  readonly color?: ColorValue;
+  readonly line?: ChartLine;
+} {
   const solidFill = spPr.child(A_NS, "solidFill");
   const color =
     solidFill === undefined ? undefined : readSolidFillColor(solidFill);
-  const { line } = ignoreLine
-    ? (consumeBenignLineElement(spPr), { line: undefined })
-    : readLineFromSpPr(spPr);
+  const { line } = readLineFromSpPr(spPr);
   consumeBenignChartSpPr(spPr);
   return {
     ...(color === undefined ? {} : { color }),

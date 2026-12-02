@@ -25,6 +25,7 @@ export type IndependentCategorySeries = CircularChartSeries & {
 export type PieChartGroup = {
   readonly varyColors?: boolean | undefined;
   readonly kind: "pie";
+  readonly axes?: never;
   readonly data: SharedCategoryData;
   readonly series: readonly CircularChartSeries[];
   readonly explosion?: number | undefined;
@@ -39,6 +40,7 @@ export type DoughnutChartGroup =
   | {
       readonly varyColors?: boolean | undefined;
       readonly kind: "doughnut";
+      readonly axes?: never;
       readonly explosion?: number | undefined;
       readonly firstSliceAngle?: number | undefined;
       readonly holeSize?: number | undefined;
@@ -52,6 +54,7 @@ export type DoughnutChartGroup =
   | {
       readonly varyColors?: boolean | undefined;
       readonly kind: "doughnut";
+      readonly axes?: never;
       readonly explosion?: number | undefined;
       readonly firstSliceAngle?: number | undefined;
       readonly holeSize?: number | undefined;

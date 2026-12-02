@@ -25,6 +25,7 @@ import {
   font,
   fromVanilla,
   lighter,
+  type ChartProps,
   type ColorMapOverride,
   type CommonContainer,
   type CommonNode,
@@ -447,7 +448,9 @@ export function ComposedTable({
 export const MisplacedTableRow = () => <ComposedTable misplaced />;
 
 // Type-check both installed authoring entries with the same named axes.
-function checkChartAxes() {
+function checkChartAxes(forwarded: ChartProps) {
+  chart(forwarded);
+  <Chart {...forwarded} />;
   const axes = {
     period: { kind: "category" },
     amount: { kind: "value" },
@@ -459,6 +462,43 @@ function checkChartAxes() {
     axes: { category: "period", value: "amount" },
   } as const;
   chart({ axes, groups: [line] });
+  const pie = { ...line, kind: "pie" } as const;
+  const doughnut = { ...line, kind: "doughnut" } as const;
+  // @ts-expect-error A circular group cannot carry axis references.
+  chart({ groups: [pie] });
+  // @ts-expect-error A circular group cannot carry axis references.
+  <Chart groups={[doughnut]} />;
+  const category = {
+    kind: "column",
+    data: line.data,
+    series: line.series,
+  } as const;
+  const defaultAxes = { category: axes.period, value: axes.amount };
+  chart({ axes: defaultAxes, groups: [category] });
+  <Chart axes={defaultAxes} groups={[category]} />;
+  // @ts-expect-error A group must reference non-default axis names explicitly.
+  chart({ axes, groups: [category] });
+  // @ts-expect-error A group must reference non-default axis names explicitly.
+  <Chart axes={axes} groups={[category]} />;
+  const scatter = {
+    kind: "scatter",
+    data: { kind: "xy" },
+    series: [{ name: "Samples", x: [1], y: [2] }],
+  } as const;
+  const valueAxes = { depth: axes.amount, height: axes.amount };
+  chart({
+    axes: valueAxes,
+    groups: [{ ...scatter, axes: { x: "depth", y: "height" } }],
+  });
+  <Chart axes={{ x: axes.amount, y: axes.amount }} groups={[scatter]} />;
+  // @ts-expect-error Points require distinct horizontal and vertical value axes.
+  chart({
+    axes: valueAxes,
+    groups: [{ ...scatter, axes: { x: "depth", y: "depth" } }],
+  });
+  const sameAxis = { ...scatter, axes: { x: "depth", y: "depth" } } as const;
+  // @ts-expect-error Points require distinct horizontal and vertical value axes.
+  <Chart axes={valueAxes} groups={[sameAxis]} />;
   const wrongRole = {
     ...line,
     axes: { category: "amount", value: "amount" },

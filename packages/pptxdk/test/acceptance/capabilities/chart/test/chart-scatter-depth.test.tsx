@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import {
   type ChartProps,
   type ScatterChartGroup,
-  type ChartXYAxisReferences,
 } from "@pptxdk/core/capabilities/chart";
 import { fade } from "@pptxdk/core/capabilities/motion";
 import {
@@ -98,18 +97,25 @@ function fileLabel(
   return value;
 }
 
-function xyGroup<const Refs extends ChartXYAxisReferences = { x: "x"; y: "y" }>(
+type ScatterOptions = Omit<ScatterChartGroup, "kind" | "data" | "series">;
+function xyGroup<const Refs extends NonNullable<ScatterOptions["axes"]>>(
   series: ScatterChartGroup["series"],
-  extra: Omit<ScatterChartGroup, "kind" | "data" | "series" | "axes"> & {
-    axes?: Refs;
-  } = {},
-): ScatterChartGroup & { axes?: NoInfer<Refs> } {
+  extra: ScatterOptions & { axes: Refs },
+): ScatterChartGroup & { axes: Refs };
+function xyGroup(
+  series: ScatterChartGroup["series"],
+  extra?: ScatterOptions & { axes?: never },
+): ScatterChartGroup & { axes?: never };
+function xyGroup(
+  series: ScatterChartGroup["series"],
+  extra: ScatterOptions = {},
+): ScatterChartGroup {
   return {
     kind: "scatter",
     data: { kind: "xy" },
     series,
     ...extra,
-  } as ScatterChartGroup & { axes?: Refs };
+  } as ScatterChartGroup;
 }
 
 async function buildInEntry(

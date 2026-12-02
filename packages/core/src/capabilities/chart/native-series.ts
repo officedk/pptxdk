@@ -87,7 +87,7 @@ export function categoryChartSeries(
       const shape = seriesShape(kind, point.color, point.line, theme);
       const marker =
         lineChart && point.marker !== undefined
-          ? chartMarker(point.marker, theme)
+          ? chartMarker(point.marker, theme, series.marker)
           : undefined;
       if (
         shape === undefined &&

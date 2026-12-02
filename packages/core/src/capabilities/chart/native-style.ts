@@ -41,19 +41,20 @@ function markerShapeProperties(
 export function chartMarker(
   value: boolean | ChartMarker | undefined,
   theme: ThemeContext,
+  seriesMarker?: boolean | ChartMarker,
 ): XmlElement {
   if (value === undefined || value === false) {
     return el("c:marker", null, el("c:symbol", { val: "none" }));
   }
-  if (value === true) {
-    return el("c:marker", null, el("c:symbol", { val: "circle" }));
-  }
+  const marker = value === true ? {} : value;
+  const inherited = typeof seriesMarker === "object" ? seriesMarker : undefined;
+  const size = marker.size ?? inherited?.size;
   return el(
     "c:marker",
     null,
-    el("c:symbol", { val: value.symbol ?? "circle" }),
-    value.size === undefined ? undefined : el("c:size", { val: value.size }),
-    markerShapeProperties(value, theme),
+    el("c:symbol", { val: marker.symbol ?? inherited?.symbol ?? "circle" }),
+    size === undefined ? undefined : el("c:size", { val: size }),
+    markerShapeProperties(marker, theme),
   );
 }
 

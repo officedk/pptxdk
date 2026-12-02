@@ -281,8 +281,9 @@ describe("chart capability codegen", () => {
       id: "axis-reference", axes: { period: { kind: "category" }, amount: { kind: "value" } },
       groups: [{ kind: "line", axes: { category: "missing", value: "amount" }, data: { kind: "shared-categories", categories: ["A"] }, series: [{ name: "S", values: [1] }] }],
     });
+    const badAxisDoc = deck().append(slide({ id: "s" }).append(badAxis));
     for (const target of ["react", "vanilla"] as const) {
-      assert.throws(() => generate(deck().append(slide({ id: "s" }).append(badAxis)), { target }), (error: unknown) =>
+      assert.throws(() => generate(badAxisDoc, { target }), (error: unknown) =>
         error instanceof CodegenError && error.diagnostics[0]?.code === "unexpressible-value" && error.diagnostics[0].path.includes("@groups")
       );
     }

@@ -42,6 +42,7 @@ export type PlottedCartesianPointAnchor = {
   readonly x: number;
   readonly y: number;
   readonly markerRadius?: number;
+  readonly radialLabelSide?: "top" | "bottom" | "left" | "right";
   readonly percent?: number;
 };
 

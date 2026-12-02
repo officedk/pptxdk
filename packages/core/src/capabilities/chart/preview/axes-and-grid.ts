@@ -182,7 +182,7 @@ function axisTitleParts(
     : axis.spec.title;
 }
 
-export function renderAxesSvg(options: {
+type AxisPaintOptions = {
   readonly parsed: ParsedChart;
   readonly chartBox: Rect;
   readonly layout: ComputedChartLayout;
@@ -192,7 +192,9 @@ export function renderAxesSvg(options: {
   readonly theme: ThemeContext;
   readonly slideNumber: number;
   readonly clipAllocator: ChartTextClipAllocator;
-}): string {
+};
+
+export function renderAxesSvg(options: AxisPaintOptions): string {
   const {
     parsed,
     chartBox,
@@ -206,6 +208,67 @@ export function renderAxesSvg(options: {
   } = options;
   const { plotRect } = layout;
   const parts: string[] = [];
+
+  for (const axis of parsed.axes) {
+    if (axis.spec.visible === false) continue;
+    const axisTextStyle = mergeChartTextStyle(
+      baseChartTextStyle,
+      axis.spec.style,
+    );
+    if (
+      axis.spec.kind === "value" &&
+      typeof axis.spec.displayUnits === "object" &&
+      axis.spec.displayUnits.title
+    ) {
+      const height =
+        (axisTextStyle?.fontSize === undefined
+          ? baseFontSizePx
+          : resolveChartFontSizePixels(axisTextStyle.fontSize)) * 1.4;
+      const box = {
+        x: plotRect.x,
+        y:
+          axis.direction === "vertical"
+            ? Math.max(chartBox.y, plotRect.y - height)
+            : plotRect.y + plotRect.height - height,
+        width: plotRect.width,
+        height,
+      };
+      parts.push(
+        renderChartTextSvg({
+          text: axis.spec.displayUnits.title,
+          box,
+          style: axisTextStyle,
+          theme,
+          slideNumber,
+          labelPath: `Chart.axes.${axis.name}.displayUnits.title`,
+          align: axis.direction === "vertical" ? "left" : "right",
+        }),
+      );
+    }
+    const title = axisTitleParts(axis);
+    const titleBox = layout.axisTitleBoxes.get(axis.name);
+    if (title !== undefined && titleBox !== undefined) {
+      const titleStyle = mergeChartTextStyle(axisTextStyle, title.style);
+      const rotationDegrees = axis.titleRotationDegrees;
+      parts.push(
+        renderChartTextSvg({
+          text: title.text,
+          box: titleBox,
+          style: titleStyle,
+          theme,
+          slideNumber,
+          labelPath: `Chart.axes.${axis.name}.title`,
+          align: "center",
+          verticalAlign: "middle",
+          wrap: true,
+          clipBox: titleBox,
+          clipAllocator,
+          ...(rotationDegrees === undefined ? {} : { rotationDegrees }),
+        }),
+      );
+    }
+  }
+  if (parsed.groups[0]?.kind === "radar") return parts.join("");
 
   // Precompute inner edges of any left/right axis title boxes so vertical tick labels
   // keep a clear gap from the title bands without triggering narrow clipPath truncation.
@@ -530,56 +593,6 @@ export function renderAxesSvg(options: {
           }
         }
       }
-    }
-
-    if (
-      axis.spec.kind === "value" &&
-      typeof axis.spec.displayUnits === "object" &&
-      axis.spec.displayUnits.title
-    ) {
-      const height = axisFontPx * 1.4;
-      const box = {
-        x: plotRect.x,
-        y:
-          axis.direction === "vertical"
-            ? Math.max(chartBox.y, plotRect.y - height)
-            : plotRect.y + plotRect.height - height,
-        width: plotRect.width,
-        height,
-      };
-      parts.push(
-        renderChartTextSvg({
-          text: axis.spec.displayUnits.title,
-          box,
-          style: axisTextStyle,
-          theme,
-          slideNumber,
-          labelPath: `Chart.axes.${axis.name}.displayUnits.title`,
-          align: axis.direction === "vertical" ? "left" : "right",
-        }),
-      );
-    }
-    const title = axisTitleParts(axis);
-    const titleBox = layout.axisTitleBoxes.get(axis.name);
-    if (title !== undefined && titleBox !== undefined) {
-      const titleStyle = mergeChartTextStyle(axisTextStyle, title.style);
-      const rotationDegrees = axis.titleRotationDegrees;
-      parts.push(
-        renderChartTextSvg({
-          text: title.text,
-          box: titleBox,
-          style: titleStyle,
-          theme,
-          slideNumber,
-          labelPath: `Chart.axes.${axis.name}.title`,
-          align: "center",
-          verticalAlign: "middle",
-          wrap: true,
-          clipBox: titleBox,
-          clipAllocator,
-          ...(rotationDegrees === undefined ? {} : { rotationDegrees }),
-        }),
-      );
     }
   }
 

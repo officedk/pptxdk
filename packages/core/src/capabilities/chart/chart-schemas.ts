@@ -66,6 +66,12 @@ import {
   type PieChartGroup,
   type DoughnutChartGroup,
 } from "./groups/pie-doughnut/types.ts";
+import { radarDeclaration, polarChartIssue } from "./groups/radar/schema.ts";
+import type {
+  RadarChartGroup,
+  PolarCategoryAxis,
+  PolarValueAxis,
+} from "./groups/radar/types.ts";
 import { scatterDeclaration } from "./groups/scatter/schema.ts";
 import { type ScatterChartGroup } from "./groups/scatter/types.ts";
 
@@ -74,6 +80,7 @@ export type ChartGroup =
   | LineOrAreaChartGroup
   | PieChartGroup
   | DoughnutChartGroup
+  | RadarChartGroup
   | BubbleChartGroup
   | ScatterChartGroup;
 
@@ -84,6 +91,7 @@ const declarations = {
   area: areaDeclaration,
   pie: pieDeclaration,
   doughnut: doughnutDeclaration,
+  radar: radarDeclaration,
   bubble: bubbleDeclaration,
   scatter: scatterDeclaration,
 } satisfies Record<
@@ -336,12 +344,24 @@ type CartesianGroup<Axes extends ChartAxes | undefined> = ChartAxes extends Axes
       | ((ScatterChartGroup | BubbleChartGroup) &
           GroupReferences<Axes, XYReferences<Axes>, DefaultXYReferences>);
 
+type PolarGroup<Axes extends ChartAxes | undefined> = RadarChartGroup &
+  GroupReferences<Axes, CategoryReferences<Axes>, DefaultCategoryReferences>;
 type AxislessGroup = PieChartGroup | DoughnutChartGroup;
 type ChartCoordinates<Axes extends ChartAxes | undefined> =
   | {
+      readonly axes?:
+        | (Axes & Readonly<Record<string, PolarCategoryAxis | PolarValueAxis>>)
+        | undefined;
+      readonly groups: readonly [PolarGroup<Axes>, ...PolarGroup<Axes>[]];
+      readonly dataTable?: never;
+      readonly displayBlanksAs?: "gap" | "zero" | undefined;
+    }
+  | {
       readonly axes?: never;
+      readonly dataTable?: never;
       readonly groups:
-        | readonly [AxislessGroup | CartesianGroup<Axes>]
+        | readonly [AxislessGroup | CartesianGroup<Axes> | PolarGroup<Axes>]
+        | readonly [PolarGroup<Axes>, ...PolarGroup<Axes>[]]
         | readonly CartesianGroup<Axes>[];
       readonly displayBlanksAs?: "gap" | "zero" | undefined;
     }
@@ -444,6 +464,24 @@ const chartPropsObjectSchema = z.strictObject({
 const rawChartPropsSchema = chartPropsObjectSchema.readonly();
 export const chartPropsSchema = rawChartPropsSchema.superRefine(
   (props, ctx) => {
+    const polarIssue = polarChartIssue(props.groups, props.axes);
+    if (polarIssue)
+      addChartIssue(
+        ctx,
+        "invalid-chart-axes",
+        polarIssue.message,
+        polarIssue.field.split("."),
+      );
+    if (
+      props.groups.some((group) => group.kind === "radar") &&
+      props.displayBlanksAs === "span"
+    )
+      addChartIssue(
+        ctx,
+        "invalid-chart-missing-values",
+        "Radar charts do not support spanning missing values",
+        ["displayBlanksAs"],
+      );
     const axisless = props.groups.some(
       (group) => group.kind === "pie" || group.kind === "doughnut",
     );
@@ -880,6 +918,15 @@ export type {
   ScatterChartGroup,
 } from "./groups/scatter/types.ts";
 
+export type {
+  RadarChartGroup,
+  RadarChartSeries,
+  FilledRadarChartSeries,
+  RadarChartPoint,
+  FilledRadarChartPoint,
+  PolarCategoryAxis,
+  PolarValueAxis,
+} from "./groups/radar/types.ts";
 export * from "./chart-schema-fields.ts";
 
 export type {

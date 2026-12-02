@@ -13,6 +13,7 @@ import { resolveBubble } from "./groups/bubble/resolve.ts";
 import { visitChartGroup, type FamilyHandlers } from "./groups/families.ts";
 import { resolveLineArea } from "./groups/line-area/resolve.ts";
 import { resolveCircular } from "./groups/pie-doughnut/resolve.ts";
+import { resolveRadar } from "./groups/radar/resolve.ts";
 import type { GroupResolveContext } from "./groups/resolve-context.ts";
 import { resolveScatter } from "./groups/scatter/resolve.ts";
 
@@ -24,6 +25,7 @@ const groupResolvers: FamilyHandlers<
   "bar-column": resolveBarColumn,
   "line-area": resolveLineArea,
   "pie-doughnut": resolveCircular,
+  radar: resolveRadar,
   bubble: resolveBubble,
   scatter: resolveScatter,
 };

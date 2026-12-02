@@ -351,6 +351,7 @@ export type FileChartGroup = {
   readonly grouping?: string;
   /** Native c:scatterStyle value for scatterChart groups. */
   readonly scatterStyle?: string;
+  readonly radarStyle?: "standard" | "marker" | "filled";
   /** c:axId references in native order; empty for pie and doughnut groups. */
   readonly axisIds: readonly number[];
   /** Native series ids in c:order order. */
@@ -6476,6 +6477,7 @@ function validateChart(
     "areaChart",
     "pieChart",
     "doughnutChart",
+    "radarChart",
     "scatterChart",
     "bubbleChart",
   ]);
@@ -6822,6 +6824,23 @@ function validateChart(
         return [value];
       },
     );
+    const radarStyleNode = first(typeNode, chartNamespace, "radarStyle");
+    const radarStyle =
+      radarStyleNode === undefined
+        ? undefined
+        : attribute(radarStyleNode, "val");
+    const validRadarStyle =
+      radarStyle === "standard" ||
+      radarStyle === "marker" ||
+      radarStyle === "filled";
+    if (typeNode.localName === "radarChart" && !validRadarStyle) {
+      issue(
+        errors,
+        chartPart,
+        "invalid-chart-option",
+        "Radar chart style must be standard, marker, or filled",
+      );
+    }
     const xyType = isXYChart(typeNode.localName);
     const bubbleType = typeNode.localName === "bubbleChart";
     if (
@@ -7462,13 +7481,15 @@ function validateChart(
       if (
         typeNode.localName !== "lineChart" &&
         typeNode.localName !== "scatterChart" &&
-        (markerNode !== undefined || smoothNode !== undefined)
+        ((markerNode !== undefined &&
+          !(typeNode.localName === "radarChart" && radarStyle !== "filled")) ||
+          smoothNode !== undefined)
       ) {
         issue(
           errors,
           chartPart,
           "invalid-chart-series-format",
-          "Only line and scatter chart series support native markers and smoothing",
+          "Chart series marker or smoothing is incompatible with this chart group",
         );
       }
       let marker: FileChartSeries["marker"];
@@ -7692,6 +7713,7 @@ function validateChart(
         : {}),
       ...(typeGrouping === "" ? {} : { grouping: typeGrouping }),
       ...(scatterStyle === "" ? {} : { scatterStyle }),
+      ...(validRadarStyle ? { radarStyle } : {}),
       axisIds,
       seriesIndices: pending.map(({ series: item }) => item.index),
       ...(firstSliceAngle === undefined ? {} : { firstSliceAngle }),

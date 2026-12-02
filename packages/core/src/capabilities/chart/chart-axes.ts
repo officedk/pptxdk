@@ -14,6 +14,7 @@ import type {
   ChartAxisPosition,
   ChartGroup,
 } from "./chart-types.ts";
+import { polarChartIssue } from "./groups/radar/schema.ts";
 const horizontalAxisPositions = ["bottom", "top"] as const;
 const verticalAxisPositions = ["left", "right"] as const;
 const nativeAxisIds = [111111, 222222, 333333, 444444] as const;
@@ -57,6 +58,8 @@ function axisEntries(
   readonly entries: { name: string; spec: ChartAxis }[];
   readonly axisless: boolean;
 } {
+  const issue = polarChartIssue(groups, value);
+  if (issue) fail("invalid-chart-axes", issue.message, issue.field);
   const xyOnly = groups.every(
     (group) => group.kind === "scatter" || group.kind === "bubble",
   );
@@ -152,6 +155,12 @@ function axisEntries(
       "axes",
     );
   }
+  // Polar plots default to visible spokes and radial grid rings on both output targets.
+  if (groups[0]?.kind === "radar")
+    entries = entries.map(({ name, spec }) => ({
+      name,
+      spec: { ...spec, gridlines: spec.gridlines ?? true },
+    }));
   return { entries, axisless: false };
 }
 

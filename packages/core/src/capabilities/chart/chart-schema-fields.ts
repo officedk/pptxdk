@@ -134,6 +134,7 @@ export type ChartKind =
   | "area"
   | "pie"
   | "doughnut"
+  | "radar"
   | "scatter"
   | "bubble";
 const rawChartKindSchema = z.enum([
@@ -143,6 +144,7 @@ const rawChartKindSchema = z.enum([
   "area",
   "pie",
   "doughnut",
+  "radar",
   "scatter",
   "bubble",
 ]);
@@ -574,24 +576,23 @@ export const scatterDataLabelOverrideSchema: z.ZodType<ScatterDataLabelOverride>
       : never
   >;
 
-const ChartPointRawSchema = z
-  .strictObject({
-    invertIfNegative: z.boolean().optional(),
-    color: chartFillSchema.optional(),
-    line: rawChartLineSchema.optional(),
-    marker: z.unknown().optional(),
-    explosion: roundedIntInRangeSchema({
-      minimum: 0,
-      maximum: maximumExplosionForCurrentValidationProfile,
-      boundary: "rounded-result",
-      errorCode: "invalid-chart-option",
-      label: "explosion",
-    }).optional(),
-    dataLabels: z
-      .union([z.literal(false), rawChartDataLabelOverrideSchema])
-      .optional(),
-  })
-  .readonly();
+export const rawChartPointObject = z.strictObject({
+  invertIfNegative: z.boolean().optional(),
+  color: chartFillSchema.optional(),
+  line: rawChartLineSchema.optional(),
+  marker: z.unknown().optional(),
+  explosion: roundedIntInRangeSchema({
+    minimum: 0,
+    maximum: maximumExplosionForCurrentValidationProfile,
+    boundary: "rounded-result",
+    errorCode: "invalid-chart-option",
+    label: "explosion",
+  }).optional(),
+  dataLabels: z
+    .union([z.literal(false), rawChartDataLabelOverrideSchema])
+    .optional(),
+});
+const ChartPointRawSchema = rawChartPointObject.readonly();
 
 export type ChartPoint = {
   readonly invertIfNegative?: boolean | undefined;
@@ -1661,11 +1662,11 @@ export function validateDataLabelSettingsForKind(
   const position = labels.position;
   if (position === undefined) return;
   const mapped = chartDataLabelPositions[position];
-  if (kind === "area") {
+  if (kind === "area" || kind === "radar") {
     addChartIssue(
       ctx,
       "invalid-data-labels",
-      "Office does not allow dLblPos for areaChart series data labels",
+      `Office does not allow dLblPos for ${kind}Chart series data labels`,
       [...path, "position"],
     );
   } else if (kind === "doughnut") {
@@ -1928,7 +1929,7 @@ export function validateCategoryGroupSeries(
       );
     }
     if (item.marker !== undefined) {
-      if (kind !== "line") {
+      if (kind !== "line" && kind !== "radar") {
         addChartIssue(
           ctx,
           "invalid-marker",
@@ -2014,7 +2015,7 @@ export function validateCategoryGroupSeries(
           );
         }
         if (point.marker !== undefined) {
-          if (kind !== "line") {
+          if (kind !== "line" && kind !== "radar") {
             addChartIssue(
               ctx,
               "invalid-marker",

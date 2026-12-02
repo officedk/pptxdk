@@ -253,6 +253,7 @@ export const chartAreaMechanism = defineChartCanvasMechanism("chart-area");
 export const chartPieMechanism = defineChartCanvasMechanism("chart-pie");
 export const chartDoughnutMechanism =
   defineChartCanvasMechanism("chart-doughnut");
+export const chartRadarMechanism = defineChartCanvasMechanism("chart-radar");
 export const chartBubbleMechanism = defineChartCanvasMechanism("chart-bubble");
 export const chartScatterMechanism =
   defineChartCanvasMechanism("chart-scatter");
@@ -284,6 +285,7 @@ const chartMechanismsByKind = {
   area: chartAreaMechanism,
   pie: chartPieMechanism,
   doughnut: chartDoughnutMechanism,
+  radar: chartRadarMechanism,
   bubble: chartBubbleMechanism,
   scatter: chartScatterMechanism,
 } as const;
@@ -298,6 +300,7 @@ export const chartCapability: ObjectCapabilityModule<
     SealedCanvasMechanism<"chart-area">,
     SealedCanvasMechanism<"chart-pie">,
     SealedCanvasMechanism<"chart-doughnut">,
+    SealedCanvasMechanism<"chart-radar">,
     SealedCanvasMechanism<"chart-bubble">,
     SealedCanvasMechanism<"chart-scatter">,
     SealedCanvasMechanism<"chart-placeholder">,
@@ -317,6 +320,7 @@ export const chartCapability: ObjectCapabilityModule<
     chartAreaMechanism,
     chartPieMechanism,
     chartDoughnutMechanism,
+    chartRadarMechanism,
     chartBubbleMechanism,
     chartScatterMechanism,
     chartPlaceholderMechanism,
@@ -1474,6 +1478,13 @@ export {
   type AreaChartGroup,
   type LineOrAreaChartGroup,
   type PieChartGroup,
+  type RadarChartGroup,
+  type RadarChartSeries,
+  type FilledRadarChartSeries,
+  type RadarChartPoint,
+  type FilledRadarChartPoint,
+  type PolarCategoryAxis,
+  type PolarValueAxis,
   type BubbleChartGroup,
   type BubbleChartPoint,
   type BubbleChartSeries,

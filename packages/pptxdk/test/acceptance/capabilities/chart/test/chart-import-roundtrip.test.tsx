@@ -525,7 +525,9 @@ describe("chart import, editing, and native-23-absent roundtrip", () => {
     assert.ok("category" in colAxes && "value" in colAxes);
     assert.ok("category" in lineAxes && "value" in lineAxes);
 
-    const nextAxes = { ...props.axes };
+    const nextAxes: Record<string, NonNullable<ChartProps["axes"]>[string]> = {
+      ...props.axes,
+    };
     const secondaryValAxis = nextAxes[lineAxes.value];
     assert.ok(secondaryValAxis?.kind === "value");
     nextAxes[lineAxes.value] = { ...secondaryValAxis, max: 2 };
@@ -1155,13 +1157,7 @@ describe("chart import, editing, and native-23-absent roundtrip", () => {
     },
   );
 
-  it.each([
-    "radarChart",
-    "bar3DChart",
-    "pie3DChart",
-    "surfaceChart",
-    "surface3DChart",
-  ])(
+  it.each(["bar3DChart", "pie3DChart", "surfaceChart", "surface3DChart"])(
     "reports only the unsupported mechanism when the only chart group is %s",
     async (groupTag) => {
       const pptx = await buildChartDeck({

@@ -89,6 +89,7 @@ import {
   type ChartTickMark,
   type ChartTitle,
 } from "./chart-schemas.ts";
+import type { PolarCategoryAxis, PolarValueAxis } from "./chart-types.ts";
 import { isoFromSerial, type ChartTimeUnit } from "./date-axis.ts";
 import {
   readBarColumnGroup,
@@ -104,6 +105,7 @@ import {
   readPieDoughnutGroup,
   buildPieDoughnutGroup,
 } from "./groups/pie-doughnut/import.ts";
+import { readRadarGroup, buildRadarGroup } from "./groups/radar/import.ts";
 import {
   readScatterGroup,
   buildScatterGroup,
@@ -605,6 +607,7 @@ function readAxisElement(
 /** Native bar direction selects the public column or bar kind inside its family. */
 type NativeGroupName = `${Exclude<ChartKind, "column">}Chart`;
 const nativeGroupReaders = {
+  radarChart: readRadarGroup,
   bubbleChart: readBubbleGroup,
   barChart: readBarColumnGroup,
   lineChart: readLineAreaGroup,
@@ -726,7 +729,7 @@ function buildChartAxesAndGroups(
     const firstKind =
       group.kind === "scatter" || group.kind === "bubble"
         ? "value"
-        : firstAxis?.kind === "date"
+        : group.kind !== "radar" && firstAxis?.kind === "date"
           ? "date"
           : "category";
     const firstDir = group.kind === "bar" ? "vertical" : "horizontal";
@@ -1040,6 +1043,7 @@ function buildChartAxesAndGroups(
         "bar-column": buildBarColumnGroup,
         "line-area": buildLineAreaGroup,
         "pie-doughnut": buildPieDoughnutGroup,
+        radar: buildRadarGroup,
         bubble: buildBubbleGroup,
         scatter: buildScatterGroup,
       },
@@ -1068,7 +1072,6 @@ const unsupportedChartGroups: ReadonlySet<string> = new Set([
   "line3DChart",
   "ofPieChart",
   "pie3DChart",
-  "radarChart",
   "stockChart",
   "surfaceChart",
   "surface3DChart",
@@ -1648,6 +1651,48 @@ export function readChartGraphicFrame(
     });
   }
 
+  const radar = groups.filter((group) => group.kind === "radar");
+  const firstRadar = radar[0];
+  if (firstRadar !== undefined) {
+    if (
+      radar.length !== groups.length ||
+      Object.keys(axes ?? {}).length !== 2
+    ) {
+      diagnostics.push({
+        code: "corrupt-part",
+        category: "corrupt-input",
+        disposition: "omitted",
+        location: chartLocation,
+      });
+      return { diagnostics };
+    }
+    const polarAxes: Record<string, PolarCategoryAxis | PolarValueAxis> = {};
+    for (const [name, axis] of Object.entries(axes ?? {})) {
+      if (axis.kind === "date") continue;
+      const {
+        position: _position,
+        crosses: _crosses,
+        crossesAt: _crossesAt,
+        ...common
+      } = axis;
+      if (common.kind === "value") {
+        const { crossBetween: _crossBetween, ...value } = common;
+        polarAxes[name] = { ...value, gridlines: value.gridlines ?? false };
+      } else {
+        polarAxes[name] = { ...common, gridlines: common.gridlines ?? false };
+      }
+    }
+    const node = createChartNode({
+      ...appearance,
+      axes: polarAxes,
+      groups: [firstRadar, ...radar.slice(1)],
+      ...(displayBlanksAs === "gap" || displayBlanksAs === "zero"
+        ? { displayBlanksAs }
+        : {}),
+    });
+    attachDeferredSlideLink(node, clickResult?.deferredSlideLink, context);
+    return { node, diagnostics };
+  }
   const circular = groups.find(
     (group) => group.kind === "pie" || group.kind === "doughnut",
   );
@@ -1672,7 +1717,10 @@ export function readChartGraphicFrame(
       : createChartNode({
           ...appearance,
           groups: groups.filter(
-            (group) => group.kind !== "pie" && group.kind !== "doughnut",
+            (group) =>
+              group.kind !== "pie" &&
+              group.kind !== "doughnut" &&
+              group.kind !== "radar",
           ),
           ...(axes === undefined ? {} : { axes }),
           ...(displayBlanksAs === undefined ? {} : { displayBlanksAs }),

@@ -307,7 +307,7 @@ type GroupReferences<Axes, References, Defaults> = Axes extends ChartAxes
       : { readonly axes: References }
   : { readonly axes?: References | undefined };
 
-type CartesianGroup<Axes extends ChartAxes | undefined> =
+type CartesianGroup<Axes extends ChartAxes | undefined> = ChartAxes extends Axes ? ColumnOrBarChartGroup | LineOrAreaChartGroup | ScatterChartGroup :
   | ((ColumnOrBarChartGroup | LineOrAreaChartGroup) & { readonly data: SharedCategoryData } &
       GroupReferences<
         Axes,

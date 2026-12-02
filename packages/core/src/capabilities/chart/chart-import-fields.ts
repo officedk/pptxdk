@@ -2194,6 +2194,7 @@ export function filterValidTrendlines(
 }
 
 export type GroupImportAxes = {
+  readonly dateAxisIds: ReadonlySet<number>;
   readonly axisNameById: ReadonlyMap<number, string>;
   readonly sharedDomainByCatAxis: ReadonlyMap<number, readonly string[]>;
   readonly chartLocation: ImportLocation;

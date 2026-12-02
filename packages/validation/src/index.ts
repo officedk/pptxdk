@@ -311,7 +311,7 @@ export type FileChartSeriesDataLabels = {
 
 export type FileChartAxis = {
   readonly id: number;
-  readonly kind: "category" | "value";
+  readonly kind: "category" | "date" | "value";
   /** Scatter charts expose numeric X and Y roles while both remain native value axes. */
   readonly role?: "x" | "y";
   readonly crossAxisId: number;
@@ -6504,7 +6504,7 @@ function validateChart(
     if (
       child.nodeType === 1 &&
       child.namespaceURI === chartNamespace &&
-      (child.localName === "catAx" || child.localName === "valAx")
+      (child.localName === "catAx" || child.localName === "dateAx" || child.localName === "valAx")
     ) {
       axisNodes.push(child as XmlElement);
     }
@@ -6665,7 +6665,7 @@ function validateChart(
     );
     const axis: FileChartAxis = {
       id,
-      kind: axisNode.localName === "catAx" ? "category" : "value",
+      kind: axisNode.localName === "catAx" ? "category" : axisNode.localName === "dateAx" ? "date" : "value",
       crossAxisId,
       ...(position === undefined ? {} : { position }),
       ...(visible === undefined ? {} : { visible }),
@@ -6871,7 +6871,7 @@ function validateChart(
         }
       } else {
         const category = resolved.find(
-          (axis): axis is FileChartAxis => axis?.kind === "category",
+          (axis): axis is FileChartAxis => axis?.kind === "category" || axis?.kind === "date",
         );
         const valueAxis = resolved.find(
           (axis): axis is FileChartAxis => axis?.kind === "value",
@@ -7066,7 +7066,11 @@ function validateChart(
         } else if (categoryNode === undefined) {
           zeroCategorySource = true;
         } else {
-          categoryCache = chartStringCache(
+          const date = axisIds.some(id => axisById.get(id)?.kind === "date");
+          if (date) {
+            const cache = chartNumberCache(first(categoryNode, chartNamespace, "numRef"), chartPart, errors);
+            if (cache !== undefined) categoryCache = {formula: cache.formula, values: cache.values.map(v => v === null ? "" : String(v))};
+          } else categoryCache = chartStringCache(
             first(categoryNode, chartNamespace, "strRef"),
             chartPart,
             errors,

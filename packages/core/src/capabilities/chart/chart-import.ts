@@ -1,3 +1,4 @@
+import { isoFromSerial, type ChartTimeUnit } from "./date-axis.ts";
 import { z } from "zod";
 
 import {
@@ -324,7 +325,8 @@ function readChartTitle(
 
 type ImportedAxisRecord = {
   readonly id: number;
-  readonly kind: "category" | "value";
+  readonly kind: ChartAxis["kind"];
+ readonly baseUnit?: ChartTimeUnit; readonly majorTimeUnit?: ChartTimeUnit; readonly minorTimeUnit?: ChartTimeUnit;
   readonly crossAxisId?: number;
   readonly position?: ChartAxisPosition;
   readonly visible?: boolean;
@@ -362,7 +364,7 @@ function readAxisGridline(
 
 function readAxisElement(
   axisCursor: XmlElementCursor,
-  kind: "category" | "value",
+  kind: ChartAxis["kind"],
   inheritedChartStyle: NativeChartTextStyle | undefined,
   ctx: ChartImportContext,
 ): ImportedAxisRecord | undefined {
@@ -377,7 +379,7 @@ function readAxisElement(
   if (scaling !== undefined) {
     const orientation = readValAttr(scaling.child(C_NS, "orientation"));
     if (orientation === "maxMin") reversed = true;
-    if (kind === "value") {
+    if (kind !== "category") {
       logBase = readFloatVal(scaling.child(C_NS, "logBase"));
       min = readFloatVal(scaling.child(C_NS, "min"));
       max = readFloatVal(scaling.child(C_NS, "max"));
@@ -427,7 +429,7 @@ function readAxisElement(
     const code = numFmtCursor.attr("formatCode");
     const sourceLinked = numFmtCursor.attr("sourceLinked");
     if (
-      kind === "value" &&
+      kind !== "category" &&
       code !== undefined &&
       code.trim() !== "" &&
       (sourceLinked === "0" || sourceLinked === "false" || code !== "General")
@@ -484,12 +486,17 @@ function readAxisElement(
     }
   }
 
+  const timeUnit = (tag: string) => {
+    const raw = readValAttr(axisCursor.child(C_NS, tag));
+    return raw === "days" || raw === "months" || raw === "years" ? raw : undefined;
+  };
+  const baseUnit = timeUnit("baseTimeUnit"), majorTimeUnit = timeUnit("majorTimeUnit"), minorTimeUnit = timeUnit("minorTimeUnit");
   const majorUnit =
-    kind === "value"
+    kind !== "category"
       ? readFloatVal(axisCursor.child(C_NS, "majorUnit"))
       : undefined;
   const minorUnit =
-    kind === "value"
+    kind !== "category"
       ? readFloatVal(axisCursor.child(C_NS, "minorUnit"))
       : undefined;
 
@@ -509,6 +516,7 @@ function readAxisElement(
   return {
     id,
     kind,
+    ...(baseUnit && {baseUnit}), ...(majorTimeUnit && {majorTimeUnit}), ...(minorTimeUnit && {minorTimeUnit}),
     ...(crossAxisId === undefined ? {} : { crossAxisId }),
     ...(position === undefined ? {} : { position }),
     ...(visible === undefined ? {} : { visible }),
@@ -652,7 +660,7 @@ function buildChartAxesAndGroups(
       secondAxis === undefined &&
       secondId !== undefined &&
       unsupportedAxisIds.has(secondId);
-    const firstKind = group.kind === "scatter" ? "value" : "category";
+    const firstKind = group.kind === "scatter" ? "value" : firstAxis?.kind === "date" ? "date" : "category";
     const firstDir = group.kind === "bar" ? "vertical" : "horizontal";
     const secondDir = group.kind === "bar" ? "horizontal" : "vertical";
     const brokenAxes =
@@ -664,7 +672,8 @@ function buildChartAxesAndGroups(
       (secondAxis === undefined
         ? !secondUnsupported
         : secondAxis.kind !== "value");
-    if (group.series.length === 0 || (needsAxes && brokenAxes)) {
+    const emptyDates = firstKind === "date" && group.kind !== "scatter" && !group.series.some(item => item.nativeCategories.some(value => isoFromSerial(Number(value)) !== undefined));
+    if (group.series.length === 0 || (needsAxes && brokenAxes) || emptyDates) {
       diagnostics.push({
         code: "corrupt-part",
         category: "corrupt-input",
@@ -862,6 +871,13 @@ function buildChartAxesAndGroups(
     };
     if (ax.kind === "category") {
       axesRecord[name] = { kind: "category", ...common };
+    } else if (ax.kind === "date") {
+      const min = ax.min === undefined ? undefined : isoFromSerial(ax.min);
+      const max = ax.max === undefined ? undefined : isoFromSerial(ax.max);
+      axesRecord[name] = { kind: "date", ...common, min, max: min && max && min >= max ? undefined : max, numberFormat: ax.numberFormat,
+        baseUnit: ax.baseUnit, majorUnit: ax.majorUnit && Number.isInteger(ax.majorUnit) ? ax.majorUnit : undefined,
+        minorUnit: ax.minorUnit && Number.isInteger(ax.minorUnit) ? ax.minorUnit : undefined,
+        majorTimeUnit: ax.majorTimeUnit, minorTimeUnit: ax.minorTimeUnit };
     } else {
       axesRecord[name] = {
         kind: "value",
@@ -890,14 +906,16 @@ function buildChartAxesAndGroups(
     }
     const catId = group.axisIds[0];
     if (catId === undefined || sharedDomainByCatAxis.has(catId)) continue;
-    const nonEmpty = group.series.find((s) => s.categories.length > 0);
+    const date = axisById.get(catId)?.kind === "date";
+    const nonEmpty = group.series.find(s => date ? s.nativeCategories.some(value => isoFromSerial(Number(value)) !== undefined) : s.categories.length > 0);
     if (nonEmpty !== undefined) {
-      sharedDomainByCatAxis.set(catId, nonEmpty.categories);
+      sharedDomainByCatAxis.set(catId, date ? nonEmpty.nativeCategories : nonEmpty.categories);
     }
   }
 
   const context = {
     axisNameById,
+    dateAxisIds: new Set(importedAxes.filter(axis => axis.kind === "date").map(axis => axis.id)),
     sharedDomainByCatAxis,
     chartLocation,
     diagnostics,
@@ -1357,8 +1375,8 @@ export function readChartGraphicFrame(
   let omittedUnsupportedGroup = false;
   for (const child of plotAreaEl.remainingElementChildren()) {
     if (child.namespaceUri !== C_NS) continue;
-    if (child.localName === "catAx") {
-      const ax = readAxisElement(child, "category", rawChartStyle, chartCtx);
+    if (child.localName === "catAx" || child.localName === "dateAx") {
+      const ax = readAxisElement(child, child.localName === "dateAx" ? "date" : "category", rawChartStyle, chartCtx);
       if (ax !== undefined) importedAxes.push(ax);
       continue;
     }
@@ -1373,7 +1391,7 @@ export function readChartGraphicFrame(
       );
       continue;
     }
-    if (child.localName === "dateAx" || child.localName === "serAx") {
+    if (child.localName === "serAx") {
       const id = readIntVal(child.child(C_NS, "axId"));
       if (id !== undefined) unsupportedAxisIds.add(id);
       consumeSubtree(child);

@@ -102,6 +102,11 @@ it("writes editable Excel serial dates in the category cache and workbook", asyn
   const category = xml.match(/<c:cat>(.*?)<\/c:cat>/su)?.[1] ?? "";
   assert.match(category, /<c:numRef>/u);
   assert.deepEqual([...category.matchAll(/<c:v>(\d+)<\/c:v>/gu)].map(match => match[1]), ["59","61","40729"]);
+  assert.deepEqual((await validatePptx(pptx)).errors, []);
+  const report = await importPptx(zipSync({ ...parts, "ppt/charts/chart1.xml": strToU8(xml.replace("<c:v>61</c:v>", "<c:v>61.75</c:v>")) }));
+  const props = chartAt(report.document, 0).props;
+  assert.deepEqual({...props.groups[0]?.data}, { kind: "date-categories", dates: ["1900-02-28", "1900-03-01", "2011-07-05"] });
+  assert.ok(report.report.diagnostics.some(item => item.disposition === "recovered" && "rawValue" in item && item.rawValue === "61.75"));
   const embedded = Object.keys(parts).find(key => key.endsWith(".xlsx"))!;
   const sheet = strFromU8(unzipSync(parts[embedded]!)["xl/worksheets/sheet1.xml"]!);
   for (const [row, serial] of [[2,59],[3,61],[4,40729]]) {
@@ -724,7 +729,7 @@ describe("chart import, editing, and native-23-absent roundtrip", () => {
     }
   });
 
-  it("omits a chart that requires an unsupported date axis", async () => {
+  it("omits a date group with no valid calendar observations", async () => {
     const pptx = await buildChartDeck({
       style: {
         position: "absolute",
@@ -760,11 +765,11 @@ describe("chart import, editing, and native-23-absent roundtrip", () => {
       ]),
       [
         [
-          "unsupported-mechanism",
-          "unsupported",
+          "corrupt-part",
+          "corrupt-input",
           "omitted",
-          "/c:chartSpace/c:chart/c:plotArea/c:dateAx",
-          "dateAx",
+          "/c:chartSpace/c:chart/c:plotArea/c:barChart",
+          undefined,
         ],
       ],
     );
@@ -775,7 +780,7 @@ describe("chart import, editing, and native-23-absent roundtrip", () => {
     );
   });
 
-  it.each(["dateAx", "serAx"])(
+  it.each(["serAx"])(
     "keeps an independent chart group when another references %s",
     async (axisTag) => {
       const pptx = await buildChartDeck({

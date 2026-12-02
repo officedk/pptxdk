@@ -1367,7 +1367,7 @@ const rawChartDateAxisSchema = z.strictObject({
   if (axis.crosses !== undefined && axis.crossesAt !== undefined) addChartIssue(ctx, "invalid-axis", "Choose one crossing");
   if (axis.min !== undefined && axis.max !== undefined && axis.min >= axis.max) addChartIssue(ctx, "invalid-axis", "min must be less than max", ["min"]);
 });
-export const chartDateAxisSchema: z.ZodType<ChartDateAxis> = rawChartDateAxisSchema as z.ZodType<ChartDateAxis>;
+export const chartDateAxisSchema: z.ZodType<ChartDateAxis> = rawChartDateAxisSchema as unknown as z.ZodType<ChartDateAxis>;
 export type ChartAxis = ChartCategoryAxis | ChartValueAxis | ChartDateAxis;
 const rawChartAxisSchema = z.discriminatedUnion("kind", [
   rawChartCategoryAxisSchema,

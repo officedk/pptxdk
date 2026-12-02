@@ -50,6 +50,7 @@ export const boxStyleSchema: z.ZodType<BoxStyle> =
 /** Layout container appearance with visual styling that optionally generates a native background shape. */
 export type BoxDeclarationProps = MotionProps & {
   readonly id?: AuthorId | undefined;
+  /** Pairs the visible background shape across slides using its `!!`-prefixed label in the OOXML `<p:cNvPr name>` attribute. */
   readonly morphKey?: MorphKey | undefined;
   readonly link?: LinkTarget | undefined;
   readonly style?: BoxStyle | undefined;

@@ -785,10 +785,7 @@ describe("plain authoring choreography", () => {
       540,
     );
     assert.equal(first.props["morphKey"], undefined);
-    assert.equal(
-      result.report.slides[1]?.objects[0]?.name?.startsWith("!!morph-"),
-      true,
-    );
+    assert.equal(result.report.slides[1]?.objects[0]?.name, "!!card");
   });
 
   it("matches real JSX expansion for the same content, timeline, and diagnostics", async () => {
@@ -1020,9 +1017,8 @@ describe("plain authoring choreography", () => {
       .flatMap(({ objects }) =>
         objects.filter(({ kind }) => kind === "shape").map(({ name }) => name),
       )
-      .filter((name) => name.startsWith("!!morph-"));
-    assert.equal(names.length, 2);
-    assert.equal(names[0], names[1]);
+      .filter((name) => name.startsWith("!!"));
+    assert.deepEqual(names, ["!!hero", "!!hero"]);
     const { unzipSync } = await import("fflate");
     const xml = new TextDecoder().decode(
       unzipSync(result.pptx)["ppt/slides/slide1.xml"],

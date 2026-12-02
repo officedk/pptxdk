@@ -259,8 +259,10 @@ export const tableMergeSpanSchema = z.number().int().min(1);
 
 export type TableDeclarationProps = MotionProps & {
   readonly id?: string | undefined;
+  /** Selection pane name. Supply either this name or `morphKey` because both write the same OOXML `<p:cNvPr name>` attribute. */
   readonly name?: string | undefined;
   readonly placeholder?: string | undefined;
+  /** Cross-slide handle. Its `!!`-prefixed label occupies the OOXML `<p:cNvPr name>` attribute, so omit the explicit `name`. */
   readonly morphKey?: MorphKey | undefined;
   readonly link?: LinkTarget | undefined;
   readonly columns: readonly TableColumn[];

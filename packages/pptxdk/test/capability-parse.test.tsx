@@ -893,7 +893,7 @@ describe("Object capability parse phase, container TextStyle validation, and Tex
       const unzipped = unzipSync(result.pptx);
       const slideXml = strFromU8(unzipped["ppt/slides/slide1.xml"]!);
       assert.match(slideXml, /<p:grpSp>/u);
-      assert.match(slideXml, /name="!!morph-\d+"/u);
+      assert.match(slideXml, /name="!!flex-group-key"/u);
       assert.match(slideXml, /<a:hlinkClick/u);
     });
 

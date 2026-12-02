@@ -1,3 +1,5 @@
+import { xml10StringSchema } from "#/kernel/xml-values.ts";
+
 const morphKeyBrand: unique symbol = Symbol("MorphKey");
 const morphKeyLabel: unique symbol = Symbol("MorphKeyLabel");
 
@@ -14,7 +16,11 @@ export type MorphKey = {
  * use useMemo or useState to keep the scope stable; ordinary function component boundaries do not automatically establish a scope.
  */
 export type MorphScope = {
-  /** Obtain a stable handle by name within this scope. */
+  /**
+   * Get a stable handle for a readable label in this scope. Supply the label without adding a prefix.
+   * PowerPoint shows `!!<label>` in the selection pane, with a numeric suffix on collision.
+   * A handle uses the same OOXML `<p:cNvPr name>` attribute as an explicit object `name`, so choose one.
+   */
   handle(name: string): MorphKey;
 };
 
@@ -30,6 +36,11 @@ export function createMorphScope(): MorphScope {
       if (typeof name !== "string" || name.trim() === "") {
         throw new TypeError(
           "MorphScope.handle(name) requires a non-empty name",
+        );
+      }
+      if (!xml10StringSchema.safeParse(name).success) {
+        throw new TypeError(
+          "MorphScope.handle(name) requires a label with valid XML 1.0 characters",
         );
       }
       let handle = handles.get(name);

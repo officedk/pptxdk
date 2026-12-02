@@ -39,9 +39,24 @@ it("writes high, low and close in price order while preserving a closed market d
     )?.length,
     3,
   );
+  assert.match(xml, /<c:dispBlanksAs val="gap"\/>/u);
   assert.match(xml, /<c:hiLowLines\/>/u);
   assert.match(xml, /<c:symbol val="dot"\/>/u);
   assert.doesNotMatch(xml, /<c:upDownBars>/u);
+});
+
+it("keeps explicit chart-wide zero display and hides the close marker on a closed day", async () => {
+  const doc=deck({width:480,height:320}).append(slide({id:"prices"}).append(chart({
+    displayBlanksAs:"zero", groups:[hlc,{kind:"line",data:hlc.data,series:[{name:"Indicator",values:[1,null,3]}]}],
+    style:{width:420,height:280}
+  })));
+  const result=await emit(await createResolver([chartCapability])(doc));
+  const xml=strFromU8(unzipSync(result.pptx)["ppt/charts/chart1.xml"]!);
+  assert.match(xml,/<c:dispBlanksAs val="zero"\/>/u);
+  const stock=xml.match(/<c:stockChart>(.*?)<\/c:stockChart>/su)![1]!;
+  const prices=[...stock.matchAll(/<c:ser>(.*?)<\/c:ser>/gsu)].map(m=>m[1]!);
+  assert.match(prices[2]!, /<c:dPt><c:idx val="1"\/><c:marker><c:symbol val="none"\/>/u);
+  assert.doesNotMatch(xml.match(/<c:lineChart>(.*?)<\/c:lineChart>/su)![1]!,/<c:dPt>/u);
 });
 
 it("rejects partial or inconsistent market observations with invalid-data", async () => {

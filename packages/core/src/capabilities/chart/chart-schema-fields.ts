@@ -128,7 +128,8 @@ export type ChartKind =
   | "area"
   | "pie"
   | "doughnut"
-  | "scatter";
+  | "scatter"
+  | "bubble";
 const rawChartKindSchema = z.enum([
   "column",
   "bar",
@@ -137,6 +138,7 @@ const rawChartKindSchema = z.enum([
   "pie",
   "doughnut",
   "scatter",
+  "bubble",
 ]);
 export const chartKindSchema: z.ZodType<ChartKind> =
   rawChartKindSchema satisfies z.ZodType<
@@ -982,7 +984,7 @@ export const scatterErrorBarsSchema: z.ZodType<ScatterErrorBars> =
       : never
   >;
 
-const chartSeriesFormatFields = {
+export const chartSeriesFormatFields = {
   invertIfNegative: z.boolean().optional(),
   name: nonEmptyStringSchema(
     "invalid-data",
@@ -1507,13 +1509,11 @@ export function validateDataLabelSettingsForKind(
       [...path, "leaderLines"],
     );
   }
-  if (labels.xValue !== undefined && kind !== "scatter") {
-    addChartIssue(
-      ctx,
-      "invalid-data-labels",
-      "xValue is only supported for scatter charts",
-      [...path, "xValue"],
-    );
+  if (labels.xValue !== undefined && kind !== "scatter" && kind !== "bubble") {
+    addChartIssue(ctx, "invalid-data-labels", "xValue requires an XY chart", [
+      ...path,
+      "xValue",
+    ]);
   }
   if (labels.percent === true && kind !== "pie" && kind !== "doughnut") {
     addChartIssue(
@@ -1523,7 +1523,7 @@ export function validateDataLabelSettingsForKind(
       [...path, "percent"],
     );
   }
-  if (kind === "scatter" && labels.category === true) {
+  if ((kind === "scatter" || kind === "bubble") && labels.category === true) {
     addChartIssue(
       ctx,
       "invalid-data-labels",
@@ -1560,7 +1560,7 @@ export function validateDataLabelSettingsForKind(
       "Office does not allow dLblPos for doughnutChart series data labels",
       [...path, "position"],
     );
-  } else if (kind === "scatter" || kind === "line") {
+  } else if (kind === "scatter" || kind === "bubble" || kind === "line") {
     if (!["left", "right", "bottom", "top", "center"].includes(position)) {
       addChartIssue(
         ctx,
@@ -1686,7 +1686,7 @@ export function validateTrendlinesForGroup(
   }
   for (const [index, item] of trendlines.entries()) {
     const itemPath = [...path, index];
-    if (kind !== "scatter") {
+    if (kind !== "scatter" && kind !== "bubble") {
       for (const side of ["forward", "backward"] as const) {
         const forecast = item[side];
         if (
@@ -1742,7 +1742,7 @@ export function validateTrendlinesForGroup(
 
 export function validateCategoryGroupSeries(
   group: {
-    readonly kind: Exclude<ChartKind, "scatter">;
+    readonly kind: Exclude<ChartKind, "scatter" | "bubble">;
     readonly data: SharedCategoryData | IndependentCategoryData;
     readonly series: readonly z.infer<typeof categorySeriesInputSchema>[];
     readonly stacking?: "stacked" | "percent" | undefined;

@@ -74,6 +74,7 @@ import {
   type ParsedChart,
   type ParsedChartGroup,
   type ParsedChartSeries,
+  type ParsedBubbleSeries,
   type ParsedScatterSeries,
 } from "./chart-model.ts";
 import {
@@ -251,6 +252,7 @@ export const chartAreaMechanism = defineChartCanvasMechanism("chart-area");
 export const chartPieMechanism = defineChartCanvasMechanism("chart-pie");
 export const chartDoughnutMechanism =
   defineChartCanvasMechanism("chart-doughnut");
+export const chartBubbleMechanism = defineChartCanvasMechanism("chart-bubble");
 export const chartScatterMechanism =
   defineChartCanvasMechanism("chart-scatter");
 /** Typed native canvas mechanism connecting emit, paint, and import for `chart-placeholder`. */
@@ -279,6 +281,7 @@ const chartMechanismsByKind = {
   area: chartAreaMechanism,
   pie: chartPieMechanism,
   doughnut: chartDoughnutMechanism,
+  bubble: chartBubbleMechanism,
   scatter: chartScatterMechanism,
 } as const;
 
@@ -292,6 +295,7 @@ export const chartCapability: ObjectCapabilityModule<
     SealedCanvasMechanism<"chart-area">,
     SealedCanvasMechanism<"chart-pie">,
     SealedCanvasMechanism<"chart-doughnut">,
+    SealedCanvasMechanism<"chart-bubble">,
     SealedCanvasMechanism<"chart-scatter">,
     SealedCanvasMechanism<"chart-placeholder">,
     SealedCanvasMechanism<"chart-data-labels">,
@@ -309,6 +313,7 @@ export const chartCapability: ObjectCapabilityModule<
     chartAreaMechanism,
     chartPieMechanism,
     chartDoughnutMechanism,
+    chartBubbleMechanism,
     chartScatterMechanism,
     chartPlaceholderMechanism,
     chartDataLabelsMechanism,
@@ -365,8 +370,13 @@ export const chartCapability: ObjectCapabilityModule<
 
     const { axes, groups, blanks } = resolveChartTopology(input.props);
     const series = groups.flatMap(
-      (group): readonly (ParsedChartSeries | ParsedScatterSeries)[] =>
-        group.series,
+      (
+        group,
+      ): readonly (
+        | ParsedChartSeries
+        | ParsedScatterSeries
+        | ParsedBubbleSeries
+      )[] => group.series,
     );
     const categorySeries = series.filter(
       (item): item is ParsedChartSeries => "categories" in item,
@@ -839,14 +849,14 @@ function numberLabelCharacters(
 
 function effectiveSeriesLabels(
   group: ParsedChartGroup,
-  series: ParsedChartSeries | ParsedScatterSeries,
+  series: ParsedChartSeries | ParsedScatterSeries | ParsedBubbleSeries,
 ): false | ChartDataLabelSettings | undefined {
   return mergeDataLabels(group.dataLabels, series.dataLabels);
 }
 
 function effectivePointLabels(
   group: ParsedChartGroup,
-  series: ParsedChartSeries | ParsedScatterSeries,
+  series: ParsedChartSeries | ParsedScatterSeries | ParsedBubbleSeries,
   index: number,
 ): false | ChartDataLabelSettings | undefined {
   return mergeDataLabels(
@@ -857,12 +867,12 @@ function effectivePointLabels(
 
 function pointDataLabelTexts(
   group: ParsedChartGroup,
-  series: ParsedChartSeries | ParsedScatterSeries,
+  series: ParsedChartSeries | ParsedScatterSeries | ParsedBubbleSeries,
   labels: ChartDataLabelSettings,
   index: number,
 ): string[] {
   if (labels.text !== undefined) return [labels.text];
-  if (group.kind === "scatter") {
+  if (group.kind === "scatter" || group.kind === "bubble") {
     const scatter = series as ParsedScatterSeries;
     const texts: string[] = [];
     const numericText = () =>
@@ -913,7 +923,7 @@ function pointDataLabelTexts(
 
 function seriesDataLabelTexts(
   group: ParsedChartGroup,
-  series: ParsedChartSeries | ParsedScatterSeries,
+  series: ParsedChartSeries | ParsedScatterSeries | ParsedBubbleSeries,
 ): string[] {
   const count = "x" in series ? series.x.length : series.values.length;
   const texts: string[] = [];
@@ -999,7 +1009,7 @@ function validateChartColors(parsed: ParsedChart, theme: ThemeContext): void {
   };
 
   const checkCommonSeries = (
-    series: ParsedChartSeries | ParsedScatterSeries,
+    series: ParsedChartSeries | ParsedScatterSeries | ParsedBubbleSeries,
   ) => {
     checkFill(series.color);
     checkLine(series.line);
@@ -1023,7 +1033,7 @@ function validateChartColors(parsed: ParsedChart, theme: ThemeContext): void {
   }
   for (const group of parsed.groups) {
     checkLabels(group.dataLabels);
-    if (group.kind === "scatter") {
+    if (group.kind === "scatter" || group.kind === "bubble") {
       for (const series of group.series) {
         checkCommonSeries(series);
         checkLine(series.errorBars?.x?.line);
@@ -1052,6 +1062,7 @@ function* chartResourceClaims(
   for (const group of parsed.groups) {
     if (
       group.kind === "scatter" ||
+      group.kind === "bubble" ||
       group.kind === "pie" ||
       group.kind === "doughnut"
     ) {
@@ -1416,6 +1427,9 @@ export {
   type AreaChartGroup,
   type LineOrAreaChartGroup,
   type PieChartGroup,
+  type BubbleChartGroup,
+  type BubbleChartPoint,
+  type BubbleChartSeries,
   type ScatterChartGroup,
   type ScatterChartPoint,
   type ScatterChartSeries,

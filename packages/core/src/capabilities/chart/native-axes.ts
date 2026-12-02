@@ -82,6 +82,7 @@ function axisCrossBetween(
   for (const group of parsed.groups) {
     if (
       group.kind === "scatter" ||
+      group.kind === "bubble" ||
       group.kind === "pie" ||
       group.kind === "doughnut"
     ) {

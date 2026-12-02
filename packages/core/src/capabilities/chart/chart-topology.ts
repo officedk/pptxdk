@@ -9,6 +9,7 @@ import {
 } from "./chart-schemas.ts";
 import type { ChartGroup } from "./chart-types.ts";
 import { resolveBarColumn } from "./groups/bar-column/resolve.ts";
+import { resolveBubble } from "./groups/bubble/resolve.ts";
 import { visitChartGroup, type FamilyHandlers } from "./groups/families.ts";
 import { resolveLineArea } from "./groups/line-area/resolve.ts";
 import { resolveCircular } from "./groups/pie-doughnut/resolve.ts";
@@ -23,6 +24,7 @@ const groupResolvers: FamilyHandlers<
   "bar-column": resolveBarColumn,
   "line-area": resolveLineArea,
   "pie-doughnut": resolveCircular,
+  bubble: resolveBubble,
   scatter: resolveScatter,
 };
 
@@ -42,7 +44,7 @@ export function resolveChartTopology(props: Readonly<Record<string, unknown>>) {
   const { axes, groupAxes } = parsedAxes(props["axes"], drafts);
   const categoryDomains = new Map<string, readonly string[]>();
   for (const [groupIndex, draft] of drafts.entries()) {
-    if (draft.kind === "scatter") continue;
+    if (draft.kind === "scatter" || draft.kind === "bubble") continue;
     if (draft.data.kind !== "shared-categories") continue;
     const resolved = groupAxes[groupIndex];
     if (resolved === undefined || resolved.kind !== "category") continue;

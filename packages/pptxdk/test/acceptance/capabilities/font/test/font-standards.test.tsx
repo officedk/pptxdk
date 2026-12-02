@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 import { documentCapabilities } from "@pptxdk/core";
-import { font } from "@pptxdk/core/document";
+import { deck, slide, shape, font } from "@pptxdk/core/document";
 import { BuildError, defineTheme } from "@pptxdk/core/kernel";
 import { createResolver } from "@pptxdk/core/stages";
 import { emit } from "@pptxdk/core/stages";
@@ -549,9 +549,69 @@ describe("Unified font module standards & validation", () => {
       const parts = unzipSync(emitted.pptx);
       const presentation = strFromU8(parts["ppt/presentation.xml"]!);
       assert.match(presentation, /<p:italic r:id="rId\d+"\/>/u);
+      assert.equal(
+        /saveSubsetFonts="1"/u.test(presentation),
+        embedFonts === "subset",
+      );
       assert.equal(readFirstEmbeddedEotItalicFlag(emitted.pptx), 1);
       assert.deepEqual((await validatePptx(emitted.pptx)).errors, []);
     }
+  });
+
+  it("writes the declared family's language into the EOT header with per-field fallback", async () => {
+    const names = [
+      [1, 0x0409, "Test Sans"],
+      [2, 0x0409, "Regular"],
+      [4, 0x0409, "Test Sans Regular"],
+      [5, 0x0409, "Version 1.0"],
+      [1, 0x0804, "测试黑体"],
+      [2, 0x0804, "常规"],
+      [4, 0x0804, "测试黑体 常规"],
+    ] as const;
+    const data = replaceSfntNameTable(
+      jostBook,
+      names.map(([nameID, languageID, value]) => ({
+        platformID: 3,
+        encodingID: 1,
+        languageID,
+        nameID,
+        value,
+      })),
+    );
+    const doc = deck({}).append(
+      slide({ id: "name" }).append(
+        shape("AB", {
+          style: {
+            width: 140,
+            height: 50,
+            fontFamily: font("测试黑体", [{ data }]),
+          },
+        }),
+      ),
+    );
+    const parts = unzipSync(
+      (await emit(await resolveDocument(doc), { embedFonts: "full" })).pptx,
+    );
+    assert.match(
+      strFromU8(parts["ppt/presentation.xml"]!),
+      /<p:font typeface="测试黑体"/u,
+    );
+    const eot = Buffer.from(
+      Object.entries(parts).find(([path]) => path.endsWith(".fntdata"))![1],
+    );
+    let offset = 82;
+    const fields: string[] = [];
+    for (let i = 0; i < 4; i++) {
+      const length = eot.readUInt16LE(offset);
+      fields.push(eot.toString("utf16le", offset + 2, offset + 2 + length));
+      offset += length + 4;
+    }
+    assert.deepEqual(fields, [
+      "测试黑体",
+      "常规",
+      "Version 1.0",
+      "测试黑体 常规",
+    ]);
   });
 
   it("matches non-English Unicode Name ID 1 and Name ID 16 records across Platform 0 and Platform 3 without substitute: true", async () => {

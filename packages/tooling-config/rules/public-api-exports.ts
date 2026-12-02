@@ -34,15 +34,18 @@ const packageDirectory = "packages/pptxdk";
 const publicDependencies = new Set(["react", "node", "zod"]);
 const expandedZod = /^Zod(?:Object|Union|DiscriminatedUnion|Readonly)$/u;
 
+function runtimePackage(name: string): string {
+  // DefinitelyTyped encodes a scoped dependency as @types/scope__package.
+  return name.startsWith("@types/")
+    ? name.slice(7).replace(/^([^/]+?)__/u, "@$1/")
+    : name;
+}
+
 function packageOf(symbol: CompilerSymbol | undefined): string | undefined {
   const file = symbol?.declarations[0]?.path;
   if (!file?.includes("/node_modules/")) return undefined;
-  const parts = file.split("/node_modules/").at(-1)!.split("/");
-  return parts[0] === "@types"
-    ? parts[1]
-    : parts[0]?.startsWith("@")
-      ? parts.slice(0, 2).join("/")
-      : parts[0];
+  const [scope, name] = file.split("/node_modules/").at(-1)!.split("/");
+  return scope?.startsWith("@") ? runtimePackage(scope + "/" + name) : scope;
 }
 
 /** Inspect declaration signatures reached through the compiler's actual export table, including star exports and overloads. */
@@ -267,7 +270,7 @@ export const publicApiExports = defineRule({
     };
     const internalPackages = new Set(
       Object.keys(manifest.dependencies)
-        .map((name) => name.replace(/^@types\//u, ""))
+        .map(runtimePackage)
         .filter((name) => !publicDependencies.has(name)),
     );
     const entries: string[] = [];

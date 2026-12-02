@@ -110,7 +110,12 @@ it("follows every public package entry, aliases and type signatures without insp
     {
       [prefix + "package.json"]: JSON.stringify({
         name: "@officedk/pptxdk",
-        dependencies: { zod: "*", fontkit: "*", "@xmldom/xmldom": "*" },
+        dependencies: {
+          zod: "*",
+          fontkit: "*",
+          "@xmldom/xmldom": "*",
+          "@babel/traverse": "*",
+        },
         exports: {
           ".": { source: "./src/index.ts" },
           "./drawing": { source: "./src/drawing.ts" },
@@ -123,7 +128,7 @@ it("follows every public package entry, aliases and type signatures without insp
         "import { z } from 'zod'; export default z.string();",
       [prefix + "src/drawing.ts"]: "export * from './barrel';",
       [prefix + "src/barrel.ts"]:
-        "export { raw as options } from './schemas'; export type { Options, Unknown, Parser } from './types';",
+        "export { raw as options } from './schemas'; export type { Options, Unknown, Parser, Visitor } from './types';",
       [prefix + "src/schemas.ts"]: [
         "import { z } from 'zod';",
         "export const flat: z.ZodType<string> = z.string();",
@@ -136,11 +141,14 @@ it("follows every public package entry, aliases and type signatures without insp
         "import type { Font as InternalFont } from 'fontkit';",
         "type PrivateAlias = InternalFont;",
         "export interface Options { nested: { schema: ObjectType; font: PrivateAlias } }",
+        "export type Visitor = import('@babel/traverse').Visitor;",
         "export type Parser = import('@xmldom/xmldom').DOMParser;",
         "export type Unknown = import('unavailable-library').Unknown;",
       ].join("\n"),
       "node_modules/zod/index.d.ts":
         "export interface ZodType<T> { parse(x: unknown): T }; export interface ZodObject extends ZodType<object> { shape: object }; export declare namespace z { export type ZodType<T> = import('zod').ZodType<T>; function string(): ZodType<string>; function object(s: object): ZodObject; }",
+      "node_modules/@types/babel__traverse/index.d.ts":
+        "export interface Visitor { enter(): void }",
       "node_modules/@xmldom/xmldom/index.d.ts":
         "export declare class DOMParser { parse(s:string): object }",
       "node_modules/fontkit/index.d.ts":
@@ -166,6 +174,9 @@ it("follows every public package entry, aliases and type signatures without insp
   assert.ok(report.diagnostics.some((d) => d.message.includes("fontkit")));
   assert.ok(
     report.diagnostics.some((d) => d.message.includes("@xmldom/xmldom")),
+  );
+  assert.ok(
+    report.diagnostics.some((d) => d.message.includes("@babel/traverse")),
   );
   assert.ok(report.gaps.some((g) => g.kind === "unresolved-public-type"));
 });

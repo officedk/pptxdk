@@ -114,6 +114,21 @@ it("writes editable Excel serial dates in the category cache and workbook", asyn
   }
 });
 
+it("spaces observations by elapsed calendar days and paints explicit axis text rotation", async () => {
+  const node = chart({
+    style: { width: 600, height: 320, fontFamily: jostFont }, legend: false,
+    axes: { day: { kind: "date", baseUnit: "days", majorUnit: 2, majorTimeUnit: "days", style: { rotation: 30 } }, value: { kind: "value" } },
+    groups: [{kind:"line", axes:{category:"day",value:"value"}, data: {kind:"date-categories", dates:["2024-01-01","2024-01-02","2024-01-11"]},
+      series:[{name:"Count",values:[1,1,1],marker:{symbol:"circle"}}]}]
+  });
+  const resolved = await resolveDocument(deck({width:640,height:360}).append(slide({id:"dates"}).append(node)));
+  const svg = (await paint(resolved)).pages[0]!.svg!;
+  const centers = [...svg.matchAll(/<circle cx="([^"]+)"/gu)].map(m => Number(m[1]));
+  assert.equal(centers.length,3);
+  assert.ok(Math.abs((centers[2]! - centers[1]!) / (centers[1]! - centers[0]!) - 9) < 0.001);
+  assert.match(svg, /rotate\(30 /u);
+});
+
 it("imports chart paragraph spacing with local diagnostics for malformed attributes", async () => {
   const pptx = await buildChartDeck({
     title: "Revenue",

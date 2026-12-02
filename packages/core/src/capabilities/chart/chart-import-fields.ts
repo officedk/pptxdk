@@ -556,8 +556,12 @@ export function readChartTextBodyStyle(
   cursor: XmlElementCursor,
 ): ChartTextStyle {
   let verticalAlign: ChartTextStyle["verticalAlign"];
+  let rotation: number | undefined;
   const bodyPr = cursor.child(A_NS, "bodyPr");
   if (bodyPr !== undefined) {
+    const raw = bodyPr.attr("rot");
+    const angle = raw === undefined ? NaN : Number(raw) / 60000;
+    if (Number.isFinite(angle) && Math.abs(angle) <= 90) rotation = angle;
     const anchor = bodyPr.attr("anchor");
     if (anchor === "t") verticalAlign = "top";
     else if (anchor === "ctr") verticalAlign = "middle";
@@ -565,7 +569,7 @@ export function readChartTextBodyStyle(
     consumeSubtree(bodyPr);
   }
 
-  return verticalAlign === undefined ? {} : { verticalAlign };
+  return { ...(verticalAlign === undefined ? {} : {verticalAlign}), ...(rotation === undefined ? {} : {rotation}) };
 }
 
 function readChartListDecorations(

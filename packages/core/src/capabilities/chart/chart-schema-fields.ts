@@ -147,9 +147,9 @@ export const chartKindSchema: z.ZodType<ChartKind> =
       : never
   >;
 
-export type ChartTextStyle = Omit<TextStyle, "textWrap">;
+export type ChartTextStyle = Omit<TextStyle, "textWrap"> & { readonly rotation?: number | undefined };
 const rawChartTextStyleObjectSchema = z
-  .strictObject(textStyleShape)
+  .strictObject({...textStyleShape, rotation: z.number().min(-90).max(90).optional() })
   .omit({ textWrap: true });
 export const rawChartTextStyleSchema = rawChartTextStyleObjectSchema.readonly();
 export const chartTextStyleKeys: readonly string[] = Object.keys(

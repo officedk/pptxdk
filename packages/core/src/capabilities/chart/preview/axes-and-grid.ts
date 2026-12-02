@@ -30,6 +30,10 @@ function categoryGridCoordinates(
   plot: Rect,
   minor: boolean,
 ): number[] {
+  if (scale.dateTicks) {
+    const ticks = minor ? scale.dateTicks.minor : scale.dateTicks.major;
+    return ticks.map(day => scale.mapScreen(scale.dateTicks!.mapDay(day),plot));
+  }
   const coords: number[] = [];
   if (minor) {
     if (scale.crossBetween === "midCat" && scale.count > 1) {
@@ -330,9 +334,9 @@ export function renderAxesSvg(options: {
               : crossCoord + 4;
 
         if (scale.kind === "category") {
-          const slotW = scale.slotSpan(plotRect);
+          const slotW = scale.dateTicks ? plotRect.width / Math.max(1, scale.categories.length) : scale.slotSpan(plotRect);
           for (let i = 0; i < scale.categories.length; i += 1) {
-            const cx = scale.indexToScreen(i, plotRect);
+            const cx = scale.labelToScreen(i, plotRect);
             const labelBox: Rect = {
               x: cx - slotW / 2,
               y: labelY,
@@ -468,10 +472,10 @@ export function renderAxesSvg(options: {
             );
           }
         } else {
-          const slotH = scale.slotSpan(plotRect);
+          const slotH = scale.dateTicks ? plotRect.height / Math.max(1, scale.categories.length) : scale.slotSpan(plotRect);
           const labelH = Math.max(slotH, axisFontPx * 1.2);
           for (let i = 0; i < scale.categories.length; i += 1) {
-            const cy = scale.indexToScreen(i, plotRect);
+            const cy = scale.labelToScreen(i, plotRect);
             const labelBox: Rect = {
               x: boxX,
               y: cy - labelH / 2,

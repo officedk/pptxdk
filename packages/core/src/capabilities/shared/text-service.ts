@@ -4841,6 +4841,15 @@ type ChartTextResult = {
 };
 
 /** Generates shared font styles for native chart text and registers font claims based on actual categories, series, and label text. */
+/** Chart body rotation lives on DrawingML bodyPr; paragraph and run styles are handled by the shared text engine. */
+export function chartTextBody(style: unknown): { textStyle: unknown; rotation?: number } {
+  if (typeof style === "object" && style !== null && "rotation" in style && typeof style.rotation === "number") {
+    const { rotation, ...textStyle } = style;
+    return { textStyle, rotation };
+  }
+  return { textStyle: style };
+}
+
 export function* writeChartTextProperties(
   styleValue: unknown,
   texts: readonly string[],
@@ -4848,7 +4857,7 @@ export function* writeChartTextProperties(
   theme: ThemeContext,
   customText?: string,
 ): ResolveWork<ChartTextResult> {
-  const style = readTextStyle(styleValue, label, theme, true);
+  const style = readTextStyle(chartTextBody(styleValue).textStyle, label, theme, true);
   const runStyle: RunStyle = {
     fontFamily: style.fontFamily,
     ...(style.eastAsianFontFamily === undefined
@@ -4894,7 +4903,8 @@ export function* writeChartTextProperties(
     runStyle.lang !== undefined
       ? ` lang="${escapedXml(runStyle.lang, "style.lang")}"`
       : "";
-  const body = `<a:bodyPr anchor="${bodyAnchor(style.verticalAlign)}"/><a:lstStyle/>`;
+  const rotation = chartTextBody(styleValue).rotation;
+  const body = `<a:bodyPr${rotation === undefined ? "" : ` rot="${Math.round(rotation * 60000)}"`} anchor="${bodyAnchor(style.verticalAlign)}"/><a:lstStyle/>`;
   const paragraphProperties = `<a:pPr${paragraphAlignment}>${lineSpacing}${spacingAfter}${defaultProperties}</a:pPr>`;
   const endParagraph = `<a:endParaRPr${endParaLang}/>`;
   let customTextXml: string | undefined;
@@ -4933,7 +4943,7 @@ export function* writeChartTitle(
   theme: ThemeContext,
   rotationDegrees?: number,
 ): ResolveWork<ChartTextResult & { readonly titleTextXml: string }> {
-  const style = readTextStyle(styleValue, label, theme);
+  const style = readTextStyle(chartTextBody(styleValue).textStyle, label, theme);
   const runStyle: RunStyle = {
     fontFamily: style.fontFamily,
     ...(style.eastAsianFontFamily === undefined
@@ -4973,6 +4983,7 @@ export function* writeChartTitle(
     runStyle.lang !== undefined
       ? ` lang="${escapedXml(runStyle.lang, "style.lang")}"`
       : "";
+  rotationDegrees = chartTextBody(styleValue).rotation ?? rotationDegrees;
   const rotationAttr =
     rotationDegrees !== undefined && rotationDegrees !== 0
       ? ` rot="${Math.round(rotationDegrees * 60000)}"`

@@ -1,76 +1,159 @@
+import path from "node:path";
+
+import { defineRule, type RuleContext } from "@boringparts/verule";
 import {
-  defineRule,
-  type RuleContext,
-  type SyntaxNodeResult,
-  type SyntaxRef,
-} from "@boringparts/verule";
+  isArrayBindingPattern,
+  isArrayLiteralExpression,
+  isAsExpression,
+  isBindingElement,
+  isCallExpression,
+  isForInStatement,
+  isForOfStatement,
+  isFunctionLikeDeclaration,
+  isIdentifier,
+  isNewExpression,
+  isParameterDeclaration,
+  isParenthesizedExpression,
+  isPropertyAccessExpression,
+  isSatisfiesExpression,
+  isSpreadElement,
+  isStringLiteralLikeNode,
+  isVariableDeclaration,
+  type Node,
+} from "typescript-7/unstable/ast";
+import {
+  SymbolFlags,
+  type Checker,
+  type Project,
+} from "typescript-7/unstable/sync";
+
+import { location, withCompilerProject } from "./compiler-project.ts";
 
 const keyListName =
-  /(?:allow(?:ed)?|supported|valid|known)(?:[a-z]*(?:keys?|props?|params?|parameters?|attributes?|properties|fields?))(?:list|set)?$|(?:prop|param|style|attribute|property|field)keys?(?:list|set)?$/iu;
-const keyVariable =
-  /^(?:key|propKey|fieldKey|styleKey|propertyName|attributeName)$/iu;
-const literalArray = /^\s*(?:new\s+Set\s*(?:<[^>]+>)?\s*\(\s*)?\[\s*["'`]/u;
+  /(?:allow(?:ed)?|supported|valid|known)[a-z]*(?:keys?|props?|params?|parameters?|attributes?|properties|fields?)(?:list|set)?$|(?:prop|param|style|attribute|property|field)keys?(?:list|set)?$/iu;
 
-async function inspectList(
-  ctx: RuleContext,
-  ref: SyntaxRef,
-  seen: Set<string>,
-): Promise<void> {
-  const [node] = await ctx.syntaxOf([ref], {
-    select: {
-      kind: true,
-      initializer: true,
-      text: true,
-      location: true,
-      expression: true,
-      arguments: true,
-    },
-  });
-  if (!node?.location || !node.text) return;
-  const key =
-    node.location.file + ":" + node.location.start + ":" + node.location.end;
-  if (seen.has(key)) return;
-  seen.add(key);
-  if (node.kind === "Identifier") {
-    const [declaration] = await ctx.resolveDeclarations([ref], {
-      select: { syntax: true },
-    });
-    if (declaration?.syntax) await inspectList(ctx, declaration.syntax, seen);
-  } else if (node.initializer) {
-    await inspectList(ctx, node.initializer, seen);
-  } else if (
-    node.kind === "NewExpression" &&
-    /^new\s+Set\b/u.test(node.text) &&
-    node.arguments[0]
-  ) {
-    await inspectList(ctx, node.arguments[0], seen);
-  } else if (
-    node.kind === "AsExpression" ||
-    node.kind === "ParenthesizedExpression" ||
-    node.kind === "SatisfiesExpression"
-  ) {
-    if (node.expression) await inspectList(ctx, node.expression, seen);
-  } else if (
-    node.kind === "ArrayLiteralExpression" &&
-    literalArray.test(node.text)
-  ) {
-    ctx.report({
-      at: node.location,
-      message:
-        "Derive the allowed property keys from the owning Zod object shape.",
-    });
-  } else if (
-    node.kind === "ArrayLiteralExpression" &&
-    node.text.includes("...")
-  ) {
-    ctx.recordGaps([
-      {
-        at: node.location,
-        kind: "composed-property-keys",
-        message:
-          "Runtime spreads can combine schema keys and fields owned by other declarations.",
-      },
-    ]);
+function declaration(node: Node, checker: Checker) {
+  const symbol = checker.getSymbolAtLocation(node);
+  const resolved =
+    symbol && symbol.flags & SymbolFlags.Alias
+      ? checker.getAliasedSymbol(symbol)
+      : symbol;
+  return resolved?.valueDeclaration?.resolve();
+}
+
+/** The first binding of an Object.entries tuple is the key. The second can legitimately be checked against literal enum values. */
+function isPropertyKey(node: Node, checker: Checker): boolean {
+  let binding = declaration(node, checker);
+  if (!binding) return false;
+  let tuple = false;
+  if (isBindingElement(binding)) {
+    const pattern = binding.parent;
+    if (!isArrayBindingPattern(pattern) || pattern.elements[0] !== binding)
+      return false;
+    tuple = true;
+    binding = pattern.parent;
+  }
+
+  let source: Node | undefined;
+  if (isVariableDeclaration(binding)) {
+    const loop = binding.parent.parent;
+    if (isForInStatement(loop)) return !tuple;
+    if (isForOfStatement(loop)) source = loop.expression;
+  } else if (isParameterDeclaration(binding)) {
+    const callback = binding.parent;
+    if (
+      !isFunctionLikeDeclaration(callback) ||
+      callback.parameters[0] !== binding
+    )
+      return false;
+    const call = callback.parent;
+    if (
+      isCallExpression(call) &&
+      isPropertyAccessExpression(call.expression) &&
+      call.arguments[0] === callback
+    )
+      source = call.expression.expression;
+  }
+  if (!source) return false;
+  if (isPropertyAccessExpression(source))
+    return !tuple && source.name.getText() === "keys";
+  if (
+    !isCallExpression(source) ||
+    !isPropertyAccessExpression(source.expression)
+  )
+    return false;
+  const iterator = source.expression;
+  return (
+    iterator.expression.getText() === "Object" &&
+    iterator.name.getText() === (tuple ? "entries" : "keys")
+  );
+}
+
+function checkLists(ctx: RuleContext, project: Project, files: string[]) {
+  const seen = new Set<Node>();
+  function inspectList(node: Node) {
+    if (seen.has(node)) return;
+    seen.add(node);
+    if (isIdentifier(node)) {
+      const binding = declaration(node, project.checker);
+      if (binding && isVariableDeclaration(binding) && binding.initializer)
+        inspectList(binding.initializer);
+    } else if (
+      isNewExpression(node) &&
+      node.expression.getText() === "Set" &&
+      node.arguments?.[0]
+    ) {
+      inspectList(node.arguments[0]);
+    } else if (
+      isAsExpression(node) ||
+      isParenthesizedExpression(node) ||
+      isSatisfiesExpression(node)
+    ) {
+      inspectList(node.expression);
+    } else if (isArrayLiteralExpression(node)) {
+      if (
+        node.elements.length &&
+        node.elements.every(isStringLiteralLikeNode)
+      ) {
+        ctx.report({
+          at: location(node),
+          message:
+            "Derive the allowed property keys from the owning Zod object shape.",
+        });
+      } else if (node.elements.some(isSpreadElement)) {
+        ctx.recordGaps([
+          {
+            at: location(node),
+            kind: "composed-property-keys",
+            message:
+              "Runtime spreads can combine schema keys and fields owned by other declarations.",
+          },
+        ]);
+      }
+    }
+  }
+  function visit(node: Node) {
+    if (
+      isVariableDeclaration(node) &&
+      keyListName.test(node.name.getText()) &&
+      node.initializer
+    ) {
+      inspectList(node.initializer);
+    } else if (
+      isCallExpression(node) &&
+      isPropertyAccessExpression(node.expression) &&
+      (node.expression.name.getText() === "includes" ||
+        node.expression.name.getText() === "has")
+    ) {
+      const key = node.arguments[0];
+      if (key && isIdentifier(key) && isPropertyKey(key, project.checker))
+        inspectList(node.expression.expression);
+    }
+    node.forEachChild(visit);
+  }
+  for (const file of files) {
+    const source = project.program.getSourceFile(path.resolve(file));
+    if (source) visit(source);
   }
 }
 
@@ -78,66 +161,14 @@ export const schemaShapeKeys = defineRule({
   id: "schema-shape-keys",
   description:
     "Derive capability property allowlists from the owning schema shape.",
-  async run(ctx) {
+  run(ctx) {
+    if (!ctx.project.configFile.startsWith("packages/core/")) return;
     const files = ctx.project.sourceFiles.filter(
       (file) =>
         file.startsWith("packages/core/src/capabilities/") &&
         !/\/(?:test|fixtures)\//u.test(file),
     );
-    if (!files.length || !ctx.project.configFile.startsWith("packages/core/"))
-      return;
-    const visited = new Set<string>();
-    const variables = await ctx.findSyntax({
-      files,
-      kinds: ["VariableDeclaration"],
-    });
-    for (const variable of variables) {
-      if (
-        keyListName.test(/^([\w$]+)/u.exec(variable.text)?.[1] ?? "") &&
-        variable.initializer
-      ) {
-        await inspectList(ctx, variable.initializer, visited);
-      }
-    }
-    const calls = await ctx.findSyntax({
-      files,
-      kinds: ["CallExpression"],
-      calleeNames: ["has", "includes"],
-    });
-    const enumerations: readonly SyntaxNodeResult[] = await ctx.findSyntax({
-      files,
-      kinds: ["CallExpression"],
-      textIncludes: ["Object.keys(", ".keys.some("],
-      calleeNames: ["filter", "find", "some", "every", "forEach", "map"],
-    });
-    for (const call of calls) {
-      if (!call.arguments?.[0] || !call.expression) continue;
-      const [argument, member] = await ctx.syntaxOf(
-        [call.arguments[0], call.expression],
-        { select: { kind: true, text: true, expression: true } },
-      );
-      if (
-        argument?.kind !== "Identifier" ||
-        !argument.text ||
-        !member?.expression
-      )
-        continue;
-      // A short key name is meaningful when the callback actually iterates property names.
-      if (
-        keyVariable.test(argument.text) ||
-        enumerations.some(
-          (outer) =>
-            outer.location.file === call.location.file &&
-            outer.location.start <= call.location.start &&
-            outer.location.end >= call.location.end &&
-            new RegExp(
-              "\\(\\s*\\(?\\s*" + argument.text + "\\s*\\)?\\s*=>",
-              "u",
-            ).test(outer.text),
-        )
-      ) {
-        await inspectList(ctx, member.expression, visited);
-      }
-    }
+    if (files.length)
+      withCompilerProject(ctx, (project) => checkLists(ctx, project, files));
   },
 });

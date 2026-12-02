@@ -87,14 +87,20 @@ it("distinguishes handwritten property allowlists from schema keys and enum valu
         "export const unknown = Object.keys(schema.shape).filter(key => !permitted.has(key));",
         "export const valid = (position: string) => ['top','bottom'].includes(position);",
         "export const other = (props: object) => Object.keys(props).filter(k => !['color'].includes(k));",
+        "const permittedNames = ['opacity'];",
+        "export function inEntries(props: object) { for (const [name] of Object.entries(props)) if (permittedNames.includes(name)) return name; }",
+        "const values = ['top'];",
+        "export const allowedExtraKeys = [...Object.keys(schema.shape), 'synthetic'];",
+        "export function inValues(props: Record<string,string>) { for (const [,value] of Object.entries(props)) if (values.includes(value)) return value; }",
       ].join("\n"),
     },
     ["packages/core/tsconfig.json"],
   );
   assert.deepEqual(
     report.diagnostics.map((d) => d.at.line),
-    [3, 4, 7],
+    [3, 4, 7, 8],
   );
+  assert.ok(report.gaps.some((g) => g.kind === "composed-property-keys"));
 });
 
 it("follows every public package entry, aliases and type signatures without inspecting private values", async () => {
@@ -104,6 +110,7 @@ it("follows every public package entry, aliases and type signatures without insp
     {
       [prefix + "package.json"]: JSON.stringify({
         name: "@officedk/pptxdk",
+        dependencies: { zod: "*", fontkit: "*", "@xmldom/xmldom": "*" },
         exports: {
           ".": { source: "./src/index.ts" },
           "./drawing": { source: "./src/drawing.ts" },
@@ -116,7 +123,7 @@ it("follows every public package entry, aliases and type signatures without insp
         "import { z } from 'zod'; export default z.string();",
       [prefix + "src/drawing.ts"]: "export * from './barrel';",
       [prefix + "src/barrel.ts"]:
-        "export { raw as options } from './schemas'; export type { Options, Unknown } from './types';",
+        "export { raw as options } from './schemas'; export type { Options, Unknown, Parser } from './types';",
       [prefix + "src/schemas.ts"]: [
         "import { z } from 'zod';",
         "export const flat: z.ZodType<string> = z.string();",
@@ -129,10 +136,13 @@ it("follows every public package entry, aliases and type signatures without insp
         "import type { Font as InternalFont } from 'fontkit';",
         "type PrivateAlias = InternalFont;",
         "export interface Options { nested: { schema: ObjectType; font: PrivateAlias } }",
+        "export type Parser = import('@xmldom/xmldom').DOMParser;",
         "export type Unknown = import('unavailable-library').Unknown;",
       ].join("\n"),
       "node_modules/zod/index.d.ts":
         "export interface ZodType<T> { parse(x: unknown): T }; export interface ZodObject extends ZodType<object> { shape: object }; export declare namespace z { export type ZodType<T> = import('zod').ZodType<T>; function string(): ZodType<string>; function object(s: object): ZodObject; }",
+      "node_modules/@xmldom/xmldom/index.d.ts":
+        "export declare class DOMParser { parse(s:string): object }",
       "node_modules/fontkit/index.d.ts":
         "export interface Font { family: string }",
     },
@@ -154,5 +164,8 @@ it("follows every public package entry, aliases and type signatures without insp
   );
   assert.ok(report.diagnostics.some((d) => d.message.includes("ZodObject")));
   assert.ok(report.diagnostics.some((d) => d.message.includes("fontkit")));
+  assert.ok(
+    report.diagnostics.some((d) => d.message.includes("@xmldom/xmldom")),
+  );
   assert.ok(report.gaps.some((g) => g.kind === "unresolved-public-type"));
 });

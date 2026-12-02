@@ -1,10 +1,6 @@
 import path from "node:path";
 
-import {
-  defineRule,
-  type DiagnosticLocation,
-  type RuleContext,
-} from "@boringparts/verule";
+import { defineRule, type RuleContext } from "@boringparts/verule";
 import {
   isBlock,
   isExpressionWithTypeArguments,
@@ -24,7 +20,6 @@ import {
   type Node,
 } from "typescript-7/unstable/ast";
 import {
-  API,
   SignatureKind,
   SymbolFlags,
   type Project,
@@ -32,37 +27,12 @@ import {
   type Type,
 } from "typescript-7/unstable/sync";
 
-const packageDirectory = "packages/pptxdk";
-const internalPackages = new Set([
-  "@resvg/resvg-js",
-  "esbuild",
-  "fflate",
-  "fontkit",
-  "harfbuzzjs",
-  "jpeg-js",
-  "linebreak",
-  "pngjs",
-  "react-reconciler",
-  "yoga-layout",
-]);
-const expandedZod = /^Zod(?:Object|Union|DiscriminatedUnion|Readonly)$/u;
+import { location, withCompilerProject } from "./compiler-project.ts";
 
-function location(node: Node): DiagnosticLocation {
-  const file = node.getSourceFile();
-  const start = node.getStart(file);
-  const end = node.getEnd();
-  const first = file.getLineAndCharacterOfPosition(start);
-  const last = file.getLineAndCharacterOfPosition(end);
-  return {
-    file: path.relative(process.cwd(), file.fileName).split(path.sep).join("/"),
-    line: first.line + 1,
-    column: first.character + 1,
-    endLine: last.line + 1,
-    endColumn: last.character + 1,
-    start: Buffer.byteLength(file.text.slice(0, start)),
-    end: Buffer.byteLength(file.text.slice(0, end)),
-  };
-}
+const packageDirectory = "packages/pptxdk";
+// Consumers may use the public React, Node and Zod types directly.
+const publicDependencies = new Set(["react", "node", "zod"]);
+const expandedZod = /^Zod(?:Object|Union|DiscriminatedUnion|Readonly)$/u;
 
 function packageOf(symbol: CompilerSymbol | undefined): string | undefined {
   const file = symbol?.declarations[0]?.path;
@@ -76,7 +46,12 @@ function packageOf(symbol: CompilerSymbol | undefined): string | undefined {
 }
 
 /** Inspect declaration signatures reached through the compiler's actual export table, including star exports and overloads. */
-function inspectExports(ctx: RuleContext, project: Project, entries: string[]) {
+function inspectExports(
+  ctx: RuleContext,
+  project: Project,
+  entries: string[],
+  internalPackages: ReadonlySet<string>,
+) {
   const checker = project.checker;
   const visited = new Set<number>();
   const inferred = new Set<number>();
@@ -286,7 +261,15 @@ export const publicApiExports = defineRule({
       return;
     const manifest = JSON.parse(
       ctx.readAdditionalInput(packageDirectory + "/package.json"),
-    ) as { exports: Record<string, string | { source?: string }> };
+    ) as {
+      exports: Record<string, string | { source?: string }>;
+      dependencies: Record<string, string>;
+    };
+    const internalPackages = new Set(
+      Object.keys(manifest.dependencies)
+        .map((name) => name.replace(/^@types\//u, ""))
+        .filter((name) => !publicDependencies.has(name)),
+    );
     const entries: string[] = [];
     for (const [name, value] of Object.entries(manifest.exports)) {
       const source = typeof value === "string" ? value : value.source;
@@ -300,18 +283,8 @@ export const publicApiExports = defineRule({
           },
         ]);
     }
-    // Verule runs this workspace config at its root. Its query API does not enumerate module exports.
-    const api = new API({ cwd: process.cwd() });
-    try {
-      using snapshot = api.updateSnapshot({
-        openProjects: [path.resolve(ctx.project.configFile)],
-      });
-      const project = snapshot.getProject(path.resolve(ctx.project.configFile));
-      if (!project)
-        throw new Error(`Unable to open ${ctx.project.configFile}.`);
-      inspectExports(ctx, project, entries);
-    } finally {
-      api.close();
-    }
+    withCompilerProject(ctx, (project) =>
+      inspectExports(ctx, project, entries, internalPackages),
+    );
   },
 });

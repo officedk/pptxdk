@@ -123,7 +123,7 @@ function buildFontPackage(options: {
 }
 
 describe("Import embedded fonts and EOT unpacking", () => {
-  it("unpacks uncompressed EOT payloads into detached TrueType bytes and flags compressed/obfuscated EOT cleanly", () => {
+  it("unpacks uncompressed EOT payloads into detached TrueType bytes and isolates unsupported EOT flags", () => {
     const ttf = buildSyntheticTtf();
     const eot = wrapInEot(ttf, { weight: 700, italic: 1 });
     const eotCopy = new Uint8Array(eot);
@@ -137,10 +137,10 @@ describe("Import embedded fonts and EOT unpacking", () => {
       assert.equal(ok.eotItalic, true);
     }
 
-    const compressed = unpackEotFontData(wrapInEot(ttf, { flags: 0x00000004 }));
-    assert.equal(compressed.status, "unsupported");
-    if (compressed.status === "unsupported") {
-      assert.equal(compressed.reason, "compressed-eot");
+    const eudc = unpackEotFontData(wrapInEot(ttf, { flags: 0x00000020 }));
+    assert.equal(eudc.status, "unsupported");
+    if (eudc.status === "unsupported") {
+      assert.equal(eudc.reason, "eudc-eot");
     }
 
     const obfuscated = unpackEotFontData(wrapInEot(ttf, { flags: 0x10000000 }));

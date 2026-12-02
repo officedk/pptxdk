@@ -13,6 +13,7 @@ import {
   type ColorValue,
   type LinearGradient,
   type RadialGradient,
+  type SchemeColorName,
   type ThemeContext,
 } from "#/kernel/capability.ts";
 import {
@@ -24,6 +25,20 @@ import {
   type XmlElementCursor,
 } from "#/kernel/pptx-read/index.ts";
 import { resolvedColorXml } from "#/kernel/pptx-write/xml.ts";
+
+const chartAccentCycle = [
+  "accent1",
+  "accent2",
+  "accent3",
+  "accent4",
+  "accent5",
+  "accent6",
+] as const;
+
+/** Returns the cycling DrawingML `accent1..accent6` scheme slot for a zero-based series index. */
+export function chartAccentSlot(seriesIndex: number): SchemeColorName {
+  return chartAccentCycle[seriesIndex % chartAccentCycle.length]!;
+}
 
 /** Paint for a native chart shape. An explicit "none" suppresses its inherited fill. */
 export type ChartFill = ColorValue | LinearGradient | RadialGradient | "none";

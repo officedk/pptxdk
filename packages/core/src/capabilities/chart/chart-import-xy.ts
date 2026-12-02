@@ -68,10 +68,15 @@ function readXYErrorBars(
   };
 }
 
+type XYStyleReader<Point> = (
+  host: XmlElementCursor,
+  parent?: { style: Point; seriesIndex: number; pointIndex: number },
+) => Point;
+
 function readXYSeries<Point extends XYPoint, Data extends XYData>(
   serCursor: XmlElementCursor,
   kind: "bubble" | "scatter",
-  readStyle: (host: XmlElementCursor) => Point,
+  readStyle: XYStyleReader<Point>,
   readData: (series: XmlElementCursor) => Data,
   fallbackIndex: number,
   inheritedChartStyle: NativeChartTextStyle | undefined,
@@ -88,7 +93,11 @@ function readXYSeries<Point extends XYPoint, Data extends XYData>(
   const pointsRecord: Record<number, XYPoint> = {};
   for (const dPt of serCursor.children(C_NS, "dPt")) {
     const pointIdx = readIntVal(dPt.child(C_NS, "idx"));
-    const pointStyle = readStyle(dPt);
+    const pointStyle = readStyle(dPt, {
+      style,
+      seriesIndex: idx,
+      pointIndex: pointIdx ?? 0,
+    });
     consumeSubtree(dPt);
     if (
       pointIdx !== undefined &&
@@ -180,7 +189,7 @@ export function readXYGroup<Point extends XYPoint, Data extends XYData>(
   kind: "bubble" | "scatter",
   inheritedChartStyle: NativeChartTextStyle | undefined,
   ctx: ChartImportContext,
-  readStyle: (host: XmlElementCursor) => Point,
+  readStyle: XYStyleReader<Point>,
   readData: (series: XmlElementCursor) => Data,
 ) {
   const dLblsCursor = groupCursor.child(C_NS, "dLbls");

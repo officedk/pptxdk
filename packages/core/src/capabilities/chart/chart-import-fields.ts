@@ -692,7 +692,7 @@ function fontSizePointsValue(
   return undefined;
 }
 
-function stableJsonEqual(left: unknown, right: unknown): boolean {
+export function stableJsonEqual(left: unknown, right: unknown): boolean {
   if (left === right) return true;
   if (
     typeof left !== "object" ||

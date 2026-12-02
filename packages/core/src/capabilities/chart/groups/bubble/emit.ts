@@ -1,6 +1,10 @@
-import { isTextGradient, type ThemeContext } from "#/kernel/capability.ts";
+import type { ThemeContext } from "#/kernel/capability.ts";
 
-import { chartFillXml, type ChartFill } from "../../chart-fill.ts";
+import {
+  chartAccentSlot,
+  chartFillXml,
+  type ChartFill,
+} from "../../chart-fill.ts";
 import type {
   ParsedBubbleGroup,
   ParsedBubbleSeries,
@@ -10,6 +14,7 @@ import { errorBarXml, trendlineXml } from "../../native-analysis.ts";
 import { strRef, numRef } from "../../native-data.ts";
 import { type ChartTextStyleXml, dataLabels } from "../../native-labels.ts";
 import { seriesShape } from "../../native-series.ts";
+import { chartLine } from "../../native-style.ts";
 import {
   sheet,
   columnName,
@@ -19,33 +24,54 @@ import {
 } from "../../workbook.ts";
 import { type XmlElement, el, raw } from "../../xml-tree.ts";
 import type { GroupEmitContext } from "../emit-context.ts";
+import { bubbleFillMode, type BubbleFillMode } from "./fill.ts";
 
-/** Native bubble inversion turns a black base white. Screening an opaque gradient
- * against those two bases preserves the positive gradient and the negative white. */
+/** Screen preserves an opaque gradient over the positive black base and the
+ * native negative white base. Transparent paint needs a separate white overlay
+ * on each currently visible negative observation to keep positives transparent. */
 function bubbleShape(
   color: ChartFill | undefined,
   line: ChartLine | undefined,
-  showNegatives: boolean | undefined,
+  mode: BubbleFillMode,
   theme: ThemeContext,
+  mask = false,
+  pointOverride = false,
 ) {
-  if (
-    !showNegatives ||
-    color === undefined ||
-    !isTextGradient(color) ||
-    !color.stops.every(
-      (stop) => (theme.resolveColor(stop.color).alpha ?? 1) === 1,
-    )
-  )
+  if (!mask && mode !== "opaque-gradient" && !pointOverride)
     return seriesShape("bubble", color, line, theme);
-  const base = seriesShape("bubble", "#000000", line, theme)!;
+  const base = mode === "opaque-gradient" ? "#000000" : color;
+  const overlay = mask
+    ? "#FFFFFF"
+    : mode === "opaque-gradient"
+      ? color
+      : undefined;
+  // A literal noFill gives PowerPoint no surface to overlay. A transparent
+  // placeholder contributes no author color and still provides that surface.
+  const fill =
+    mask && base === "none"
+      ? el(
+          "a:solidFill",
+          null,
+          el("a:schemeClr", { val: "phClr" }, el("a:alpha", { val: 0 })),
+        )
+      : base === undefined
+        ? undefined
+        : raw(chartFillXml(base, theme));
   return el(
     "c:spPr",
     null,
-    base.children,
+    fill,
+    chartLine(line, theme),
     el(
       "a:effectLst",
       null,
-      el("a:fillOverlay", { blend: "screen" }, raw(chartFillXml(color, theme))),
+      overlay === undefined
+        ? undefined
+        : el(
+            "a:fillOverlay",
+            { blend: "screen" },
+            raw(chartFillXml(overlay, theme)),
+          ),
     ),
   );
 }
@@ -65,29 +91,60 @@ export function bubbleChartSeries(
     cells.size === undefined
   )
     throw new Error("Bubble series is missing workbook columns");
-  const points = Object.entries(series.points ?? {}).flatMap(
-    ([index, point]) => {
-      const shape = bubbleShape(
-        point.color,
-        point.line,
-        group.showNegativeBubbles,
-        theme,
-      );
-      if (shape === undefined && point.invertIfNegative === undefined)
-        return [];
-      return [
-        el(
-          "c:dPt",
-          null,
-          el("c:idx", { val: Number(index) }),
-          point.invertIfNegative === undefined
-            ? undefined
-            : el("c:invertIfNegative", { val: point.invertIfNegative }),
-          shape,
-        ),
-      ];
-    },
-  );
+  const showNegatives = group.showNegativeBubbles === true;
+  const seriesMode = showNegatives
+    ? bubbleFillMode(series.color, theme)
+    : "native";
+  const points = series.size.flatMap((size, index) => {
+    const point = series.points?.[index];
+    const mode =
+      showNegatives && point?.color !== undefined
+        ? bubbleFillMode(point.color, theme)
+        : seriesMode;
+    const x = series.x[index];
+    const y = series.y[index];
+    const mask =
+      mode === "transparent" &&
+      size !== null &&
+      size < 0 &&
+      group.bubbleScale !== 0 &&
+      x != null &&
+      y != null &&
+      (group.axes.x.spec.logBase === undefined || x > 0) &&
+      (group.axes.y.spec.logBase === undefined || y > 0);
+    const styled = point?.color !== undefined || point?.line !== undefined;
+    if (!mask && !styled && point?.invertIfNegative === undefined) return [];
+    // A point spPr replaces both fill and stroke in the desktop chart engines.
+    // An inherited fill can stay absent underneath a fully opaque white mask.
+    const shape =
+      !mask && !styled
+        ? undefined
+        : bubbleShape(
+            showNegatives && !mask
+              ? (point?.color ??
+                  series.color ??
+                  chartAccentSlot(
+                    group.varyColors ? index : series.seriesIndex,
+                  ))
+              : point?.color,
+            showNegatives ? (point?.line ?? series.line) : point?.line,
+            mode,
+            theme,
+            mask,
+            showNegatives,
+          );
+    return [
+      el(
+        "c:dPt",
+        null,
+        el("c:idx", { val: index }),
+        point?.invertIfNegative === undefined
+          ? undefined
+          : el("c:invertIfNegative", { val: point.invertIfNegative }),
+        shape,
+      ),
+    ];
+  });
   return el(
     "c:ser",
     null,
@@ -98,7 +155,7 @@ export function bubbleChartSeries(
       null,
       strRef(`${sheet}!$${columnName(cells.nameColumn)}$1`, [series.name]),
     ),
-    bubbleShape(series.color, series.line, group.showNegativeBubbles, theme),
+    bubbleShape(series.color, series.line, seriesMode, theme),
     series.invertIfNegative === undefined
       ? undefined
       : el("c:invertIfNegative", { val: series.invertIfNegative }),

@@ -45,10 +45,6 @@ const unstackedSchema = ColumnOrBarUnstackedGroupSchema.superRefine(
 const stackedSchema = ColumnOrBarStackedGroupSchema.superRefine(
   validateCategoryGroupSeries,
 );
-export const columnOrBarChartGroupSchema = z.union([
-  unstackedSchema,
-  stackedSchema,
-]) as unknown as z.ZodType<ColumnOrBarChartGroup>;
 export const barColumnDeclaration = {
   shape: ColumnOrBarStackedGroupSchema.unwrap().shape,
   parse: (value: Record<string, unknown>) =>

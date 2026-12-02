@@ -149,7 +149,7 @@ const rawScatterChartGroupSchema = z
     }
   });
 
-export const scatterChartGroupSchema: z.ZodType<ScatterChartGroup> =
+const scatterChartGroupSchema: z.ZodType<ScatterChartGroup> =
   rawScatterChartGroupSchema as unknown as z.ZodType<ScatterChartGroup>;
 
 export const scatterDeclaration = {

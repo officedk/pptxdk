@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { C_NS, XmlElementCursor } from "#/kernel/pptx-read/index.ts";
+import { C_NS, type XmlElementCursor } from "#/kernel/pptx-read/index.ts";
 
 import { readChartFill, type ChartFill } from "./chart-fill.ts";
 import {
@@ -41,7 +41,7 @@ import {
   type ChartMarker,
   type ChartPoint,
   type ChartTrendline,
-} from "./chart-schemas.ts";
+} from "./chart-schema-fields.ts";
 
 const GroupingSchema = z.object({
   val: z.enum(["clustered", "stacked", "percentStacked", "standard"]),

@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { C_NS, XmlElementCursor } from "#/kernel/pptx-read/index.ts";
+import { C_NS, type XmlElementCursor } from "#/kernel/pptx-read/index.ts";
 
 import {
   readStacking,
@@ -44,6 +44,7 @@ export function readBarColumnGroup(
   if (ov !== undefined && ov >= -100 && ov <= 100) overlap = ov;
   return { ...data, stacking, gapWidth, overlap };
 }
+
 export function buildBarColumnGroup(
   group: ReturnType<typeof readBarColumnGroup>,
   context: GroupImportAxes,

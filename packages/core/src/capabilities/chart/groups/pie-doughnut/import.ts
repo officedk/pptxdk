@@ -1,4 +1,4 @@
-import { C_NS, XmlElementCursor } from "#/kernel/pptx-read/index.ts";
+import { C_NS, type XmlElementCursor } from "#/kernel/pptx-read/index.ts";
 
 import {
   type ImportedCategorySeriesDraft,
@@ -17,10 +17,7 @@ import {
   hasVisibleSeriesDataLabels,
   mergeDataLabels,
 } from "../../chart-labels.ts";
-import {
-  type ChartDataLabelSettings,
-  type ChartDataLabels,
-} from "../../chart-schemas.ts";
+import { type ChartDataLabelSettings } from "../../chart-schema-fields.ts";
 
 function sameStringArray(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((item, idx) => item === b[idx]);
@@ -96,6 +93,7 @@ export function readPieDoughnutGroup(
     holeSize,
   };
 }
+
 export function buildPieDoughnutGroup(
   group: ReturnType<typeof readPieDoughnutGroup>,
   context: GroupImportAxes,
@@ -165,11 +163,7 @@ export function buildPieDoughnutGroup(
         ...(indDoughnutLabels === undefined
           ? {}
           : {
-              dataLabels: indDoughnutLabels as
-                | false
-                | (Omit<ChartDataLabels, "position"> & {
-                    readonly position?: never;
-                  }),
+              dataLabels: indDoughnutLabels,
             }),
       };
     }
@@ -220,11 +214,7 @@ export function buildPieDoughnutGroup(
     ...(doughnutLabels === undefined
       ? {}
       : {
-          dataLabels: doughnutLabels as
-            | false
-            | (Omit<ChartDataLabels, "position"> & {
-                readonly position?: never;
-              }),
+          dataLabels: doughnutLabels,
         }),
   };
 }

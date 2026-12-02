@@ -1,4 +1,4 @@
-import { C_NS, XmlElementCursor } from "#/kernel/pptx-read/index.ts";
+import { C_NS, type XmlElementCursor } from "#/kernel/pptx-read/index.ts";
 
 import {
   readStacking,
@@ -13,7 +13,6 @@ import {
   narrowGroupDataLabels,
   type GroupImportAxes,
 } from "../../chart-import-fields.ts";
-import { type ChartDataLabels } from "../../chart-schemas.ts";
 
 export function readLineAreaGroup(
   groupCursor: XmlElementCursor,
@@ -33,6 +32,7 @@ export function readLineAreaGroup(
     stacking,
   };
 }
+
 export function buildLineAreaGroup(
   group: ReturnType<typeof readLineAreaGroup>,
   context: GroupImportAxes,
@@ -71,11 +71,7 @@ export function buildLineAreaGroup(
     ...(areaLabels === undefined
       ? {}
       : {
-          dataLabels: areaLabels as
-            | false
-            | (Omit<ChartDataLabels, "position"> & {
-                readonly position?: never;
-              }),
+          dataLabels: areaLabels,
         }),
   };
 }

@@ -1665,7 +1665,7 @@ export function validateTrendlinesForGroup(
   ctx: z.RefinementCtx,
   path: readonly (string | number)[],
 ): void {
-  if (trendlines === undefined || trendlines.length === 0) return;
+  if (trendlines === undefined) return;
   if (kind === "pie" || kind === "doughnut") {
     addChartIssue(
       ctx,

@@ -127,6 +127,12 @@ import {
 } from "./chart-xml.ts";
 import { drawChartPreview } from "./preview/index.ts";
 import { collectLegendEntries } from "./preview/legend.ts";
+import {
+  collectCategoryFitPoints,
+  collectScatterFitPoints,
+  fitTrendline,
+  trendlineLabelLines,
+} from "./preview/trendlines.ts";
 
 const chartRelationship =
   "http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart";
@@ -2195,15 +2201,19 @@ function* chartResourceClaims(
     for (const series of group.series) {
       for (const [index, trendline] of (series.trendlines ?? []).entries()) {
         const label = trendline.label;
-        if (
-          label === undefined ||
-          (label.style === undefined && label.text === undefined)
-        )
-          continue;
-        const texts =
-          label.text === undefined
-            ? [numberLabelCharacters(label.numberFormat, false)]
-            : [label.text];
+        if (label === undefined) continue;
+        const model =
+          label.text !== undefined
+            ? undefined
+            : fitTrendline(
+                "x" in series
+                  ? collectScatterFitPoints(series.x, series.y)
+                  : collectCategoryFitPoints(series.values),
+                trendline,
+              );
+        const texts = trendlineLabelLines(trendline, model).map(
+          ({ candidates }) => candidates[0]!,
+        );
         const output = yield* writeLabelStyle(
           label.style ?? {},
           texts,

@@ -478,6 +478,26 @@ function categoryFitPositionToNormalized(
   return catScale.reversed ? 1 - rawT : rawT;
 }
 
+/** The visible annotation supplies both the text outline and the font subset. */
+export function trendlineLabelLines(
+  trendline: ChartTrendline,
+  model: FittedTrendlineModel | undefined,
+): { readonly candidates: readonly string[] }[] {
+  if (trendline.label?.text !== undefined)
+    return trendline.label.text
+      .split("\n")
+      .map((text) => ({ candidates: [text] }));
+  if (model?.kind !== "curve") return [];
+  const lines = [];
+  if (trendline.displayEquation)
+    lines.push({ candidates: [model.equationText] });
+  if (trendline.displayRSquared) {
+    const r2 = formatNum(model.rSquared, trendline.label?.numberFormat);
+    lines.push({ candidates: [`R² = ${r2}`, `R^2 = ${r2}`] });
+  }
+  return lines;
+}
+
 function renderSafeTrendlineText(options: {
   readonly candidates: readonly string[];
   readonly box: Rect;
@@ -718,30 +738,7 @@ export function renderTrendlinesSvg(options: {
           });
           const labelPath = `Chart.groups[${groupIndex}].trendline`;
 
-          const lines: { readonly candidates: readonly string[] }[] = [];
-          if (trendline.label?.text !== undefined) {
-            for (const text of trendline.label.text.split("\n"))
-              lines.push({ candidates: [text] });
-          } else if (
-            model.kind === "curve" &&
-            trendline.displayEquation === true
-          ) {
-            lines.push({ candidates: [model.equationText] });
-          }
-          if (
-            trendline.label?.text === undefined &&
-            model.kind === "curve" &&
-            trendline.displayRSquared === true
-          ) {
-            const r2Val = formatNum(
-              model.rSquared,
-              trendline.label?.numberFormat,
-            );
-            lines.push({
-              candidates: [`R\u00B2 = ${r2Val}`, `R^2 = ${r2Val}`],
-            });
-          }
-
+          const lines = trendlineLabelLines(trendline, model);
           const lineSpacing =
             resolveChartFontSizePixels(labelStyle?.fontSize) * 1.25;
           let cursorY = Math.max(

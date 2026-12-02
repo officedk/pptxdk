@@ -52,7 +52,12 @@ type UnicodeFontNames = {
   readonly preferredFamilies: ReadonlySet<string>;
   readonly preferredFamilyKeys: ReadonlySet<string>;
   readonly primaryLegacyFamily: string | undefined;
-  readonly eotUtf16LeFields: ReadonlyMap<number, Uint8Array>;
+  readonly eotNames: readonly {
+    readonly id: number;
+    readonly locale: string;
+    readonly text: string;
+    readonly priority: number;
+  }[];
   readonly nameTableError: string | undefined;
 };
 
@@ -274,7 +279,7 @@ function emptyUnicodeFontNames(nameTableError?: string): UnicodeFontNames {
     preferredFamilies: new Set(),
     preferredFamilyKeys: new Set(),
     primaryLegacyFamily: undefined,
-    eotUtf16LeFields: new Map(),
+    eotNames: [],
     nameTableError,
   };
 }
@@ -307,8 +312,7 @@ function parseSfntUnicodeNames(
   const preferredFamilyKeys = new Set<string>();
   let primaryLegacyFamily: string | undefined;
   let primaryLegacyPriority = Number.POSITIVE_INFINITY;
-  const eotUtf16LeFields = new Map<number, Uint8Array>();
-  const eotPriorities = new Map<number, number>();
+  const eotNames: UnicodeFontNames["eotNames"][number][] = [];
   let nameTableError: string | undefined;
 
   for (let index = 0; index < count; index += 1) {
@@ -337,23 +341,19 @@ function parseSfntUnicodeNames(
       continue;
     }
 
+    if (nameID !== 16 && !eotRequiredNameIds.has(nameID)) continue;
     const priority = unicodeNamePriority(platformID, languageID);
-    if (eotRequiredNameIds.has(nameID)) {
-      const existingPriority =
-        eotPriorities.get(nameID) ?? Number.POSITIVE_INFINITY;
-      if (priority < existingPriority) {
-        const littleEndian = new Uint8Array(raw.byteLength);
-        for (let at = 0; at < raw.byteLength; at += 2) {
-          littleEndian[at] = raw[at + 1]!;
-          littleEndian[at + 1] = raw[at]!;
-        }
-        eotUtf16LeFields.set(nameID, littleEndian);
-        eotPriorities.set(nameID, priority);
-      }
+    const decoded = utf16BeDecoder.decode(raw);
+    if (eotRequiredNameIds.has(nameID) && decoded.trim() !== "") {
+      eotNames.push({
+        id: nameID,
+        text: decoded,
+        locale: `${platformID}/${encodingID}/${languageID}`,
+        priority,
+      });
     }
 
     if (nameID !== 1 && nameID !== 16) continue;
-    const decoded = utf16BeDecoder.decode(raw);
     if (decoded.trim() === "") continue;
     if (nameID === 1) {
       legacyFamilies.add(decoded);
@@ -374,7 +374,7 @@ function parseSfntUnicodeNames(
     preferredFamilies,
     preferredFamilyKeys,
     primaryLegacyFamily,
-    eotUtf16LeFields,
+    eotNames: eotNames.sort((a, b) => a.priority - b.priority),
     nameTableError,
   };
 }
@@ -427,7 +427,7 @@ function extractWoffUnicodeNames(font: fontkit.Font): UnicodeFontNames {
     preferredFamilies,
     preferredFamilyKeys,
     primaryLegacyFamily,
-    eotUtf16LeFields: new Map(),
+    eotNames: [],
     nameTableError: undefined,
   };
 }
@@ -1461,7 +1461,15 @@ function getEotNameUtf16Le(
   if (names.nameTableError !== undefined) {
     return failFont(context, "unsupported-font-format", names.nameTableError);
   }
-  const field = names.eotUtf16LeFields.get(id);
+  const locale = names.eotNames.find(
+    (record) =>
+      record.id === 1 &&
+      fontFamilyKey(record.text) === fontFamilyKey(context.family),
+  )?.locale;
+  const field =
+    names.eotNames.find(
+      (record) => record.id === id && record.locale === locale,
+    ) ?? names.eotNames.find((record) => record.id === id);
   if (field === undefined) {
     return failFont(
       context,
@@ -1469,7 +1477,7 @@ function getEotNameUtf16Le(
       `Font name table is missing Unicode name field ${id} required for EOT`,
     );
   }
-  return field;
+  return Buffer.from(field.text, "utf16le");
 }
 
 async function subsetTrueTypeAndVerify(

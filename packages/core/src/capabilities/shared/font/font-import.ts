@@ -1197,7 +1197,7 @@ function attachEmbeddedFontsToSubtree(
 }
 
 /**
- * Reads `<p:embeddedFontLst>` from `presentation.xml`, unpacks uncompressed EOT font parts
+ * Reads `<p:embeddedFontLst>` from `presentation.xml`, unpacks embedded EOT font parts
  * into detached `Font` resources, attaches them to theme font slots and text nodes, and
  * isolates compressed, obfuscated, or corrupt `.fntdata` gracefully.
  */

@@ -61,12 +61,15 @@ export type MeasuredChartText = {
   readonly width: number;
   readonly height: number;
   readonly layout: MeasuredTextLayout;
+  readonly rotation?: number | undefined;
 };
 
 /** Measures text using the shared text-service without mutating or inventing glyphs. */
 export function measureChartText(options: {
   readonly text: string;
-  readonly style: (TextStyle & { readonly rotation?: number | undefined }) | undefined;
+  readonly style:
+    | (TextStyle & { readonly rotation?: number | undefined })
+    | undefined;
   readonly theme: ThemeContext;
   readonly slideNumber: number;
   readonly labelPath: string;
@@ -83,23 +86,28 @@ export function measureChartText(options: {
     {
       paragraphs,
       resolvedStyle,
+      rotation: options.style?.rotation,
     },
     options.availableWidth,
   );
 }
 
 export function reflowChartText(
-  text: Pick<MeasuredChartText, "paragraphs" | "resolvedStyle">,
+  text: Pick<MeasuredChartText, "paragraphs" | "resolvedStyle" | "rotation">,
   width?: number,
 ): MeasuredChartText {
   const layout = withPreviewFontBoundary(() =>
     measureParagraphs(text.paragraphs, width),
   );
+  const radians = ((text.rotation ?? 0) * Math.PI) / 180;
+  const x = Math.abs(Math.cos(radians)),
+    y = Math.abs(Math.sin(radians));
   return {
+    rotation: text.rotation,
     paragraphs: text.paragraphs,
     resolvedStyle: text.resolvedStyle,
-    width: layout.width,
-    height: layout.height,
+    width: layout.width * x + layout.height * y,
+    height: layout.width * y + layout.height * x,
     layout,
   };
 }
@@ -111,7 +119,9 @@ export function reflowChartText(
 export function renderChartTextSvg(options: {
   readonly text: string;
   readonly box: Rect;
-  readonly style: (TextStyle & { readonly rotation?: number | undefined }) | undefined;
+  readonly style:
+    | (TextStyle & { readonly rotation?: number | undefined })
+    | undefined;
   readonly theme: ThemeContext;
   readonly slideNumber: number;
   readonly labelPath: string;
@@ -165,8 +175,8 @@ export function renderChartTextSvg(options: {
   }));
   let effectiveLayoutBox = layoutBox;
 
-  if (!allowWrap && measured.width > layoutBox.width) {
-    const neededWidth = measured.width + 1;
+  if (!allowWrap && layout.width > layoutBox.width) {
+    const neededWidth = layout.width + 1;
     const delta = neededWidth - layoutBox.width;
     const shiftedX =
       align === "right"

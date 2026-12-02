@@ -441,6 +441,7 @@ export async function runProductionMechanismVerifications(
       "mechanism-master-layout-ownership",
       "mechanism-motion-roundtrip",
       "mechanism-chart-combo-roundtrip",
+      "mechanism-chart-date-axis-roundtrip",
       "mechanism-table-roundtrip",
       "mechanism-slide-background-variants",
     ],

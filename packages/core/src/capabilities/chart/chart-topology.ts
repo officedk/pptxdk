@@ -46,7 +46,10 @@ export function resolveChartTopology(props: Readonly<Record<string, unknown>>) {
     if (draft.data.kind === "independent-categories") continue;
     const resolved = groupAxes[groupIndex];
     if (resolved === undefined || resolved.kind !== "category") continue;
-    const domain = draft.data.kind === "date-categories" ? draft.data.dates : draft.data.categories;
+    const domain =
+      draft.data.kind === "date-categories"
+        ? draft.data.dates
+        : draft.data.categories;
     const existing = categoryDomains.get(resolved.category.name);
     if (existing === undefined) {
       categoryDomains.set(resolved.category.name, domain);

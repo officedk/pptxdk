@@ -22,6 +22,8 @@ export type {
   ChartAxisCrossing,
   ChartAxisPosition,
   ChartAxisReferences,
+  ChartDisplayUnit,
+  ChartDisplayUnits,
   ChartDateAxis,
   IsoDateString,
   ChartTimeUnit,

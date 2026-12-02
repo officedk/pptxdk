@@ -1,4 +1,3 @@
-import { excelDateSerial, defaultDateFormat } from "./date-axis.ts";
 import type { ThemeContext } from "#/kernel/capability.ts";
 
 import { chartAxisPositionCodes } from "./chart-labels.ts";
@@ -8,6 +7,7 @@ import type {
   ParsedChartAxis,
 } from "./chart-model.ts";
 import type { ChartAxis, ChartLine } from "./chart-types.ts";
+import { excelDateSerial, defaultDateFormat } from "./date-axis.ts";
 import { assertNever } from "./groups/emit-context.ts";
 import { type ChartTextStyleXml } from "./native-labels.ts";
 import { shapeProperties } from "./native-style.ts";
@@ -57,12 +57,16 @@ function axisScaling(spec: ChartAxis, valueAxis: boolean): XmlElement {
       ? undefined
       : el("c:logBase", { val: valueSpec.logBase }),
     el("c:orientation", { val: spec.reversed === true ? "maxMin" : "minMax" }),
-    spec.kind === "date" && spec.max !== undefined ? el("c:max", {val: excelDateSerial(spec.max)}) : valueSpec?.max === undefined
-      ? undefined
-      : el("c:max", { val: valueSpec.max }),
-    spec.kind === "date" && spec.min !== undefined ? el("c:min", {val: excelDateSerial(spec.min)}) : valueSpec?.min === undefined
-      ? undefined
-      : el("c:min", { val: valueSpec.min }),
+    spec.kind === "date" && spec.max !== undefined
+      ? el("c:max", { val: excelDateSerial(spec.max) })
+      : valueSpec?.max === undefined
+        ? undefined
+        : el("c:max", { val: valueSpec.max }),
+    spec.kind === "date" && spec.min !== undefined
+      ? el("c:min", { val: excelDateSerial(spec.min) })
+      : valueSpec?.min === undefined
+        ? undefined
+        : el("c:min", { val: valueSpec.min }),
   );
 }
 
@@ -78,6 +82,8 @@ function axisCrossBetween(
   parsed: ParsedChart,
   axis: ParsedChartAxis,
 ): "between" | "midCat" {
+  if (axis.spec.kind === "value" && axis.spec.crossBetween !== undefined)
+    return axis.spec.crossBetween === "midCategory" ? "midCat" : "between";
   let categoryUse = false;
   let areaOnly = true;
   for (const group of parsed.groups) {
@@ -119,7 +125,10 @@ function axisXml(
         gridlines(spec, "minor", theme),
         axisTitle(spec, textStyles, axis.name),
         el("c:numFmt", {
-          formatCode: spec.kind === "date" ? spec.numberFormat ?? defaultDateFormat : "General",
+          formatCode:
+            spec.kind === "date"
+              ? (spec.numberFormat ?? defaultDateFormat)
+              : "General",
           sourceLinked: spec.kind !== "date",
         }),
         el("c:majorTickMark", { val: spec.majorTickMark ?? "none" }),
@@ -129,22 +138,40 @@ function axisXml(
         raw(textStyles.axisStyles?.get(axis.name)),
         el("c:crossAx", { val: axis.crossAxisId }),
         axisCrossing(axis.crossing),
-        spec.kind === "date" ? [
-          el("c:auto",{val:false}), el("c:baseTimeUnit",{val:spec.baseUnit ?? "days"}),
-          spec.majorUnit === undefined ? undefined : el("c:majorUnit",{val:spec.majorUnit}),
-          spec.majorTimeUnit === undefined ? undefined : el("c:majorTimeUnit",{val:spec.majorTimeUnit}),
-          spec.minorUnit === undefined ? undefined : el("c:minorUnit",{val:spec.minorUnit}),
-          spec.minorTimeUnit === undefined ? undefined : el("c:minorTimeUnit",{val:spec.minorTimeUnit}),
-        ] : [
-          el("c:auto", { val: true }),
-          el("c:lblAlgn", { val: "ctr" }),
-          el("c:lblOffset", { val: 100 }),
-          el("c:noMultiLvlLbl", { val: false }),
-        ],
+        spec.kind === "date"
+          ? [
+              el("c:auto", { val: false }),
+              el("c:baseTimeUnit", { val: spec.baseUnit ?? "days" }),
+              spec.majorUnit === undefined
+                ? undefined
+                : el("c:majorUnit", { val: spec.majorUnit }),
+              spec.majorTimeUnit === undefined
+                ? undefined
+                : el("c:majorTimeUnit", { val: spec.majorTimeUnit }),
+              spec.minorUnit === undefined
+                ? undefined
+                : el("c:minorUnit", { val: spec.minorUnit }),
+              spec.minorTimeUnit === undefined
+                ? undefined
+                : el("c:minorTimeUnit", { val: spec.minorTimeUnit }),
+            ]
+          : [
+              el("c:auto", { val: true }),
+              el("c:lblAlgn", { val: "ctr" }),
+              el("c:lblOffset", { val: spec.labelOffset ?? 100 }),
+              spec.tickLabelSkip === undefined
+                ? undefined
+                : el("c:tickLblSkip", { val: spec.tickLabelSkip }),
+              spec.tickMarkSkip === undefined
+                ? undefined
+                : el("c:tickMarkSkip", { val: spec.tickMarkSkip }),
+              el("c:noMultiLvlLbl", { val: false }),
+            ],
       );
     }
     case "value": {
       const spec = axis.spec;
+      const units = spec.displayUnits;
       // Source-formatted X cells also affect linked ticks, so keep an unspecified X axis at General.
       const isolateDefaultXFormat =
         spec.numberFormat === undefined && projectedScatterXAxes.has(axis.id);
@@ -180,6 +207,22 @@ function axisXml(
           spec.minorUnit === undefined
             ? undefined
             : el("c:minorUnit", { val: spec.minorUnit }),
+          units === undefined
+            ? undefined
+            : el(
+                "c:dispUnits",
+                null,
+                el("c:builtInUnit", {
+                  val: typeof units === "string" ? units : units.unit,
+                }),
+                typeof units === "string" || units.title === undefined
+                  ? undefined
+                  : el(
+                      "c:dispUnitsLbl",
+                      null,
+                      raw(textStyles.displayUnitLabels?.get(axis.name)),
+                    ),
+              ),
         ],
       );
     }

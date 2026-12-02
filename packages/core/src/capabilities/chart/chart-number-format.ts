@@ -1,3 +1,7 @@
+import {
+  displayUnitFactors,
+  type ChartDisplayUnits,
+} from "./chart-schema-fields.ts";
 type Token =
   | { readonly kind: "literal"; readonly text: string }
   | { readonly kind: "digit"; readonly ch: "0" | "#" | "?" }
@@ -359,4 +363,16 @@ export function formatChartNumber(value: number, formatCode?: string): string {
     return `-${formatSection(Math.abs(normalized), sections[0]!)}`;
   }
   return formatSection(normalized, sections[0]!);
+}
+
+export function formatAxisValue(
+  value: number,
+  numberFormat: string | undefined,
+  units: ChartDisplayUnits | undefined,
+): string {
+  const factor =
+    units === undefined
+      ? 1
+      : displayUnitFactors[typeof units === "string" ? units : units.unit];
+  return formatChartNumber(value / factor, numberFormat);
 }

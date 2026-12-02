@@ -1,9 +1,9 @@
-import { excelDateSerial, defaultDateFormat } from "./date-axis.ts";
 import type { ThemeContext } from "#/kernel/capability.ts";
 
 import { chartFillXml, solidChartColor, type ChartFill } from "./chart-fill.ts";
 import type { ParsedChartGroup, ParsedChartSeries } from "./chart-model.ts";
 import type { ChartKind, ChartLine, ChartPoint } from "./chart-types.ts";
+import { excelDateSerial, defaultDateFormat } from "./date-axis.ts";
 import { errorBarXml, trendlineXml } from "./native-analysis.ts";
 import { strRef, numRef } from "./native-data.ts";
 import {
@@ -66,7 +66,10 @@ export function categoryChartSeries(
   const category = seriesCells.category;
   const value = seriesCells.value;
   const domain = "axes" in group ? group.axes.category.spec : undefined;
-  const dateFormat = domain?.kind === "date" ? domain.numberFormat ?? defaultDateFormat : undefined;
+  const dateFormat =
+    domain?.kind === "date"
+      ? (domain.numberFormat ?? defaultDateFormat)
+      : undefined;
   if (category === undefined || value === undefined) {
     throw new Error("Category chart series is missing workbook columns");
   }
@@ -166,11 +169,16 @@ export function categoryChartSeries(
       : el(
           "c:cat",
           null,
-          dateFormat !== undefined ? numRef(rangeFormula(category.column, category.pointCount),
-            series.categories.map(excelDateSerial), {baseFormatCode: dateFormat, pointFormatCodes: []}) : strRef(
-            rangeFormula(category.column, category.pointCount),
-            series.categories,
-          ),
+          dateFormat !== undefined
+            ? numRef(
+                rangeFormula(category.column, category.pointCount),
+                series.categories.map(excelDateSerial),
+                { baseFormatCode: dateFormat, pointFormatCodes: [] },
+              )
+            : strRef(
+                rangeFormula(category.column, category.pointCount),
+                series.categories,
+              ),
         ),
     series.values.length === 0
       ? undefined

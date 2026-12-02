@@ -1,4 +1,3 @@
-import { excelDateSerial, defaultDateFormat } from "./date-axis.ts";
 import { strToU8, zipSync } from "fflate";
 
 import { namespaces } from "#/kernel/pptx-write/xml.ts";
@@ -11,6 +10,7 @@ import type {
   ParsedScatterSeries,
 } from "./chart-model.ts";
 import type { ChartDataLabelSettings, ChartErrorBars } from "./chart-types.ts";
+import { excelDateSerial, defaultDateFormat } from "./date-axis.ts";
 import { type XmlElement, el, serialize } from "./xml-tree.ts";
 
 export const sheet = "Sheet1";
@@ -368,14 +368,16 @@ export function chartWorkbook(parsed: ParsedChart): Uint8Array {
   for (const axis of parsed.axes) {
     if (axis.spec.kind !== "date") continue;
     const column = cells.categoryColumns.get(axis.name)?.column;
-    if (column !== undefined) dateFormats.set(column, axis.spec.numberFormat ?? defaultDateFormat);
+    if (column !== undefined)
+      dateFormats.set(column, axis.spec.numberFormat ?? defaultDateFormat);
   }
   const numberFormats = [
-    ...new Set(
-      [...dateFormats.values(), ...[...cells.series.values()].flatMap(
+    ...new Set([
+      ...dateFormats.values(),
+      ...[...cells.series.values()].flatMap(
         (item) => item.x?.labelFormats.pointFormatCodes ?? [],
-      )],
-    ),
+      ),
+    ]),
   ].filter((formatCode) => formatCode !== "General");
   const numberFormatIds = new Map(
     numberFormats.map((formatCode, index) => [formatCode, 164 + index]),
@@ -485,9 +487,16 @@ export function chartWorkbook(parsed: ParsedChart): Uint8Array {
         const row = index + 2;
         const reference = `${columnName(column)}${row}`;
         const format = dateFormats.get(column);
-        addCell(row, format === undefined ? inlineString(reference, category) :
-          el("c", { r: reference, s: numberFormatStyleIndices.get(format) }, el("v", null, String(excelDateSerial(category)))));
-
+        addCell(
+          row,
+          format === undefined
+            ? inlineString(reference, category)
+            : el(
+                "c",
+                { r: reference, s: numberFormatStyleIndices.get(format) },
+                el("v", null, String(excelDateSerial(category))),
+              ),
+        );
       }
     }
     for (const group of parsed.groups) {

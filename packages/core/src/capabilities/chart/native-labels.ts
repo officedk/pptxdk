@@ -45,6 +45,7 @@ export type ChartTextStyleXml = {
   readonly title?: { readonly text: string; readonly properties: string };
   readonly legend?: string;
   readonly legendEntries?: ReadonlyMap<number, string>;
+  readonly displayUnitLabels?: ReadonlyMap<string, string>;
   readonly axisTitles?: ReadonlyMap<string, string>;
   readonly axisStyles?: ReadonlyMap<string, string>;
   readonly groupDataLabels?: ReadonlyMap<number, string>;

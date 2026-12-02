@@ -451,6 +451,7 @@ function readChartOuterShadow(
 }
 
 export type ChartImportContext = {
+  readonly dateOffset: number;
   readonly reportedLabelFallbacks: Set<string>;
   readonly location: ImportLocation;
   readonly diagnostics: ImportDiagnostic[];
@@ -569,7 +570,10 @@ export function readChartTextBodyStyle(
     consumeSubtree(bodyPr);
   }
 
-  return { ...(verticalAlign === undefined ? {} : {verticalAlign}), ...(rotation === undefined ? {} : {rotation}) };
+  return {
+    ...(verticalAlign === undefined ? {} : { verticalAlign }),
+    ...(rotation === undefined ? {} : { rotation }),
+  };
 }
 
 function readChartListDecorations(
@@ -2198,6 +2202,7 @@ export function filterValidTrendlines(
 }
 
 export type GroupImportAxes = {
+  readonly dateOffset: number;
   readonly dateAxisIds: ReadonlySet<number>;
   readonly axisNameById: ReadonlyMap<number, string>;
   readonly sharedDomainByCatAxis: ReadonlyMap<number, readonly string[]>;

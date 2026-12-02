@@ -12,7 +12,10 @@ export function resolveLineArea(
 ): ParsedLineGroup | ParsedAreaGroup {
   return {
     kind: group.kind,
-    data: group.data.kind === "date-categories" ? { kind: "shared-categories", categories: group.data.dates } : group.data,
+    data:
+      group.data.kind === "date-categories"
+        ? { kind: "shared-categories", categories: group.data.dates }
+        : group.data,
     varyColors: group.varyColors,
     axes: categoryAxes(ctx),
     series: categorySeries(group, ctx),

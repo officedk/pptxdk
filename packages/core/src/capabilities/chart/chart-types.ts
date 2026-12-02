@@ -7,6 +7,8 @@ export type {
   ChartAxisPosition,
   ChartAxisReferences,
   ChartBase,
+  ChartDisplayUnit,
+  ChartDisplayUnits,
   ChartDateAxis,
   IsoDateString,
   ChartTimeUnit,

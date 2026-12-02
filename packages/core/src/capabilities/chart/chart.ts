@@ -102,6 +102,7 @@ import {
 } from "./native-labels.ts";
 import { drawChartPreview } from "./preview/index.ts";
 import { collectLegendEntries } from "./preview/legend.ts";
+import { buildCategoryAxisScale } from "./preview/scales.ts";
 import {
   collectCategoryFitPoints,
   collectScatterFitPoints,
@@ -262,6 +263,8 @@ export const chartPlaceholderMechanism = defineCanvasMechanism({
   import: chartPlaceholderImportHandler,
 });
 
+export const chartDateAxisMechanism =
+  defineChartCanvasMechanism("chart-date-axis");
 export const chartDataLabelsMechanism =
   defineChartCanvasMechanism("chart-data-labels");
 export const chartTrendlineMechanism =
@@ -294,6 +297,7 @@ export const chartCapability: ObjectCapabilityModule<
     SealedCanvasMechanism<"chart-doughnut">,
     SealedCanvasMechanism<"chart-scatter">,
     SealedCanvasMechanism<"chart-placeholder">,
+    SealedCanvasMechanism<"chart-date-axis">,
     SealedCanvasMechanism<"chart-data-labels">,
     SealedCanvasMechanism<"chart-trendline">,
     SealedCanvasMechanism<"chart-error-bars">,
@@ -311,6 +315,7 @@ export const chartCapability: ObjectCapabilityModule<
     chartDoughnutMechanism,
     chartScatterMechanism,
     chartPlaceholderMechanism,
+    chartDateAxisMechanism,
     chartDataLabelsMechanism,
     chartTrendlineMechanism,
     chartErrorBarsMechanism,
@@ -1089,22 +1094,30 @@ function* chartResourceClaims(
         group.kind === "area") &&
       group.stacking === "percent",
   );
-  const axisCharacters = (spec: ChartAxis): string[] =>
+  const axisCharacters = (spec: ChartAxis, name: string): readonly string[] =>
     spec.visible === false
       ? []
-      : [
-          numberLabelCharacters(
-            spec.kind === "value" ? spec.numberFormat : undefined,
-            percentStacked,
-          ),
-        ];
-  for (const { spec } of parsed.axes) {
+      : spec.kind === "date"
+        ? (categoryLabels.get(name) ?? [])
+        : [
+            numberLabelCharacters(
+              spec.kind === "value" ? spec.numberFormat : undefined,
+              percentStacked,
+            ),
+          ];
+  for (const axis of parsed.axes) {
+    const { spec, name } = axis;
+    if (axis.kind === "category" && spec.kind === "date")
+      categoryLabels.set(
+        name,
+        buildCategoryAxisScale(axis, parsed.groups).categories,
+      );
     if (
-      spec.kind === "value" &&
+      spec.kind !== "category" &&
       spec.visible !== false &&
       spec.style === undefined
     )
-      chartText.push(...axisCharacters(spec));
+      chartText.push(...axisCharacters(spec, name));
   }
   const chartStyle = textOnlyChartStyle(parsed.style);
   const chart = yield* writeChartTextProperties(
@@ -1125,6 +1138,7 @@ function* chartResourceClaims(
     title?: { text: string; properties: string };
     legend?: string;
     legendEntries?: Map<number, string>;
+    displayUnitLabels?: Map<string, string>;
     axisTitles?: Map<string, string>;
     axisStyles?: Map<string, string>;
     groupDataLabels?: Map<number, string>;
@@ -1192,7 +1206,7 @@ function* chartResourceClaims(
         mergeTextStyle(chartStyle, spec.style),
         spec.kind === "category"
           ? (categoryLabels.get(name) ?? [])
-          : axisCharacters(spec),
+          : axisCharacters(spec, name),
         `Chart.axes.${name}.style`,
         theme,
       );
@@ -1207,6 +1221,26 @@ function* chartResourceClaims(
       );
       fontUsages.push(...output.fontUsages);
       missingGlyphErrors.push(...output.missingGlyphErrors);
+    }
+    if (
+      spec.kind === "value" &&
+      typeof spec.displayUnits === "object" &&
+      spec.displayUnits.title !== undefined
+    ) {
+      const title = spec.displayUnits.title;
+      const path = `Chart.axes.${name}.displayUnits.title`;
+      const out = yield* writeChartTitle(
+        title,
+        mergeTextStyle(chartStyle, spec.style ?? {}),
+        path,
+        theme,
+      );
+      textStyles.displayUnitLabels ??= new Map();
+      textStyles.displayUnitLabels.set(name, out.titleTextXml + out.xml);
+      resourceClaims.push(...out.resourceClaims);
+      fontUses.push(...out.fontUses.map((use) => ({ ...use, path })));
+      fontUsages.push(...out.fontUsages);
+      missingGlyphErrors.push(...out.missingGlyphErrors);
     }
     const axisTitle = titleParts(spec.title);
     if (axisTitle !== undefined) {
@@ -1278,7 +1312,14 @@ function* chartResourceClaims(
             : fitTrendline(
                 "x" in series
                   ? collectScatterFitPoints(series.x, series.y)
-                  : collectCategoryFitPoints(series.values),
+                  : collectCategoryFitPoints(
+                      series.values,
+                      "axes" in group &&
+                        "category" in group.axes &&
+                        group.axes.category.spec.kind === "date"
+                        ? series.categories
+                        : undefined,
+                    ),
                 trendline,
               );
         const texts = trendlineLabelLines(trendline, model).map(
@@ -1356,6 +1397,8 @@ export {
   type ChartAxisCrossing,
   type ChartAxisPosition,
   type ChartAxisReferences,
+  type ChartDisplayUnit,
+  type ChartDisplayUnits,
   type ChartDateAxis,
   type IsoDateString,
   type ChartTimeUnit,

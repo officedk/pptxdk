@@ -187,6 +187,10 @@ describe("editable empty charts", () => {
                   series: [{ name: `${kind} series`, values: [] }],
                 } as Extract<ChartGroup, { kind: typeof kind }> & {
                   axes?: never;
+                  data: {
+                    kind: "shared-categories";
+                    categories: readonly string[];
+                  };
                 },
               ]}
             />

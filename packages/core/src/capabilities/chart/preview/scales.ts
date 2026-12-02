@@ -1,4 +1,3 @@
-import { calendarDay, dateTickLabel, defaultDateFormat, stepCalendarDay, isoFromSerial, type ChartTimeUnit } from "../date-axis.ts";
 import type { Rect } from "#/kernel/capability.ts";
 import type {
   ParsedCategoryAxis,
@@ -9,6 +8,14 @@ import type {
 } from "#chart/chart-model.ts";
 import type { ChartDisplayBlanksAs } from "#chart/chart-types.ts";
 
+import {
+  calendarDay,
+  dateTickLabel,
+  defaultDateFormat,
+  stepCalendarDay,
+  isoFromSerial,
+  type ChartTimeUnit,
+} from "../date-axis.ts";
 import { computeErrorBarBounds } from "./error-bars.ts";
 import {
   collectCategoryFitPoints,
@@ -251,13 +258,14 @@ function collectAxisValues(
   return { values, hasPercent, hasBaselineZero };
 }
 
-function buildCategoryAxisScale(
+export function buildCategoryAxisScale(
   axis: ParsedCategoryAxis,
   groups: readonly ParsedChartGroup[],
 ): CategoryAxisScale {
   let categories: readonly string[] = [];
   let hasCategoryGroup = false;
   let allArea = true;
+  let nativeCrossing: "midCategory" | "between" | undefined;
 
   for (const group of groups) {
     if (
@@ -272,49 +280,97 @@ function buildCategoryAxisScale(
       categories = group.data.categories;
     }
     hasCategoryGroup = true;
+    nativeCrossing ??= group.axes.value.spec.crossBetween;
     if (group.kind !== "area") allArea = false;
   }
 
   const count = Math.max(1, categories.length);
   const crossBetween: "between" | "midCat" =
-    hasCategoryGroup && allArea && count > 1 ? "midCat" : "between";
+    nativeCrossing === "midCategory" ||
+    (nativeCrossing === undefined && hasCategoryGroup && allArea && count > 1)
+      ? "midCat"
+      : "between";
   const reversed = axis.spec.reversed === true;
   const horizontal = axis.direction === "horizontal";
 
   const spec = axis.spec;
   if (spec.kind === "date") {
     const days = categories.map(calendarDay);
-    const earliest = days.reduce((a,b) => Math.min(a,b), Infinity);
-    const latest = days.reduce((a,b) => Math.max(a,b), -Infinity);
-    const start = spec.min ? calendarDay(spec.min) : Number.isFinite(earliest) ? earliest : spec.max ? calendarDay(spec.max)-1 : 0;
-    const end = spec.max ? calendarDay(spec.max) : Math.max(start, Number.isFinite(latest) ? latest : start);
+    const earliest = days.reduce((a, b) => Math.min(a, b), Infinity);
+    const latest = days.reduce((a, b) => Math.max(a, b), -Infinity);
+    const start = spec.min
+      ? calendarDay(spec.min)
+      : Number.isFinite(earliest)
+        ? earliest
+        : spec.max
+          ? calendarDay(spec.max) - 1
+          : 0;
+    const end = spec.max
+      ? calendarDay(spec.max)
+      : Math.max(start, Number.isFinite(latest) ? latest : start);
     const base = spec.baseUnit ?? "days";
     const unit = spec.majorTimeUnit ?? base;
     const baseWidth = stepCalendarDay(start, 1, base) - start;
     const padding = crossBetween === "between" ? baseWidth / 2 : 0;
-    const low = start - padding, span = Math.max(1,end - start + 2*padding);
-    const mapDay = (day: number) => { const t = (day-low)/span; return reversed ? 1-t : t; };
-    const mapScreen = (t:number,plot:Rect) => horizontal ? plot.x+t*plot.width : plot.y+(1-t)*plot.height;
+    const low = start - padding,
+      span = Math.max(1, end - start + 2 * padding);
+    const mapDay = (day: number) => {
+      const t = (day - low) / span;
+      return reversed ? 1 - t : t;
+    };
+    const mapScreen = (t: number, plot: Rect) =>
+      horizontal ? plot.x + t * plot.width : plot.y + (1 - t) * plot.height;
     const ticks = (unit: ChartTimeUnit, step: number) => {
       const values: number[] = [];
-      const approxCount = (end-start)/Math.max(1,stepCalendarDay(start,1,unit)-start)/step;
-      const stride = step * Math.max(1, Math.ceil(approxCount/2048));
-      for (let i=0; ; i++) {
-        const day = stepCalendarDay(start,i*stride,unit);
+      const approxCount =
+        (end - start) /
+        Math.max(1, stepCalendarDay(start, 1, unit) - start) /
+        step;
+      const stride = step * Math.max(1, Math.ceil(approxCount / 2048));
+      for (let i = 0; ; i++) {
+        const day = stepCalendarDay(start, i * stride, unit);
         if (!Number.isFinite(day) || day > end) break;
         values.push(day);
       }
       return values;
     };
-    const autoStep = Math.max(1, Math.ceil((end-start) / (stepCalendarDay(start,1,unit)-start) / 8));
-    const major = ticks(unit,spec.majorUnit ?? autoStep);
-    const minor = ticks(spec.minorTimeUnit ?? base, spec.minorUnit ?? Math.max(1,Math.floor((spec.majorUnit ?? autoStep)/2)));
-    return {kind:"category", axis, categories:major.map(day => dateTickLabel(day, spec.numberFormat ?? defaultDateFormat)), count, reversed, crossBetween,
-      dateTicks:{major, minor, mapDay}, mapScreen, mapIndex:index => mapDay(days[index] ?? start),
-      mapBoundary: index => mapDay((days[index] ?? end) - padding),
-      indexToScreen: (index,plot) => mapScreen(mapDay(days[index] ?? start),plot),
-      labelToScreen: (index,plot) => mapScreen(mapDay(major[index]!),plot),
-      slotSpan: plot => (horizontal ? plot.width : plot.height) * baseWidth / span,
+    const autoStep = Math.max(
+      1,
+      Math.ceil((end - start) / (stepCalendarDay(start, 1, unit) - start) / 8),
+    );
+    const major = ticks(unit, spec.majorUnit ?? autoStep);
+    const minor = ticks(
+      spec.minorTimeUnit ?? base,
+      spec.minorUnit ??
+        Math.max(1, Math.floor((spec.majorUnit ?? autoStep) / 2)),
+    );
+    return {
+      kind: "category",
+      axis,
+      categories: major.map((day) =>
+        dateTickLabel(day, spec.numberFormat ?? defaultDateFormat),
+      ),
+      count,
+      reversed,
+      crossBetween,
+      dateTicks: {
+        major,
+        minor,
+        mapDay,
+        mapSerial(serial) {
+          return mapDay(
+            serial - Number(serial >= 61) + calendarDay("1899-12-31"),
+          );
+        },
+      },
+      mapScreen,
+      mapIndex: (index) => mapDay(days[index] ?? start),
+      mapBoundary: (index) => mapDay((days[index] ?? end) - padding),
+      indexToScreen: (index, plot) =>
+        mapScreen(mapDay(days[index] ?? start), plot),
+      labelToScreen: (index, plot) => mapScreen(mapDay(major[index]!), plot),
+      slotSpan: (plot) =>
+        ((horizontal ? plot.width : plot.height) * baseWidth) / span,
     };
   }
 
@@ -344,8 +400,12 @@ function buildCategoryAxisScale(
     mapIndex,
     mapBoundary,
     mapScreen,
-    indexToScreen(index, plot) { return mapScreen(mapIndex(index), plot); },
-    labelToScreen(index, plot) { return mapScreen(mapIndex(index), plot); },
+    indexToScreen(index, plot) {
+      return mapScreen(mapIndex(index), plot);
+    },
+    labelToScreen(index, plot) {
+      return mapScreen(mapIndex(index), plot);
+    },
     slotSpan(plot) {
       return (horizontal ? plot.width : plot.height) / count;
     },
@@ -590,7 +650,11 @@ export function resolveAxisCrossingNormalized(
     case "category": {
       if (crossScale.dateTicks && crossing.kind === "crossesAt") {
         const iso = isoFromSerial(crossing.value);
-        if (iso) return Math.max(0,Math.min(1,crossScale.dateTicks.mapDay(calendarDay(iso))));
+        if (iso)
+          return Math.max(
+            0,
+            Math.min(1, crossScale.dateTicks.mapDay(calendarDay(iso))),
+          );
       }
       let rawT: number;
       if (crossing.kind === "crossesAt") {

@@ -90,10 +90,21 @@ function chartAt(
 it("writes editable Excel serial dates in the category cache and workbook", async () => {
   const pptx = await buildChartDeck({
     style: { width: 600, height: 320 },
-    axes: { day: { kind: "date", min: "1900-02-28", max: "2011-07-05" }, value: { kind: "value" } },
-    groups: [{ kind: "line", axes: { category: "day", value: "value" },
-      data: { kind: "date-categories", dates: ["1900-02-28", "1900-03-01", "2011-07-05"] },
-      series: [{ name: "Count", values: [1,2,3] }] }],
+    axes: {
+      day: { kind: "date", min: "1900-02-28", max: "2011-07-05" },
+      value: { kind: "value" },
+    },
+    groups: [
+      {
+        kind: "line",
+        axes: { category: "day", value: "value" },
+        data: {
+          kind: "date-categories",
+          dates: ["1900-02-28", "1900-03-01", "2011-07-05"],
+        },
+        series: [{ name: "Count", values: [1, 2, 3] }],
+      },
+    ],
   });
   const parts = unzipSync(pptx);
   const xml = strFromU8(parts["ppt/charts/chart1.xml"]!);
@@ -101,32 +112,208 @@ it("writes editable Excel serial dates in the category cache and workbook", asyn
   assert.match(xml, /<c:min val="59"/u);
   const category = xml.match(/<c:cat>(.*?)<\/c:cat>/su)?.[1] ?? "";
   assert.match(category, /<c:numRef>/u);
-  assert.deepEqual([...category.matchAll(/<c:v>(\d+)<\/c:v>/gu)].map(match => match[1]), ["59","61","40729"]);
+  assert.deepEqual(
+    [...category.matchAll(/<c:v>(\d+)<\/c:v>/gu)].map((match) => match[1]),
+    ["59", "61", "40729"],
+  );
   assert.deepEqual((await validatePptx(pptx)).errors, []);
-  const report = await importPptx(zipSync({ ...parts, "ppt/charts/chart1.xml": strToU8(xml.replace("<c:v>61</c:v>", "<c:v>61.75</c:v>")) }));
+  const report = await importPptx(
+    zipSync({
+      ...parts,
+      "ppt/charts/chart1.xml": strToU8(
+        xml.replace("<c:v>61</c:v>", "<c:v>61.75</c:v>"),
+      ),
+    }),
+  );
   const props = chartAt(report.document, 0).props;
-  assert.deepEqual({...props.groups[0]?.data}, { kind: "date-categories", dates: ["1900-02-28", "1900-03-01", "2011-07-05"] });
-  assert.ok(report.report.diagnostics.some(item => item.disposition === "recovered" && "rawValue" in item && item.rawValue === "61.75"));
-  const embedded = Object.keys(parts).find(key => key.endsWith(".xlsx"))!;
-  const sheet = strFromU8(unzipSync(parts[embedded]!)["xl/worksheets/sheet1.xml"]!);
-  for (const [row, serial] of [[2,59],[3,61],[4,40729]]) {
-    assert.match(sheet, new RegExp(`<c r="A${row}"[^>]*><v>${serial}</v></c>`, "u"));
+  assert.deepEqual(
+    { ...props.groups[0]?.data },
+    {
+      kind: "date-categories",
+      dates: ["1900-02-28", "1900-03-01", "2011-07-05"],
+    },
+  );
+  assert.ok(
+    report.report.diagnostics.some(
+      (item) =>
+        item.disposition === "recovered" &&
+        "rawValue" in item &&
+        item.rawValue === "61.75",
+    ),
+  );
+  const fractionalBounds = await importPptx(
+    zipSync({
+      ...parts,
+      "ppt/charts/chart1.xml": strToU8(
+        xml
+          .replace('<c:min val="59"', '<c:min val="59.5"')
+          .replace("<c:v>61</c:v>", "<c:v>60</c:v>"),
+      ),
+    }),
+  );
+  const recovered = chartAt(fractionalBounds.document, 0).props;
+  assert.deepEqual(
+    { ...recovered.groups[0]?.data },
+    { kind: "date-categories", dates: ["1900-02-28", "2011-07-05"] },
+  );
+  assert.deepEqual(
+    recovered.groups[0]?.series[0] && "values" in recovered.groups[0].series[0]
+      ? recovered.groups[0].series[0].values
+      : undefined,
+    [1, 3],
+  );
+  for (const raw of ["59.5", "60"])
+    assert.ok(
+      fractionalBounds.report.diagnostics.some(
+        (item) =>
+          item.disposition === "recovered" &&
+          "rawValue" in item &&
+          item.rawValue === raw,
+      ),
+      raw,
+    );
+  const embedded = Object.keys(parts).find((key) => key.endsWith(".xlsx"))!;
+  const sheet = strFromU8(
+    unzipSync(parts[embedded]!)["xl/worksheets/sheet1.xml"]!,
+  );
+  for (const [row, serial] of [
+    [2, 59],
+    [3, 61],
+    [4, 40729],
+  ]) {
+    assert.match(
+      sheet,
+      new RegExp(`<c r="A${row}"[^>]*><v>${serial}</v></c>`, "u"),
+    );
+  }
+});
+
+it("rejects impossible ISO calendar days during resolve", async () => {
+  for (const invalid of [
+    "1900-02-29",
+    "2023-02-29",
+    "2024-04-31",
+    "2024-13-01",
+  ] as const) {
+    await assert.rejects(
+      buildChartDeck({
+        style: { width: 400, height: 220 },
+        axes: { day: { kind: "date" }, value: { kind: "value" } },
+        groups: [
+          {
+            kind: "line",
+            axes: { category: "day", value: "value" },
+            data: { kind: "date-categories", dates: [invalid] },
+            series: [{ name: "Count", values: [1] }],
+          },
+        ],
+      }),
+      (error: unknown) =>
+        error instanceof BuildError &&
+        error.diagnostics.some(
+          (issue) =>
+            issue.code === "invalid-prop" &&
+            issue.field === "groups.0.data.dates.0",
+        ),
+    );
   }
 });
 
 it("spaces observations by elapsed calendar days and paints explicit axis text rotation", async () => {
   const node = chart({
-    style: { width: 600, height: 320, fontFamily: jostFont }, legend: false,
-    axes: { day: { kind: "date", baseUnit: "days", majorUnit: 2, majorTimeUnit: "days", style: { rotation: 30 } }, value: { kind: "value" } },
-    groups: [{kind:"line", axes:{category:"day",value:"value"}, data: {kind:"date-categories", dates:["2024-01-01","2024-01-02","2024-01-11"]},
-      series:[{name:"Count",values:[1,1,1],marker:{symbol:"circle"}}]}]
+    style: { width: 600, height: 320, fontFamily: jostFont },
+    legend: false,
+    axes: {
+      day: {
+        kind: "date",
+        baseUnit: "days",
+        majorUnit: 2,
+        majorTimeUnit: "days",
+        style: { rotation: 30 },
+      },
+      value: { kind: "value" },
+    },
+    groups: [
+      {
+        kind: "line",
+        axes: { category: "day", value: "value" },
+        data: {
+          kind: "date-categories",
+          dates: ["2024-01-01", "2024-01-02", "2024-01-11"],
+        },
+        series: [
+          { name: "Count", values: [1, 1, 1], marker: { symbol: "circle" } },
+        ],
+      },
+    ],
   });
-  const resolved = await resolveDocument(deck({width:640,height:360}).append(slide({id:"dates"}).append(node)));
+  const resolved = await resolveDocument(
+    deck({ width: 640, height: 360 }).append(
+      slide({ id: "dates" }).append(node),
+    ),
+  );
   const svg = (await paint(resolved)).pages[0]!.svg!;
-  const centers = [...svg.matchAll(/<circle cx="([^"]+)"/gu)].map(m => Number(m[1]));
-  assert.equal(centers.length,3);
-  assert.ok(Math.abs((centers[2]! - centers[1]!) / (centers[1]! - centers[0]!) - 9) < 0.001);
+  const centers = [...svg.matchAll(/<circle cx="([^"]+)"/gu)].map((m) =>
+    Number(m[1]),
+  );
+  assert.equal(centers.length, 3);
+  assert.ok(
+    Math.abs((centers[2]! - centers[1]!) / (centers[1]! - centers[0]!) - 9) <
+      0.001,
+  );
   assert.match(svg, /rotate\(30 /u);
+});
+
+it("retains category intervals and native value display units across import", async () => {
+  const pptx = await buildChartDeck({
+    style: { width: 600, height: 320 },
+    axes: {
+      category: {
+        kind: "category",
+        tickLabelSkip: 2,
+        tickMarkSkip: 3,
+        labelOffset: 125,
+      },
+      value: {
+        kind: "value",
+        displayUnits: { unit: "thousands", title: "Thousands sold" },
+        crossBetween: "midCategory",
+      },
+    },
+    groups: [
+      {
+        kind: "column",
+        data: { kind: "shared-categories", categories: ["A", "B", "C", "D"] },
+        series: [{ name: "Sales", values: [1000, 2000, 3000, 4000] }],
+      },
+    ],
+  });
+  const xml = strFromU8(unzipSync(pptx)["ppt/charts/chart1.xml"]!);
+  for (const fragment of [
+    '<c:tickLblSkip val="2"',
+    '<c:tickMarkSkip val="3"',
+    '<c:lblOffset val="125"',
+    '<c:crossBetween val="midCat"',
+    '<c:builtInUnit val="thousands"',
+    "Thousands sold",
+  ])
+    assert.ok(xml.includes(fragment), fragment);
+  const result = await importPptx(pptx);
+  const axes = chartAt(result.document, 0).props.axes!;
+  assert.ok(axes.category?.kind === "category" && axes.value?.kind === "value");
+  assert.deepEqual(
+    [
+      axes.category.tickLabelSkip,
+      axes.category.tickMarkSkip,
+      axes.category.labelOffset,
+    ],
+    [2, 3, 125],
+  );
+  assert.deepEqual(
+    { ...(axes.value.displayUnits as object) },
+    { unit: "thousands", title: "Thousands sold" },
+  );
+  assert.equal(axes.value.crossBetween, "midCategory");
 });
 
 it("imports chart paragraph spacing with local diagnostics for malformed attributes", async () => {
@@ -489,6 +676,7 @@ describe("chart import, editing, and native-23-absent roundtrip", () => {
       const colEmpty = chartAt(imported.document, 0).props.groups[0]!;
       assert.equal(colEmpty.kind, "column");
       if (colEmpty.kind === "column") {
+        assert.ok(colEmpty.data.kind === "shared-categories");
         assert.deepEqual(colEmpty.data.categories, []);
         assert.deepEqual(colEmpty.series[0]?.values, []);
       }
@@ -496,6 +684,7 @@ describe("chart import, editing, and native-23-absent roundtrip", () => {
       // Slide 2: missing values column (["Q1","Q2","Q3"] vs [null, null, null])
       const colMissing = chartAt(imported.document, 1).props.groups[0]!;
       if (colMissing.kind === "column") {
+        assert.ok(colMissing.data.kind === "shared-categories");
         assert.deepEqual(colMissing.data.categories, ["Q1", "Q2", "Q3"]);
         assert.deepEqual(colMissing.series[0]?.values, [null, null, null]);
       }
@@ -503,6 +692,7 @@ describe("chart import, editing, and native-23-absent roundtrip", () => {
       // Slide 3: zero values column (["Q1","Q2","Q3"] vs [0, 0, 0])
       const colZero = chartAt(imported.document, 2).props.groups[0]!;
       if (colZero.kind === "column") {
+        assert.ok(colZero.data.kind === "shared-categories");
         assert.deepEqual(colZero.data.categories, ["Q1", "Q2", "Q3"]);
         assert.deepEqual(colZero.series[0]?.values, [0, 0, 0]);
       }
@@ -580,6 +770,7 @@ describe("chart import, editing, and native-23-absent roundtrip", () => {
       const s1Col = chartAt(imported.document, 0).props.groups[0]!;
       assert.equal(s1Col.kind, "column");
       if (s1Col.kind === "column") {
+        assert.ok(s1Col.data.kind === "shared-categories");
         assert.deepEqual(s1Col.data.categories, ["A", "B"]);
         assert.deepEqual(s1Col.series[0]?.values, [3, 7]);
       }

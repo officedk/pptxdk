@@ -1,4 +1,8 @@
-import { excelDateSerial, type IsoDateString, type ChartTimeUnit } from "./date-axis.ts";
+import {
+  excelDateSerial,
+  type IsoDateString,
+  type ChartTimeUnit,
+} from "./date-axis.ts";
 export type { IsoDateString, ChartTimeUnit } from "./date-axis.ts";
 import { z } from "zod";
 
@@ -147,9 +151,14 @@ export const chartKindSchema: z.ZodType<ChartKind> =
       : never
   >;
 
-export type ChartTextStyle = Omit<TextStyle, "textWrap"> & { readonly rotation?: number | undefined };
+export type ChartTextStyle = Omit<TextStyle, "textWrap"> & {
+  readonly rotation?: number | undefined;
+};
 const rawChartTextStyleObjectSchema = z
-  .strictObject({...textStyleShape, rotation: z.number().min(-90).max(90).optional() })
+  .strictObject({
+    ...textStyleShape,
+    rotation: z.number().min(-90).max(90).optional(),
+  })
   .omit({ textWrap: true });
 export const rawChartTextStyleSchema = rawChartTextStyleObjectSchema.readonly();
 export const chartTextStyleKeys: readonly string[] = Object.keys(
@@ -1094,11 +1103,23 @@ export const sharedCategoryDataSchema: z.ZodType<SharedCategoryData> =
       ? SharedCategoryData
       : never
   >;
-export type DateCategoryData = { readonly kind: "date-categories"; readonly dates: readonly IsoDateString[] };
-const isoDateSchema = z.custom<IsoDateString>(value => typeof value === "string" && Number.isFinite(excelDateSerial(value)), { error: "Expected a real ISO calendar date in the Excel 1900 date system" });
+export type DateCategoryData = {
+  readonly kind: "date-categories";
+  readonly dates: readonly IsoDateString[];
+};
+const isoDateSchema = z.custom<IsoDateString>(
+  (value) =>
+    typeof value === "string" && Number.isFinite(excelDateSerial(value)),
+  { error: "Expected a real ISO calendar date in the Excel 1900 date system" },
+);
 export const rawCartesianCategoryDataSchema = z.discriminatedUnion("kind", [
   rawSharedCategoryDataSchema,
-  z.strictObject({ kind: z.literal("date-categories"), dates: z.array(isoDateSchema).readonly() }).readonly(),
+  z
+    .strictObject({
+      kind: z.literal("date-categories"),
+      dates: z.array(isoDateSchema).readonly(),
+    })
+    .readonly(),
 ]);
 export type ChartGroupData = SharedCategoryData | DateCategoryData;
 
@@ -1223,8 +1244,7 @@ type Crossing =
     }
   | { readonly crosses?: never; readonly crossesAt: number };
 
-export type ChartCategoryAxis = Crossing & {
-  readonly kind: "category";
+type AxisCommon = {
   readonly visible?: boolean | undefined;
   readonly gridlines?: boolean | ChartLine | undefined;
   readonly minorGridlines?: boolean | ChartLine | undefined;
@@ -1237,10 +1257,20 @@ export type ChartCategoryAxis = Crossing & {
   readonly reversed?: boolean | undefined;
   readonly position?: ChartAxisPosition | undefined;
 };
+export type ChartCategoryAxis = Crossing &
+  AxisCommon & {
+    readonly kind: "category";
+    readonly tickLabelSkip?: number | undefined;
+    readonly tickMarkSkip?: number | undefined;
+    readonly labelOffset?: number | undefined;
+  };
 const rawChartCategoryAxisSchema = z
   .strictObject({
     kind: z.literal("category"),
     ...axisBaseFields,
+    tickLabelSkip: z.int().min(1).max(2147483647).optional(),
+    tickMarkSkip: z.int().min(1).max(2147483647).optional(),
+    labelOffset: z.int().min(0).max(1000).optional(),
   })
   .readonly()
   .superRefine((value, ctx) => {
@@ -1266,7 +1296,28 @@ const rawChartCategoryAxisSchema = z
 export const chartCategoryAxisSchema =
   rawChartCategoryAxisSchema as unknown as z.ZodType<ChartCategoryAxis>;
 
+export const displayUnitFactors = {
+  hundreds: 100,
+  thousands: 1000,
+  tenThousands: 10000,
+  hundredThousands: 100000,
+  millions: 1000000,
+  tenMillions: 10000000,
+  hundredMillions: 100000000,
+  billions: 1000000000,
+  trillions: 1e12,
+} as const;
+export type ChartDisplayUnit = keyof typeof displayUnitFactors;
+export type ChartDisplayUnits =
+  | ChartDisplayUnit
+  | { readonly unit: ChartDisplayUnit; readonly title?: string | undefined };
+const unitSchema = z.enum(
+  Object.keys(displayUnitFactors) as ChartDisplayUnit[],
+);
+
 export type ChartValueAxis = Crossing & {
+  readonly displayUnits?: ChartDisplayUnits | undefined;
+  readonly crossBetween?: "between" | "midCategory" | undefined;
   readonly kind: "value";
   readonly visible?: boolean | undefined;
   readonly gridlines?: boolean | ChartLine | undefined;
@@ -1290,6 +1341,19 @@ export const rawChartValueAxisSchema = z
   .strictObject({
     kind: z.literal("value"),
     ...axisBaseFields,
+    displayUnits: z
+      .union([
+        unitSchema,
+        z.strictObject({
+          unit: unitSchema,
+          title: nonEmptyXmlStringSchema(
+            "invalid-axis",
+            "displayUnits.title",
+          ).optional(),
+        }),
+      ])
+      .optional(),
+    crossBetween: z.enum(["between", "midCategory"]).optional(),
     min: z.number().finite().optional(),
     max: z.number().finite().optional(),
     majorUnit: z.number().finite().positive().optional(),
@@ -1347,27 +1411,47 @@ export const chartValueAxisSchema =
   rawChartValueAxisSchema as unknown as z.ZodType<ChartValueAxis>;
 
 const timeUnitSchema = z.enum(["days", "months", "years"]);
-export type ChartDateAxis = Crossing & Omit<ChartCategoryAxis, "kind" | "crosses" | "crossesAt"> & {
-  readonly kind: "date";
-  readonly min?: IsoDateString | undefined;
-  readonly max?: IsoDateString | undefined;
-  readonly numberFormat?: string | undefined;
-  readonly baseUnit?: ChartTimeUnit | undefined;
-  readonly majorUnit?: number | undefined;
-  readonly minorUnit?: number | undefined;
-  readonly majorTimeUnit?: ChartTimeUnit | undefined;
-  readonly minorTimeUnit?: ChartTimeUnit | undefined;
-};
-const rawChartDateAxisSchema = z.strictObject({
-  ...axisBaseFields, kind: z.literal("date"), min: isoDateSchema.optional(), max: isoDateSchema.optional(),
-  numberFormat: nonEmptyXmlStringSchema("invalid-axis", "numberFormat").optional(), baseUnit: timeUnitSchema.optional(),
-  majorUnit: z.int().positive().optional(), minorUnit: z.int().positive().optional(),
-  majorTimeUnit: timeUnitSchema.optional(), minorTimeUnit: timeUnitSchema.optional(),
-}).readonly().superRefine((axis, ctx) => {
-  if (axis.crosses !== undefined && axis.crossesAt !== undefined) addChartIssue(ctx, "invalid-axis", "Choose one crossing");
-  if (axis.min !== undefined && axis.max !== undefined && axis.min >= axis.max) addChartIssue(ctx, "invalid-axis", "min must be less than max", ["min"]);
-});
-export const chartDateAxisSchema: z.ZodType<ChartDateAxis> = rawChartDateAxisSchema as unknown as z.ZodType<ChartDateAxis>;
+export type ChartDateAxis = Crossing &
+  AxisCommon & {
+    readonly kind: "date";
+    readonly min?: IsoDateString | undefined;
+    readonly max?: IsoDateString | undefined;
+    readonly numberFormat?: string | undefined;
+    readonly baseUnit?: ChartTimeUnit | undefined;
+    readonly majorUnit?: number | undefined;
+    readonly minorUnit?: number | undefined;
+    readonly majorTimeUnit?: ChartTimeUnit | undefined;
+    readonly minorTimeUnit?: ChartTimeUnit | undefined;
+  };
+const rawChartDateAxisSchema = z
+  .strictObject({
+    ...axisBaseFields,
+    kind: z.literal("date"),
+    min: isoDateSchema.optional(),
+    max: isoDateSchema.optional(),
+    numberFormat: nonEmptyXmlStringSchema(
+      "invalid-axis",
+      "numberFormat",
+    ).optional(),
+    baseUnit: timeUnitSchema.optional(),
+    majorUnit: z.number().finite().positive().optional(),
+    minorUnit: z.number().finite().positive().optional(),
+    majorTimeUnit: timeUnitSchema.optional(),
+    minorTimeUnit: timeUnitSchema.optional(),
+  })
+  .readonly()
+  .superRefine((axis, ctx) => {
+    if (axis.crosses !== undefined && axis.crossesAt !== undefined)
+      addChartIssue(ctx, "invalid-axis", "Choose one crossing");
+    if (
+      axis.min !== undefined &&
+      axis.max !== undefined &&
+      axis.min >= axis.max
+    )
+      addChartIssue(ctx, "invalid-axis", "min must be less than max", ["min"]);
+  });
+export const chartDateAxisSchema: z.ZodType<ChartDateAxis> =
+  rawChartDateAxisSchema as unknown as z.ZodType<ChartDateAxis>;
 export type ChartAxis = ChartCategoryAxis | ChartValueAxis | ChartDateAxis;
 const rawChartAxisSchema = z.discriminatedUnion("kind", [
   rawChartCategoryAxisSchema,
@@ -1803,7 +1887,9 @@ export function validateCategoryGroupSeries(
     const categories =
       data.kind === "shared-categories"
         ? data.categories
-        : data.kind === "date-categories" ? data.dates : (item as z.infer<typeof independentSeriesInputSchema>).categories;
+        : data.kind === "date-categories"
+          ? data.dates
+          : (item as z.infer<typeof independentSeriesInputSchema>).categories;
     if (
       kind === "line" &&
       item.color !== undefined &&

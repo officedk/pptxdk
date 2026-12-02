@@ -130,7 +130,7 @@ function axisEntries(
       if (kind !== "category" && kind !== "date" && kind !== "value") {
         fail(
           "invalid-chart-axis-role",
-          `Chart.axes.${name}.kind must be "category" or "value"`,
+          `Chart.axes.${name}.kind must be "category", "date", or "value"`,
           `axes.${name}.kind`,
         );
       }

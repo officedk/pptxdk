@@ -1219,7 +1219,9 @@ export function readChartGraphicFrame(
   const rel = relsResult.entries.find(
     (entry) =>
       entry.Id === rId &&
-      entry.Type === REL_CHART &&
+      (entry.Type === REL_CHART ||
+        entry.Type ===
+          "http://schemas.microsoft.com/office/2014/relationships/chartEx") &&
       entry.TargetMode === "Internal",
   );
   if (rel === undefined) {
@@ -1278,6 +1280,48 @@ export function readChartGraphicFrame(
     return { diagnostics };
   }
 
+  if (
+    chartRootEl.localName === "chartSpace" &&
+    chartRootEl.namespaceURI ===
+      "http://schemas.microsoft.com/office/drawing/2014/chartex"
+  ) {
+    diagnostics.push({
+      code: "unsupported-mechanism",
+      category: "unsupported",
+      disposition: "omitted",
+      location: {
+        ...chartLocation,
+        part: chartPartPath,
+        xpath: "/cx:chartSpace",
+      },
+      namespaceUri: chartRootEl.namespaceURI,
+      localName: chartRootEl.localName,
+    });
+    return { diagnostics };
+  }
+  if (rel.Type !== REL_CHART) {
+    diagnostics.push({
+      code: "broken-relationship",
+      category: "corrupt-input",
+      disposition: "omitted",
+      location: { ...chartLocation, xpath: cChart.xpath },
+      relationshipId: rId,
+    });
+    return { diagnostics };
+  }
+
+  if (
+    chartRootEl.localName !== "chartSpace" ||
+    chartRootEl.namespaceURI !== C_NS
+  ) {
+    diagnostics.push({
+      code: "corrupt-part",
+      category: "corrupt-input",
+      disposition: "omitted",
+      location: { ...chartLocation, part: chartPartPath, xpath: "/" },
+    });
+    return { diagnostics };
+  }
   const chartSpace = XmlElementCursor.createRoot(
     chartRootEl,
     chartPartPath,

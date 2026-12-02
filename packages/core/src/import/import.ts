@@ -165,12 +165,6 @@ function collectHandlers(
         case "text-inline":
           // Consumed directly by rich-text paragraph readers inside shape-tree/slide mechanisms.
           break;
-        default: {
-          const exhaustive: never = handler;
-          throw new Error(
-            `Unsupported import handler target: ${String(exhaustive)}`,
-          );
-        }
       }
     }
   }

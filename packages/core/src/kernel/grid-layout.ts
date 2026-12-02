@@ -178,11 +178,8 @@ function gridTracks(
           return [{ kind: "auto", min: minValue }];
         case "px":
           return [{ kind: "px", value: Math.max(minValue, maximum.value) }];
-        default: {
-          const exhaustive: never = maximum;
-          return exhaustive;
-        }
       }
+      return maximum satisfies never;
     }
     return [parseGridBasicTrack(token, path, field)];
   };
@@ -758,10 +755,6 @@ function buildGridModel(
       case "start":
       case "flex-start":
         break;
-      default: {
-        const exhaustive: never = alignContent;
-        throw new Error(`Unsupported grid alignContent: ${String(exhaustive)}`);
-      }
     }
   }
   const effectiveRowGap = rowGap + extraRowGap;

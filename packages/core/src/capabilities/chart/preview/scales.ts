@@ -244,8 +244,6 @@ function collectAxisValues(
       case "pie":
       case "doughnut":
         break;
-      default:
-        assertNever(group);
     }
   }
 
@@ -524,8 +522,6 @@ export function buildAxisScales(
           buildValueAxisScale(axis, parsed.groups, parsed.displayBlanksAs),
         );
         break;
-      default:
-        assertNever(axis);
     }
   }
   return result;
@@ -571,9 +567,8 @@ export function resolveAxisCrossingNormalized(
       }
       return crossScale.reversed ? 1 - rawT : rawT;
     }
-    default:
-      return assertNever(crossScale);
   }
+  return assertNever(crossScale);
 }
 
 /** Resolves the screen coordinate of `axis` inside `crossScale` and `plot`. */

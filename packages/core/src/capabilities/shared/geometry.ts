@@ -775,12 +775,8 @@ export function arePathCommandsBounded(
           isValidPathUnit(cmd.x) &&
           isValidPathUnit(cmd.y)
         );
-      default: {
-        const exhaustive: never = cmd;
-        void exhaustive;
-        return false;
-      }
     }
+    return false;
   });
 }
 
@@ -821,12 +817,8 @@ function validatePathCommand(command: PathCommand, field: string): void {
       return;
     case "Z":
       return;
-    default: {
-      const exhaustive: never = command;
-      void exhaustive;
-      invalidGeometry("Custom path contains unsupported command");
-    }
   }
+  invalidGeometry("Custom path contains unsupported command");
 }
 
 /** Validates and resolves author Geometry (+ optional borderRadius) into a closed ResolvedGeometry model. */
@@ -984,11 +976,8 @@ function pathCommandXml(command: PathCommand): string {
       return `<a:quadBezTo><a:pt x="${pointUnit(command.x1, "path.x1")}" y="${pointUnit(command.y1, "path.y1")}"/><a:pt x="${pointUnit(command.x, "path.x")}" y="${pointUnit(command.y, "path.y")}"/></a:quadBezTo>`;
     case "Z":
       return "<a:close/>";
-    default: {
-      const exhaustive: never = command;
-      return exhaustive;
-    }
   }
+  return command satisfies never;
 }
 
 function clampPresetAdjustValue(
@@ -1059,11 +1048,8 @@ export function resolvedGeometryXml(geometry: ResolvedGeometry): string {
               .join("")}</a:cxnLst>`;
       return `<a:custGeom><a:avLst/>${gdListXml}<a:ahLst/>${cxnXml}<a:rect l="l" t="t" r="r" b="b"/><a:pathLst>${pathList}</a:pathLst></a:custGeom>`;
     }
-    default: {
-      const exhaustive: never = geometry;
-      return exhaustive;
-    }
   }
+  return geometry satisfies never;
 }
 
 const drawingAngleToRad = (ang: number): number =>
@@ -1089,11 +1075,8 @@ function commandsToSvgD(commands: readonly PathCommand[]): string {
           return `Q${formatSvgCoord(command.x1)} ${formatSvgCoord(command.y1)} ${formatSvgCoord(command.x)} ${formatSvgCoord(command.y)}`;
         case "C":
           return `C${formatSvgCoord(command.x1)} ${formatSvgCoord(command.y1)} ${formatSvgCoord(command.x2)} ${formatSvgCoord(command.y2)} ${formatSvgCoord(command.x)} ${formatSvgCoord(command.y)}`;
-        default: {
-          const exhaustive: never = command;
-          return exhaustive;
-        }
       }
+      return command satisfies never;
     })
     .join(" ");
 }
@@ -1417,11 +1400,8 @@ function evaluatePresetGeometry(
             x: toPageX(cmd.x),
             y: toPageY(cmd.y),
           };
-        default: {
-          const exhaustive: never = cmd;
-          return exhaustive;
-        }
       }
+      return cmd satisfies never;
     };
 
     const commands: PathCommand[] = [];
@@ -1504,12 +1484,6 @@ function evaluatePresetGeometry(
           commands.push({ op: "Z" });
           break;
         }
-        default: {
-          const exhaustive: never = cmd;
-          invalidGeometry(
-            `Preset ${name} contains unsupported path command ${String(exhaustive[0])}`,
-          );
-        }
       }
     }
 
@@ -1568,11 +1542,8 @@ function evaluateCustomGeometry(
             x: mapX(command.x),
             y: mapY(command.y),
           };
-        default: {
-          const exhaustive: never = command;
-          return exhaustive;
-        }
       }
+      return command satisfies never;
     });
     return {
       d: commandsToSvgD(commands),
@@ -1603,11 +1574,8 @@ export function evaluateGeometry(
       return evaluatePresetGeometry(geometry.name, geometry.adjust, box);
     case "custom":
       return evaluateCustomGeometry(geometry, box);
-    default: {
-      const exhaustive: never = geometry;
-      return exhaustive;
-    }
   }
+  return geometry satisfies never;
 }
 
 /** Modulates RGB hex color lightness using DrawingML HSL lumMod/lumOff rules. */

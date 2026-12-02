@@ -53,9 +53,8 @@ export function chartLineDashArray(
       return `${8 * w} ${2 * w} ${w} ${2 * w}`;
     case "longDashDotDot":
       return `${8 * w} ${2 * w} ${w} ${2 * w} ${w} ${2 * w}`;
-    default:
-      return assertNever(dash);
   }
+  return assertNever(dash);
 }
 
 export type ResolvedStroke = {

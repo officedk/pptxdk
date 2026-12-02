@@ -1334,9 +1334,8 @@ function grouping(
       return "stacked";
     case "percent":
       return "percentStacked";
-    default:
-      return assertNever(stacking);
   }
+  return assertNever(stacking);
 }
 
 function scatterStyle(
@@ -1510,9 +1509,8 @@ function chartGroup(
           : undefined,
       );
     }
-    default:
-      return assertNever(group);
   }
+  return assertNever(group);
 }
 
 function lineXml(
@@ -1678,9 +1676,8 @@ function axisXml(
         ],
       );
     }
-    default:
-      return assertNever(axis);
   }
+  return assertNever(axis);
 }
 
 function axes(

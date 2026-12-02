@@ -23,7 +23,7 @@ import {
   resolveChartFontSizePixels,
 } from "./text-render.ts";
 import { renderTrendlinesSvg } from "./trendlines.ts";
-import { assertNever, type PlottedPointAnchor } from "./types.ts";
+import type { PlottedPointAnchor } from "./types.ts";
 
 /**
  * Renders a static SVG preview for a resolved chart without mutating or leaking into native emit.
@@ -171,8 +171,6 @@ export function drawChartPreview(
         anchors.push(...slices);
         break;
       }
-      default:
-        assertNever(group);
     }
   }
   const errorBarsSvg = renderErrorBarsSvg({

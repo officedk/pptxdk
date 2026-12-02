@@ -114,13 +114,9 @@ function barLabelBox(
           verticalAlign: endIsTop ? "bottom" : "top",
         };
       }
-      default: {
-        const exhaustive: never = position;
-        throw new Error(
-          `Unsupported column label position: ${String(exhaustive)}`,
-        );
-      }
     }
+    const exhaustive: never = position;
+    throw new Error(`Unsupported column label position: ${String(exhaustive)}`);
   }
 
   const barW = Math.max(textWidth + pad * 2, 12);
@@ -168,11 +164,9 @@ function barLabelBox(
         verticalAlign: "middle",
       };
     }
-    default: {
-      const exhaustive: never = position;
-      throw new Error(`Unsupported bar label position: ${String(exhaustive)}`);
-    }
   }
+  const exhaustive: never = position;
+  throw new Error(`Unsupported bar label position: ${String(exhaustive)}`);
 }
 
 function pointLabelBox(
@@ -235,13 +229,9 @@ function pointLabelBox(
         align: "center",
         verticalAlign: "bottom",
       };
-    default: {
-      const exhaustive: never = position;
-      throw new Error(
-        `Unsupported point label position: ${String(exhaustive)}`,
-      );
-    }
   }
+  const exhaustive: never = position;
+  throw new Error(`Unsupported point label position: ${String(exhaustive)}`);
 }
 
 function sliceLabelCenterRadius(anchor: PlottedSliceAnchor): number {
@@ -408,12 +398,6 @@ function sliceLabelBox(options: {
     case "bottom":
     case "bestFit":
       break;
-    default: {
-      const exhaustive: never = requestedPosition;
-      throw new Error(
-        `Unsupported slice label position: ${String(exhaustive)}`,
-      );
-    }
   }
 
   const cosM = Math.cos(anchor.midAngleRad);

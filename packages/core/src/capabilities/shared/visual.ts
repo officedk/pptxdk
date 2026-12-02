@@ -533,11 +533,8 @@ export function gradientFillXml(gradient: ResolvedGradientSpec): string {
       );
       return `<a:gradFill rotWithShape="1"><a:gsLst>${stops}</a:gsLst><a:lin ang="${drawingAngle}" scaled="0"/></a:gradFill>`;
     }
-    default: {
-      const exhaustive: never = gradient;
-      return exhaustive;
-    }
   }
+  return gradient satisfies never;
 }
 
 function gradientStopsSvg(stops: readonly ResolvedGradientStop[]): string {
@@ -617,11 +614,8 @@ export function gradientDefSvg(
         return `<radialGradient id="${id}" gradientUnits="userSpaceOnUse" gradientTransform="${transform}" cx="0.5" cy="0.5" r="0.707107">${stops}</radialGradient>`;
       }
       return `<radialGradient id="${id}" gradientUnits="objectBoundingBox" cx="0.5" cy="0.5" r="0.707107">${stops}</radialGradient>`;
-    default: {
-      const exhaustive: never = gradient;
-      return exhaustive;
-    }
   }
+  return gradient satisfies never;
 }
 
 function rotationUnits(style: VisualStyleRecord): {
@@ -702,11 +696,8 @@ export function resolveImageBackgroundPosition(
         return { x: 0, y: 1 };
       case "bottom right":
         return { x: 1, y: 1 };
-      default: {
-        const exhaustive: never = position;
-        return exhaustive;
-      }
     }
+    return position satisfies never;
   }
   return {
     x: resolvePositionCoordinate(position.x),
@@ -1035,11 +1026,8 @@ export function emitFillXml(
       return gradientFillMechanism.emit(fill, undefined).xml;
     case "image":
       return emitImageFillXml(fill, registerResource, box);
-    default: {
-      const exhaustive: never = fill;
-      return exhaustive;
-    }
   }
+  return fill satisfies never;
 }
 
 function emitBorderXml(border: ResolvedBorder | undefined): string {
@@ -1057,10 +1045,6 @@ function emitBorderXml(border: ResolvedBorder | undefined): string {
     case "dotted":
       dash = "sysDot";
       break;
-    default: {
-      const exhaustive: never = border.style;
-      return exhaustive;
-    }
   }
   const headEnd =
     border.startArrow === undefined
@@ -1244,11 +1228,8 @@ function arrowShortenLength(arrow: ArrowType, strokeWidth: number): number {
     case "diamond":
     case "oval":
       return 0;
-    default: {
-      const exhaustive: never = arrow;
-      return exhaustive;
-    }
   }
+  return arrow satisfies never;
 }
 
 function arrowHeadSvg(
@@ -1280,11 +1261,8 @@ function arrowHeadSvg(
       return `<path d="M ${roundSvgNumber(length * 0.5)} 0 L 0 ${roundSvgNumber(-halfWidth)} L ${roundSvgNumber(-length * 0.5)} 0 L 0 ${roundSvgNumber(halfWidth)} Z" fill="#${strokeHex}" fill-opacity="${alpha}" stroke="none" transform="${transform}"/>`;
     case "oval":
       return `<ellipse cx="0" cy="0" rx="${roundSvgNumber(length * 0.45)}" ry="${roundSvgNumber(halfWidth * 0.8)}" fill="#${strokeHex}" fill-opacity="${alpha}" stroke="none" transform="${transform}"/>`;
-    default: {
-      const exhaustive: never = arrow;
-      return exhaustive;
-    }
   }
+  return arrow satisfies never;
 }
 
 function commandsToSvgPath(commands: readonly PathCommand[]): string {
@@ -1300,11 +1278,8 @@ function commandsToSvgPath(commands: readonly PathCommand[]): string {
           return `Q${roundSvgNumber(command.x1)} ${roundSvgNumber(command.y1)} ${roundSvgNumber(command.x)} ${roundSvgNumber(command.y)}`;
         case "C":
           return `C${roundSvgNumber(command.x1)} ${roundSvgNumber(command.y1)} ${roundSvgNumber(command.x2)} ${roundSvgNumber(command.y2)} ${roundSvgNumber(command.x)} ${roundSvgNumber(command.y)}`;
-        default: {
-          const exhaustive: never = command;
-          return exhaustive;
-        }
       }
+      return command satisfies never;
     })
     .join(" ");
 }
@@ -1483,10 +1458,6 @@ export function borderAttributes(border: ResolvedBorder | undefined): string {
     case "dotted":
       dashAttr = ` stroke-dasharray="${roundSvgNumber(w)} ${roundSvgNumber(w * 2)}"`;
       break;
-    default: {
-      const exhaustive: never = border.style;
-      return exhaustive;
-    }
   }
   return `stroke="#${border.color.hex}" stroke-opacity="${roundSvgNumber(border.color.alpha ?? 1)}" stroke-width="${roundSvgNumber(border.width)}"${dashAttr}`;
 }
@@ -1506,11 +1477,8 @@ function subpathFillHex(
       return shadeHex(baseHex, 0.6, 0);
     case "darkenLess":
       return shadeHex(baseHex, 0.8, 0);
-    default: {
-      const exhaustive: never = fillMode;
-      return exhaustive;
-    }
   }
+  return fillMode satisfies never;
 }
 
 function shadeOverlayAttrs(
@@ -1527,11 +1495,8 @@ function shadeOverlayAttrs(
       return 'fill="#000000" fill-opacity="0.3"';
     case "darkenLess":
       return 'fill="#000000" fill-opacity="0.15"';
-    default: {
-      const exhaustive: never = fillMode;
-      return exhaustive;
-    }
   }
+  return fillMode satisfies never;
 }
 
 function resolveSubpathFill(
@@ -1567,11 +1532,8 @@ function resolveSubpathFill(
         overlayAttr: shadeOverlayAttrs(fillMode),
         hasFill: true,
       };
-    default: {
-      const exhaustive: never = fill;
-      return exhaustive;
-    }
   }
+  return fill satisfies never;
 }
 
 function renderEvaluatedGeometryElements(
@@ -1729,10 +1691,6 @@ export function paintVisualModel(options: {
         defs.push(patternSvg);
       }
       break;
-    }
-    default: {
-      const exhaustive: never = model.fill;
-      return exhaustive;
     }
   }
 
@@ -2219,12 +2177,6 @@ export function emitImageFillXml(
       }
       case "fill":
         break;
-      default: {
-        const exhaustive: never = fill.fit;
-        throw new Error(
-          `Unsupported image background fit: ${String(exhaustive)}`,
-        );
-      }
     }
   }
 
@@ -2293,12 +2245,6 @@ export function paintImageFillSvg(
           drawW = box.height * imgRatio;
         }
         break;
-      }
-      default: {
-        const exhaustive: never = fill.fit;
-        throw new Error(
-          `Unsupported image background fit: ${String(exhaustive)}`,
-        );
       }
     }
     drawX = (box.width - drawW) * fill.position.x;

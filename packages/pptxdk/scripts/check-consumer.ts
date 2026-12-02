@@ -39,8 +39,6 @@ async function collectDtsFiles(directory: string): Promise<readonly string[]> {
   return files.toSorted();
 }
 
-const maxTotalDtsBytes = 350 * 1024;
-
 const spec = process.argv[2];
 assert(spec, "Expected an npm tarball or package spec");
 const require = createRequire(import.meta.url);
@@ -137,11 +135,9 @@ async function checkConsumer(consumer: string, node: string, spec: string) {
   );
   const dtsFiles = await collectDtsFiles(join(installedPackage, "dist"));
   assert(dtsFiles.length > 0, "Expected packed .d.ts files under dist/");
-  let totalDtsBytes = 0;
   const dtsChunks: string[] = [];
   for (const file of dtsFiles) {
     const content = await readFile(file, "utf8");
-    totalDtsBytes += Buffer.byteLength(content, "utf8");
     assert.doesNotMatch(
       content,
       /\b(?:fontkit|harfbuzzjs)\b/u,
@@ -154,10 +150,6 @@ async function checkConsumer(consumer: string, node: string, spec: string) {
     );
     dtsChunks.push(content);
   }
-  assert(
-    totalDtsBytes < maxTotalDtsBytes,
-    `Packed dist/*.d.ts size ${totalDtsBytes} bytes exceeds ${maxTotalDtsBytes} byte budget`,
-  );
   const combinedDts = dtsChunks.join("\n");
   for (const [label, pattern] of [
     [

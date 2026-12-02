@@ -184,9 +184,6 @@ export function formatDateTime(
       return shortTime;
     case "datetime13":
       return longTime;
-    default: {
-      const exhaustive: never = format;
-      return exhaustive;
-    }
   }
+  return format satisfies never;
 }

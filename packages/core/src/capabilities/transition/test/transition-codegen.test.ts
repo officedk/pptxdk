@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 
 import { describe, it } from "vitest";
 
-import { shapeCapability } from "#/capabilities/shape/shape.ts";
+import { shapeCapability } from "#/capabilities/shape/entry.ts";
 import { transitions } from "#/capabilities/transition/transition.ts";
 import { CodegenError, createCodegen } from "#/codegen/index.ts";
 import { documentCapabilities } from "#/document/all.ts";

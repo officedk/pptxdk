@@ -97,7 +97,7 @@ async function resolverBase(
   const [access] = await ctx.syntaxOf([callee], {
     select: { expression: true },
   });
-  if (!access?.expression) return;
+  if (!access?.expression) return undefined;
   let factory = access.expression;
   const [receiver] = await ctx.syntaxOf([factory], { select: { kind: true } });
   if (receiver?.kind === "Identifier") {
@@ -109,7 +109,7 @@ async function resolverBase(
       !binding.syntax ||
       !binding.location
     )
-      return;
+      return undefined;
     const location = binding.location;
     const statements = await ctx.findSyntax({
       kinds: ["VariableStatement"],
@@ -126,11 +126,11 @@ async function resolverBase(
         );
       })
     )
-      return;
+      return undefined;
     const [variable] = await ctx.syntaxOf([binding.syntax], {
       select: { initializer: true },
     });
-    if (!variable?.initializer) return;
+    if (!variable?.initializer) return undefined;
     factory = variable.initializer;
   }
   const [declaration] = await ctx.resolveDeclarations([factory], {
@@ -140,12 +140,12 @@ async function resolverBase(
     declaration?.name !== "createRequire" ||
     !declaration.location?.file.endsWith("/@types/node/module.d.ts")
   )
-    return;
+    return undefined;
   const [creation] = await ctx.syntaxOf([factory], {
     select: { arguments: true },
   });
   const base = creation?.arguments[0];
-  if (!base) return;
+  if (!base) return undefined;
   const [argument] = await ctx.syntaxOf([base], {
     select: { kind: true, text: true, location: true },
   });

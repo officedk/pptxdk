@@ -264,7 +264,7 @@ function parseTransformAttr(transformStr: string | undefined): Matrix2D | null {
   let matchedAny = false;
   for (const match of transformStr.matchAll(opPattern)) {
     matchedAny = true;
-    const fn = match[1];
+    const fn = match[1]!;
     const rawArgs = match[2] ?? "";
     const nums = rawArgs
       .trim()

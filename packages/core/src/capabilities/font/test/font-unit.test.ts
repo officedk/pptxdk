@@ -4,11 +4,11 @@ import { readFileSync } from "node:fs";
 import { strFromU8, unzipSync } from "fflate";
 import { describe, it } from "vitest";
 
-import { chartCapability } from "#/capabilities/chart/chart.ts";
+import { chartCapability } from "#/capabilities/chart/entry.ts";
 import { fromFontCollection as fromFontCollectionDirect } from "#/capabilities/shared/font/font.ts";
-import { slideBackgroundCapability } from "#/capabilities/slide-background/slide-background.ts";
-import { fromFontCollection as fromFontCollectionText } from "#/capabilities/text/text.ts";
-import { textCapability } from "#/capabilities/text/text.ts";
+import { slideBackgroundCapability } from "#/capabilities/slide-background/entry.ts";
+import { fromFontCollection as fromFontCollectionText } from "#/capabilities/text/entry.ts";
+import { textCapability } from "#/capabilities/text/entry.ts";
 import {
   chart,
   deck,

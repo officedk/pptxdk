@@ -135,9 +135,8 @@ function tickMarkRange(
         : { startOffset: 0, endOffset: length };
     case "cross":
       return { startOffset: -length, endOffset: length };
-    default:
-      return assertNever(effective);
   }
+  return assertNever(effective);
 }
 
 function renderTickMarks(options: {

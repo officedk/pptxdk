@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { describe, it } from "vitest";
 
 import { createLineNode, lineCapability } from "#/capabilities/line/line.ts";
-import { motionCapability } from "#/capabilities/motion/motion.ts";
-import { shapeCapability } from "#/capabilities/shape/shape.ts";
+import { motionCapability } from "#/capabilities/motion/entry.ts";
+import { shapeCapability } from "#/capabilities/shape/entry.ts";
 import { fade } from "#/capabilities/shared/motion-api.ts";
 import { CodegenError, createCodegen } from "#/codegen/index.ts";
 import {

@@ -10,6 +10,7 @@
     "verule.ts",
     "rules/**/*.ts",
     "scripts/**/*.ts",
-    "template/**/*.ts"
+    "template/**/*.ts",
+    "test/**/*.ts"
   ]
 }

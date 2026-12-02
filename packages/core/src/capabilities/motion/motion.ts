@@ -565,13 +565,9 @@ function flyOffset(
       return { x: 0, y: -(box.y + box.height) / dimensions.height };
     case "bottom":
       return { x: 0, y: (dimensions.height - box.y) / dimensions.height };
-    default: {
-      const exhaustiveCheck: never = value;
-      throw new Error(
-        `Unsupported direction: ${JSON.stringify(exhaustiveCheck)}`,
-      );
-    }
   }
+  const exhaustiveCheck: never = value;
+  throw new Error(`Unsupported direction: ${JSON.stringify(exhaustiveCheck)}`);
 }
 
 function behaviorIds(
@@ -855,13 +851,9 @@ function behaviorIds(
       case "spinOut":
       case "collapse":
         return [];
-      default: {
-        const exhaustive: never = effect.preset;
-        throw new Error(
-          `Unsupported mixed-shape effect: ${String(exhaustive)}`,
-        );
-      }
     }
+    const exhaustive: never = effect.preset;
+    throw new Error(`Unsupported mixed-shape effect: ${String(exhaustive)}`);
   };
 
   const primaryBehaviors = (): readonly string[] => {
@@ -1385,13 +1377,9 @@ function behaviorIds(
             ),
           ),
         ];
-      default: {
-        const exhaustiveCheck: never = effect.preset;
-        throw new Error(
-          `Unsupported preset: ${JSON.stringify(exhaustiveCheck)}`,
-        );
-      }
     }
+    const exhaustiveCheck: never = effect.preset;
+    throw new Error(`Unsupported preset: ${JSON.stringify(exhaustiveCheck)}`);
   };
   const primary = primaryBehaviors();
   const companions = mixedShapeRanges
@@ -1977,11 +1965,9 @@ function gateStart(gate: MotionPlanStartGate): MotionPlanStart {
       return { kind: "event", dependency: gate.dependency };
     case "plan-start":
       return gate.start;
-    default: {
-      const exhaustiveCheck: never = gate;
-      throw new Error(`Unsupported gate: ${JSON.stringify(exhaustiveCheck)}`);
-    }
   }
+  const exhaustiveCheck: never = gate;
+  throw new Error(`Unsupported gate: ${JSON.stringify(exhaustiveCheck)}`);
 }
 
 function endCollectorTree(

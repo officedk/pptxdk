@@ -449,9 +449,8 @@ export function fitTrendline(
         equationText: formatPolynomialEquation(coeffsX),
       };
     }
-    default:
-      return assertNever(trendline);
   }
+  return assertNever(trendline);
 }
 
 function categoryFitPositionToNormalized(

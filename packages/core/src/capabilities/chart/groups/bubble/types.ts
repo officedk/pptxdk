@@ -1,3 +1,4 @@
+import type { NoAnalysisLines } from "../../analysis-lines.ts";
 import type { ChartFill } from "../../chart-fill.ts";
 import type {
   ScatterChartPoint,
@@ -28,7 +29,7 @@ type BubbleChartAppearance = Pick<
   "color" | "invertIfNegative" | "marker" | "smooth" | "explosion"
 >;
 
-export type BubbleChartGroup = {
+export type BubbleChartGroup = NoAnalysisLines & {
   readonly kind: "bubble";
   readonly data: ScatterData;
   readonly axes?: ChartXYAxisReferences | undefined;

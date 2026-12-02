@@ -103,7 +103,7 @@ function chartGroup(
               theme,
             ),
           );
-  return visitChartGroup(group, { items, groupLabels }, groupWriters);
+  return visitChartGroup(group, { items, groupLabels, theme }, groupWriters);
 }
 
 function legendEntries(
@@ -223,6 +223,24 @@ export function chartPartXml(
             chartGroup(group, groupIndex, cells, textStyles, channels, theme),
           ),
           axes(parsed, cells, textStyles, theme),
+          parsed.dataTable === undefined
+            ? undefined
+            : el(
+                "c:dTable",
+                null,
+                el("c:showHorzBorder", {
+                  val: parsed.dataTable.showHorzBorder ?? true,
+                }),
+                el("c:showVertBorder", {
+                  val: parsed.dataTable.showVertBorder ?? true,
+                }),
+                el("c:showOutline", {
+                  val: parsed.dataTable.showOutline ?? true,
+                }),
+                el("c:showKeys", { val: parsed.dataTable.showKeys ?? true }),
+                frameShape({ border: parsed.dataTable.line }, theme),
+                raw(textStyles.dataTable),
+              ),
           frameShape(parsed.plotArea, theme),
         ),
         parsed.legend === undefined

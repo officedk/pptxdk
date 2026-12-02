@@ -1047,7 +1047,106 @@ const calendarScenario: CapabilityScenario = {
   },
 };
 
+const analysisAxes = { category: "period", value: "amount" } as const;
+const analysisDates = {
+  kind: "date-categories",
+  dates: ["2024-01-01", "2024-01-03", "2024-01-09"],
+} as const;
+const analysisProps = {
+  style: { ...comboProps.style, left: 0, top: 0, width: 640, height: 360 },
+  legend: false,
+  plotArea: { layout: { left: 90, top: 15, width: 450, height: 150 } },
+  axes: {
+    period: { kind: "date" },
+    amount: { kind: "value", min: 0, max: 10, crossBetween: "between" },
+  },
+  dataTable: {
+    showHorzBorder: true,
+    showVertBorder: true,
+    showOutline: true,
+    showKeys: true,
+    line: { color: "#8153A2" },
+    style: { color: "#1C735A" },
+  },
+  groups: [
+    {
+      kind: "area",
+      axes: analysisAxes,
+      data: analysisDates,
+      dropLines: { color: "#3E8B91" },
+      series: [{ name: "Base", values: [2, 3, 4] }],
+    },
+    {
+      kind: "column",
+      axes: analysisAxes,
+      data: analysisDates,
+      stacking: "stacked",
+      seriesLines: { color: "#7122A1" },
+      series: [
+        { name: "First", values: [1, 2, 3] },
+        { name: "Second", values: [1, 1, 1] },
+      ],
+    },
+    {
+      kind: "line",
+      axes: analysisAxes,
+      data: analysisDates,
+      dropLines: { color: "#21A070" },
+      hiLowLines: { color: "#7812B4" },
+      upDownBars: {
+        gapWidth: 150,
+        up: { fill: linearGradient(45, "#AA7121", "#FA6503"), border: "none" },
+        down: { fill: "#184FBA", border: { color: "#721123" } },
+      },
+      series: [
+        { name: "Start", values: [2, 4, null] },
+        { name: "Peak", values: [8, 2, 1] },
+        { name: "Finish", values: [5, 1, 3] },
+      ],
+    },
+  ],
+} as const;
+const analysisScenario: CapabilityScenario = {
+  id: "mechanism-chart-data-table-and-analysis",
+  capability: "chart",
+  emitOptions: { embedFonts: "subset" },
+  description:
+    "Native table and group analysis for categorical and calendar series.",
+  nativeCheckpoints: [
+    "Edit a value and reopen the chart to inspect its data table and up/down bars.",
+  ],
+  visualCheckpoints: [
+    "The first date rises, the next falls and the last has no start. The table preserves the empty value and all six series.",
+  ],
+  document: () =>
+    deck({ width: 640, height: 360 }).append(
+      slide({ id: "analysis" }).append(chart(analysisProps)),
+    ),
+  jsx: () =>
+    createElement(
+      Deck,
+      { width: 640, height: 360 },
+      createElement(
+        Slide,
+        { id: "analysis" },
+        createElement(Chart, analysisProps),
+      ),
+    ),
+  assert({ validation }) {
+    assert.deepEqual(validation.errors, []);
+  },
+  assertRelocatedRebuild(validation, pptx) {
+    assert.deepEqual(validation.errors, []);
+    const xml = strFromU8(unzipSync(pptx)["ppt/charts/chart1.xml"]!);
+    assert.match(xml, /<c:dTable>/u);
+    assert.match(xml, /<c:upBars><c:spPr><a:gradFill/u);
+    assert.match(xml, /<c:serLines>/u);
+  },
+};
+
 export type ChartMechanismKey =
+  | "chart-data-table"
+  | "chart-analysis-lines"
   | "chart-date-axis"
   | "chart-bubble"
   | "chart-column"
@@ -1068,6 +1167,90 @@ export const chartMechanismVerifications: Pick<
   ExhaustiveMechanismVerificationMap,
   ChartMechanismKey
 > = {
+  "chart-data-table": {
+    scenario: analysisScenario,
+    assertNative({ pptx, validation }) {
+      const ch = validation.slides[0]?.objects[0]?.chart;
+      assert.equal(ch?.series.length, 6);
+      assert.deepEqual(ch?.series[3]?.values, [2, 4, null]);
+      assert.deepEqual(ch?.embeddedWorkbook?.series[3]?.values, [2, 4, null]);
+      const xml = strFromU8(unzipSync(pptx)["ppt/charts/chart1.xml"]!);
+      assert.match(
+        xml,
+        /<c:dTable><c:showHorzBorder val="1".*?<c:showVertBorder val="1".*?<c:showOutline val="1".*?<c:showKeys val="1".*?<c:spPr>.*?<c:txPr>/su,
+      );
+    },
+    assertPaint({ initial, roundtrip }) {
+      for (const result of [initial, roundtrip]) {
+        const page = result.pages[0]!;
+        assert.deepEqual(page.errors, []);
+        assert.ok(page.png instanceof Uint8Array);
+        const svg = page.svg ?? "";
+        assert.match(svg, /fill="#1C735A"/iu);
+        const table =
+          svg.match(/<path d="([^"]+)" stroke="#8153A2"/iu)?.[1] ?? "";
+        // Date centers are 115, 215 and 515. Interior borders bisect the unequal calendar intervals.
+        const dividers = [...table.matchAll(/M([\d.]+) [\d.]+v/gu)].map((m) =>
+          Number(m[1]),
+        );
+        for (const expected of [165, 365])
+          assert.equal(
+            dividers.filter((x) => Math.abs(x - expected) < 0.01).length,
+            7,
+          );
+      }
+    },
+  },
+  "chart-analysis-lines": {
+    scenario: analysisScenario,
+    assertNative({ pptx }) {
+      const xml = strFromU8(unzipSync(pptx)["ppt/charts/chart1.xml"]!);
+      assert.match(
+        xml,
+        /<c:lineChart>.*?<c:dropLines>.*?<c:hiLowLines>.*?<c:upDownBars><c:gapWidth val="150".*?<c:upBars><c:spPr><a:gradFill.*?<c:downBars>.*?<c:marker/su,
+      );
+      assert.match(xml, /<c:barChart>.*?<c:serLines>.*?<c:axId/su);
+    },
+    assertPaint({ initial, roundtrip }) {
+      for (const result of [initial, roundtrip]) {
+        const svg = result.pages[0]?.svg ?? "";
+        for (const [line, end] of [
+          ["#21A070", 165],
+          ["#7812B4", 135],
+        ] as const) {
+          const m = svg.match(
+            new RegExp(
+              `<path d="M([-.0-9]+) ([-.0-9]+)V([-.0-9]+)" fill="none" stroke="${line}"`,
+              "iu",
+            ),
+          );
+          assert.ok(m);
+          assert.deepEqual(
+            m.slice(1).map((s) => Math.round(Number(s))),
+            [115, 45, end],
+          );
+        }
+        const barRects = [
+          ...svg.matchAll(
+            /<rect x="([^"]+)" y="([^"]+)" width="([^"]+)" height="([^"]+)" fill="([^"]+)"/gu,
+          ),
+        ];
+        for (const [fill, coords] of [
+          [/^url\(#/u, [105, 90, 20, 45]],
+          [/^#184FBA$/iu, [205, 105, 20, 45]],
+        ] as const) {
+          const bars = barRects.filter((r) => fill.test(r[5]!));
+          assert.equal(bars.length, 1);
+          assert.deepEqual(
+            bars[0]!.slice(1, 5).map((s) => Math.round(Number(s))),
+            coords,
+          );
+        }
+        assert.match(svg, /stroke="#7122A1"/iu);
+        assert.match(svg, /stroke="#3E8B91"/iu);
+      }
+    },
+  },
   "chart-bubble": {
     scenario: bubbleScenario,
     assertNative({ pptx, validation }) {

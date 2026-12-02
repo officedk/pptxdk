@@ -36,10 +36,10 @@ function toLegendMarker(
   };
 }
 
-export function collectLegendEntries(
+export function collectSeriesKeys(
   parsed: ParsedChart,
   theme: ThemeContext,
-): (ChartLegendEntry & { readonly index: number })[] {
+): ChartLegendEntry[] {
   const entries: ChartLegendEntry[] = [];
   for (const group of parsed.groups) {
     switch (group.kind) {
@@ -218,6 +218,14 @@ export function collectLegendEntries(
       }
     }
   }
+  return entries;
+}
+
+export function collectLegendEntries(
+  parsed: ParsedChart,
+  theme: ThemeContext,
+): (ChartLegendEntry & { readonly index: number })[] {
+  const entries = collectSeriesKeys(parsed, theme);
   for (const series of parsed.series) {
     for (const trendline of series.trendlines ?? []) {
       const nativeNames = {
@@ -383,11 +391,11 @@ export function measureLegend(options: {
   };
 }
 
-function renderLegendIconSvg(
+export function renderLegendIconSvg(
   entry: ChartLegendEntry,
   x: number,
   rowY: number,
-  measured: MeasuredLegend,
+  measured: Pick<MeasuredLegend, "rowHeight" | "swatchSize" | "iconWidth">,
   paintFill: ChartFillPainter,
 ): string {
   const cy = rowY + measured.rowHeight / 2;

@@ -138,6 +138,39 @@ const frameStyleShape = {
   fill: chartFillSchema.optional(),
   border: z.union([rawChartLineSchema, z.literal("none")]).optional(),
 };
+/** The editable table below a vertical category or date chart. */
+export type ChartDataTable = {
+  readonly showHorzBorder?: boolean | undefined;
+  readonly showVertBorder?: boolean | undefined;
+  readonly showOutline?: boolean | undefined;
+  readonly showKeys?: boolean | undefined;
+  readonly line?: ChartLine | undefined;
+  readonly style?: ChartTextStyle | undefined;
+};
+export const chartDataTableSchema: z.ZodType<boolean | ChartDataTable> =
+  z.union([
+    z.boolean(),
+    z
+      .strictObject({
+        showHorzBorder: z.boolean().optional(),
+        showVertBorder: z.boolean().optional(),
+        showOutline: z.boolean().optional(),
+        showKeys: z.boolean().optional(),
+        line: rawChartLineSchema.optional(),
+        style: rawChartTextStyleSchema.optional(),
+      })
+      .readonly(),
+  ]);
+
+type DataTableKind = "column" | "line" | "area";
+export function supportsDataTable<G extends { kind: ChartKind }>(
+  groups: readonly G[],
+): groups is readonly (G & { kind: DataTableKind })[] {
+  return groups.every(
+    ({ kind }) => kind === "column" || kind === "line" || kind === "area",
+  );
+}
+
 export type ChartPlotArea = ChartFrameStyle & {
   /** Omit the layout to retain the automatic plot margins. */
   readonly layout?: ChartManualRect | undefined;
@@ -349,6 +382,14 @@ type PolarGroup<Axes extends ChartAxes | undefined> = RadarChartGroup &
 type AxislessGroup = PieChartGroup | DoughnutChartGroup;
 type ChartCoordinates<Axes extends ChartAxes | undefined> =
   | {
+      readonly axes?: Axes | undefined;
+      readonly groups: readonly (CartesianGroup<Axes> & {
+        kind: DataTableKind;
+      })[];
+      readonly dataTable?: boolean | ChartDataTable | undefined;
+      readonly displayBlanksAs?: ChartDisplayBlanksAs | undefined;
+    }
+  | {
       readonly axes?:
         | (Axes & Readonly<Record<string, PolarCategoryAxis | PolarValueAxis>>)
         | undefined;
@@ -366,6 +407,7 @@ type ChartCoordinates<Axes extends ChartAxes | undefined> =
       readonly displayBlanksAs?: "gap" | "zero" | undefined;
     }
   | {
+      readonly dataTable?: never;
       readonly axes?: Axes | undefined /**
        * Non-empty list of chart series groups; each group shares one `kind`, group options, `data` mode, and `series`.
        *
@@ -456,6 +498,7 @@ const chartPropsObjectSchema = z.strictObject({
   title: rawChartTitleSchema.optional(),
   displayBlanksAs: rawChartDisplayBlanksAsSchema.optional(),
   legend: rawChartLegendSchema.optional(),
+  dataTable: chartDataTableSchema.optional(),
   plotArea: rawChartPlotAreaSchema.optional(),
   style: rawChartStyleSchema.optional(),
   ...motionPropsShape,
@@ -464,6 +507,14 @@ const chartPropsObjectSchema = z.strictObject({
 const rawChartPropsSchema = chartPropsObjectSchema.readonly();
 export const chartPropsSchema = rawChartPropsSchema.superRefine(
   (props, ctx) => {
+    if (props.dataTable !== undefined && !supportsDataTable(props.groups)) {
+      addChartIssue(
+        ctx,
+        "invalid-chart-option",
+        "Chart.dataTable requires vertical category groups",
+        ["dataTable"],
+      );
+    }
     const polarIssue = polarChartIssue(props.groups, props.axes);
     if (polarIssue)
       addChartIssue(
@@ -716,7 +767,7 @@ const commonGroupShape = {
   series: true,
   axes: true,
   dataLabels: true,
-} satisfies Record<keyof ChartGroup | "data" | "axes", boolean>;
+} satisfies Partial<Record<keyof ChartGroup | "data" | "axes", boolean>>;
 
 /** Validates and parses one chart group entry via its kind-specific local Zod schema. */
 export function parseChartGroupBySchema(
@@ -934,3 +985,9 @@ export type {
   BubbleChartSeries,
   BubbleChartPoint,
 } from "./groups/bubble/types.ts";
+
+export type {
+  ChartAnalysisLine,
+  ChartUpDownBarStyle,
+  ChartUpDownBars,
+} from "./analysis-lines.ts";

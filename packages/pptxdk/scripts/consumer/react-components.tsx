@@ -509,6 +509,22 @@ function checkChartAxes(forwarded: ChartProps) {
     data: line.data,
     series: line.series,
   } as const;
+  chart({ groups: [category, { ...category, kind: "area" }], dataTable: true });
+  <Chart
+    axes={calendarAxes}
+    groups={[dated]}
+    dataTable={{ showKeys: false }}
+  />;
+  const horizontal = { ...category, kind: "bar" } as const;
+  // @ts-expect-error Every group must have a vertical category domain.
+  chart({ groups: [category, horizontal], dataTable: true });
+  const circular = {
+    kind: "pie",
+    data: category.data,
+    series: category.series,
+  } as const;
+  // @ts-expect-error A pie has no rectangular table domain.
+  <Chart groups={[circular]} dataTable />;
   const defaultAxes = { category: axes.period, value: axes.amount };
   chart({ axes: defaultAxes, groups: [category] });
   <Chart axes={defaultAxes} groups={[category]} />;
@@ -521,6 +537,21 @@ function checkChartAxes(forwarded: ChartProps) {
     data: { kind: "xy" },
     series: [{ name: "Samples", x: [1], y: [2] }],
   } as const;
+  const stacked = {
+    ...category,
+    stacking: "stacked",
+    seriesLines: true,
+  } as const;
+  chart({ groups: [stacked] });
+  const clustered = { ...category, seriesLines: true } as const;
+  // @ts-expect-error Only stacked bars have series connectors.
+  <Chart groups={[clustered]} />;
+  const area = { ...line, kind: "area", upDownBars: true } as const;
+  // @ts-expect-error Areas have drop lines only.
+  chart({ axes, groups: [area] });
+  const invalidConnector = { ...scatter, dropLines: true } as const;
+  // @ts-expect-error Drop lines require a category series.
+  chart({ groups: [invalidConnector] });
   const valueAxes = { depth: axes.amount, height: axes.amount };
   const bubble = {
     ...scatter,

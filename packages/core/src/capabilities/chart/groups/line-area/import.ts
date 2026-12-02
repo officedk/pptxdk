@@ -13,6 +13,10 @@ import {
   narrowGroupDataLabels,
   type GroupImportAxes,
 } from "../../chart-import-fields.ts";
+import {
+  readAnalysisLine,
+  readUpDownBars,
+} from "../../native-analysis-lines.ts";
 
 export function readLineAreaGroup(
   groupCursor: XmlElementCursor,
@@ -30,6 +34,12 @@ export function readLineAreaGroup(
   return {
     ...readCategoryGroup(groupCursor, inheritedChartStyle, ctx, kind, stacking),
     stacking,
+    dropLines: readAnalysisLine(groupCursor, "dropLines", ctx),
+    hiLowLines:
+      kind === "line"
+        ? readAnalysisLine(groupCursor, "hiLowLines", ctx)
+        : undefined,
+    upDownBars: kind === "line" ? readUpDownBars(groupCursor, ctx) : undefined,
   };
 }
 
@@ -52,6 +62,9 @@ export function buildLineAreaGroup(
         ? {}
         : { varyColors: group.varyColors }),
       kind: "line",
+      dropLines: group.dropLines,
+      hiLowLines: group.hiLowLines,
+      upDownBars: group.upDownBars,
       data,
       series: normalizedSeries,
       ...(axesRef === undefined ? {} : { axes: axesRef }),
@@ -64,6 +77,7 @@ export function buildLineAreaGroup(
   return {
     ...(group.varyColors === undefined ? {} : { varyColors: group.varyColors }),
     kind: "area",
+    dropLines: group.dropLines,
     data,
     series: normalizedSeries,
     ...(axesRef === undefined ? {} : { axes: axesRef }),

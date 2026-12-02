@@ -96,6 +96,7 @@ import type {
   ChartTitle,
 } from "./chart-types.ts";
 import { chartFrameXml, chartPartXml } from "./chart-xml.ts";
+import { dataTableRows } from "./data-table.ts";
 import {
   chartUsesCategoryLabelRange,
   type ChartTextStyleXml,
@@ -266,6 +267,11 @@ export const chartPlaceholderMechanism = defineCanvasMechanism({
   import: chartPlaceholderImportHandler,
 });
 
+export const chartDataTableMechanism =
+  defineChartCanvasMechanism("chart-data-table");
+export const chartAnalysisLinesMechanism = defineChartCanvasMechanism(
+  "chart-analysis-lines",
+);
 export const chartDateAxisMechanism =
   defineChartCanvasMechanism("chart-date-axis");
 export const chartDataLabelsMechanism =
@@ -304,6 +310,8 @@ export const chartCapability: ObjectCapabilityModule<
     SealedCanvasMechanism<"chart-bubble">,
     SealedCanvasMechanism<"chart-scatter">,
     SealedCanvasMechanism<"chart-placeholder">,
+    SealedCanvasMechanism<"chart-data-table">,
+    SealedCanvasMechanism<"chart-analysis-lines">,
     SealedCanvasMechanism<"chart-date-axis">,
     SealedCanvasMechanism<"chart-data-labels">,
     SealedCanvasMechanism<"chart-trendline">,
@@ -324,6 +332,8 @@ export const chartCapability: ObjectCapabilityModule<
     chartBubbleMechanism,
     chartScatterMechanism,
     chartPlaceholderMechanism,
+    chartDataTableMechanism,
+    chartAnalysisLinesMechanism,
     chartDateAxisMechanism,
     chartDataLabelsMechanism,
     chartTrendlineMechanism,
@@ -377,7 +387,9 @@ export const chartCapability: ObjectCapabilityModule<
     const morphKey = parseMorphKey(input.props["morphKey"]);
     const link = parseLinkTarget(input.props["link"]);
 
-    const { axes, groups, blanks } = resolveChartTopology(input.props);
+    const { axes, groups, blanks, dataTable } = resolveChartTopology(
+      input.props,
+    );
     const series = groups.flatMap(
       (
         group,
@@ -465,6 +477,7 @@ export const chartCapability: ObjectCapabilityModule<
       series,
       categories,
       categoryCount,
+      ...(dataTable === undefined ? {} : { dataTable }),
       contract,
       ...(requestedName === undefined ? {} : { name: requestedName }),
       ...(title === undefined ? {} : { title }),
@@ -1040,7 +1053,21 @@ function validateChartColors(parsed: ParsedChart, theme: ThemeContext): void {
     checkLine(spec.gridlines);
     checkLine(spec.minorGridlines);
   }
+  checkLine(parsed.dataTable?.line);
   for (const group of parsed.groups) {
+    if (group.kind === "column" || group.kind === "bar")
+      checkLine(group.seriesLines);
+    if (group.kind === "line" || group.kind === "area")
+      checkLine(group.dropLines);
+    if (group.kind === "line") {
+      checkLine(group.hiLowLines);
+      if (typeof group.upDownBars === "object") {
+        for (const bar of [group.upDownBars.up, group.upDownBars.down]) {
+          checkFill(bar?.fill);
+          if (bar?.border !== "none") checkLine(bar?.border);
+        }
+      }
+    }
     checkLabels(group.dataLabels);
     if (group.kind === "scatter" || group.kind === "bubble") {
       for (const series of group.series) {
@@ -1151,6 +1178,7 @@ function* chartResourceClaims(
   const textStyles: {
     chart: string;
     title?: { text: string; properties: string };
+    dataTable?: string;
     legend?: string;
     legendEntries?: Map<number, string>;
     displayUnitLabels?: Map<string, string>;
@@ -1161,23 +1189,35 @@ function* chartResourceClaims(
     pointLabels?: Map<string, PointLabelXml>;
     trendlineLabels?: Map<string, PointLabelXml>;
   } = { chart: chart.xml };
+  function* textProperties(
+    style: TextStyle,
+    texts: readonly string[],
+    path: string,
+  ): ResolveWork<string> {
+    const output = yield* writeChartTextProperties(style, texts, path, theme);
+    resourceClaims.push(...output.resourceClaims);
+    fontUses.push(...output.fontUses.map((use) => ({ ...use, path })));
+    fontUsages.push(...output.fontUsages);
+    missingGlyphErrors.push(...output.missingGlyphErrors);
+    return output.xml;
+  }
+  if (parsed.dataTable !== undefined) {
+    const texts = dataTableRows(parsed).flatMap(({ series, headers }) => [
+      series.name,
+      ...headers,
+      ...series.values.map((v) => (v === null ? "" : String(v))),
+    ]);
+    textStyles.dataTable = yield* textProperties(
+      { ...chartStyle, ...parsed.dataTable.style },
+      texts,
+      "Chart.dataTable.style",
+    );
+  }
   if (parsed.legend !== undefined) {
     const legend = parsed.legend;
     const legendTextStyle = { ...chartStyle, ...legend.style };
-    function* legendProperties(
-      style: TextStyle,
-      texts: readonly string[],
-      path: string,
-    ): ResolveWork<string> {
-      const output = yield* writeChartTextProperties(style, texts, path, theme);
-      resourceClaims.push(...output.resourceClaims);
-      fontUses.push(...output.fontUses.map((use) => ({ ...use, path })));
-      fontUsages.push(...output.fontUsages);
-      missingGlyphErrors.push(...output.missingGlyphErrors);
-      return output.xml;
-    }
     if (legend.style !== undefined) {
-      textStyles.legend = yield* legendProperties(
+      textStyles.legend = yield* textProperties(
         legendTextStyle,
         labels
           .filter((entry) => entry.style === undefined)
@@ -1191,7 +1231,7 @@ function* chartResourceClaims(
       const text = labels.find((item) => item.index === Number(index))?.label;
       textStyles.legendEntries.set(
         Number(index),
-        yield* legendProperties(
+        yield* textProperties(
           { ...legendTextStyle, ...entry.style },
           text === undefined ? [] : [text],
           `Chart.legend.entries.${index}.style`,
@@ -1463,6 +1503,10 @@ export {
   type ChartLegendEntryConfig,
   type ChartLegendPosition,
   type ChartManualRect,
+  type ChartAnalysisLine,
+  type ChartUpDownBarStyle,
+  type ChartUpDownBars,
+  type ChartDataTable,
   type ChartPlotArea,
   type ChartTitle,
   type ChartTrendline,

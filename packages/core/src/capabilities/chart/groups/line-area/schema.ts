@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { analysisLineSchema, upDownBarsSchema } from "../../analysis-lines.ts";
 import {
   rawChartDataLabelsBaseSchema,
   categorySeriesInputSchema,
@@ -13,6 +14,9 @@ const LineChartGroupRawSchema = z
   .strictObject({
     varyColors: z.boolean().optional(),
     kind: z.literal("line"),
+    dropLines: analysisLineSchema.optional(),
+    hiLowLines: analysisLineSchema.optional(),
+    upDownBars: upDownBarsSchema.optional(),
     data: rawCartesianCategoryDataSchema,
     series: z.array(categorySeriesInputSchema).min(1).readonly(),
     axes: rawChartCategoryAxisReferencesSchema.optional(),
@@ -31,6 +35,7 @@ const AreaChartGroupRawSchema = z
   .strictObject({
     varyColors: z.boolean().optional(),
     kind: z.literal("area"),
+    dropLines: analysisLineSchema.optional(),
     data: rawCartesianCategoryDataSchema,
     series: z.array(categorySeriesInputSchema).min(1).readonly(),
     axes: rawChartCategoryAxisReferencesSchema.optional(),

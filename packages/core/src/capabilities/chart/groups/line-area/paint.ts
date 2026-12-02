@@ -25,6 +25,9 @@ import type {
   PlottedCartesianPointAnchor,
 } from "#chart/preview/types.ts";
 
+import { renderCategoryAnalysis } from "../../preview/analysis-lines.ts";
+import { resolveAxisCrossingScreen } from "../../preview/scales.ts";
+
 type LinePlottedNode = Point2D & {
   readonly pointIndex: number;
   readonly marker: ResolvedMarker | undefined;
@@ -487,14 +490,30 @@ export function renderLineOrAreaGroup(options: {
   readonly svg: string;
   readonly anchors: readonly PlottedCartesianPointAnchor[];
 } {
-  if (options.group.kind === "line") {
-    return renderLineGroup({
-      ...options,
-      group: options.group,
-    });
-  }
-  return renderAreaGroup({
-    ...options,
-    group: options.group,
+  const { group } = options;
+  const rendered =
+    group.kind === "line"
+      ? renderLineGroup({ ...options, group })
+      : renderAreaGroup({ ...options, group });
+  const domain = options.scales.get(group.axes.category.name);
+  const values = options.scales.get(group.axes.value.name);
+  if (domain?.kind !== "category" || values?.kind !== "value") return rendered;
+  const analysis = renderCategoryAnalysis({
+    ...group,
+    anchors: rendered.anchors,
+    seriesCount: group.series.length,
+    crossing: resolveAxisCrossingScreen(
+      group.axes.category,
+      values,
+      options.plotRect,
+    ),
+    slotWidth: domain.slotSpan(options.plotRect),
+    theme: options.theme,
+    paintFill: options.paintFill,
   });
+  return {
+    anchors: rendered.anchors,
+    svg:
+      group.kind === "area" ? rendered.svg + analysis : analysis + rendered.svg,
+  };
 }

@@ -44,6 +44,7 @@ type CategoryLabelRange = {
 export type ChartTextStyleXml = {
   readonly chart: string;
   readonly title?: { readonly text: string; readonly properties: string };
+  readonly dataTable?: string;
   readonly legend?: string;
   readonly legendEntries?: ReadonlyMap<number, string>;
   readonly displayUnitLabels?: ReadonlyMap<string, string>;

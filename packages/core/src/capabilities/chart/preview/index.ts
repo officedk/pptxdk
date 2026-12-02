@@ -19,6 +19,7 @@ import { renderScatterGroup } from "../groups/scatter/paint.ts";
 import { renderAxesSvg, renderGridlinesSvg } from "./axes-and-grid.ts";
 import type { PlacedDataLabel } from "./data-labels.ts";
 import { renderDataLabelsSvg } from "./data-labels.ts";
+import { renderDataTable } from "./data-table.ts";
 import { renderErrorBarsSvg } from "./error-bars.ts";
 import { computeChartLayout } from "./layout.ts";
 import { renderLegendSvg } from "./legend.ts";
@@ -247,6 +248,21 @@ export function drawChartPreview(
       clipAllocator,
     }),
   );
+
+  if (parsed.dataTable && layout.dataTableBox) {
+    bodyParts.push(
+      renderDataTable(
+        parsed,
+        parsed.dataTable,
+        layout.dataTableBox,
+        layout.plotRect,
+        scales,
+        context,
+        paintFill,
+        clipAllocator,
+      ),
+    );
+  }
 
   // 4. Data labels & trendline annotations
   bodyParts.push(

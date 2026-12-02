@@ -193,6 +193,32 @@ export function computeChartLayout(options: {
   const legendEntries =
     parsed.legend !== undefined ? collectLegendEntries(parsed, theme) : [];
 
+  const tableRows =
+    parsed.dataTable === undefined ? 0 : parsed.series.length + 1;
+  const tableStyle = mergeChartTextStyle(
+    baseChartTextStyle,
+    parsed.dataTable?.style,
+  );
+  const tableFont = resolveChartFontSizePixels(
+    tableStyle?.fontSize ?? baseFontSizePx,
+  );
+  const desiredTableHeight = tableRows * (tableFont * 1.35 + 4);
+  const desiredNameWidth =
+    tableRows === 0
+      ? 0
+      : Math.max(
+          0,
+          ...parsed.series.map(
+            (series) =>
+              measureChartText({
+                text: series.name,
+                style: tableStyle,
+                theme,
+                slideNumber,
+                labelPath: "Chart.dataTable.style",
+              }).width,
+          ),
+        ) + (parsed.dataTable?.showKeys === false ? 4 : tableFont + 8);
   const plot = parsed.plotArea?.layout;
   if (plot !== undefined) {
     const plotRect: Rect = {
@@ -353,7 +379,45 @@ export function computeChartLayout(options: {
       }
     }
 
+    const tableTop = Math.max(
+      plotRect.y +
+        plotRect.height +
+        ([...labelZones.values()].some((zone) => zone.side === "bottom")
+          ? 22
+          : 0),
+      ...[...axisTitleBoxes.values()]
+        .filter((title) => title.y >= plotRect.y + plotRect.height)
+        .map((title) => title.y + title.height),
+    );
+    let bottomLegend =
+      parsed.legend?.position === "bottom" && parsed.legend.overlay !== true
+        ? legendBox
+        : undefined;
+    if (tableRows && bottomLegend && measuredLegend && !parsed.legend?.layout) {
+      const height = Math.min(bottomLegend.height, measuredLegend.height);
+      bottomLegend = {
+        ...bottomLegend,
+        y: box.y + box.height - height,
+        height,
+      };
+      legendBox = bottomLegend;
+    }
+    const tableHeight = Math.min(
+      desiredTableHeight,
+      Math.max(0, (bottomLegend?.y ?? box.y + box.height) - tableTop),
+    );
+    const nameWidth = Math.min(desiredNameWidth, plotRect.x - box.x);
     return {
+      ...(tableRows
+        ? {
+            dataTableBox: {
+              x: plotRect.x - nameWidth,
+              y: tableTop,
+              width: nameWidth + plotRect.width,
+              height: tableHeight,
+            },
+          }
+        : {}),
       plotRect,
       ...(titleBox === undefined ? {} : { titleBox }),
       ...(legendBox === undefined ? {} : { legendBox }),
@@ -474,6 +538,9 @@ export function computeChartLayout(options: {
     }
   }
 
+  const tableHeight = Math.min(desiredTableHeight, avail.height * 0.55);
+  avail.height -= tableHeight;
+  const tableTop = avail.y + avail.height;
   // Reserve edge space for axes ticks, tick marks, and axis titles.
   const AXIS_TITLE_GAP = 6;
   const AXIS_TITLE_BOX_PAD = 4;
@@ -694,6 +761,10 @@ export function computeChartLayout(options: {
     edges[side] = Math.max(edges[side], overhang[side]);
   }
 
+  edges.left = Math.max(
+    edges.left,
+    Math.min(desiredNameWidth, avail.width * 0.35),
+  );
   // Reserve outer band for axis titles beyond label bands.
   // Converge available length in up to 3 passes so wrapped horizontal/vertical titles
   // reflect the resulting plotRect width and height.
@@ -880,6 +951,16 @@ export function computeChartLayout(options: {
   }
 
   return {
+    ...(tableRows
+      ? {
+          dataTableBox: {
+            x: avail.x,
+            y: tableTop,
+            width: plotRect.x + plotRect.width - avail.x,
+            height: tableHeight,
+          },
+        }
+      : {}),
     plotRect,
     ...(titleBox === undefined ? {} : { titleBox }),
     ...(legendBox === undefined ? {} : { legendBox }),

@@ -1,6 +1,10 @@
 import type { ColorValue } from "#/kernel/capability.ts";
 
 import type {
+  ChartAnalysisLine,
+  ChartUpDownBars,
+} from "../../analysis-lines.ts";
+import type {
   CategorySeriesBase,
   ChartMarker,
   ChartErrorBars,
@@ -56,6 +60,10 @@ export type StackedAreaChartSeries = Omit<AreaChartSeries, "trendlines"> & {
 };
 
 export type LineChartGroup = {
+  readonly seriesLines?: never;
+  readonly dropLines?: ChartAnalysisLine | undefined;
+  readonly hiLowLines?: ChartAnalysisLine | undefined;
+  readonly upDownBars?: boolean | ChartUpDownBars | undefined;
   readonly varyColors?: boolean | undefined;
   readonly kind: "line";
   readonly data: ChartGroupData;
@@ -76,6 +84,10 @@ export type LineChartGroup = {
 );
 
 export type AreaChartGroup = {
+  readonly seriesLines?: never;
+  readonly dropLines?: ChartAnalysisLine | undefined;
+  readonly hiLowLines?: never;
+  readonly upDownBars?: never;
   readonly varyColors?: boolean | undefined;
   readonly kind: "area";
   readonly data: ChartGroupData;

@@ -5,6 +5,7 @@ import { documentCapabilities } from "@pptxdk/core";
 import {
   type ChartDataLabelOverride,
   type ChartNode,
+  type ChartGroup,
   type ChartProps,
   type DoughnutChartGroup,
   type IndependentCategoryData,
@@ -72,6 +73,11 @@ function slideAt(document: CommonNode, index: number): CommonContainer {
     (c) => "kind" in c && c.kind === "slide",
   );
   return slides[index] as CommonContainer;
+}
+
+function seriesOf(group: ChartGroup | undefined) {
+  assert.ok(group && "series" in group);
+  return group.series;
 }
 
 function chartAt(
@@ -332,14 +338,13 @@ it("writes editable Excel serial dates in the category cache and workbook", asyn
     }),
   );
   const recovered = chartAt(fractionalBounds.document, 0).props;
+  const firstSeries = seriesOf(recovered.groups[0])[0];
   assert.deepEqual(
     { ...recovered.groups[0]?.data },
     { kind: "date-categories", dates: ["1900-02-28", "2011-07-05"] },
   );
   assert.deepEqual(
-    recovered.groups[0]?.series[0] && "values" in recovered.groups[0].series[0]
-      ? recovered.groups[0].series[0].values
-      : undefined,
+    firstSeries && "values" in firstSeries ? firstSeries.values : undefined,
     [1, 3],
   );
   for (const raw of ["59.5", "60"])
@@ -614,7 +619,7 @@ it("imports chart paragraph spacing with local diagnostics for malformed attribu
     assert.equal(props.title.style?.color, "#336699");
     assert.equal(props.title.style?.lineHeight, titleLine);
     assert.equal(props.title.style?.spacingAfter, spacing);
-    const labels = props.groups[0]?.series[0]?.dataLabels;
+    const labels = seriesOf(props.groups[0])[0]?.dataLabels;
     assert.ok(labels);
     assert.equal(labels.value, true);
     assert.equal(labels.style?.align, "right");
@@ -633,7 +638,7 @@ it("imports chart paragraph spacing with local diagnostics for malformed attribu
       assert.deepEqual(roundtrip.report.diagnostics, []);
       const chart = chartAt(roundtrip.document, 0).props;
       assert.deepEqual(chart.title, props.title);
-      assert.deepEqual(chart.groups[0]?.series[0]?.dataLabels, labels);
+      assert.deepEqual(seriesOf(chart.groups[0])[0]?.dataLabels, labels);
     }
   }
 });
@@ -933,8 +938,8 @@ describe("chart import, editing, and native-23-absent roundtrip", () => {
       // Slide 4: empty multi-group column
       const colMulti = chartAt(imported.document, 3).props.groups;
       assert.equal(colMulti.length, 2);
-      assert.equal(colMulti[0]?.series.length, 2);
-      assert.equal(colMulti[1]?.series.length, 1);
+      assert.equal(seriesOf(colMulti[0]).length, 2);
+      assert.equal(seriesOf(colMulti[1]).length, 1);
 
       // Slide 5: pie empty
       const pieEmpty = chartAt(imported.document, 4).props.groups[0]!;
@@ -2396,7 +2401,7 @@ it("roundtrips visible custom point text without automatic label flags", async (
       assertRebuilt: async (_validation, rebuiltPptx) => {
         const reimported = await importPptx(rebuiltPptx);
         assert.deepEqual(
-          chartAt(reimported.document, 0).props.groups[0]?.series[0]?.points,
+          seriesOf(chartAt(reimported.document, 0).props.groups[0])[0]?.points,
           group.series[0]?.points,
         );
         const rebuilt = strFromU8(
@@ -2490,7 +2495,7 @@ it("keeps paragraph and pie label edits independent after rebuilding authored an
   assert.deepEqual(imported.report.diagnostics, []);
   assert.deepEqual(
     structuredClone(
-      chartAt(imported.document, 0).props.groups[0]?.series[0]?.points,
+      seriesOf(chartAt(imported.document, 0).props.groups[0])[0]?.points,
     ),
     points,
   );
@@ -3591,7 +3596,7 @@ it("imports paragraphs, soft breaks, and cached strings as custom point text", a
     ),
   );
   const imported = await importPptx(zipSync(files));
-  const points = chartAt(imported.document, 0).props.groups[0]?.series[0]
+  const points = seriesOf(chartAt(imported.document, 0).props.groups[0])[0]
     ?.points;
   assert.ok(points?.[0]?.dataLabels);
   assert.equal(points[0].dataLabels.text, "Première\ndeuxième\nTroisième");
@@ -3933,7 +3938,7 @@ it("imports omitted delete values as true at each data label level", async () =>
       );
       assert.deepEqual(imported.report.diagnostics, []);
       const settings = chartAt(imported.document, 0).props.groups[0]!;
-      const data = settings.series[0]!;
+      const data = seriesOf(settings)[0]!;
       assert.equal(
         level === "group"
           ? settings.dataLabels
@@ -4047,8 +4052,9 @@ it("reports extended point label layouts without discarding sibling label flags"
     ),
   );
   const disabled = await importPptx(zipSync(files));
-  const disabledSeries = chartAt(disabled.document, 0).props.groups[0]
-    ?.series[0];
+  const disabledSeries = seriesOf(
+    chartAt(disabled.document, 0).props.groups[0],
+  )[0];
   assert.equal(disabledSeries?.dataLabels, false);
   assert.ok(disabledSeries?.points?.[0]?.dataLabels);
   assert.equal(disabledSeries.points[0].dataLabels.value, true);
@@ -4102,7 +4108,7 @@ it("expands native fields in custom sample-size annotations from the chart data"
     ),
   );
   const imported = await importPptx(zipSync(files));
-  const points = chartAt(imported.document, 0).props.groups[0]?.series[0]
+  const points = seriesOf(chartAt(imported.document, 0).props.groups[0])[0]
     ?.points;
   const expected = ["Alive, 89% (N=6,985)", "Dead, 11% (N=881)"];
   for (const [index, text] of expected.entries()) {
@@ -4321,7 +4327,7 @@ it("expands scatter X and Y coordinates, cell range caches, and pie percentages 
         .replace("</c:ser>", `${extension}</c:ser>`),
     );
     const imported = await importPptx(zipSync(files));
-    const actual = chartAt(imported.document, 0).props.groups[0]?.series[0]
+    const actual = seriesOf(chartAt(imported.document, 0).props.groups[0])[0]
       ?.points?.[1]?.dataLabels;
     assert.deepEqual(structuredClone(actual), {
       text: expected,
@@ -4367,7 +4373,7 @@ it("cascades chart point text-body list decorations before paragraph and run sty
     let bytes: Uint8Array = zipSync({ ...files, [part]: strToU8(xml) });
     for (let pass = 0; pass < 2; pass++) {
       const imported = await importPptx(bytes);
-      const point = chartAt(imported.document, 0).props.groups[0]!.series[0]!
+      const point = seriesOf(chartAt(imported.document, 0).props.groups[0])[0]!
         .points?.[0]?.dataLabels;
       assert.ok(point);
       assert.equal(point.style?.textDecoration, "none", target);
@@ -4421,7 +4427,7 @@ it("reports malformed chart shadow attributes and preserves native shadow colors
     const imported = await importPptx(
       zipSync({ ...parts, [part]: strToU8(xml) }),
     );
-    const labels = chartAt(imported.document, 0).props.groups[0]!.series[0]!
+    const labels = seriesOf(chartAt(imported.document, 0).props.groups[0])[0]!
       .dataLabels;
     assert.ok(labels);
     if (invalid !== undefined) {
@@ -4502,10 +4508,9 @@ it("evaluates shared point-label runs and fields with each series' data and labe
       ),
   );
   const imported = await importPptx(zipSync(files));
-  for (const [i, series] of chartAt(
-    imported.document,
-    0,
-  ).props.groups[0]!.series.entries()) {
+  for (const [i, series] of seriesOf(
+    chartAt(imported.document, 0).props.groups[0],
+  ).entries()) {
     const dynamic = series.points?.[0]?.dataLabels;
     const fixed = series.points?.[1]?.dataLabels;
     assert.ok(dynamic);
@@ -4549,10 +4554,9 @@ it("evaluates shared point-label runs and fields with each series' data and labe
   }
   const reimported = await importPptx(rebuilt.pptx);
   assert.deepEqual(reimported.report.diagnostics, []);
-  for (const [index, series] of chartAt(
-    reimported.document,
-    0,
-  ).props.groups[0]!.series.entries()) {
+  for (const [index, series] of seriesOf(
+    chartAt(reimported.document, 0).props.groups[0],
+  ).entries()) {
     const label = series.points?.[1]?.dataLabels;
     assert.ok(label);
     assert.deepEqual(
@@ -4644,7 +4648,7 @@ it("cascades independent underline and strike declarations through shared and lo
     assert.equal(props.style?.textDecoration, "underline");
     const group = props.groups[0]!;
     assert.equal((group.dataLabels || undefined)?.style, undefined);
-    for (const [idx, series] of group.series.entries()) {
+    for (const [idx, series] of seriesOf(group).entries()) {
       assert.equal(
         (series.dataLabels || undefined)?.style?.textDecoration,
         idx === 0 ? undefined : "line-through",

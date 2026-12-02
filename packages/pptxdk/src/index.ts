@@ -434,6 +434,8 @@ export type {
   AreaChartGroup,
   LineOrAreaChartGroup,
   PieChartGroup,
+  StockChartGroup,
+  StockSeries,
   RadarChartGroup,
   RadarChartSeries,
   FilledRadarChartSeries,

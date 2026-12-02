@@ -14,7 +14,12 @@ import {
   dataLabels,
   categoryLabelRange,
 } from "./native-labels.ts";
-import { chartLine, chartMarker, frameShape } from "./native-style.ts";
+import {
+  chartLine,
+  chartMarker,
+  shapeProperties,
+  frameShape,
+} from "./native-style.ts";
 import {
   sheet,
   columnName,
@@ -87,9 +92,15 @@ export function categoryChartSeries(
   const bar = kind === "column" || kind === "bar";
   const lineChart = kind === "line";
   const pie = isCircularKind(kind);
-  const markerSeries = lineChart || (group.kind === "radar" && !group.filled);
+  const markerSeries =
+    lineChart ||
+    group.kind === "stock" ||
+    (group.kind === "radar" && !group.filled);
   const shapeKind = group.kind === "radar" && !group.filled ? "line" : kind;
-  const itemShape = seriesShape(shapeKind, series.color, series.line, theme);
+  const itemShape =
+    group.kind === "stock"
+      ? shapeProperties("none", theme)
+      : seriesShape(shapeKind, series.color, series.line, theme);
   const seriesExplosion =
     series.explosion ?? (isCircularGroup(group) ? group.explosion : undefined);
   const points = Object.entries<ChartPoint>(series.points ?? {}).flatMap(
@@ -197,7 +208,9 @@ export function categoryChartSeries(
           null,
           numRef(
             rangeFormula(value.column, category.pointCount),
-            series.values,
+            value.missingValue === undefined
+              ? series.values
+              : series.values.map((price) => price ?? value.missingValue!),
           ),
         ),
     lineChart ? el("c:smooth", { val: series.smooth ?? false }) : undefined,

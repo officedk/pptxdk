@@ -22,6 +22,7 @@ import type {
   ChartProps,
   ColumnOrBarChartGroup,
   LineOrAreaChartGroup,
+  StockChartGroup,
   RadarChartGroup,
   PieChartGroup,
   ChartTitle,
@@ -196,6 +197,14 @@ export type ParsedScatterGroup = ParsedGroupBase & {
   readonly markers: boolean;
 };
 
+export type ParsedStockGroup = ParsedGroupBase &
+  Pick<StockChartGroup, "dropLines" | "hiLowLines" | "upDownBars"> & {
+    readonly kind: "stock";
+    readonly series: readonly ParsedChartSeries[];
+    readonly axes: ResolvedCartesianAxes;
+    readonly data: SharedCategoryData;
+  };
+
 export type ParsedRadarGroup = ParsedGroupBase & {
   readonly kind: "radar";
   readonly filled: boolean;
@@ -220,6 +229,7 @@ export type ParsedChartGroup =
   | ParsedOfPieGroup
   | ParsedPieGroup
   | ParsedDoughnutGroup
+  | ParsedStockGroup
   | ParsedRadarGroup
   | ParsedScatterGroup;
 

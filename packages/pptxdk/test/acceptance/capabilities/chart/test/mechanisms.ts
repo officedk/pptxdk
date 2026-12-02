@@ -29,6 +29,11 @@ import {
   assertRadarFile,
   assertRadarPaint,
 } from "./radar-scenario.tsx";
+import {
+  stockScenario,
+  assertStockFile,
+  assertStockPaint,
+} from "./stock-scenario.tsx";
 
 const jostFont = font("Jost*", [
   {
@@ -1160,6 +1165,7 @@ export type ChartMechanismKey =
   | "chart-area"
   | "chart-pie"
   | "chart-doughnut"
+  | "chart-stock"
   | "chart-pie-of-pie"
   | "chart-bar-of-pie"
   | "chart-radar"
@@ -1499,6 +1505,16 @@ export const chartMechanismVerifications: Pick<
       assert.deepEqual(initial.pages[1]?.errors, []);
       assert.ok(initial.pages[1]?.png instanceof Uint8Array);
       assert.equal(roundtrip.pages.length, 3);
+    },
+  },
+  "chart-stock": {
+    scenario: stockScenario,
+    assertNative({ pptx }) {
+      assertStockFile(pptx);
+    },
+    assertPaint({ initial, roundtrip }) {
+      for (const rendered of [initial, roundtrip])
+        assertStockPaint(rendered.pages[0]!.svg!, rendered.pages[1]!.svg!);
     },
   },
   "chart-pie-of-pie": {

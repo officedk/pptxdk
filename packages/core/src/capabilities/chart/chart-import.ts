@@ -113,6 +113,7 @@ import {
   readScatterGroup,
   buildScatterGroup,
 } from "./groups/scatter/import.ts";
+import { buildStockGroup, readStockGroup } from "./groups/stock/import.ts";
 
 const NonVisualIdSchema = z.object({
   id: ooxmlNonNegativeIntSchema,
@@ -596,6 +597,7 @@ type NativeGroupName =
   | `${Exclude<ChartKind, "column" | "pieOfPie" | "barOfPie">}Chart`
   | "ofPieChart";
 const nativeGroupReaders = {
+  stockChart: readStockGroup,
   ofPieChart: readOfPieGroup,
   radarChart: readRadarGroup,
   bubbleChart: readBubbleGroup,
@@ -744,7 +746,14 @@ function buildChartAxesAndGroups(
             isoFromSerial(Number(value) + dateOffset) !== undefined,
         ),
       );
-    if (group.series.length === 0 || (needsAxes && brokenAxes) || emptyDates) {
+    if (
+      (group.kind === "stock" &&
+        group.series.length !== 3 &&
+        group.series.length !== 4) ||
+      group.series.length === 0 ||
+      (needsAxes && brokenAxes) ||
+      emptyDates
+    ) {
       diagnostics.push({
         code: "corrupt-part",
         category: "corrupt-input",
@@ -1033,6 +1042,7 @@ function buildChartAxesAndGroups(
         "line-area": buildLineAreaGroup,
         "of-pie": buildOfPieGroup,
         "pie-doughnut": buildPieDoughnutGroup,
+        stock: buildStockGroup,
         radar: buildRadarGroup,
         bubble: buildBubbleGroup,
         scatter: buildScatterGroup,
@@ -1061,7 +1071,6 @@ const unsupportedChartGroups: ReadonlySet<string> = new Set([
   "bubbleChart",
   "line3DChart",
   "pie3DChart",
-  "stockChart",
   "surfaceChart",
   "surface3DChart",
 ]);

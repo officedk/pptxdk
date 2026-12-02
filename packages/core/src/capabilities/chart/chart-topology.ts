@@ -18,6 +18,7 @@ import { resolveCircular } from "./groups/pie-doughnut/resolve.ts";
 import { resolveRadar } from "./groups/radar/resolve.ts";
 import type { GroupResolveContext } from "./groups/resolve-context.ts";
 import { resolveScatter } from "./groups/scatter/resolve.ts";
+import { resolveStock } from "./groups/stock/resolve.ts";
 
 const groupResolvers: FamilyHandlers<
   ChartGroup,
@@ -28,6 +29,7 @@ const groupResolvers: FamilyHandlers<
   "line-area": resolveLineArea,
   "of-pie": resolveOfPie,
   "pie-doughnut": resolveCircular,
+  stock: resolveStock,
   radar: resolveRadar,
   bubble: resolveBubble,
   scatter: resolveScatter,
@@ -90,8 +92,9 @@ export function resolveChartTopology(props: Readonly<Record<string, unknown>>) {
       firstSeriesIndex,
       axes: groupAxes[groupIndex],
     };
-    firstSeriesIndex += group.series.length;
-    return visitChartGroup(group, context, groupResolvers);
+    const resolved = visitChartGroup(group, context, groupResolvers);
+    firstSeriesIndex += resolved.series.length;
+    return resolved;
   });
   const table = chartDataTableSchema.optional().safeParse(props["dataTable"]);
   if (

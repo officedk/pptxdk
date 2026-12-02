@@ -80,6 +80,10 @@ import type {
 } from "./groups/radar/types.ts";
 import { scatterDeclaration } from "./groups/scatter/schema.ts";
 import { type ScatterChartGroup } from "./groups/scatter/types.ts";
+import { stockDeclaration } from "./groups/stock/schema.ts";
+import type { StockChartGroup } from "./groups/stock/types.ts";
+export type { StockChartGroup, StockSeries } from "./groups/stock/types.ts";
+
 export type {
   PieOfPieChartGroup,
   BarOfPieChartGroup,
@@ -89,6 +93,7 @@ export type {
 export type ChartGroup =
   | PieOfPieChartGroup
   | BarOfPieChartGroup
+  | StockChartGroup
   | ColumnOrBarChartGroup
   | LineOrAreaChartGroup
   | PieChartGroup
@@ -106,6 +111,7 @@ const declarations = {
   pieOfPie: ofPieDeclaration,
   barOfPie: ofPieDeclaration,
   doughnut: doughnutDeclaration,
+  stock: stockDeclaration,
   radar: radarDeclaration,
   bubble: bubbleDeclaration,
   scatter: scatterDeclaration,
@@ -177,12 +183,16 @@ export const chartDataTableSchema: z.ZodType<boolean | ChartDataTable> =
       .readonly(),
   ]);
 
-type DataTableKind = "column" | "line" | "area";
+type DataTableKind = "column" | "line" | "area" | "stock";
 export function supportsDataTable<G extends { kind: ChartKind }>(
   groups: readonly G[],
 ): groups is readonly (G & { kind: DataTableKind })[] {
   return groups.every(
-    ({ kind }) => kind === "column" || kind === "line" || kind === "area",
+    ({ kind }) =>
+      kind === "column" ||
+      kind === "line" ||
+      kind === "area" ||
+      kind === "stock",
   );
 }
 
@@ -372,11 +382,12 @@ type GroupReferences<Axes, References, Defaults> = Axes extends ChartAxes
 type CartesianGroup<Axes extends ChartAxes | undefined> = ChartAxes extends Axes
   ?
       | ColumnOrBarChartGroup
+      | StockChartGroup
       | LineOrAreaChartGroup
       | ScatterChartGroup
       | BubbleChartGroup
   :
-      | ((ColumnOrBarChartGroup | LineOrAreaChartGroup) & {
+      | ((ColumnOrBarChartGroup | LineOrAreaChartGroup | StockChartGroup) & {
           readonly data: SharedCategoryData;
         } & GroupReferences<
             Axes,
@@ -384,7 +395,7 @@ type CartesianGroup<Axes extends ChartAxes | undefined> = ChartAxes extends Axes
             DefaultCategoryReferences
           >)
       | (Axes extends ChartAxes
-          ? (ColumnOrBarChartGroup | LineOrAreaChartGroup) & {
+          ? (ColumnOrBarChartGroup | LineOrAreaChartGroup | StockChartGroup) & {
               readonly data: DateCategoryData;
               readonly axes: CategoryReferences<Axes, "date">;
             }

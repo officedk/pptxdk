@@ -31,6 +31,8 @@ export type ChartSeriesCells = {
   };
   readonly value?: {
     readonly column: number;
+    /** Keep a closed market day off the plot when other groups must display blanks as zero. */
+    readonly missingValue?: "#N/A";
   };
   readonly x?: {
     readonly column: number;
@@ -204,7 +206,12 @@ export function chartCells(parsed: ParsedChart): ChartCells {
           column: category.column,
           pointCount: group.data.categories.length,
         },
-        value: { column: nextColumn },
+        value: {
+          column: nextColumn,
+          ...(group.kind === "stock" && parsed.displayBlanksAs === "zero"
+            ? { missingValue: "#N/A" as const }
+            : {}),
+        },
       });
       nextColumn += 1;
     }
@@ -567,20 +574,18 @@ export function chartWorkbook(parsed: ParsedChart): Uint8Array {
         }
         const category = series;
         for (let index = 0; index < category.values.length; index += 1) {
-          const value = category.values[index];
-          if (
-            value === null ||
-            value === undefined ||
-            item.value === undefined
-          ) {
-            continue;
-          }
+          if (item.value === undefined) continue;
+          const value = category.values[index] ?? item.value.missingValue;
+          if (value === undefined) continue;
           const row = index + 2;
           addCell(
             row,
             el(
               "c",
-              { r: `${columnName(item.value.column)}${row}` },
+              {
+                r: `${columnName(item.value.column)}${row}`,
+                t: value === "#N/A" ? "e" : undefined,
+              },
               el("v", null, String(value)),
             ),
           );

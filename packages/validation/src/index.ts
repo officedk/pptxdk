@@ -4587,6 +4587,7 @@ function chartNumberCache(
   reference: XmlElement | undefined,
   part: string,
   errors: ValidationIssue[],
+  stockPrices = false,
 ): ChartCache<number | null> | undefined {
   const formulaElement =
     reference === undefined ? undefined : first(reference, chartNamespace, "f");
@@ -4614,7 +4615,12 @@ function chartNumberCache(
     : elements(cache, chartNamespace, "pt")) {
     const index = integerAttribute(point, "idx");
     const text = first(point, chartNamespace, "v")?.textContent;
-    const value = text?.trim() ? Number(text) : null;
+    const value =
+      stockPrices && text === "#N/A"
+        ? null
+        : text?.trim()
+          ? Number(text)
+          : null;
     if (
       index === undefined ||
       index < 0 ||
@@ -4978,6 +4984,7 @@ function readEmbeddedWorkbook(
   }
   const sheetData = first(worksheet, spreadsheetNamespace, "sheetData");
   const cells = new Map<string, string>();
+  const unavailableCells = new Set<string>();
   for (const row of sheetData === undefined
     ? []
     : elements(sheetData, spreadsheetNamespace, "row")) {
@@ -5009,6 +5016,7 @@ function readEmbeddedWorkbook(
       } else {
         value = valueNode?.textContent ?? "";
       }
+      if (type === "e" && value === "#N/A") unavailableCells.add(reference);
       const blankNumericCell =
         (type === "" || type === "n") &&
         inline === undefined &&
@@ -5039,11 +5047,21 @@ function readEmbeddedWorkbook(
     return false;
   };
 
-  const readNumberRange = (range: FormulaRange): (number | null)[] =>
+  const readNumberRange = (
+    range: FormulaRange,
+    stockPrices = false,
+  ): (number | null)[] =>
     Array.from({ length: range.endRow - range.startRow + 1 }, (_, index) => {
       const row = range.startRow + index;
       const text = cellAt(range.startColumn, row);
-      if (text === undefined) return null;
+      if (
+        text === undefined ||
+        (stockPrices &&
+          unavailableCells.has(
+            `${spreadsheetColumn(range.startColumn - 1)}${row}`,
+          ))
+      )
+        return null;
       const value = Number(text);
       if (!Number.isFinite(value)) {
         issue(
@@ -5436,7 +5454,10 @@ function readEmbeddedWorkbook(
         return category ?? "";
       },
     );
-    const workbookValues = readNumberRange(valueRange);
+    const workbookValues = readNumberRange(
+      valueRange,
+      groups[series.groupIndex]?.type === "stockChart",
+    );
     const errorBars = readWorkbookErrorBars(series, formula, values.length);
     if (
       nameCell !== series.name ||
@@ -6479,6 +6500,7 @@ function validateChart(
     "areaChart",
     "pieChart",
     "doughnutChart",
+    "stockChart",
     "ofPieChart",
     "radarChart",
     "scatterChart",
@@ -7175,6 +7197,7 @@ function validateChart(
             first(valueNode!, chartNamespace, "numRef"),
             chartPart,
             errors,
+            typeNode.localName === "stockChart",
           );
         }
       }
@@ -7487,6 +7510,7 @@ function validateChart(
         typeNode.localName !== "lineChart" &&
         typeNode.localName !== "scatterChart" &&
         ((markerNode !== undefined &&
+          typeNode.localName !== "stockChart" &&
           !(typeNode.localName === "radarChart" && radarStyle !== "filled")) ||
           smoothNode !== undefined)
       ) {

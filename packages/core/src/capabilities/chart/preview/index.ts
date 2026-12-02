@@ -18,6 +18,7 @@ import type {
 import { paintCircular } from "../groups/pie-doughnut/paint.ts";
 import { paintRadar, renderRadarAxes } from "../groups/radar/paint.ts";
 import { renderScatterGroup } from "../groups/scatter/paint.ts";
+import { paintStock } from "../groups/stock/paint.ts";
 import { renderAxesSvg, renderGridlinesSvg } from "./axes-and-grid.ts";
 import type { PlacedDataLabel } from "./data-labels.ts";
 import { renderDataLabelsSvg } from "./data-labels.ts";
@@ -50,6 +51,7 @@ const groupPainters: FamilyHandlers<
   "line-area": (group, context) => renderLineOrAreaGroup({ group, ...context }),
   "of-pie": paintOfPie,
   "pie-doughnut": paintCircular,
+  stock: paintStock,
   radar: paintRadar,
   bubble: paintBubble,
   scatter: (group, context) => renderScatterGroup({ group, ...context }),

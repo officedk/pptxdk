@@ -169,9 +169,10 @@ function collectAxisValues(
         }
         break;
       }
+      case "stock":
       case "radar": {
         if (group.axes.value !== axis) break;
-        hasBaselineZero = true;
+        if (group.kind === "radar") hasBaselineZero = true;
         for (const series of group.series)
           for (const value of series.values)
             if (value !== null) values.push(value);

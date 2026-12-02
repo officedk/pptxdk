@@ -259,6 +259,7 @@ export const chartBarOfPieMechanism =
 export const chartPieMechanism = defineChartCanvasMechanism("chart-pie");
 export const chartDoughnutMechanism =
   defineChartCanvasMechanism("chart-doughnut");
+export const chartStockMechanism = defineChartCanvasMechanism("chart-stock");
 export const chartRadarMechanism = defineChartCanvasMechanism("chart-radar");
 export const chartBubbleMechanism = defineChartCanvasMechanism("chart-bubble");
 export const chartScatterMechanism =
@@ -298,6 +299,7 @@ const chartMechanismsByKind = {
   barOfPie: chartBarOfPieMechanism,
   pie: chartPieMechanism,
   doughnut: chartDoughnutMechanism,
+  stock: chartStockMechanism,
   radar: chartRadarMechanism,
   bubble: chartBubbleMechanism,
   scatter: chartScatterMechanism,
@@ -315,6 +317,7 @@ export const chartCapability: ObjectCapabilityModule<
     SealedCanvasMechanism<"chart-bar-of-pie">,
     SealedCanvasMechanism<"chart-pie">,
     SealedCanvasMechanism<"chart-doughnut">,
+    SealedCanvasMechanism<"chart-stock">,
     SealedCanvasMechanism<"chart-radar">,
     SealedCanvasMechanism<"chart-bubble">,
     SealedCanvasMechanism<"chart-scatter">,
@@ -339,6 +342,7 @@ export const chartCapability: ObjectCapabilityModule<
     chartBarOfPieMechanism,
     chartPieMechanism,
     chartDoughnutMechanism,
+    chartStockMechanism,
     chartRadarMechanism,
     chartBubbleMechanism,
     chartScatterMechanism,
@@ -1074,9 +1078,13 @@ function validateChartColors(parsed: ParsedChart, theme: ThemeContext): void {
   checkLine(parsed.dataTable?.line);
   for (const group of parsed.groups) {
     if ("seriesLines" in group) checkLine(group.seriesLines);
-    if (group.kind === "line" || group.kind === "area")
+    if (
+      group.kind === "line" ||
+      group.kind === "area" ||
+      group.kind === "stock"
+    )
       checkLine(group.dropLines);
-    if (group.kind === "line") {
+    if (group.kind === "line" || group.kind === "stock") {
       checkLine(group.hiLowLines);
       if (typeof group.upDownBars === "object") {
         for (const bar of [group.upDownBars.up, group.upDownBars.down]) {
@@ -1542,6 +1550,8 @@ export {
   type AreaChartGroup,
   type LineOrAreaChartGroup,
   type PieChartGroup,
+  type StockChartGroup,
+  type StockSeries,
   type RadarChartGroup,
   type RadarChartSeries,
   type FilledRadarChartSeries,

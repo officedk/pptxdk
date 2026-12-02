@@ -80,6 +80,8 @@ export type {
   LineChartGroup,
   LineOrAreaChartGroup,
   PieChartGroup,
+  StockChartGroup,
+  StockSeries,
   RadarChartGroup,
   RadarChartSeries,
   FilledRadarChartSeries,

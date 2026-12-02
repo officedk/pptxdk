@@ -348,7 +348,7 @@ function parseSfntUnicodeNames(
       eotNames.push({
         id: nameID,
         text: decoded,
-        locale: `${platformID}/${encodingID}/${languageID}`,
+        locale: `${platformID}/${languageID}`,
         priority,
       });
     }
@@ -1462,15 +1462,17 @@ function getEotNameUtf16Le(
   if (names.nameTableError !== undefined) {
     return failFont(context, "unsupported-font-format", names.nameTableError);
   }
-  const locale = names.eotNames.find(
+  const family = names.eotNames.find(
     (record) =>
       record.id === 1 &&
       fontFamilyKey(record.text) === fontFamilyKey(context.family),
-  )?.locale;
+  );
   const field =
-    names.eotNames.find(
-      (record) => record.id === id && record.locale === locale,
-    ) ?? names.eotNames.find((record) => record.id === id);
+    (id === 1
+      ? family
+      : names.eotNames.find(
+          (record) => record.id === id && record.locale === family?.locale,
+        )) ?? names.eotNames.find((record) => record.id === id);
   if (field === undefined) {
     return failFont(
       context,

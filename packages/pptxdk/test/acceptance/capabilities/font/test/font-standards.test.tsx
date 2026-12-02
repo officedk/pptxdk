@@ -470,7 +470,7 @@ describe("Unified font module standards & validation", () => {
       jostBook,
       names.map(([nameID, languageID, value]) => ({
         platformID: 3,
-        encodingID: 1,
+        encodingID: languageID === 0x0804 && nameID !== 1 ? 10 : 1,
         languageID,
         nameID,
         value,
@@ -487,29 +487,30 @@ describe("Unified font module standards & validation", () => {
         }),
       ),
     );
-    const parts = unzipSync(
-      (await emit(await resolveDocument(doc), { embedFonts: "full" })).pptx,
-    );
-    assert.match(
-      strFromU8(parts["ppt/presentation.xml"]!),
-      /<p:font typeface="测试黑体"/u,
-    );
-    const eot = Buffer.from(
-      Object.entries(parts).find(([path]) => path.endsWith(".fntdata"))![1],
-    );
-    let offset = 82;
-    const fields: string[] = [];
-    for (let i = 0; i < 4; i++) {
-      const length = eot.readUInt16LE(offset);
-      fields.push(eot.toString("utf16le", offset + 2, offset + 2 + length));
-      offset += length + 4;
+    const resolution = await resolveDocument(doc);
+    for (const embedFonts of ["full", "subset"] as const) {
+      const parts = unzipSync((await emit(resolution, { embedFonts })).pptx);
+      assert.match(
+        strFromU8(parts["ppt/presentation.xml"]!),
+        /<p:font typeface="测试黑体"/u,
+      );
+      const eot = Buffer.from(
+        Object.entries(parts).find(([path]) => path.endsWith(".fntdata"))![1],
+      );
+      let offset = 82;
+      const fields: string[] = [];
+      for (let i = 0; i < 4; i++) {
+        const length = eot.readUInt16LE(offset);
+        fields.push(eot.toString("utf16le", offset + 2, offset + 2 + length));
+        offset += length + 4;
+      }
+      assert.deepEqual(fields, [
+        "测试黑体",
+        "常规",
+        "Version 1.0",
+        "测试黑体 常规",
+      ]);
     }
-    assert.deepEqual(fields, [
-      "测试黑体",
-      "常规",
-      "Version 1.0",
-      "测试黑体 常规",
-    ]);
   });
 
   it("matches non-English Unicode Name ID 1 and Name ID 16 records across Platform 0 and Platform 3 without substitute: true", async () => {

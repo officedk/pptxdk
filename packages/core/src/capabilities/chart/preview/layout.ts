@@ -2,7 +2,7 @@ import type { TextStyle } from "#/capabilities/shared/text-service.ts";
 import type { Rect, ThemeContext } from "#/kernel/capability.ts";
 import { hasVisibleDataLabels, mergeDataLabels } from "#chart/chart-labels.ts";
 import type { ParsedChart, ParsedChartAxis } from "#chart/chart-model.ts";
-import { formatChartNumber } from "#chart/chart-number-format.ts";
+import { formatAxisValue } from "#chart/chart-number-format.ts";
 import type { ChartTextStyle, ChartFrameLayout } from "#chart/chart-schemas.ts";
 
 import {
@@ -119,12 +119,13 @@ function hasPointDataLabels(parsed: ParsedChart): {
     if (
       group.kind !== "line" &&
       group.kind !== "area" &&
-      group.kind !== "scatter"
+      group.kind !== "scatter" &&
+      group.kind !== "bubble"
     ) {
       continue;
     }
     const defaultPos =
-      group.kind === "scatter"
+      group.kind === "scatter" || group.kind === "bubble"
         ? "right"
         : group.kind === "area"
           ? "center"
@@ -525,12 +526,16 @@ export function computeChartLayout(options: {
       axis.spec.majorTickMark === "out" || axis.spec.majorTickMark === "cross"
         ? 4
         : 0;
-    const labelGap = 4;
+    const labelGap =
+      4 *
+      (axis.spec.kind === "category"
+        ? (axis.spec.labelOffset ?? 100) / 100
+        : 1);
 
     if (labelSide !== "none" && labelSide !== "interior") {
       if (scale.kind === "value") {
         const formattedTicks = scale.majorTicks.map((v) =>
-          formatChartNumber(v, scale.numberFormat),
+          formatAxisValue(v, scale.numberFormat, scale.axis.spec.displayUnits),
         );
         let maxW = 0;
         let maxH = 0;
@@ -594,8 +599,13 @@ export function computeChartLayout(options: {
         let maxH = 0;
         let firstW = 0;
         let lastW = 0;
-        const estSlot = Math.max(12, (avail.width * 0.8) / scale.count);
-        for (let i = 0; i < scale.categories.length; i += 1) {
+        const skip =
+          axis.spec.kind === "category" ? (axis.spec.tickLabelSkip ?? 1) : 1;
+        const estSlot = Math.max(
+          12,
+          ((avail.width * 0.8) / Math.max(1, scale.categories.length)) * skip,
+        );
+        for (let i = 0; i < scale.categories.length; i += skip) {
           const cat = scale.categories[i]!;
           const m = measureChartText({
             text: cat,

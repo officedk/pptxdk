@@ -4,7 +4,7 @@ import type {
   ChartTrendline,
   ChartDataLabels,
   ChartPoint,
-  SharedCategoryData,
+  ChartGroupData,
   ChartCategoryAxisReferences,
 } from "../../chart-schema-fields.ts";
 
@@ -30,7 +30,7 @@ export type ColumnOrBarChartGroup =
   | {
       readonly varyColors?: boolean | undefined;
       readonly kind: "column" | "bar";
-      readonly data: SharedCategoryData;
+      readonly data: ChartGroupData;
       readonly series: readonly BarColumnChartSeries[];
       readonly axes?: ChartCategoryAxisReferences | undefined;
       readonly gapWidth?: number | undefined;
@@ -44,7 +44,7 @@ export type ColumnOrBarChartGroup =
   | {
       readonly varyColors?: boolean | undefined;
       readonly kind: "column" | "bar";
-      readonly data: SharedCategoryData;
+      readonly data: ChartGroupData;
       readonly series: readonly StackedBarColumnChartSeries[];
       readonly axes?: ChartCategoryAxisReferences | undefined;
       readonly gapWidth?: number | undefined;

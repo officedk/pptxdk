@@ -37,7 +37,7 @@ export function buildLineAreaGroup(
   group: ReturnType<typeof readLineAreaGroup>,
   context: GroupImportAxes,
 ) {
-  const { domain, normalizedSeries } = normalizeCategoryData(group, context);
+  const { data, normalizedSeries } = normalizeCategoryData(group, context);
   const axesRef = categoryAxes(group, context);
   if (group.kind === "line") {
     const lineLabels = narrowGroupDataLabels(group.dataLabels, [
@@ -52,7 +52,7 @@ export function buildLineAreaGroup(
         ? {}
         : { varyColors: group.varyColors }),
       kind: "line",
-      data: { kind: "shared-categories", categories: domain },
+      data,
       series: normalizedSeries,
       ...(axesRef === undefined ? {} : { axes: axesRef }),
       ...(group.stacking === undefined ? {} : { stacking: group.stacking }),
@@ -64,7 +64,7 @@ export function buildLineAreaGroup(
   return {
     ...(group.varyColors === undefined ? {} : { varyColors: group.varyColors }),
     kind: "area",
-    data: { kind: "shared-categories", categories: domain },
+    data,
     series: normalizedSeries,
     ...(axesRef === undefined ? {} : { axes: axesRef }),
     ...(group.stacking === undefined ? {} : { stacking: group.stacking }),

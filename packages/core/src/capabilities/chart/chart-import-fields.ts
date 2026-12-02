@@ -451,6 +451,7 @@ function readChartOuterShadow(
 }
 
 export type ChartImportContext = {
+  readonly dateOffset: number;
   readonly reportedLabelFallbacks: Set<string>;
   readonly location: ImportLocation;
   readonly diagnostics: ImportDiagnostic[];
@@ -556,8 +557,12 @@ export function readChartTextBodyStyle(
   cursor: XmlElementCursor,
 ): ChartTextStyle {
   let verticalAlign: ChartTextStyle["verticalAlign"];
+  let rotation: number | undefined;
   const bodyPr = cursor.child(A_NS, "bodyPr");
   if (bodyPr !== undefined) {
+    const raw = bodyPr.attr("rot");
+    const angle = raw === undefined ? NaN : Number(raw) / 60000;
+    if (Number.isFinite(angle) && Math.abs(angle) <= 90) rotation = angle;
     const anchor = bodyPr.attr("anchor");
     if (anchor === "t") verticalAlign = "top";
     else if (anchor === "ctr") verticalAlign = "middle";
@@ -565,7 +570,10 @@ export function readChartTextBodyStyle(
     consumeSubtree(bodyPr);
   }
 
-  return verticalAlign === undefined ? {} : { verticalAlign };
+  return {
+    ...(verticalAlign === undefined ? {} : { verticalAlign }),
+    ...(rotation === undefined ? {} : { rotation }),
+  };
 }
 
 function readChartListDecorations(
@@ -1187,7 +1195,7 @@ function readPointLabelText(
           hasFields = true;
           const field = readPointLabelField(
             child.attr("type"),
-            kind === "scatter",
+            kind === "scatter" || kind === "bubble",
           );
           tokens.push({ text, style, field, xpath: child.xpath });
         } else {
@@ -1388,7 +1396,7 @@ function readDataLabelSettingsBody(
       const mapped = chartDataLabelPositionFromNative[parsed.data.val];
       if (
         mapped !== undefined &&
-        (kind !== "scatter" ||
+        ((kind !== "scatter" && kind !== "bubble") ||
           ["left", "right", "bottom", "top", "center"].includes(mapped))
       ) {
         position = mapped;
@@ -1466,7 +1474,8 @@ function readDataLabelSettingsBody(
     }
   }
 
-  const xValue = kind === "scatter" ? showCatName : undefined;
+  const xValue =
+    kind === "scatter" || kind === "bubble" ? showCatName : undefined;
   const value = showVal;
   const percent =
     kind === "pie" || kind === "doughnut" ? showPercent : undefined;
@@ -1487,7 +1496,7 @@ function readDataLabelSettingsBody(
       : undefined;
 
   return {
-    ...(kind === "scatter"
+    ...(kind === "scatter" || kind === "bubble"
       ? {}
       : {
           categoryFlags: {
@@ -1832,6 +1841,7 @@ export function readSeriesTrendlines(
       }
       if (
         kind !== "scatter" &&
+        kind !== "bubble" &&
         Math.abs(value * 2 - Math.round(value * 2)) > 1e-9
       ) {
         return undefined;
@@ -2194,6 +2204,8 @@ export function filterValidTrendlines(
 }
 
 export type GroupImportAxes = {
+  readonly dateOffset: number;
+  readonly dateAxisIds: ReadonlySet<number>;
   readonly axisNameById: ReadonlyMap<number, string>;
   readonly sharedDomainByCatAxis: ReadonlyMap<number, readonly string[]>;
   readonly chartLocation: ImportLocation;

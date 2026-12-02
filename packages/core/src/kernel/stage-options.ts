@@ -239,6 +239,13 @@ export type BuildDiagnostic =
       scope?: "props" | "style" | "options" | undefined;
     }
   | {
+      code: "invalid-data";
+      path: string;
+      message: string;
+      field?: string | undefined;
+      expected?: string | undefined;
+    }
+  | {
       code: "invalid-prop";
       path: string;
       message: string;
@@ -386,6 +393,13 @@ const rawBuildDiagnosticSchema = z.discriminatedUnion("code", [
     field: z.string().optional(),
     prop: z.string(),
     scope: z.enum(["props", "style", "options"]).optional(),
+  }),
+  z.strictObject({
+    code: z.literal("invalid-data"),
+    path: z.string(),
+    message: z.string(),
+    field: z.string().optional(),
+    expected: z.string().optional(),
   }),
   z.strictObject({
     code: z.literal("invalid-prop"),

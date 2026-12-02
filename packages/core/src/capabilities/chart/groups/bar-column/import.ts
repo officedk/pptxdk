@@ -49,12 +49,12 @@ export function buildBarColumnGroup(
   group: ReturnType<typeof readBarColumnGroup>,
   context: GroupImportAxes,
 ) {
-  const { domain, normalizedSeries } = normalizeCategoryData(group, context);
+  const { data, normalizedSeries } = normalizeCategoryData(group, context);
   const axesRef = categoryAxes(group, context);
   const commonColBar = {
     ...(group.varyColors === undefined ? {} : { varyColors: group.varyColors }),
     kind: group.kind,
-    data: { kind: "shared-categories" as const, categories: domain },
+    data,
     series: normalizedSeries,
     ...(axesRef === undefined ? {} : { axes: axesRef }),
     ...(group.gapWidth === undefined ? {} : { gapWidth: group.gapWidth }),

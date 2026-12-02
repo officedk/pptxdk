@@ -7,9 +7,9 @@ import type {
   ParsedChart,
   ParsedChartGroup,
   ParsedChartSeries,
-  ParsedScatterSeries,
 } from "./chart-model.ts";
 import type { ChartDataLabelSettings, ChartErrorBars } from "./chart-types.ts";
+import { excelDateSerial, defaultDateFormat } from "./date-axis.ts";
 import { type XmlElement, el, serialize } from "./xml-tree.ts";
 
 export const sheet = "Sheet1";
@@ -36,6 +36,7 @@ export type ChartSeriesCells = {
     readonly pointCount: number;
     readonly labelFormats: ScatterXLabelFormats;
   };
+  readonly size?: { readonly column: number; readonly pointCount: number };
   readonly y?: {
     readonly column: number;
     readonly pointCount: number;
@@ -96,7 +97,7 @@ export function chartCells(parsed: ParsedChart): ChartCells {
   >();
   let nextColumn = 0;
   for (const [groupIndex, group] of parsed.groups.entries()) {
-    if (group.kind === "scatter") continue;
+    if (group.kind === "scatter" || group.kind === "bubble") continue;
     if (group.data.kind === "independent-categories") continue;
     if (group.kind === "pie" || group.kind === "doughnut") {
       // Pie and doughnut groups have no axis identity; only one group may exist.
@@ -118,7 +119,9 @@ export function chartCells(parsed: ParsedChart): ChartCells {
   if (
     categoryColumns.size === 0 &&
     axislessCategoryColumns.size === 0 &&
-    parsed.groups.some((group) => group.kind === "scatter")
+    parsed.groups.some(
+      (group) => group.kind === "scatter" || group.kind === "bubble",
+    )
   ) {
     // Preserve the established scatter workbook layout: column A stays blank and the first
     // series starts in B. Mixed charts begin series columns after their category columns.
@@ -127,7 +130,7 @@ export function chartCells(parsed: ParsedChart): ChartCells {
   const series = new Map<number, ChartSeriesCells>();
   const projectedScatterXAxes = new Set<number>();
   for (const [groupIndex, group] of parsed.groups.entries()) {
-    if (group.kind === "scatter") {
+    if (group.kind === "scatter" || group.kind === "bubble") {
       for (const item of group.series) {
         const seriesLabels = mergeDataLabels(group.dataLabels, item.dataLabels);
         const pointBase = seriesLabels === false ? {} : seriesLabels;
@@ -157,8 +160,11 @@ export function chartCells(parsed: ParsedChart): ChartCells {
             labelFormats,
           },
           y: { column: nextColumn + 1, pointCount: item.y.length },
+          ...("size" in item
+            ? { size: { column: nextColumn + 2, pointCount: item.size.length } }
+            : {}),
         });
-        nextColumn += 2;
+        nextColumn += "size" in item ? 3 : 2;
       }
       continue;
     }
@@ -334,6 +340,7 @@ export function seriesCells(
 ): SeriesCells {
   if (
     group.kind !== "scatter" &&
+    group.kind !== "bubble" &&
     group.data.kind === "independent-categories"
   ) {
     return {
@@ -363,18 +370,26 @@ export function chartWorkbook(parsed: ParsedChart): Uint8Array {
   const officeRelationships = namespaces.r;
   const cells = chartCells(parsed);
   const channels = [...errorBarChannels(parsed, cells.nextColumn + 1).values()];
-  const xNumberFormats = [
-    ...new Set(
-      [...cells.series.values()].flatMap(
+  const dateFormats = new Map<number, string>();
+  for (const axis of parsed.axes) {
+    if (axis.spec.kind !== "date") continue;
+    const column = cells.categoryColumns.get(axis.name)?.column;
+    if (column !== undefined)
+      dateFormats.set(column, axis.spec.numberFormat ?? defaultDateFormat);
+  }
+  const numberFormats = [
+    ...new Set([
+      ...dateFormats.values(),
+      ...[...cells.series.values()].flatMap(
         (item) => item.x?.labelFormats.pointFormatCodes ?? [],
       ),
-    ),
+    ]),
   ].filter((formatCode) => formatCode !== "General");
   const numberFormatIds = new Map(
-    xNumberFormats.map((formatCode, index) => [formatCode, 164 + index]),
+    numberFormats.map((formatCode, index) => [formatCode, 164 + index]),
   );
   const numberFormatStyleIndices = new Map(
-    xNumberFormats.map((formatCode, index) => [formatCode, index + 1]),
+    numberFormats.map((formatCode, index) => [formatCode, index + 1]),
   );
   const independent =
     parsed.groups.length === 1 &&
@@ -413,7 +428,11 @@ export function chartWorkbook(parsed: ParsedChart): Uint8Array {
         headerCells.push(
           inlineString(`${columnName(item.nameColumn)}1`, series.name),
         );
-        if (group.kind === "scatter" && item.y !== undefined) {
+        if (item.size !== undefined)
+          headerCells.push(
+            inlineString(`${columnName(item.size.column)}1`, "Size"),
+          );
+        if (item.y !== undefined) {
           headerCells.push(inlineString(`${columnName(item.y.column)}1`, "Y"));
         }
       }
@@ -476,19 +495,41 @@ export function chartWorkbook(parsed: ParsedChart): Uint8Array {
     for (const { column, categories } of categoryRanges) {
       for (const [index, category] of categories.entries()) {
         const row = index + 2;
-        addCell(row, inlineString(`${columnName(column)}${row}`, category));
+        const reference = `${columnName(column)}${row}`;
+        const format = dateFormats.get(column);
+        addCell(
+          row,
+          format === undefined
+            ? inlineString(reference, category)
+            : el(
+                "c",
+                { r: reference, s: numberFormatStyleIndices.get(format) },
+                el("v", null, String(excelDateSerial(category))),
+              ),
+        );
       }
     }
     for (const group of parsed.groups) {
       for (const series of group.series) {
         const item = cells.series.get(series.seriesIndex);
         if (item === undefined) continue;
-        if (group.kind === "scatter") {
-          const scatter = series as ParsedScatterSeries;
+        if ("x" in series) {
+          const scatter = series;
           for (let index = 0; index < scatter.x.length; index += 1) {
             const row = index + 2;
             const x = scatter.x[index];
             const y = scatter.y[index];
+            const size = "size" in series ? series.size[index] : undefined;
+            if (size !== undefined && size !== null && item.size !== undefined)
+              addCell(
+                row,
+                el(
+                  "c",
+                  { r: `${columnName(item.size.column)}${row}` },
+                  el("v", null, String(size)),
+                ),
+              );
+
             if (item.x !== undefined) {
               const reference = `${columnName(item.x.column)}${row}`;
               const formatCode =
@@ -524,7 +565,7 @@ export function chartWorkbook(parsed: ParsedChart): Uint8Array {
           }
           continue;
         }
-        const category = series as ParsedChartSeries;
+        const category = series;
         for (let index = 0; index < category.values.length; index += 1) {
           const value = category.values[index];
           if (
@@ -629,12 +670,12 @@ export function chartWorkbook(parsed: ParsedChart): Uint8Array {
     "xl/styles.xml": el(
       "styleSheet",
       { xmlns: spreadsheet },
-      xNumberFormats.length === 0
+      numberFormats.length === 0
         ? undefined
         : el(
             "numFmts",
-            { count: xNumberFormats.length },
-            xNumberFormats.map((formatCode) =>
+            { count: numberFormats.length },
+            numberFormats.map((formatCode) =>
               el("numFmt", {
                 numFmtId: numberFormatIds.get(formatCode),
                 formatCode,
@@ -672,9 +713,9 @@ export function chartWorkbook(parsed: ParsedChart): Uint8Array {
       ),
       el(
         "cellXfs",
-        { count: xNumberFormats.length + 1 },
+        { count: numberFormats.length + 1 },
         el("xf", { numFmtId: 0, fontId: 0, fillId: 0, borderId: 0, xfId: 0 }),
-        xNumberFormats.map((formatCode) =>
+        numberFormats.map((formatCode) =>
           el("xf", {
             numFmtId: numberFormatIds.get(formatCode),
             fontId: 0,

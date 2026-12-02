@@ -444,9 +444,12 @@ function getDataLabelText(
   if (pointMerged.text !== undefined) return pointMerged.text;
   const fields = {
     seriesName: anchor.seriesName,
-    category: kind === "scatter" ? undefined : anchor.category,
+    category:
+      kind === "scatter" || kind === "bubble" ? undefined : anchor.category,
     xValue:
-      kind === "scatter" && anchor.kind === "point" ? anchor.xValue : undefined,
+      (kind === "scatter" || kind === "bubble") && anchor.kind === "point"
+        ? anchor.xValue
+        : undefined,
     value: anchor.value,
     percent: anchor.percent,
   };
@@ -610,7 +613,8 @@ export function renderDataLabelsSvg(options: {
         group.kind !== "line" &&
         group.kind !== "area" &&
         group.kind !== "radar" &&
-        group.kind !== "scatter"
+        group.kind !== "scatter" &&
+        group.kind !== "bubble"
       ) {
         continue;
       }
@@ -657,7 +661,7 @@ export function renderDataLabelsSvg(options: {
         anchor,
         pointMerged.position ??
           anchor.radialLabelSide ??
-          (group.kind === "scatter"
+          (group.kind === "scatter" || group.kind === "bubble"
             ? "right"
             : group.kind === "area"
               ? "center"

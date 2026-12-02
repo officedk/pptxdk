@@ -10,6 +10,7 @@ import type { ParsedChart } from "#chart/chart-model.ts";
 import { formatChartNumber } from "#chart/chart-number-format.ts";
 import type { ChartTrendline } from "#chart/chart-types.ts";
 
+import { excelDateSerial } from "../date-axis.ts";
 import {
   chartAccentSlot,
   resolveChartLineStroke,
@@ -203,12 +204,13 @@ function formatPolynomialEquation(
 
 export function collectCategoryFitPoints(
   values: readonly (number | null)[],
+  dates?: readonly string[],
 ): FitPoint[] {
   const pts: FitPoint[] = [];
   for (let i = 0; i < values.length; i += 1) {
     const y = values[i];
     if (y !== null && y !== undefined && Number.isFinite(y)) {
-      pts.push({ x: i + 1, y });
+      pts.push({ x: dates ? excelDateSerial(dates[i]!) : i + 1, y });
     }
   }
   return pts;
@@ -611,7 +613,7 @@ export function renderTrendlinesSvg(options: {
       readonly isLinearCartesian: boolean;
     }[] = [];
 
-    if (group.kind === "scatter") {
+    if (group.kind === "scatter" || group.kind === "bubble") {
       const xScale = scales.get(group.axes.x.name);
       const yScale = scales.get(group.axes.y.name);
       if (xScale?.kind !== "value" || yScale?.kind !== "value") continue;
@@ -657,7 +659,10 @@ export function renderTrendlinesSvg(options: {
           seriesIndex: series.seriesIndex,
           seriesColor: solidChartColor(series.color),
           trendlines: series.trendlines,
-          fitPoints: collectCategoryFitPoints(series.values),
+          fitPoints: collectCategoryFitPoints(
+            series.values,
+            catScale.dateTicks ? series.categories : undefined,
+          ),
           isLinearCartesian,
           mapDataToScreen: (xVal, yVal) => {
             if (
@@ -668,7 +673,9 @@ export function renderTrendlinesSvg(options: {
               return undefined;
             }
             const catScreen = catScale.mapScreen(
-              categoryFitPositionToNormalized(catScale, xVal),
+              catScale.dateTicks
+                ? catScale.dateTicks.mapSerial(xVal)
+                : categoryFitPositionToNormalized(catScale, xVal),
               plotRect,
             );
             const valScreen = valScale.valueToScreen(yVal, plotRect);

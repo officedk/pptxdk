@@ -67,6 +67,11 @@ import {
   chartLegendPositionFromNative,
 } from "./chart-labels.ts";
 import {
+  displayUnitFactors,
+  type ChartDisplayUnits,
+  type ChartDisplayUnit,
+} from "./chart-schema-fields.ts";
+import {
   chartGroupSchema,
   type ChartFrameLayout,
   type ChartLegendEntryConfig,
@@ -84,10 +89,13 @@ import {
   type ChartTickMark,
   type ChartTitle,
 } from "./chart-schemas.ts";
+import type { PolarCategoryAxis, PolarValueAxis } from "./chart-types.ts";
+import { isoFromSerial, type ChartTimeUnit } from "./date-axis.ts";
 import {
   readBarColumnGroup,
   buildBarColumnGroup,
 } from "./groups/bar-column/import.ts";
+import { buildBubbleGroup, readBubbleGroup } from "./groups/bubble/import.ts";
 import { visitChartGroup } from "./groups/families.ts";
 import {
   readLineAreaGroup,
@@ -324,8 +332,16 @@ function readChartTitle(
 }
 
 type ImportedAxisRecord = {
+  readonly tickLabelSkip?: number;
+  readonly tickMarkSkip?: number;
+  readonly labelOffset?: number;
+  readonly crossBetween?: "between" | "midCategory";
+  readonly displayUnits?: ChartDisplayUnits;
   readonly id: number;
-  readonly kind: "category" | "value";
+  readonly kind: ChartAxis["kind"];
+  readonly baseUnit?: ChartTimeUnit;
+  readonly majorTimeUnit?: ChartTimeUnit;
+  readonly minorTimeUnit?: ChartTimeUnit;
   readonly crossAxisId?: number;
   readonly position?: ChartAxisPosition;
   readonly visible?: boolean;
@@ -363,7 +379,7 @@ function readAxisGridline(
 
 function readAxisElement(
   axisCursor: XmlElementCursor,
-  kind: "category" | "value",
+  kind: ChartAxis["kind"],
   inheritedChartStyle: NativeChartTextStyle | undefined,
   ctx: ChartImportContext,
 ): ImportedAxisRecord | undefined {
@@ -378,10 +394,26 @@ function readAxisElement(
   if (scaling !== undefined) {
     const orientation = readValAttr(scaling.child(C_NS, "orientation"));
     if (orientation === "maxMin") reversed = true;
-    if (kind === "value") {
+    if (kind !== "category") {
       logBase = readFloatVal(scaling.child(C_NS, "logBase"));
-      min = readFloatVal(scaling.child(C_NS, "min"));
-      max = readFloatVal(scaling.child(C_NS, "max"));
+      const bound = (tag: "min" | "max") => {
+        const child = scaling.child(C_NS, tag);
+        const value = readFloatVal(child);
+        if (kind !== "date" || !child || value === undefined) return value;
+        const serial = value + ctx.dateOffset;
+        if (isoFromSerial(serial) === undefined || !Number.isInteger(serial))
+          ctx.diagnostics.push({
+            code: "invalid-xml-value",
+            category: "corrupt-input",
+            disposition: "recovered",
+            location: { ...ctx.location, xpath: child.xpath },
+            attributeOrElement: "@val",
+            rawValue: String(value),
+          });
+        return serial;
+      };
+      min = bound("min");
+      max = bound("max");
     }
     consumeSubtree(scaling);
   }
@@ -428,7 +460,7 @@ function readAxisElement(
     const code = numFmtCursor.attr("formatCode");
     const sourceLinked = numFmtCursor.attr("sourceLinked");
     if (
-      kind === "value" &&
+      kind !== "category" &&
       code !== undefined &&
       code.trim() !== "" &&
       (sourceLinked === "0" || sourceLinked === "false" || code !== "General")
@@ -485,24 +517,47 @@ function readAxisElement(
     }
   }
 
+  const timeUnit = (tag: string) => {
+    const raw = readValAttr(axisCursor.child(C_NS, tag));
+    return raw === "days" || raw === "months" || raw === "years"
+      ? raw
+      : undefined;
+  };
+  const baseUnit = timeUnit("baseTimeUnit"),
+    majorTimeUnit = timeUnit("majorTimeUnit"),
+    minorTimeUnit = timeUnit("minorTimeUnit");
   const majorUnit =
-    kind === "value"
+    kind !== "category"
       ? readFloatVal(axisCursor.child(C_NS, "majorUnit"))
       : undefined;
   const minorUnit =
-    kind === "value"
+    kind !== "category"
       ? readFloatVal(axisCursor.child(C_NS, "minorUnit"))
       : undefined;
 
-  for (const tag of [
-    "crossBetween",
-    "auto",
-    "lblAlgn",
-    "lblOffset",
-    "noMultiLvlLbl",
-    "tickLblSkip",
-    "tickMarkSkip",
-  ]) {
+  const cross = readValAttr(axisCursor.child(C_NS, "crossBetween"));
+  const crossBetween =
+    cross === "midCat"
+      ? "midCategory"
+      : cross === "between"
+        ? "between"
+        : undefined;
+  const tickLabelSkip = readIntVal(axisCursor.child(C_NS, "tickLblSkip"));
+  const tickMarkSkip = readIntVal(axisCursor.child(C_NS, "tickMarkSkip"));
+  const labelOffset = readIntVal(axisCursor.child(C_NS, "lblOffset"));
+  const units = axisCursor.child(C_NS, "dispUnits");
+  const builtin = units && readValAttr(units.child(C_NS, "builtInUnit"));
+  const unit =
+    builtin && Object.hasOwn(displayUnitFactors, builtin)
+      ? (builtin as ChartDisplayUnit)
+      : undefined;
+  const label = units?.child(C_NS, "dispUnitsLbl");
+  const displayLabel = label && readChartTitle(label, rawAxisStyle, ctx);
+  const displayTitle =
+    typeof displayLabel === "string" ? displayLabel : displayLabel?.text;
+  const displayUnits =
+    unit && (displayTitle ? { unit, title: displayTitle } : unit);
+  for (const tag of ["auto", "lblAlgn", "noMultiLvlLbl"]) {
     const el = axisCursor.child(C_NS, tag);
     if (el !== undefined) consumeSubtree(el);
   }
@@ -510,6 +565,21 @@ function readAxisElement(
   return {
     id,
     kind,
+    ...(crossBetween && { crossBetween }),
+    ...(displayUnits && { displayUnits }),
+    ...(tickLabelSkip !== undefined &&
+      tickLabelSkip >= 1 &&
+      tickLabelSkip <= 2147483647 && { tickLabelSkip }),
+    ...(tickMarkSkip !== undefined &&
+      tickMarkSkip >= 1 &&
+      tickMarkSkip <= 2147483647 && { tickMarkSkip }),
+    ...(labelOffset !== undefined &&
+      labelOffset >= 0 &&
+      labelOffset <= 1000 &&
+      labelOffset !== 100 && { labelOffset }),
+    ...(baseUnit && { baseUnit }),
+    ...(majorTimeUnit && { majorTimeUnit }),
+    ...(minorTimeUnit && { minorTimeUnit }),
     ...(crossAxisId === undefined ? {} : { crossAxisId }),
     ...(position === undefined ? {} : { position }),
     ...(visible === undefined ? {} : { visible }),
@@ -538,6 +608,7 @@ function readAxisElement(
 type NativeGroupName = `${Exclude<ChartKind, "column">}Chart`;
 const nativeGroupReaders = {
   radarChart: readRadarGroup,
+  bubbleChart: readBubbleGroup,
   barChart: readBarColumnGroup,
   lineChart: readLineAreaGroup,
   areaChart: readLineAreaGroup,
@@ -632,6 +703,7 @@ function buildChartAxesAndGroups(
   groupDrafts: readonly ImportedGroupDraft[],
   importedAxes: readonly ImportedAxisRecord[],
   unsupportedAxisIds: ReadonlySet<number>,
+  dateOffset: number,
   chartLocation: ImportLocation,
   diagnostics: ImportDiagnostic[],
 ): { readonly axes?: ChartAxes; readonly groups: readonly ChartGroup[] } {
@@ -654,7 +726,12 @@ function buildChartAxesAndGroups(
       secondAxis === undefined &&
       secondId !== undefined &&
       unsupportedAxisIds.has(secondId);
-    const firstKind = group.kind === "scatter" ? "value" : "category";
+    const firstKind =
+      group.kind === "scatter" || group.kind === "bubble"
+        ? "value"
+        : group.kind !== "radar" && firstAxis?.kind === "date"
+          ? "date"
+          : "category";
     const firstDir = group.kind === "bar" ? "vertical" : "horizontal";
     const secondDir = group.kind === "bar" ? "horizontal" : "vertical";
     const brokenAxes =
@@ -666,7 +743,18 @@ function buildChartAxesAndGroups(
       (secondAxis === undefined
         ? !secondUnsupported
         : secondAxis.kind !== "value");
-    if (group.series.length === 0 || (needsAxes && brokenAxes)) {
+    const emptyDates =
+      firstKind === "date" &&
+      group.kind !== "scatter" &&
+      group.kind !== "bubble" &&
+      !group.series.some((item) =>
+        item.nativeCategories.some(
+          (value) =>
+            value.trim() !== "" &&
+            isoFromSerial(Number(value) + dateOffset) !== undefined,
+        ),
+      );
+    if (group.series.length === 0 || (needsAxes && brokenAxes) || emptyDates) {
       diagnostics.push({
         code: "corrupt-part",
         category: "corrupt-input",
@@ -815,7 +903,7 @@ function buildChartAxesAndGroups(
 
   for (const group of validGroupDrafts) {
     if (group.kind === "pie" || group.kind === "doughnut") continue;
-    if (group.kind === "scatter") {
+    if (group.kind === "scatter" || group.kind === "bubble") {
       const [xId, yId] = group.axisIds;
       if (xId !== undefined) assignName(xId, "x");
       if (yId !== undefined) assignName(yId, "y");
@@ -863,11 +951,34 @@ function buildChartAxesAndGroups(
           : {}),
     };
     if (ax.kind === "category") {
-      axesRecord[name] = { kind: "category", ...common };
+      axesRecord[name] = {
+        kind: "category",
+        ...common,
+        ...(ax.tickLabelSkip && { tickLabelSkip: ax.tickLabelSkip }),
+        ...(ax.tickMarkSkip && { tickMarkSkip: ax.tickMarkSkip }),
+        ...(ax.labelOffset !== undefined && { labelOffset: ax.labelOffset }),
+      };
+    } else if (ax.kind === "date") {
+      const min = ax.min === undefined ? undefined : isoFromSerial(ax.min);
+      const max = ax.max === undefined ? undefined : isoFromSerial(ax.max);
+      axesRecord[name] = {
+        kind: "date",
+        ...common,
+        min,
+        max: min && max && min >= max ? undefined : max,
+        numberFormat: ax.numberFormat,
+        baseUnit: ax.baseUnit,
+        majorUnit: ax.majorUnit,
+        minorUnit: ax.minorUnit,
+        majorTimeUnit: ax.majorTimeUnit,
+        minorTimeUnit: ax.minorTimeUnit,
+      };
     } else {
       axesRecord[name] = {
         kind: "value",
         ...common,
+        ...(ax.crossBetween && { crossBetween: ax.crossBetween }),
+        ...(ax.displayUnits && { displayUnits: ax.displayUnits }),
         ...(ax.min === undefined ? {} : { min: ax.min }),
         ...(ax.max === undefined ? {} : { max: ax.max }),
         ...(ax.majorUnit === undefined ? {} : { majorUnit: ax.majorUnit }),
@@ -885,6 +996,7 @@ function buildChartAxesAndGroups(
   for (const group of validGroupDrafts) {
     if (
       group.kind === "scatter" ||
+      group.kind === "bubble" ||
       group.kind === "pie" ||
       group.kind === "doughnut"
     ) {
@@ -892,14 +1004,32 @@ function buildChartAxesAndGroups(
     }
     const catId = group.axisIds[0];
     if (catId === undefined || sharedDomainByCatAxis.has(catId)) continue;
-    const nonEmpty = group.series.find((s) => s.categories.length > 0);
+    const date = axisById.get(catId)?.kind === "date";
+    const nonEmpty = group.series.find((s) =>
+      date
+        ? s.nativeCategories.some(
+            (value) =>
+              value.trim() !== "" &&
+              isoFromSerial(Number(value) + dateOffset) !== undefined,
+          )
+        : s.categories.length > 0,
+    );
     if (nonEmpty !== undefined) {
-      sharedDomainByCatAxis.set(catId, nonEmpty.categories);
+      sharedDomainByCatAxis.set(
+        catId,
+        date ? nonEmpty.nativeCategories : nonEmpty.categories,
+      );
     }
   }
 
   const context = {
     axisNameById,
+    dateOffset,
+    dateAxisIds: new Set(
+      importedAxes
+        .filter((axis) => axis.kind === "date")
+        .map((axis) => axis.id),
+    ),
     sharedDomainByCatAxis,
     chartLocation,
     diagnostics,
@@ -914,6 +1044,7 @@ function buildChartAxesAndGroups(
         "line-area": buildLineAreaGroup,
         "pie-doughnut": buildPieDoughnutGroup,
         radar: buildRadarGroup,
+        bubble: buildBubbleGroup,
         scatter: buildScatterGroup,
       },
     );
@@ -1156,7 +1287,10 @@ export function readChartGraphicFrame(
   );
   chartSpace.consumeAttr("lang", "http://www.w3.org/XML/1998/namespace");
 
-  for (const tag of ["date1904", "lang", "roundedCorners", "style"]) {
+  const dateOffset = readBoolVal(chartSpace.child(C_NS, "date1904"), true)
+    ? 1462
+    : 0;
+  for (const tag of ["lang", "roundedCorners", "style"]) {
     const el = chartSpace.child(C_NS, tag);
     if (el !== undefined) consumeSubtree(el);
   }
@@ -1164,6 +1298,7 @@ export function readChartGraphicFrame(
     consumeChartAlternateContent(ac);
   }
   const chartCtx: ChartImportContext = {
+    dateOffset,
     reportedLabelFallbacks: new Set(),
     location: { ...chartLocation, part: chartPartPath },
     diagnostics,
@@ -1359,8 +1494,13 @@ export function readChartGraphicFrame(
   let omittedUnsupportedGroup = false;
   for (const child of plotAreaEl.remainingElementChildren()) {
     if (child.namespaceUri !== C_NS) continue;
-    if (child.localName === "catAx") {
-      const ax = readAxisElement(child, "category", rawChartStyle, chartCtx);
+    if (child.localName === "catAx" || child.localName === "dateAx") {
+      const ax = readAxisElement(
+        child,
+        child.localName === "dateAx" ? "date" : "category",
+        rawChartStyle,
+        chartCtx,
+      );
       if (ax !== undefined) importedAxes.push(ax);
       continue;
     }
@@ -1375,7 +1515,7 @@ export function readChartGraphicFrame(
       );
       continue;
     }
-    if (child.localName === "dateAx" || child.localName === "serAx") {
+    if (child.localName === "serAx") {
       const id = readIntVal(child.child(C_NS, "axId"));
       if (id !== undefined) unsupportedAxisIds.add(id);
       consumeSubtree(child);
@@ -1437,6 +1577,7 @@ export function readChartGraphicFrame(
     groupDrafts,
     importedAxes,
     unsupportedAxisIds,
+    dateOffset,
     {
       part: chartPartPath,
       xpath: plotAreaEl.xpath,
@@ -1525,20 +1666,22 @@ export function readChartGraphicFrame(
       });
       return { diagnostics };
     }
-    const polarAxes = Object.fromEntries(
-      Object.entries(axes ?? {}).map(([name, axis]) => {
-        const {
-          position: _position,
-          crosses: _crosses,
-          crossesAt: _crossesAt,
-          ...polarAxis
-        } = axis;
-        return [
-          name,
-          { ...polarAxis, gridlines: polarAxis.gridlines ?? false },
-        ] as const;
-      }),
-    );
+    const polarAxes: Record<string, PolarCategoryAxis | PolarValueAxis> = {};
+    for (const [name, axis] of Object.entries(axes ?? {})) {
+      if (axis.kind === "date") continue;
+      const {
+        position: _position,
+        crosses: _crosses,
+        crossesAt: _crossesAt,
+        ...common
+      } = axis;
+      if (common.kind === "value") {
+        const { crossBetween: _crossBetween, ...value } = common;
+        polarAxes[name] = { ...value, gridlines: value.gridlines ?? false };
+      } else {
+        polarAxes[name] = { ...common, gridlines: common.gridlines ?? false };
+      }
+    }
     const node = createChartNode({
       ...appearance,
       axes: polarAxes,

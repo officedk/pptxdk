@@ -236,10 +236,12 @@ export type FileChartSeries = {
   readonly categories?: readonly string[];
   /** Category chart series only: one value per category position, null for a missing slot. */
   readonly values?: readonly (number | null)[];
-  /** Scatter series only: one X coordinate per observation slot, null for a missing X. */
+  /** XY series only: one X coordinate per observation slot, null for a missing X. */
   readonly x?: readonly (number | null)[];
-  /** Scatter series only: one Y coordinate per observation slot, null for a missing Y. */
+  /** XY series only: one Y coordinate per observation slot, null for a missing Y. */
   readonly y?: readonly (number | null)[];
+  /** Signed bubble size per original observation slot. */
+  readonly size?: readonly (number | null)[];
   /** Native line or scatter series marker symbol and optional size. */
   readonly marker?: {
     readonly symbol: string;
@@ -311,7 +313,7 @@ export type FileChartSeriesDataLabels = {
 
 export type FileChartAxis = {
   readonly id: number;
-  readonly kind: "category" | "value";
+  readonly kind: "category" | "date" | "value";
   /** Scatter charts expose numeric X and Y roles while both remain native value axes. */
   readonly role?: "x" | "y";
   readonly crossAxisId: number;
@@ -4713,6 +4715,7 @@ type ChartFormulaReference = {
   readonly values?: string;
   readonly x?: string;
   readonly y?: string;
+  readonly size?: string;
   readonly errorBars?: readonly {
     readonly direction: "x" | "y";
     readonly plus?: string;
@@ -4801,7 +4804,7 @@ function zeroCategoryColumnBySeries(
   const categoryColumnByAxis = new Map<number, number>();
   let nextCategoryColumn = 0;
   for (const group of groups) {
-    if (group.type === "scatterChart" || group.axisIds.length === 0) continue;
+    if (isXYChart(group.type) || group.axisIds.length === 0) continue;
     const categoryId = group.axisIds.find(
       (id) => axisKind.get(id) === "category",
     );
@@ -4820,7 +4823,7 @@ function zeroCategoryColumnBySeries(
   }
   const result = new Map<number, number>();
   for (const group of groups) {
-    if (group.type === "scatterChart") continue;
+    if (isXYChart(group.type)) continue;
     if (group.axisIds.length === 0) {
       const valueColumns = group.seriesIndices
         .map((index) => valueColumnBySeries.get(index))
@@ -5170,7 +5173,8 @@ function readEmbeddedWorkbook(
       if (
         nameCell !== series.name ||
         columnHasData(nameRange.startColumn) ||
-        columnHasData(nameRange.startColumn + 1)
+        columnHasData(nameRange.startColumn + 1) ||
+        (series.size !== undefined && columnHasData(nameRange.startColumn + 2))
       ) {
         issue(
           errors,
@@ -5183,6 +5187,7 @@ function readEmbeddedWorkbook(
         name: nameCell,
         x: [],
         y: [],
+        ...(series.size === undefined ? {} : { size: [] }),
         index: series.index,
         order: series.order,
         groupIndex: series.groupIndex,
@@ -5242,11 +5247,34 @@ function readEmbeddedWorkbook(
       }
       const x = readNumberRange(xRange);
       const y = readNumberRange(yRange);
+      let size: (number | null)[] | undefined;
+      if (series.size !== undefined) {
+        const range = chartFormulaRange(formula.size ?? "", sheetName);
+        if (
+          range === undefined ||
+          !range.hasRange ||
+          range.startColumn !== range.endColumn ||
+          range.startColumn === xRange.startColumn ||
+          range.startColumn === yRange.startColumn ||
+          range.startRow !== xRange.startRow ||
+          range.endRow !== xRange.endRow
+        ) {
+          issue(
+            errors,
+            chartPart,
+            "invalid-chart-formula",
+            `Bubble series ${series.name} has an invalid size range`,
+          );
+          continue;
+        }
+        size = readNumberRange(range);
+      }
       const errorBars = readWorkbookErrorBars(series, formula, xValues.length);
       if (
         nameCell !== series.name ||
         x.some((value, row) => value !== xValues[row]) ||
-        y.some((value, row) => value !== yValues[row])
+        y.some((value, row) => value !== yValues[row]) ||
+        size?.some((value, row) => value !== series.size?.[row]) === true
       ) {
         issue(
           errors,
@@ -5259,6 +5287,7 @@ function readEmbeddedWorkbook(
         name: nameCell ?? "",
         x,
         y,
+        ...(size === undefined ? {} : { size }),
         index: series.index,
         order: series.order,
         groupIndex: series.groupIndex,
@@ -5496,8 +5525,12 @@ const chartTrendlineTypes = new Map<string, FileChartTrendlineType>([
   ["movingAvg", "movingAverage"],
 ]);
 
+function isXYChart(type: string | null): boolean {
+  return type === "scatterChart" || type === "bubbleChart";
+}
+
 function trendlineGroupApplies(chartType: string, grouping: string): boolean {
-  if (chartType === "scatterChart") return true;
+  if (isXYChart(chartType)) return true;
   if (chartType === "barChart") {
     return grouping === "" || grouping === "clustered";
   }
@@ -5637,7 +5670,7 @@ function readChartTrendlines(
         continue;
       }
       if (
-        chartType !== "scatterChart" &&
+        !isXYChart(chartType) &&
         Math.abs(forecast * 2 - Math.round(forecast * 2)) > 1e-9
       ) {
         issue(
@@ -6110,7 +6143,7 @@ function readDataLabelSettings(
     first(node, chartNamespace, "showCatName"),
   );
   if (horizontal !== undefined) {
-    if (chartType === "scatterChart") settings.xValue = horizontal;
+    if (isXYChart(chartType)) settings.xValue = horizontal;
     else settings.category = horizontal;
   }
   const percent = booleanAttribute(first(node, chartNamespace, "showPercent"));
@@ -6187,7 +6220,7 @@ function officeAllowsSeriesDataLabelPosition(
     }
     return supported.includes(position);
   }
-  if (chartType === "lineChart" || chartType === "scatterChart") {
+  if (chartType === "lineChart" || isXYChart(chartType)) {
     return ["l", "r", "b", "t", "ctr"].includes(position);
   }
   return false;
@@ -6446,6 +6479,7 @@ function validateChart(
     "doughnutChart",
     "radarChart",
     "scatterChart",
+    "bubbleChart",
   ]);
   const typeNodes: XmlElement[] = [];
   for (
@@ -6506,7 +6540,9 @@ function validateChart(
     if (
       child.nodeType === 1 &&
       child.namespaceURI === chartNamespace &&
-      (child.localName === "catAx" || child.localName === "valAx")
+      (child.localName === "catAx" ||
+        child.localName === "dateAx" ||
+        child.localName === "valAx")
     ) {
       axisNodes.push(child as XmlElement);
     }
@@ -6667,7 +6703,12 @@ function validateChart(
     );
     const axis: FileChartAxis = {
       id,
-      kind: axisNode.localName === "catAx" ? "category" : "value",
+      kind:
+        axisNode.localName === "catAx"
+          ? "category"
+          : axisNode.localName === "dateAx"
+            ? "date"
+            : "value",
       crossAxisId,
       ...(position === undefined ? {} : { position }),
       ...(visible === undefined ? {} : { visible }),
@@ -6783,7 +6824,6 @@ function validateChart(
         return [value];
       },
     );
-    const scatterType = typeNode.localName === "scatterChart";
     const radarStyleNode = first(typeNode, chartNamespace, "radarStyle");
     const radarStyle =
       radarStyleNode === undefined
@@ -6801,6 +6841,8 @@ function validateChart(
         "Radar chart style must be standard, marker, or filled",
       );
     }
+    const xyType = isXYChart(typeNode.localName);
+    const bubbleType = typeNode.localName === "bubbleChart";
     if (
       typeNode.localName === "pieChart" ||
       typeNode.localName === "doughnutChart"
@@ -6818,7 +6860,7 @@ function validateChart(
         errors,
         chartPart,
         "invalid-chart-axis",
-        scatterType
+        xyType
           ? "Scatter chart group must reference X and Y value axes"
           : "Cartesian chart group must reference a category axis and a value axis",
       );
@@ -6846,7 +6888,7 @@ function validateChart(
       const directions = resolved.map((axis) =>
         axis === undefined ? undefined : axisDirectionById.get(axis.id),
       );
-      if (scatterType) {
+      if (xyType) {
         const values = resolved.filter(
           (axis): axis is FileChartAxis => axis?.kind === "value",
         );
@@ -6890,7 +6932,8 @@ function validateChart(
         }
       } else {
         const category = resolved.find(
-          (axis): axis is FileChartAxis => axis?.kind === "category",
+          (axis): axis is FileChartAxis =>
+            axis?.kind === "category" || axis?.kind === "date",
         );
         const valueAxis = resolved.find(
           (axis): axis is FileChartAxis => axis?.kind === "value",
@@ -7022,26 +7065,47 @@ function validateChart(
         chartPart,
         errors,
       );
-      const scatterSeries = typeNode.localName === "scatterChart";
-      const categoryNode = scatterSeries
+      const categoryNode = xyType
         ? undefined
         : first(chartSeries, chartNamespace, "cat");
-      const valueNode = scatterSeries
+      const valueNode = xyType
         ? undefined
         : first(chartSeries, chartNamespace, "val");
-      const xValueNode = scatterSeries
+      const xValueNode = xyType
         ? first(chartSeries, chartNamespace, "xVal")
         : undefined;
-      const yValueNode = scatterSeries
+      const yValueNode = xyType
         ? first(chartSeries, chartNamespace, "yVal")
         : undefined;
       let categoryCache: ReturnType<typeof chartStringCache>;
       let valueCache: ReturnType<typeof chartNumberCache>;
       let xCache: ReturnType<typeof chartNumberCache>;
       let yCache: ReturnType<typeof chartNumberCache>;
+      const sizeNode = bubbleType
+        ? first(chartSeries, chartNamespace, "bubbleSize")
+        : undefined;
+      const sizeCache =
+        sizeNode === undefined
+          ? undefined
+          : chartNumberCache(
+              first(sizeNode, chartNamespace, "numRef"),
+              chartPart,
+              errors,
+            );
+      if (
+        bubbleType &&
+        (sizeNode === undefined) !== (xValueNode === undefined)
+      ) {
+        issue(
+          errors,
+          chartPart,
+          "invalid-chart-series",
+          "Bubble series must declare X, Y and size together",
+        );
+      }
       let zeroCategorySource = false;
       let zeroScatterSource = false;
-      if (scatterSeries) {
+      if (xyType) {
         if (
           first(chartSeries, chartNamespace, "cat") !== undefined ||
           first(chartSeries, chartNamespace, "val") !== undefined
@@ -7085,11 +7149,24 @@ function validateChart(
         } else if (categoryNode === undefined) {
           zeroCategorySource = true;
         } else {
-          categoryCache = chartStringCache(
-            first(categoryNode, chartNamespace, "strRef"),
-            chartPart,
-            errors,
-          );
+          const date = axisIds.some((id) => axisById.get(id)?.kind === "date");
+          if (date) {
+            const cache = chartNumberCache(
+              first(categoryNode, chartNamespace, "numRef"),
+              chartPart,
+              errors,
+            );
+            if (cache !== undefined)
+              categoryCache = {
+                formula: cache.formula,
+                values: cache.values.map((v) => (v === null ? "" : String(v))),
+              };
+          } else
+            categoryCache = chartStringCache(
+              first(categoryNode, chartNamespace, "strRef"),
+              chartPart,
+              errors,
+            );
           valueCache = chartNumberCache(
             first(valueNode!, chartNamespace, "numRef"),
             chartPart,
@@ -7122,7 +7199,7 @@ function validateChart(
           );
           continue;
         }
-      } else if (scatterSeries) {
+      } else if (xyType) {
         if (
           nameCache === undefined ||
           xCache === undefined ||
@@ -7132,6 +7209,7 @@ function validateChart(
         }
         if (
           xCache.values.length !== yCache.values.length ||
+          (bubbleType && sizeCache?.values.length !== xCache.values.length) ||
           nameCache.values.length !== 1
         ) {
           issue(
@@ -7165,7 +7243,7 @@ function validateChart(
         chartSeries,
         typeNode.localName ?? "",
         typeGrouping,
-        scatterSeries
+        xyType
           ? (xCache?.values.length ?? 0)
           : (categoryCache?.values.length ?? 0),
         chartPart,
@@ -7176,7 +7254,7 @@ function validateChart(
         chartSeries,
         typeNode.localName,
         groupBarDirection,
-        scatterSeries
+        xyType
           ? (xCache?.values.length ?? 0)
           : (categoryCache?.values.length ?? 0),
         chartPart,
@@ -7200,7 +7278,7 @@ function validateChart(
       });
       let datalabelsRange: FileChartDataLabelRange | undefined;
       let showDataLabelsRange: boolean | undefined;
-      if (!scatterSeries && categoryCache !== undefined) {
+      if (!xyType && categoryCache !== undefined) {
         const rangeNode = chartExtensionChild(
           chartSeries,
           chartCategoryRangeExtensionUri,
@@ -7279,7 +7357,7 @@ function validateChart(
           groupLabelsNode,
           seriesLabelsNode,
           {
-            values: (scatterSeries ? yCache : valueCache)?.values ?? [],
+            values: (xyType ? yCache : valueCache)?.values ?? [],
             x: xCache?.values,
             categories: categoryCache?.values,
             categoryRange: datalabelsRange,
@@ -7298,7 +7376,7 @@ function validateChart(
           );
         }
       }
-      if (!scatterSeries && categoryCache !== undefined) {
+      if (!xyType && categoryCache !== undefined) {
         const seriesRangeFieldNode = chartExtensionChild(
           seriesLabelsNode,
           chartDataLabelRangeExtensionUri,
@@ -7348,7 +7426,7 @@ function validateChart(
           errors,
           textTheme,
         );
-        if (!scatterSeries && datalabelsRange !== undefined) {
+        if (!xyType && datalabelsRange !== undefined) {
           const pointRangeFieldNode = chartExtensionChild(
             pointLabel,
             chartDataLabelRangeExtensionUri,
@@ -7485,7 +7563,7 @@ function validateChart(
         ...(trendlines === undefined ? {} : { trendlines }),
         ...(errorBars.length === 0 ? {} : { errorBars }),
       };
-      if (scatterSeries) {
+      if (xyType) {
         if (
           zeroScatterSource ||
           (xCache !== undefined && yCache !== undefined)
@@ -7497,6 +7575,7 @@ function validateChart(
               ...commonSeries,
               x: zeroScatterSource ? [] : xCache!.values,
               y: zeroScatterSource ? [] : yCache!.values,
+              ...(bubbleType ? { size: sizeCache?.values ?? [] } : {}),
             },
             formula: {
               name: nameCache?.formula ?? "",
@@ -7505,6 +7584,9 @@ function validateChart(
                 : {
                     x: xCache!.formula,
                     y: yCache!.formula,
+                    ...(sizeCache === undefined
+                      ? {}
+                      : { size: sizeCache.formula }),
                     ...(errorBarFormulas.length === 0
                       ? {}
                       : { errorBars: errorBarFormulas }),
@@ -7578,9 +7660,10 @@ function validateChart(
             "val",
           )
         : undefined;
-    const scatterStyleNode = scatterType
-      ? first(typeNode, chartNamespace, "scatterStyle")
-      : undefined;
+    const scatterStyleNode =
+      typeNode.localName === "scatterChart"
+        ? first(typeNode, chartNamespace, "scatterStyle")
+        : undefined;
     const scatterStyle =
       scatterStyleNode === undefined ? "" : attribute(scatterStyleNode, "val");
     if (
@@ -7676,7 +7759,7 @@ function validateChart(
   const categoryDomains = new Map<number, readonly string[]>();
   for (const [groupIndex, group] of groups.entries()) {
     if (
-      group.type === "scatterChart" ||
+      isXYChart(group.type) ||
       group.type === "pieChart" ||
       group.type === "doughnutChart"
     ) {

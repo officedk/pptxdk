@@ -462,6 +462,42 @@ function checkChartAxes(forwarded: ChartProps) {
     axes: { category: "period", value: "amount" },
   } as const;
   chart({ axes, groups: [line] });
+  const calendarAxes = {
+    period: { kind: "date" },
+    amount: { kind: "value" },
+  } as const;
+  const dated = {
+    ...line,
+    data: { kind: "date-categories", dates: ["2024-02-29"] },
+  } as const;
+  chart({ axes: calendarAxes, groups: [dated] });
+  <Chart axes={calendarAxes} groups={[dated]} />;
+  // @ts-expect-error Dates require a named date domain.
+  chart({ axes, groups: [dated] });
+  // @ts-expect-error Plain category names cannot bind to a date axis.
+  <Chart axes={calendarAxes} groups={[line]} />;
+  const defaultDate = {
+    kind: "line",
+    data: dated.data,
+    series: line.series,
+  } as const;
+  // @ts-expect-error Default category axes only accept ordinary category labels.
+  chart({ groups: [defaultDate] });
+  const dynamicDates: (typeof defaultDate)[] = [defaultDate];
+  // @ts-expect-error Dynamically sized date groups also need explicit date axes.
+  chart({ groups: dynamicDates });
+  const defaultDates = {
+    axes: { category: { kind: "date" }, value: { kind: "value" } },
+    groups: [defaultDate],
+  } as const;
+  // @ts-expect-error Dates require explicit references even with conventionally named axes.
+  <Chart {...defaultDates} />;
+  const invalidIso = {
+    ...dated,
+    data: { kind: "date-categories", dates: ["March"] },
+  } as const;
+  // @ts-expect-error Date strings use an ISO calendar date template.
+  chart({ axes: calendarAxes, groups: [invalidIso] });
   const pie = { ...line, kind: "pie" } as const;
   const doughnut = { ...line, kind: "doughnut" } as const;
   // @ts-expect-error A circular group cannot carry axis references.
@@ -486,6 +522,44 @@ function checkChartAxes(forwarded: ChartProps) {
     series: [{ name: "Samples", x: [1], y: [2] }],
   } as const;
   const valueAxes = { depth: axes.amount, height: axes.amount };
+  const bubble = {
+    ...scatter,
+    kind: "bubble",
+    series: [{ ...scatter.series[0], size: [3] }],
+  } as const;
+  <Chart groups={[bubble, scatter]} />;
+  chart({
+    axes: valueAxes,
+    groups: [{ ...bubble, axes: { x: "depth", y: "height" } }],
+  });
+  const wrongBubbleAxes = {
+    ...bubble,
+    axes: { x: "period", y: "amount" },
+  } as const;
+  // @ts-expect-error Bubble sizes use two distinct numeric axes.
+  <Chart axes={axes} groups={[wrongBubbleAxes]} />;
+  // @ts-expect-error A bubble group cannot span blank observations on its own.
+  chart({ groups: [bubble], displayBlanksAs: "span" });
+  // @ts-expect-error Native data tables require a vertical category chart.
+  <Chart groups={[bubble]} dataTable />;
+  const markerBubble = {
+    ...bubble,
+    series: [{ ...bubble.series[0], marker: true }],
+  } as const;
+  // @ts-expect-error A bubble has a size channel instead of a scatter marker.
+  chart({ groups: [markerBubble] });
+  const smoothBubble = {
+    ...bubble,
+    series: [{ ...bubble.series[0], smooth: true }],
+  } as const;
+  // @ts-expect-error Bubble series cannot smooth a connecting line.
+  <Chart groups={[smoothBubble]} />;
+  const explodedBubble = {
+    ...bubble,
+    series: [{ ...bubble.series[0], points: { 0: { explosion: 10 } } }],
+  } as const;
+  // @ts-expect-error A bubble point cannot explode from a pie center.
+  chart({ groups: [explodedBubble] });
   chart({
     axes: valueAxes,
     groups: [{ ...scatter, axes: { x: "depth", y: "height" } }],

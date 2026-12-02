@@ -79,6 +79,13 @@ export type CategoryAxisScale = {
   readonly axis: ParsedCategoryAxis;
   readonly categories: readonly string[];
   readonly count: number;
+  readonly dateTicks?: {
+    readonly major: readonly number[];
+    readonly minor: readonly number[];
+    mapDay(day: number): number;
+    mapSerial(serial: number): number;
+  };
+  labelToScreen(index: number, plot: Rect): number;
   readonly crossBetween: "between" | "midCat";
   readonly reversed: boolean;
   mapIndex(index: number): number;
@@ -121,7 +128,7 @@ export type ChartLegendEntry = {
   readonly fill?: ChartFill;
   readonly colorHex: string;
   readonly colorAlpha: number;
-  readonly kind: "swatch" | "line" | "marker";
+  readonly kind: "swatch" | "bubble" | "line" | "marker";
   readonly strokeHex?: string;
   readonly strokeAlpha?: number;
   readonly strokeWidth?: number;

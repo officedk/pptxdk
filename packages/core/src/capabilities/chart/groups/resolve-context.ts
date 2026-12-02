@@ -27,16 +27,18 @@ export function categoryAxes(
 }
 
 export function categorySeries(
-  group: Exclude<ChartGroup, { kind: "scatter" }>,
+  group: Exclude<ChartGroup, { kind: "scatter" | "bubble" }>,
   context: GroupResolveContext,
 ): ParsedChartSeries[] {
   return group.series.map((item, groupSeriesIndex) => {
     const categories =
       group.data.kind === "shared-categories"
         ? group.data.categories
-        : "categories" in item
-          ? item.categories
-          : undefined;
+        : group.data.kind === "date-categories"
+          ? group.data.dates
+          : "categories" in item
+            ? item.categories
+            : undefined;
     if (categories === undefined)
       throw new Error("Independent ring has no category domain");
     return {

@@ -1,7 +1,7 @@
 import type { TextStyle } from "#/capabilities/shared/text-service.ts";
 import type { Rect, ThemeContext } from "#/kernel/capability.ts";
 import type { ParsedChart, ParsedChartAxis } from "#chart/chart-model.ts";
-import { formatChartNumber } from "#chart/chart-number-format.ts";
+import { formatAxisValue } from "#chart/chart-number-format.ts";
 import type { ChartTextStyle } from "#chart/chart-schemas.ts";
 import type { ChartLine, ChartTickMark } from "#chart/chart-types.ts";
 
@@ -30,6 +30,12 @@ function categoryGridCoordinates(
   plot: Rect,
   minor: boolean,
 ): number[] {
+  if (scale.dateTicks) {
+    const ticks = minor ? scale.dateTicks.minor : scale.dateTicks.major;
+    return ticks.map((day) =>
+      scale.mapScreen(scale.dateTicks!.mapDay(day), plot),
+    );
+  }
   const coords: number[] = [];
   if (minor) {
     if (scale.crossBetween === "midCat" && scale.count > 1) {
@@ -209,6 +215,36 @@ export function renderAxesSvg(options: AxisPaintOptions): string {
       baseChartTextStyle,
       axis.spec.style,
     );
+    if (
+      axis.spec.kind === "value" &&
+      typeof axis.spec.displayUnits === "object" &&
+      axis.spec.displayUnits.title
+    ) {
+      const height =
+        (axisTextStyle?.fontSize === undefined
+          ? baseFontSizePx
+          : resolveChartFontSizePixels(axisTextStyle.fontSize)) * 1.4;
+      const box = {
+        x: plotRect.x,
+        y:
+          axis.direction === "vertical"
+            ? Math.max(chartBox.y, plotRect.y - height)
+            : plotRect.y + plotRect.height - height,
+        width: plotRect.width,
+        height,
+      };
+      parts.push(
+        renderChartTextSvg({
+          text: axis.spec.displayUnits.title,
+          box,
+          style: axisTextStyle,
+          theme,
+          slideNumber,
+          labelPath: `Chart.axes.${axis.name}.displayUnits.title`,
+          align: axis.direction === "vertical" ? "left" : "right",
+        }),
+      );
+    }
     const title = axisTitleParts(axis);
     const titleBox = layout.axisTitleBoxes.get(axis.name);
     if (title !== undefined && titleBox !== undefined) {
@@ -296,6 +332,8 @@ export function renderAxesSvg(options: AxisPaintOptions): string {
           ? 1
           : -1;
 
+    const tickSkip =
+      axis.spec.kind === "category" ? (axis.spec.tickMarkSkip ?? 1) : 1;
     const majorTickCoords =
       scale.kind === "value"
         ? scale.majorTicks.map((v) => scale.valueToScreen(v, plotRect))
@@ -307,7 +345,7 @@ export function renderAxesSvg(options: AxisPaintOptions): string {
 
     parts.push(
       renderTickMarks({
-        coords: majorTickCoords,
+        coords: majorTickCoords.filter((_, index) => index % tickSkip === 0),
         direction: axis.direction,
         crossCoord,
         mark: axis.spec.majorTickMark,
@@ -318,7 +356,7 @@ export function renderAxesSvg(options: AxisPaintOptions): string {
     );
     parts.push(
       renderTickMarks({
-        coords: minorTickCoords,
+        coords: minorTickCoords.filter((_, index) => index % tickSkip === 0),
         direction: axis.direction,
         crossCoord,
         mark: axis.spec.minorTickMark,
@@ -341,7 +379,11 @@ export function renderAxesSvg(options: AxisPaintOptions): string {
       axis.spec.majorTickMark === "out" || axis.spec.majorTickMark === "cross"
         ? 4
         : 0;
-    const labelGap = 4;
+    const labelGap =
+      4 *
+      (axis.spec.kind === "category"
+        ? (axis.spec.labelOffset ?? 100) / 100
+        : 1);
 
     if (labelSide !== "none") {
       if (axis.direction === "horizontal") {
@@ -363,9 +405,16 @@ export function renderAxesSvg(options: AxisPaintOptions): string {
               : crossCoord + 4;
 
         if (scale.kind === "category") {
-          const slotW = scale.slotSpan(plotRect);
-          for (let i = 0; i < scale.categories.length; i += 1) {
-            const cx = scale.indexToScreen(i, plotRect);
+          const slotW = scale.dateTicks
+            ? plotRect.width / Math.max(1, scale.categories.length)
+            : scale.slotSpan(plotRect);
+          for (
+            let i = 0;
+            i < scale.categories.length;
+            i +=
+              axis.spec.kind === "category" ? (axis.spec.tickLabelSkip ?? 1) : 1
+          ) {
+            const cx = scale.labelToScreen(i, plotRect);
             const labelBox: Rect = {
               x: cx - slotW / 2,
               y: labelY,
@@ -395,7 +444,11 @@ export function renderAxesSvg(options: AxisPaintOptions): string {
           );
           for (const val of scale.majorTicks) {
             const cx = scale.valueToScreen(val, plotRect);
-            const text = formatChartNumber(val, scale.numberFormat);
+            const text = formatAxisValue(
+              val,
+              scale.numberFormat,
+              scale.axis.spec.displayUnits,
+            );
             const labelBox: Rect = {
               x: cx - tickSpacing / 2,
               y: labelY,
@@ -477,7 +530,11 @@ export function renderAxesSvg(options: AxisPaintOptions): string {
           const labelH = Math.max(Math.ceil(measuredLineH) + 2, 12);
           for (const val of scale.majorTicks) {
             const cy = scale.valueToScreen(val, plotRect);
-            const text = formatChartNumber(val, scale.numberFormat);
+            const text = formatAxisValue(
+              val,
+              scale.numberFormat,
+              scale.axis.spec.displayUnits,
+            );
             const labelBox: Rect = {
               x: boxX,
               y: cy - labelH / 2,
@@ -501,10 +558,17 @@ export function renderAxesSvg(options: AxisPaintOptions): string {
             );
           }
         } else {
-          const slotH = scale.slotSpan(plotRect);
+          const slotH = scale.dateTicks
+            ? plotRect.height / Math.max(1, scale.categories.length)
+            : scale.slotSpan(plotRect);
           const labelH = Math.max(slotH, axisFontPx * 1.2);
-          for (let i = 0; i < scale.categories.length; i += 1) {
-            const cy = scale.indexToScreen(i, plotRect);
+          for (
+            let i = 0;
+            i < scale.categories.length;
+            i +=
+              axis.spec.kind === "category" ? (axis.spec.tickLabelSkip ?? 1) : 1
+          ) {
+            const cy = scale.labelToScreen(i, plotRect);
             const labelBox: Rect = {
               x: boxX,
               y: cy - labelH / 2,

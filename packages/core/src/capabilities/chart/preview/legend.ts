@@ -43,6 +43,7 @@ export function collectLegendEntries(
   const entries: ChartLegendEntry[] = [];
   for (const group of parsed.groups) {
     switch (group.kind) {
+      case "bubble":
       case "column":
       case "bar":
       case "area": {
@@ -64,7 +65,7 @@ export function collectLegendEntries(
             ...(series.color === undefined ? {} : { fill: series.color }),
             colorHex: color.hex,
             colorAlpha: color.alpha ?? 1,
-            kind: "swatch",
+            kind: group.kind === "bubble" ? "bubble" : "swatch",
             ...(stroke === undefined
               ? {}
               : {
@@ -392,7 +393,7 @@ function renderLegendIconSvg(
   const cy = rowY + measured.rowHeight / 2;
   const cx = x + measured.iconWidth / 2;
 
-  if (entry.kind === "swatch") {
+  if (entry.kind === "swatch" || entry.kind === "bubble") {
     const size = measured.swatchSize;
     const swatchX = cx - size / 2;
     const swatchY = cy - size / 2;
@@ -408,6 +409,8 @@ function renderLegendIconSvg(
       entry.fill === undefined
         ? { paint: `#${entry.colorHex}`, opacity: entry.colorAlpha }
         : paintFill(entry.fill);
+    if (entry.kind === "bubble")
+      return `<circle cx="${cx}" cy="${cy}" r="${size / 2}" fill="${fill.paint}" fill-opacity="${fill.opacity}"${strokeAttr}/>`;
     return `<rect x="${swatchX}" y="${swatchY}" width="${size}" height="${size}" fill="${fill.paint}" fill-opacity="${fill.opacity}"${strokeAttr}/>`;
   }
 

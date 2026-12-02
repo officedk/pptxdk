@@ -9,6 +9,7 @@ export const chartFamilyByKind = {
   pie: "pie-doughnut",
   doughnut: "pie-doughnut",
   radar: "radar",
+  bubble: "bubble",
   scatter: "scatter",
 } as const satisfies Record<ChartKind, string>;
 

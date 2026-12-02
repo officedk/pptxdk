@@ -2,7 +2,7 @@ import type { Rect } from "#/kernel/capability.ts";
 
 import { solidChartColor } from "../../chart-fill.ts";
 import type { ParsedRadarGroup } from "../../chart-model.ts";
-import { formatChartNumber } from "../../chart-number-format.ts";
+import { formatAxisValue } from "../../chart-number-format.ts";
 import {
   renderMarkerSvg,
   resolveEffectiveMarker,
@@ -91,19 +91,22 @@ export function renderRadarAxes(
     ctx.theme,
     { color: "dk1", alpha: 0.25 },
   );
-  for (const { dx, dy, measured, textOptions } of labels) {
+  const categorySpec =
+    category.spec.kind === "category" ? category.spec : undefined;
+  const labelGap = (3 * (categorySpec?.labelOffset ?? 100)) / 100;
+  for (const [index, { dx, dy, measured, textOptions }] of labels.entries()) {
     const x = cx + radius * dx,
       y = cy + radius * dy;
     if (category.spec.visible !== false && axisStroke)
       grid.push(
         `<line x1="${cx}" y1="${cy}" x2="${x}" y2="${y}" ${strokeAttrs(axisStroke)}/>`,
       );
-    if (visibleLabels) {
+    if (visibleLabels && index % (categorySpec?.tickLabelSkip ?? 1) === 0) {
       const width = measured.width + 2,
         height = measured.height + 2;
       const box = {
-        x: x + dx * (width / 2 + 3) - width / 2,
-        y: y + dy * (height / 2 + 3) - height / 2,
+        x: x + dx * (width / 2 + labelGap) - width / 2,
+        y: y + dy * (height / 2 + labelGap) - height / 2,
         width,
         height,
       };
@@ -131,7 +134,11 @@ export function renderRadarAxes(
         }
         if (major && value.spec.tickLabelPosition !== "none") {
           const options = {
-            text: formatChartNumber(tick, scale.numberFormat),
+            text: formatAxisValue(
+              tick,
+              scale.numberFormat,
+              value.spec.displayUnits,
+            ),
             style: mergeChartTextStyle(
               ctx.baseChartTextStyle,
               value.spec.style,

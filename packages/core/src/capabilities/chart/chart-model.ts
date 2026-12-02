@@ -10,6 +10,7 @@ import { chartTextStyleKeys as chartTextStyleKeyList } from "./chart-schemas.ts"
 import type {
   ChartAxisCrossing,
   ChartAxisPosition,
+  ChartDateAxis,
   ChartCategoryAxis,
   ChartLegendConfig,
   ChartLegendPosition,
@@ -23,6 +24,8 @@ import type {
   ChartTitle,
   ChartValueAxis,
   IndependentCategoryData,
+  BubbleChartGroup,
+  BubbleChartSeries,
   ScatterChartSeries,
   ScatterData,
   ScatterLine,
@@ -84,7 +87,7 @@ export type ParsedCategoryAxis = {
   readonly crossing: ParsedAxisCrossing;
   /** Materialized default rotation for vertical axis titles (-90 deg); undefined for horizontal. */
   readonly titleRotationDegrees?: -90 | 90;
-  readonly spec: ChartCategoryAxis;
+  readonly spec: ChartCategoryAxis | ChartDateAxis;
 };
 
 export type ParsedValueAxis = {
@@ -181,7 +184,15 @@ export type ParsedRadarGroup = ParsedGroupBase & {
   readonly axes: ResolvedCartesianAxes;
 };
 
+export type ParsedBubbleSeries = BubbleChartSeries &
+  Pick<ParsedScatterSeries, "groupIndex" | "groupSeriesIndex" | "seriesIndex">;
+export type ParsedBubbleGroup = Omit<BubbleChartGroup, "axes" | "series"> & {
+  readonly axes: ResolvedScatterAxes;
+  readonly series: readonly ParsedBubbleSeries[];
+};
+
 export type ParsedChartGroup =
+  | ParsedBubbleGroup
   | ParsedColumnOrBarGroup
   | ParsedLineGroup
   | ParsedAreaGroup
@@ -204,7 +215,11 @@ export type ParsedChart = {
   readonly colorMapOverride?: NonNullable<ChartProps["colorMapOverride"]>;
   readonly groups: readonly ParsedChartGroup[];
   /** Flattened series view with the same objects owned by their groups. */
-  readonly series: readonly (ParsedChartSeries | ParsedScatterSeries)[];
+  readonly series: readonly (
+    | ParsedChartSeries
+    | ParsedScatterSeries
+    | ParsedBubbleSeries
+  )[];
   /** Labels of the first category group; each group keeps its own domain. */
   readonly categories: readonly string[];
   /** Largest category point count across category series; scatter groups contribute zero. */

@@ -78,7 +78,7 @@ import { type ScatterChartGroup } from "./groups/scatter/types.ts";
 
 import { ofPieDeclaration } from "./groups/of-pie/schema.ts";
 import type { PieOfPieChartGroup, BarOfPieChartGroup } from "./groups/of-pie/types.ts";
-export type { PieOfPieChartGroup, BarOfPieChartGroup, OfPieSplit } from "./groups/of-pie/types.ts";
+export type { PieOfPieChartGroup, BarOfPieChartGroup, OfPieSplit, OfPieSummarySlice } from "./groups/of-pie/types.ts";
 export type ChartGroup =
   | PieOfPieChartGroup | BarOfPieChartGroup
   | ColumnOrBarChartGroup

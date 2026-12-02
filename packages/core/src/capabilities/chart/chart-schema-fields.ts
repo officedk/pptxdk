@@ -381,7 +381,7 @@ const separatorStringSchema = z
     }
   });
 
-const pointLabelTextSchema = xmlStringSchema("text")
+export const pointLabelTextSchema = xmlStringSchema("text")
   .superRefine((value, ctx) => {
     if (value.length === 0) {
       addChartIssue(

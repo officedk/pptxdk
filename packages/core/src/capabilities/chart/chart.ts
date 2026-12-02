@@ -1521,7 +1521,7 @@ export {
   type ColumnOrBarChartGroup,
   type PieOfPieChartGroup,
   type BarOfPieChartGroup,
-  type OfPieSplit,
+  type OfPieSplit, type OfPieSummarySlice,
   type DoughnutChartGroup,
   type IndependentCategoryData,
   type IndependentCategorySeries,

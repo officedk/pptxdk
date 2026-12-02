@@ -72,7 +72,7 @@ export type {
   ColumnOrBarChartGroup,
   PieOfPieChartGroup,
   BarOfPieChartGroup,
-  OfPieSplit,
+  OfPieSplit, OfPieSummarySlice,
   DoughnutChartGroup,
   IndependentCategoryData,
   IndependentCategorySeries,

@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 
 import { chartCapability } from "@pptxdk/core/capabilities/chart";
 import { chart, deck, slide } from "@pptxdk/core/document";
-import { createResolver, emit } from "@pptxdk/core/stages";
+import { createImporter, createResolver, emit } from "@pptxdk/core/stages";
+import { validatePptx } from "@pptxdk/validation";
 import { strFromU8, unzipSync } from "fflate";
 import { it } from "vitest";
 
@@ -32,5 +33,26 @@ it("writes one editable axisless series with the requested secondary plot and sp
     assert.match(xml, /<c:gapWidth val="80"\/>/);
     assert.equal(xml.match(/<c:ser>/g)?.length, 1);
     assert.doesNotMatch(xml, /<c:(?:catAx|valAx|firstSliceAng)\b/);
+  }
+});
+
+it("recovers the native summary style and label at index N separately from the final source point", async () => {
+  const resolve = createResolver([chartCapability]);
+  const native = await emit(await resolve(deck().append(slide({id:"summary"}).append(chart({groups:[{
+    kind:"pieOfPie", data, series:[{...series[0],points:{3:{color:"#102030", explosion:9}}}],
+    split:{kind:"custom",indices:[0,2]}, summarySlice:{label:"Long tail",fill:"#BD3578",border:{color:"#115599",width:3},dataLabels:{position:"center"}},
+    seriesLines:false,
+  }]})))));
+  const imported = await createImporter([chartCapability])(native.pptx);
+  assert.deepEqual(imported.report.diagnostics.filter(d=>d.disposition==="omitted"),[]);
+  const rebuilt = await emit(await resolve(imported.document));
+  for(const pptx of [native.pptx,rebuilt.pptx]){
+    const xml = strFromU8(unzipSync(pptx)["ppt/charts/chart1.xml"]!);
+    assert.match(xml, /<c:dPt><c:idx val="3"\/><c:explosion val="9"\/>/);
+    assert.match(xml, /<c:dPt><c:idx val="4"\/><c:spPr><a:solidFill><a:srgbClr val="BD3578"/);
+    assert.match(xml, /<c:dLbl><c:idx val="4"\/><c:tx>.*?Long tail.*?<c:dLblPos val="ctr"/s);
+    assert.match(xml, /<a:srgbClr val="115599"/);
+    assert.doesNotMatch(xml, /<c:serLines\b/);
+    assert.deepEqual((await validatePptx(pptx)).errors,[]);
   }
 });

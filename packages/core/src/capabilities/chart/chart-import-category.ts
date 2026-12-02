@@ -1,4 +1,4 @@
-import { isCircularKind } from "#chart/circular-kind.ts";
+import { isOfPieKind, isCircularKind } from "#chart/circular-kind.ts";
 import { isCircularGroup } from "#chart/circular-kind.ts";
 import { z } from "zod";
 
@@ -283,7 +283,7 @@ function readCategorySeries(
     kind,
     groupLabels,
     dLblsResult,
-    pointCount,
+    pointCount + (isOfPieKind(kind) ? 1 : 0),
     inheritedChartStyle,
     serCursor.xpath,
     (index) => ({
@@ -397,9 +397,9 @@ export function readCategoryGroup<
     dLblsCursor,
     rawSeries.reduce(
       (max, series) =>
-        Math.max(max, series.categories.length, series.values.length),
+        Math.max(max, series.categories.length, series.values.length) ,
       0,
-    ),
+    ) + (isOfPieKind(kind) ? 1 : 0),
     ctx.location,
     ctx.diagnostics,
   );

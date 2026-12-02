@@ -1016,7 +1016,7 @@ export type {
   ChartValueAxis,
   ChartXYAxisReferences,
   ColumnOrBarChartGroup,
-  PieOfPieChartGroup, BarOfPieChartGroup, OfPieSplit,
+  PieOfPieChartGroup, BarOfPieChartGroup, OfPieSplit, OfPieSummarySlice,
   DoughnutChartGroup,
   IndependentCategoryData,
   IndependentCategorySeries,

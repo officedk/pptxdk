@@ -251,7 +251,7 @@ export type {
   CustomGeometry,
   DeckAuthorProps,
   DeckNode,
-  PieOfPieChartGroup, BarOfPieChartGroup, OfPieSplit,
+  PieOfPieChartGroup, BarOfPieChartGroup, OfPieSplit, OfPieSummarySlice,
   DoughnutChartGroup,
   Easing,
   Effect,

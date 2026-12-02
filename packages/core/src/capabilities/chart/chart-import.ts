@@ -1,3 +1,4 @@
+import { readOfPieGroup, buildOfPieGroup } from "./groups/of-pie/import.ts";
 import { isCircularGroup } from "#chart/circular-kind.ts";
 import { z } from "zod";
 
@@ -591,8 +592,9 @@ function readAxisElement(
 }
 
 /** Native bar direction selects the public column or bar kind inside its family. */
-type NativeGroupName = `${Exclude<ChartKind, "column">}Chart`;
+type NativeGroupName = `${Exclude<ChartKind, "column" | "pieOfPie" | "barOfPie">}Chart` | "ofPieChart";
 const nativeGroupReaders = {
+  ofPieChart: readOfPieGroup,
   radarChart: readRadarGroup,
   bubbleChart: readBubbleGroup,
   barChart: readBarColumnGroup,
@@ -1027,6 +1029,7 @@ function buildChartAxesAndGroups(
       {
         "bar-column": buildBarColumnGroup,
         "line-area": buildLineAreaGroup,
+        "of-pie": buildOfPieGroup,
         "pie-doughnut": buildPieDoughnutGroup,
         radar: buildRadarGroup,
         bubble: buildBubbleGroup,

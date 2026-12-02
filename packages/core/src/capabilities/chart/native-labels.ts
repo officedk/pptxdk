@@ -117,7 +117,7 @@ export function dataLabels(
     group.kind === "column" ||
     group.kind === "bar" ||
     group.kind === "line" ||
-    group.kind === "pie" ||
+    group.kind === "pie" || group.kind === "pieOfPie" || group.kind === "barOfPie" ||
     group.kind === "scatter" ||
     group.kind === "bubble";
   const leaderLineSettings = (labels: ChartDataLabelSettings) => {

@@ -8,7 +8,11 @@ import {
   normalizeFontFamily,
   type FontStyleDescriptor,
 } from "@pptxdk/core/kernel";
-import { matchSystemFontFace } from "@pptxdk/core/system-fonts";
+import {
+  matchSystemFontFace,
+  preferredSystemFontFaces,
+  type SystemFontMatch,
+} from "@pptxdk/core/system-fonts";
 import { z } from "zod";
 
 const candidatesSchema = z.array(
@@ -22,14 +26,10 @@ const query = [
   "$ErrorActionPreference = 'Stop'",
   "[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)",
   "Add-Type -LiteralPath $env:PPTXDK_DIRECTWRITE_SOURCE",
-  "ConvertTo-Json -Compress -InputObject @([DirectWrite]::Find($env:PPTXDK_FONT_FAMILY, $env:PPTXDK_FONT_WEIGHT, ($env:PPTXDK_FONT_STYLE -eq 'italic')))",
+  "ConvertTo-Json -Compress -InputObject @([DirectWrite]::Find($env:PPTXDK_FONT_FAMILY))",
 ].join("; ");
 
-/** Reads exact static faces from the local DirectWrite font set. */
-export async function queryWindowsFonts(
-  face: FontStyleDescriptor,
-  signal?: AbortSignal,
-): Promise<readonly Uint8Array[]> {
+async function discoverCandidates(family: string, signal?: AbortSignal) {
   const systemRoot = process.env.SystemRoot;
   if (!systemRoot) throw new Error("Windows system directory is unavailable");
   const powershell = join(
@@ -51,18 +51,26 @@ export async function queryWindowsFonts(
         PPTXDK_DIRECTWRITE_SOURCE: fileURLToPath(
           import.meta.resolve("#directwrite"),
         ),
-        PPTXDK_FONT_FAMILY: normalizeFontFamily(face.family),
-        PPTXDK_FONT_WEIGHT: String(face.weight),
-        PPTXDK_FONT_STYLE: face.style,
+        PPTXDK_FONT_FAMILY: family,
       },
     },
   );
-  const candidates = candidatesSchema.parse(JSON.parse(stdout));
+  return candidatesSchema.parse(JSON.parse(stdout));
+}
+
+/** DirectWrite supplies family candidates. The on-disk SFNT determines weight and style coverage. */
+export async function queryWindowsFonts(
+  face: FontStyleDescriptor,
+  signal?: AbortSignal,
+  discover = discoverCandidates,
+): Promise<readonly Uint8Array[]> {
+  const candidates = await discover(normalizeFontFamily(face.family), signal);
   // Arial Narrow has Win32 family "Arial Narrow" and typographic family "Arial".
-  // Prefer an exact Win32 family, then try faces grouped under a typographic name.
+  // Within the same static/variable priority, the exact Win32 family takes precedence.
+  const families: SystemFontMatch[][] = [];
   const seen = new Set<string>();
   for (const win32Family of [true, false]) {
-    const matches: Uint8Array[] = [];
+    const matches: SystemFontMatch[] = [];
     for (const candidate of candidates) {
       if (candidate.Win32Family !== win32Family) continue;
       const key = JSON.stringify([candidate.Path, candidate.Index]);
@@ -72,7 +80,8 @@ export async function queryWindowsFonts(
       const match = matchSystemFontFace(bytes, candidate.Index, face);
       if (match) matches.push(match);
     }
-    if (matches.length) return matches;
+    families.push(matches);
+    if (matches.some((match) => !match.variable)) break;
   }
-  return [];
+  return preferredSystemFontFaces(...families);
 }

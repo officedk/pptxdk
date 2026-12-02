@@ -6,7 +6,11 @@ import {
   normalizeFontFamily,
   type FontStyleDescriptor,
 } from "@pptxdk/core/kernel";
-import { matchSystemFontFace } from "@pptxdk/core/system-fonts";
+import {
+  matchSystemFontFace,
+  preferredSystemFontFaces,
+  type SystemFontMatch,
+} from "@pptxdk/core/system-fonts";
 import { create } from "fontkit";
 import { z } from "zod";
 
@@ -56,7 +60,7 @@ async function discoverDescriptors(family: string, signal?: AbortSignal) {
   return descriptorsSchema.parse(JSON.parse(stdout));
 }
 
-/** Resolves installed Core Text descriptors against the on-disk static faces. */
+/** Resolves installed Core Text descriptors against the on-disk font faces. */
 export async function queryMacSystemFonts(
   requested: FontStyleDescriptor,
   signal?: AbortSignal,
@@ -66,7 +70,7 @@ export async function queryMacSystemFonts(
     normalizeFontFamily(requested.family),
     signal,
   );
-  const matches: Uint8Array[] = [];
+  const matches: SystemFontMatch[] = [];
   for (const [path, candidates] of Map.groupBy(
     descriptors,
     (descriptor) => descriptor.path,
@@ -80,15 +84,15 @@ export async function queryMacSystemFonts(
     try {
       container = create(file);
     } catch {
-      // Installed resources can also use formats outside the SDK's static SFNT contract.
+      // Installed resources can also use formats outside the SDK's SFNT contract.
       continue;
     }
     const faces = "fonts" in container ? container.fonts : [container];
     for (const [index, member] of faces.entries()) {
-      if (!names.has(member.postscriptName)) continue;
       const face = matchSystemFontFace(file, index, requested);
-      if (face) matches.push(face);
+      if (face && (face.variable || names.has(member.postscriptName)))
+        matches.push(face);
     }
   }
-  return matches;
+  return preferredSystemFontFaces(matches);
 }

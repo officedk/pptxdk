@@ -88,6 +88,19 @@ it("binds signed bubble sizes to a third worksheet column in a shared XY plot", 
     parts[Object.keys(parts).find((key) => key.endsWith(".xlsx"))!]!,
   );
   const sheet = strFromU8(workbook["xl/worksheets/sheet1.xml"]!);
+  for (const [row, expected] of [
+    ["1", ["A", "B", "C", "D", "E", "F"]],
+    ["2", ["B", "C", "D", "E", "F"]],
+    ["3", ["D", "E"]],
+    ["4", ["D", "E", "F"]],
+  ] as const) {
+    const rowXml = sheet.split(`<row r="${row}">`)[1]?.split("</row>")[0];
+    assert.ok(rowXml);
+    assert.deepEqual(
+      [...rowXml.matchAll(/<c r="([A-Z]+)\d+"/gu)].map((m) => m[1]),
+      expected,
+    );
+  }
   assert.match(sheet, /<c r="F2"><v>-4<\/v><\/c>/u);
   assert.match(sheet, /<c r="F4"><v>9<\/v><\/c>/u);
   assert.doesNotMatch(sheet, /<c r="F3"/u);

@@ -364,6 +364,17 @@ function inlineString(reference: string, value: string): XmlElement {
   );
 }
 
+/** Excel requires cells in column order to activate the embedded chart workbook.
+ * Within one row every reference has the same row suffix, and Z precedes AA. */
+function worksheetRow(row: number, cells: XmlElement[]): XmlElement {
+  cells.sort((left, right) => {
+    const a = String(left.attributes["r"]);
+    const b = String(right.attributes["r"]);
+    return a.length - b.length || a.localeCompare(b, "en");
+  });
+  return el("row", { r: row }, cells);
+}
+
 export function chartWorkbook(parsed: ParsedChart): Uint8Array {
   const spreadsheet =
     "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
@@ -443,7 +454,7 @@ export function chartWorkbook(parsed: ParsedChart): Uint8Array {
       inlineString(`${columnName(channel.column - 1)}1`, channel.header),
     );
   }
-  const header = el("row", { r: 1 }, headerCells);
+  const header = worksheetRow(1, headerCells);
   let rowXml: XmlElement[];
   if (independent) {
     const rows: XmlElement[][] = [];
@@ -479,7 +490,7 @@ export function chartWorkbook(parsed: ParsedChart): Uint8Array {
         }
       }
     }
-    rowXml = rows.map((items, index) => el("row", { r: index + 2 }, items));
+    rowXml = rows.map((items, index) => worksheetRow(index + 2, items));
   } else {
     const rows = new Map<number, XmlElement[]>();
     const addCell = (row: number, cell: XmlElement | undefined) => {
@@ -603,7 +614,7 @@ export function chartWorkbook(parsed: ParsedChart): Uint8Array {
     }
     rowXml = [...rows.entries()]
       .sort(([left], [right]) => left - right)
-      .map(([row, items]) => el("row", { r: row }, items));
+      .map(([row, items]) => worksheetRow(row, items));
   }
   const parts: Record<string, XmlElement> = {
     "[Content_Types].xml": el(

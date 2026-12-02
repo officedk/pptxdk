@@ -165,9 +165,10 @@ function collectAxisValues(
         const isX = group.axes.x === axis;
         const isY = group.axes.y === axis;
         if (!isX && !isY) continue;
-        const blanksZero = displayBlanksAs === "zero";
+        const blanksZero = group.kind === "scatter" && displayBlanksAs === "zero";
         for (const series of group.series) {
           for (let i = 0; i < series.x.length; i += 1) {
+            if ("size" in series && (series.size[i] == null || series.size[i] === 0 || (series.size[i]! < 0 && group.kind === "bubble" && !group.showNegativeBubbles))) continue;
             const xVal = series.x[i];
             const yVal = series.y[i];
             if (blanksZero) {

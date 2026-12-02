@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
 
-import { chart, deck, slide } from "@pptxdk/core/document";
+import { chart, deck, font, slide } from "@pptxdk/core/document";
 import { BuildError } from "@pptxdk/core/kernel";
 import { createResolver } from "@pptxdk/core/stages";
 import { chartCapability } from "@pptxdk/core/capabilities/chart";
@@ -36,4 +37,30 @@ it("binds signed bubble sizes to a third worksheet column in a shared XY plot", 
   assert.match(sheet, /<c r="F2"><v>-4<\/v><\/c>/u);
   assert.match(sheet, /<c r="F4"><v>9<\/v><\/c>/u);
   assert.doesNotMatch(sheet, /<c r="F3"/u);
+});
+
+it("scales visible bubble area or diameter and outlines negative sizes", async () => {
+  const { preview } = await import("../../../test-helpers.ts");
+  for (const [sizeRepresents, scale, negatives, expectedRatio] of [
+    ["area", 100, false, 2], ["width", 100, true, 4], ["width", 0, true, 0],
+  ] as const) {
+    const result = await preview(deck({width:480,height:320}).append(slide({id:"plot"}).append(chart({
+      legend: false, style: { fontFamily: font("Jost*", [{weight:400,data:readFileSync(new URL("../../../../assets/fonts/Jost-400-Book.ttf", import.meta.url))}]), position: "absolute", left: 10, top: 10, width: 460, height: 300 },
+      groups: [{ kind: "bubble", data: { kind: "xy" }, sizeRepresents, bubbleScale: scale, showNegativeBubbles: negatives,
+        series: [{ name: "Circles", color: "#BB1155", x: [1, 2, 3, null, 5, 6, 7], y: [1, 2, 3, 4, null, 6, 7], size: [1, 4, -4, 4, 4, null, 0] }],
+      }],
+    }))));
+    assert.deepEqual(result.pages[0]?.errors, []);
+    const circles = [...(result.pages[0]?.svg ?? "").matchAll(/<circle\b[^>]+>/gu)].map(([tag]) => tag);
+    assert.equal(circles.length, scale === 0 ? 0 : negatives ? 3 : 2);
+    if (scale === 0) continue;
+    const radii = circles.map(tag => Number(tag.match(/\br="([^"]+)"/u)?.[1]));
+    assert.ok(radii[0]! > 0);
+    assert.ok(Math.abs(radii[1]! / radii[0]! - expectedRatio) < 0.001);
+    if (negatives) {
+      assert.equal(radii[1], radii[2]);
+      assert.match(circles[2]!, /fill="#FFFFFF"/iu);
+      assert.match(circles[2]!, /stroke="#BB1155"/iu);
+    }
+  }
 });

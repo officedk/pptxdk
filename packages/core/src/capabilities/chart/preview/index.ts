@@ -13,6 +13,7 @@ import type {
   PaintedGroup,
 } from "../groups/paint-context.ts";
 import { paintCircular } from "../groups/pie-doughnut/paint.ts";
+import { paintBubble } from "../groups/bubble/paint.ts";
 import { renderScatterGroup } from "../groups/scatter/paint.ts";
 import { renderAxesSvg, renderGridlinesSvg } from "./axes-and-grid.ts";
 import type { PlacedDataLabel } from "./data-labels.ts";
@@ -44,6 +45,7 @@ const groupPainters: FamilyHandlers<
     renderColumnOrBarGroup({ group, ...context }),
   "line-area": (group, context) => renderLineOrAreaGroup({ group, ...context }),
   "pie-doughnut": paintCircular,
+  bubble: paintBubble,
   scatter: (group, context) => renderScatterGroup({ group, ...context }),
 };
 

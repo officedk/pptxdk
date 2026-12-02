@@ -300,9 +300,10 @@ function checkChartModes() {
         series: [{ ...xy.series[0], points: { 0: { line: { width: 1 } } } }],
       },
     ],
-  }} as const;
+  } as const;
   // @ts-expect-error A markers-only group cannot style a connecting segment.
-  chart(invalidSegment);  const invalidMarker = {
+  chart(invalidSegment);
+  const invalidMarker = {
     groups: [
       {
         ...xy,
@@ -311,9 +312,10 @@ function checkChartModes() {
         series: [{ ...xy.series[0], marker: false }],
       },
     ],
-  }} as const;
+  } as const;
   // @ts-expect-error A line-only group cannot style a marker.
-  chart(invalidMarker);  const pie = { kind: "pie", data, series } as const;
+  chart(invalidMarker);
+  const pie = { kind: "pie", data, series } as const;
   // @ts-expect-error A circular chart occupies the entire plot area.
   chart({ groups: [pie, pie] });
   // @ts-expect-error Circular charts have no axes.

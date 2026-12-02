@@ -81,6 +81,54 @@ it.each(["TTF", "TTC"])(
   },
 );
 
+it.each([40, "auto"] as const)(
+  "resolves only the font slot used by the text at height %s",
+  async (height) => {
+    const jost = font("Jost", [
+      {
+        data: readFileSync(
+          new URL(
+            "../../../../assets/fonts/Jost-400-Italic.ttf",
+            import.meta.url,
+          ),
+        ),
+      },
+    ]);
+    const upright = font(family, [{ data: hebrew }]);
+    for (const [sample, latin, ea] of [
+      ["A", jost, upright],
+      ["—", upright, jost],
+      ["±", jost, upright],
+    ] as const) {
+      const doc = deck({}).append(
+        slide({ id: "sample" }).append(
+          text(sample, {
+            style: {
+              width: 160,
+              height,
+              lang: "zh-CN",
+              fontFamily: latin,
+              eastAsianFontFamily: ea,
+              fontStyle: "italic",
+            },
+          }),
+        ),
+      );
+      const resolved = await resolve(doc);
+      assert.deepEqual(
+        resolved.report.fonts.map((face) => face.family),
+        ["Jost"],
+      );
+      const { pptx } = await build(doc, { embedFonts: "full" });
+      const xml = new TextDecoder().decode(
+        unzipSync(pptx)["ppt/slides/slide1.xml"],
+      );
+      assert.ok(xml.includes(`<a:latin typeface="${latin.family}" panose=`));
+      assert.ok(xml.includes(`<a:ea typeface="${ea.family}" panose=`));
+    }
+  },
+);
+
 it("reports weight and style requests outside the variable face range, including explicitly declared coordinates", async () => {
   for (const [face, weight, style, field] of [
     [{ data: hebrew }, 99, "normal", "style.fontWeight"],

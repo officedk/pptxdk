@@ -153,7 +153,7 @@ describe("Import embedded fonts and EOT unpacking", () => {
     assert.equal(badMagic.status, "corrupt");
   });
 
-  it("reads <p:embeddedFontLst>, theme fontScheme, and reports missing/broken font relationships without aborting", async () => {
+  it("reads <p:embeddedFontLst>, theme fontScheme, and reports missing/broken font relationships without aborting", () => {
     const ttf = buildSyntheticTtf();
     const fntBytes = wrapInEot(ttf);
     const zipBytes = buildFontPackage({
@@ -173,9 +173,8 @@ describe("Import embedded fonts and EOT unpacking", () => {
       themeFonts: { major: "Jost*", minor: "Jost*" },
     });
 
-    const pending = openPptxPackage(zipBytes);
+    const pkg = openPptxPackage(zipBytes);
     zipBytes.fill(0);
-    const pkg = await pending;
 
     const diagnostics: ImportDiagnostic[] = [];
     const records = readEmbeddedFontList(
@@ -216,9 +215,8 @@ describe("Import embedded fonts and EOT unpacking", () => {
         minorEastAsian: "Noto Sans CJK SC",
       },
     });
-    const pendingDualPackage = openPptxPackage(dualZip);
+    const dualPkg = openPptxPackage(dualZip);
     dualZip.fill(0);
-    const dualPkg = await pendingDualPackage;
     const dualScheme = readPresentationThemeFontScheme(dualPkg);
     assert.equal(dualScheme?.majorEastAsianTypeface, "PingFang SC");
     assert.equal(dualScheme?.minorEastAsianTypeface, "Noto Sans CJK SC");

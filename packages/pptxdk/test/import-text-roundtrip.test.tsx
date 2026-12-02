@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -24,7 +25,7 @@ import { validatePptx } from "@pptxdk/validation";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { PNG } from "pngjs";
 import { createElement } from "react";
-import { describe, it } from "vitest";
+import { describe, it, vi } from "vitest";
 
 const jostBytes = new Uint8Array(
   readFileSync(new URL("./assets/fonts/Jost-400-Book.ttf", import.meta.url)),
@@ -118,6 +119,77 @@ describe("pptxdk import -> edit -> resolve/preview/emit/build roundtrip", () => 
         width: 360 * 9525,
         height: 60 * 9525,
       });
+    }
+  });
+
+  it("imports large slide XML from module stdin and strict Node processes", async () => {
+    const { pptx } = await build(
+      <Deck width={640} height={360}>
+        <Slide id="first" />
+        <Slide id="second" />
+      </Deck>,
+    );
+    const entries = unzipSync(pptx);
+    const firstSlide = "ppt/slides/slide1.xml";
+    // XML permits trailing whitespace, so the slide stays valid beyond the 512 KiB threshold.
+    entries[firstSlide] = strToU8(
+      strFromU8(entries[firstSlide]!) + " ".repeat(512 * 1024),
+    );
+    const archive = Buffer.from(zipSync(entries)).toString("base64");
+    const script = `
+      import assert from "node:assert/strict";
+      import { importPptx } from "@officedk/pptxdk";
+      const { document, report } = await importPptx(Buffer.from("${archive}", "base64"));
+      assert.equal(report.slideCount, 2);
+      assert.equal(document.query.get("first").node.id, "first");
+      assert.equal(document.query.get("second").node.id, "second");
+    `;
+    for (const flag of ["--input-type=module", "--use-strict"]) {
+      const child = spawnSync(
+        process.execPath,
+        ["--conditions=source", flag, "-"],
+        {
+          cwd: new URL("../", import.meta.url),
+          input: script,
+          encoding: "utf8",
+        },
+      );
+      assert.equal(child.status, 0, child.stderr);
+    }
+  });
+
+  it("reports corrupt archives for non-byte input and invalid DEFLATE data", async () => {
+    const corrupt = zipSync({ a: strToU8("example") });
+    // A one-byte filename follows the 30-byte local header. Block type 3 is reserved.
+    corrupt[31] = 0x07;
+    for (const input of [corrupt, "example"]) {
+      await assert.rejects(
+        // @ts-expect-error JavaScript callers can pass a non-byte input.
+        importPptx(input),
+        (error) =>
+          error instanceof ImportError &&
+          error.issue.code === "corrupt-archive",
+      );
+    }
+  });
+
+  it("preserves host errors raised while reading archive entry names", async () => {
+    const archive = zipSync({ "例.xml": strToU8("<example/>") });
+    const failures = [
+      Object.assign(new Error("host decoder failed"), { code: 999 }),
+      // DOMException exposes a legacy numeric code (0 for EncodingError), just like fflate.
+      new DOMException("host decoder failed", "EncodingError"),
+    ];
+    const decoder = vi.spyOn(TextDecoder.prototype, "decode");
+    try {
+      for (const failure of failures) {
+        decoder.mockImplementationOnce(() => {
+          throw failure;
+        });
+        await assert.rejects(importPptx(archive), (error) => error === failure);
+      }
+    } finally {
+      decoder.mockRestore();
     }
   });
 

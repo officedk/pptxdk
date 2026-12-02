@@ -6,6 +6,7 @@ import type { ChartPlotArea } from "#chart/chart-types.ts";
 
 import type { ParsedChartGroup } from "../chart-model.ts";
 import { renderColumnOrBarGroup } from "../groups/bar-column/paint.ts";
+import { paintBubble } from "../groups/bubble/paint.ts";
 import { visitChartGroup, type FamilyHandlers } from "../groups/families.ts";
 import { renderLineOrAreaGroup } from "../groups/line-area/paint.ts";
 import type {
@@ -13,7 +14,6 @@ import type {
   PaintedGroup,
 } from "../groups/paint-context.ts";
 import { paintCircular } from "../groups/pie-doughnut/paint.ts";
-import { paintBubble } from "../groups/bubble/paint.ts";
 import { renderScatterGroup } from "../groups/scatter/paint.ts";
 import { renderAxesSvg, renderGridlinesSvg } from "./axes-and-grid.ts";
 import type { PlacedDataLabel } from "./data-labels.ts";

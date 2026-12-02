@@ -370,8 +370,13 @@ export const chartCapability: ObjectCapabilityModule<
 
     const { axes, groups, blanks } = resolveChartTopology(input.props);
     const series = groups.flatMap(
-      (group): readonly (ParsedChartSeries | ParsedScatterSeries | ParsedBubbleSeries)[] =>
-        group.series,
+      (
+        group,
+      ): readonly (
+        | ParsedChartSeries
+        | ParsedScatterSeries
+        | ParsedBubbleSeries
+      )[] => group.series,
     );
     const categorySeries = series.filter(
       (item): item is ParsedChartSeries => "categories" in item,
@@ -867,7 +872,7 @@ function pointDataLabelTexts(
   index: number,
 ): string[] {
   if (labels.text !== undefined) return [labels.text];
-  if ((group.kind === "scatter" || group.kind === "bubble")) {
+  if (group.kind === "scatter" || group.kind === "bubble") {
     const scatter = series as ParsedScatterSeries;
     const texts: string[] = [];
     const numericText = () =>
@@ -1028,7 +1033,7 @@ function validateChartColors(parsed: ParsedChart, theme: ThemeContext): void {
   }
   for (const group of parsed.groups) {
     checkLabels(group.dataLabels);
-    if ((group.kind === "scatter" || group.kind === "bubble")) {
+    if (group.kind === "scatter" || group.kind === "bubble") {
       for (const series of group.series) {
         checkCommonSeries(series);
         checkLine(series.errorBars?.x?.line);
@@ -1056,7 +1061,8 @@ function* chartResourceClaims(
   const categoryLabels = new Map<string, readonly string[]>();
   for (const group of parsed.groups) {
     if (
-      (group.kind === "scatter" || group.kind === "bubble") ||
+      group.kind === "scatter" ||
+      group.kind === "bubble" ||
       group.kind === "pie" ||
       group.kind === "doughnut"
     ) {

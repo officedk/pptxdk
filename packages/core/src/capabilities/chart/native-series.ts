@@ -54,7 +54,10 @@ export function seriesShape(
 }
 
 export function categoryChartSeries(
-  group: Extract<ParsedChartGroup, { kind: Exclude<ChartKind, "scatter" | "bubble"> }>,
+  group: Extract<
+    ParsedChartGroup,
+    { kind: Exclude<ChartKind, "scatter" | "bubble"> }
+  >,
   series: ParsedChartSeries,
   seriesCells: ChartSeriesCells,
   groupIndex: number,

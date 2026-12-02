@@ -57,7 +57,9 @@ function axisEntries(
   readonly entries: { name: string; spec: ChartAxis }[];
   readonly axisless: boolean;
 } {
-  const xyOnly = groups.every((group) => (group.kind === "scatter" || group.kind === "bubble"));
+  const xyOnly = groups.every(
+    (group) => group.kind === "scatter" || group.kind === "bubble",
+  );
   if (
     groups.every((group) => group.kind === "pie" || group.kind === "doughnut")
   ) {
@@ -225,7 +227,7 @@ export function parsedAxes(
 
   for (const [groupIndex, group] of groups.entries()) {
     const label = `groups.${groupIndex}`;
-    if ((group.kind === "scatter" || group.kind === "bubble")) {
+    if (group.kind === "scatter" || group.kind === "bubble") {
       let references = group.axes;
       if (references === undefined) {
         if (!defaultPair("x", "y", "value")) {

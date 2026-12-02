@@ -1,30 +1,46 @@
 import { z } from "zod";
 
+import { chartFillSchema } from "../../chart-fill.ts";
 import {
   scatterDataLabelsObjectSchema,
-  chartSeriesValuesSchema, chartLineSchema, chartTrendlineSchema, scatterErrorBarsSchema, scatterDataLabelOverrideSchema, chartSeriesFormatFields,
+  chartSeriesValuesSchema,
+  chartLineSchema,
+  chartTrendlineSchema,
+  scatterErrorBarsSchema,
+  scatterDataLabelOverrideSchema,
+  chartSeriesFormatFields,
   rawScatterDataSchema,
   rawChartXYAxisReferencesSchema,
-
   validatePointIndexKeys,
   validateDataLabelSettingsForKind,
   validateErrorBarsForKind,
   validateTrendlinesForGroup,
 } from "../../chart-schema-fields.ts";
-import { chartFillSchema } from "../../chart-fill.ts";
 import type { BubbleChartGroup } from "./types.ts";
 
-const style = { color: chartFillSchema.optional(), line: chartLineSchema.optional(), invertIfNegative: z.boolean().optional() };
+const style = {
+  color: chartFillSchema.optional(),
+  line: chartLineSchema.optional(),
+  invertIfNegative: z.boolean().optional(),
+};
 const bubblePointSchema = z.strictObject({
-  ...style, dataLabels: z.union([z.literal(false), scatterDataLabelOverrideSchema]).optional(),
+  ...style,
+  dataLabels: z
+    .union([z.literal(false), scatterDataLabelOverrideSchema])
+    .optional(),
 });
 const bubbleSeriesSchema = z.strictObject({
   ...style,
   name: chartSeriesFormatFields.name,
-  x: chartSeriesValuesSchema, y: chartSeriesValuesSchema, size: chartSeriesValuesSchema,
-  dataLabels: z.union([z.literal(false), scatterDataLabelsObjectSchema]).optional(),
+  x: chartSeriesValuesSchema,
+  y: chartSeriesValuesSchema,
+  size: chartSeriesValuesSchema,
+  dataLabels: z
+    .union([z.literal(false), scatterDataLabelsObjectSchema])
+    .optional(),
   points: z.record(z.string(), bubblePointSchema).readonly().optional(),
-  trendlines: z.array(chartTrendlineSchema).readonly().optional(), errorBars: scatterErrorBarsSchema.optional(),
+  trendlines: z.array(chartTrendlineSchema).readonly().optional(),
+  errorBars: scatterErrorBarsSchema.optional(),
 });
 
 const rawBubbleGroupSchema = z

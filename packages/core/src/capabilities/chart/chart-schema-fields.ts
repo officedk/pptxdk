@@ -1510,12 +1510,10 @@ export function validateDataLabelSettingsForKind(
     );
   }
   if (labels.xValue !== undefined && kind !== "scatter" && kind !== "bubble") {
-    addChartIssue(
-      ctx,
-      "invalid-data-labels",
-      "xValue requires an XY chart",
-      [...path, "xValue"],
-    );
+    addChartIssue(ctx, "invalid-data-labels", "xValue requires an XY chart", [
+      ...path,
+      "xValue",
+    ]);
   }
   if (labels.percent === true && kind !== "pie" && kind !== "doughnut") {
     addChartIssue(

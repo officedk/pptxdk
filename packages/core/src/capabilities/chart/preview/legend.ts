@@ -403,7 +403,8 @@ function renderLegendIconSvg(
       entry.fill === undefined
         ? { paint: `#${entry.colorHex}`, opacity: entry.colorAlpha }
         : paintFill(entry.fill);
-    if (entry.kind === "bubble") return `<circle cx="${cx}" cy="${cy}" r="${size/2}" fill="${fill.paint}" fill-opacity="${fill.opacity}"${strokeAttr}/>`;
+    if (entry.kind === "bubble")
+      return `<circle cx="${cx}" cy="${cy}" r="${size / 2}" fill="${fill.paint}" fill-opacity="${fill.opacity}"${strokeAttr}/>`;
     return `<rect x="${swatchX}" y="${swatchY}" width="${size}" height="${size}" fill="${fill.paint}" fill-opacity="${fill.opacity}"${strokeAttr}/>`;
   }
 

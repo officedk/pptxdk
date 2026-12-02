@@ -51,6 +51,8 @@ import {
 } from "./chart-schema-fields.ts";
 import { barColumnDeclaration } from "./groups/bar-column/schema.ts";
 import { type ColumnOrBarChartGroup } from "./groups/bar-column/types.ts";
+import { bubbleDeclaration } from "./groups/bubble/schema.ts";
+import type { BubbleChartGroup } from "./groups/bubble/types.ts";
 import { lineDeclaration, areaDeclaration } from "./groups/line-area/schema.ts";
 import { type LineOrAreaChartGroup } from "./groups/line-area/types.ts";
 import {
@@ -61,8 +63,6 @@ import {
   type PieChartGroup,
   type DoughnutChartGroup,
 } from "./groups/pie-doughnut/types.ts";
-import { bubbleDeclaration } from "./groups/bubble/schema.ts";
-import type { BubbleChartGroup } from "./groups/bubble/types.ts";
 import { scatterDeclaration } from "./groups/scatter/schema.ts";
 import { type ScatterChartGroup } from "./groups/scatter/types.ts";
 
@@ -854,4 +854,8 @@ export type {
 
 export * from "./chart-schema-fields.ts";
 
-export type { BubbleChartGroup, BubbleChartSeries, BubbleChartPoint } from "./groups/bubble/types.ts";
+export type {
+  BubbleChartGroup,
+  BubbleChartSeries,
+  BubbleChartPoint,
+} from "./groups/bubble/types.ts";

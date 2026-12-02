@@ -1,5 +1,11 @@
 import type { ChartFill } from "../../chart-fill.ts";
-import type { ScatterChartPoint, ScatterChartSeries, ScatterData, ScatterDataLabels, ChartXYAxisReferences } from "../../chart-schema-fields.ts";
+import type {
+  ScatterChartPoint,
+  ScatterChartSeries,
+  ScatterData,
+  ScatterDataLabels,
+  ChartXYAxisReferences,
+} from "../../chart-schema-fields.ts";
 
 export type BubbleChartPoint = Omit<ScatterChartPoint, "marker" | "color"> & {
   readonly color?: ChartFill | undefined;
@@ -8,12 +14,19 @@ export type BubbleChartPoint = Omit<ScatterChartPoint, "marker" | "color"> & {
   readonly explosion?: never;
   readonly smooth?: never;
 };
-export type BubbleChartSeries = Omit<ScatterChartSeries, "points" | "color" | "marker"> & BubbleChartAppearance & {
-  /** Signed sizes retain their original indices alongside X and Y. */
-  readonly size: readonly (number | null)[];
-  readonly points?: Readonly<Record<number, BubbleChartPoint>> | undefined;
-};
-type BubbleChartAppearance = Pick<BubbleChartPoint, "color" | "invertIfNegative" | "marker" | "smooth" | "explosion">;
+export type BubbleChartSeries = Omit<
+  ScatterChartSeries,
+  "points" | "color" | "marker"
+> &
+  BubbleChartAppearance & {
+    /** Signed sizes retain their original indices alongside X and Y. */
+    readonly size: readonly (number | null)[];
+    readonly points?: Readonly<Record<number, BubbleChartPoint>> | undefined;
+  };
+type BubbleChartAppearance = Pick<
+  BubbleChartPoint,
+  "color" | "invertIfNegative" | "marker" | "smooth" | "explosion"
+>;
 
 export type BubbleChartGroup = {
   readonly kind: "bubble";

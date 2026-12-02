@@ -894,7 +894,84 @@ export const chartPresentationRoundtripScenario: CapabilityScenario = {
   },
 };
 
+const bubbleProps = {
+  id: "bubble-plot",
+  style: { ...comboProps.style },
+  legend: false,
+  axes: { horizontal: { kind: "value" }, vertical: { kind: "value" } },
+  groups: [
+    {
+      kind: "bubble",
+      data: { kind: "xy" },
+      axes: { x: "horizontal", y: "vertical" },
+      bubbleScale: 125,
+      sizeRepresents: "width",
+      showNegativeBubbles: true,
+      varyColors: true,
+      series: [
+        {
+          name: "Population",
+          x: [1, 2, 3, 4, null],
+          y: [2, 4, 3, 6, 8],
+          size: [1, -4, null, 9, 16],
+          color: linearGradient(45, "#AC2357", "#107030"),
+          invertIfNegative: true,
+          points: { 3: { color: "#208954", invertIfNegative: false } },
+          trendlines: [{ type: "linear", line: { color: "#643090" } }],
+          errorBars: {
+            x: { type: "fixed", value: 0.25, line: { color: "#219094" } },
+            y: { type: "fixed", value: 0.5, line: { color: "#348E22" } },
+          },
+        },
+      ],
+    },
+  ],
+} as const;
+
+const bubbleScenario: CapabilityScenario = {
+  id: "mechanism-chart-bubble-roundtrip",
+  capability: "chart",
+  description: "Bubble plot with signed sizes and XY analysis.",
+  kind: "positive",
+  emitOptions: { embedFonts: "subset" },
+  visualCheckpoints: [
+    "Positive bubbles retain their fills and negative sizes draw a white circle.",
+  ],
+  nativeCheckpoints: [
+    "Three signed workbook vectors remain editable on two numeric axes.",
+  ],
+  jsx() {
+    return createElement(
+      Deck,
+      { width: 640, height: 360 },
+      createElement(
+        Slide,
+        { id: "bubble-slide" },
+        createElement(Chart, bubbleProps),
+      ),
+    );
+  },
+  document() {
+    return deck({ width: 640, height: 360 }).append(
+      slide({ id: "bubble-slide" }).append(chart(bubbleProps)),
+    );
+  },
+  assert({ validation }) {
+    assert.deepEqual(validation.errors, []);
+  },
+  assertRelocatedRebuild(validation) {
+    assert.deepEqual(validation.slides[0]?.objects[0]?.chart?.series[0]?.size, [
+      1,
+      -4,
+      null,
+      9,
+      16,
+    ]);
+  },
+};
+
 export type ChartMechanismKey =
+  | "chart-bubble"
   | "chart-column"
   | "chart-bar"
   | "chart-line"
@@ -912,6 +989,51 @@ export const chartMechanismVerifications: Pick<
   ExhaustiveMechanismVerificationMap,
   ChartMechanismKey
 > = {
+  "chart-bubble": {
+    scenario: bubbleScenario,
+    assertNative({ pptx, validation }) {
+      assert.deepEqual(validation.errors, []);
+      const chart = validation.slides[0]?.objects[0]?.chart;
+      assert.deepEqual(chart?.types, ["bubbleChart"]);
+      assert.ok(chart);
+      assert.deepEqual(
+        chart.axes.map((axis) => axis.role),
+        ["x", "y"],
+      );
+      assert.deepEqual(chart.series[0]?.size, [1, -4, null, 9, 16]);
+      assert.deepEqual(
+        chart.embeddedWorkbook?.series[0]?.size,
+        chart.series[0]?.size,
+      );
+      assert.deepEqual(
+        chart.series[0]?.errorBars?.map((bar) => bar.direction),
+        ["x", "y"],
+      );
+      assert.equal(chart.series[0]?.trendlines?.[0]?.type, "linear");
+      const xml = strFromU8(unzipSync(pptx)["ppt/charts/chart1.xml"]!);
+      for (const tag of [
+        '<c:bubbleScale val="125"/>',
+        '<c:sizeRepresents val="w"/>',
+        '<c:showNegBubbles val="1"/>',
+        '<c:varyColors val="1"/>',
+        '<c:invertIfNegative val="0"/>',
+        '<c:invertIfNegative val="1"/>',
+        "<a:gradFill",
+      ])
+        assert.ok(xml.includes(tag), tag);
+    },
+    assertPaint({ initial, roundtrip }) {
+      for (const paint of [initial, roundtrip]) {
+        const svg = paint.pages[0]?.svg ?? "";
+        assert.equal((svg.match(/<circle\b/gu) ?? []).length, 3);
+        assert.match(svg, /<circle[^>]*fill="#FFFFFF"/iu);
+        assert.match(svg, /<circle[^>]*fill="url\(#/u);
+        assert.match(svg, /<circle[^>]*fill="#208954"/iu);
+        for (const color of ["#643090", "#219094", "#348E22"])
+          assert.ok(svg.includes(color), color);
+      }
+    },
+  },
   "chart-placeholder": {
     scenario: chartPlaceholderRoundtripScenario,
     assertNative({ stage, pptx, validation }) {

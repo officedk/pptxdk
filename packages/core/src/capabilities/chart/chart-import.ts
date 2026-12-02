@@ -88,6 +88,7 @@ import {
   readBarColumnGroup,
   buildBarColumnGroup,
 } from "./groups/bar-column/import.ts";
+import { buildBubbleGroup, readBubbleGroup } from "./groups/bubble/import.ts";
 import { visitChartGroup } from "./groups/families.ts";
 import {
   readLineAreaGroup,
@@ -536,6 +537,7 @@ function readAxisElement(
 /** Native bar direction selects the public column or bar kind inside its family. */
 type NativeGroupName = `${Exclude<ChartKind, "column">}Chart`;
 const nativeGroupReaders = {
+  bubbleChart: readBubbleGroup,
   barChart: readBarColumnGroup,
   lineChart: readLineAreaGroup,
   areaChart: readLineAreaGroup,
@@ -652,7 +654,10 @@ function buildChartAxesAndGroups(
       secondAxis === undefined &&
       secondId !== undefined &&
       unsupportedAxisIds.has(secondId);
-    const firstKind = (group.kind === "scatter" || group.kind === "bubble") ? "value" : "category";
+    const firstKind =
+      group.kind === "scatter" || group.kind === "bubble"
+        ? "value"
+        : "category";
     const firstDir = group.kind === "bar" ? "vertical" : "horizontal";
     const secondDir = group.kind === "bar" ? "horizontal" : "vertical";
     const brokenAxes =
@@ -813,7 +818,7 @@ function buildChartAxesAndGroups(
 
   for (const group of validGroupDrafts) {
     if (group.kind === "pie" || group.kind === "doughnut") continue;
-    if ((group.kind === "scatter" || group.kind === "bubble")) {
+    if (group.kind === "scatter" || group.kind === "bubble") {
       const [xId, yId] = group.axisIds;
       if (xId !== undefined) assignName(xId, "x");
       if (yId !== undefined) assignName(yId, "y");
@@ -882,7 +887,8 @@ function buildChartAxesAndGroups(
   const sharedDomainByCatAxis = new Map<number, readonly string[]>();
   for (const group of validGroupDrafts) {
     if (
-      (group.kind === "scatter" || group.kind === "bubble") ||
+      group.kind === "scatter" ||
+      group.kind === "bubble" ||
       group.kind === "pie" ||
       group.kind === "doughnut"
     ) {
@@ -911,6 +917,7 @@ function buildChartAxesAndGroups(
         "bar-column": buildBarColumnGroup,
         "line-area": buildLineAreaGroup,
         "pie-doughnut": buildPieDoughnutGroup,
+        bubble: buildBubbleGroup,
         scatter: buildScatterGroup,
       },
     );

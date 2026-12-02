@@ -486,6 +486,44 @@ function checkChartAxes(forwarded: ChartProps) {
     series: [{ name: "Samples", x: [1], y: [2] }],
   } as const;
   const valueAxes = { depth: axes.amount, height: axes.amount };
+  const bubble = {
+    ...scatter,
+    kind: "bubble",
+    series: [{ ...scatter.series[0], size: [3] }],
+  } as const;
+  <Chart groups={[bubble, scatter]} />;
+  chart({
+    axes: valueAxes,
+    groups: [{ ...bubble, axes: { x: "depth", y: "height" } }],
+  });
+  const wrongBubbleAxes = {
+    ...bubble,
+    axes: { x: "period", y: "amount" },
+  } as const;
+  // @ts-expect-error Bubble sizes use two distinct numeric axes.
+  <Chart axes={axes} groups={[wrongBubbleAxes]} />;
+  // @ts-expect-error A bubble group cannot span blank observations on its own.
+  chart({ groups: [bubble], displayBlanksAs: "span" });
+  // @ts-expect-error Native data tables require a vertical category chart.
+  <Chart groups={[bubble]} dataTable />;
+  const markerBubble = {
+    ...bubble,
+    series: [{ ...bubble.series[0], marker: true }],
+  } as const;
+  // @ts-expect-error A bubble has a size channel instead of a scatter marker.
+  chart({ groups: [markerBubble] });
+  const smoothBubble = {
+    ...bubble,
+    series: [{ ...bubble.series[0], smooth: true }],
+  } as const;
+  // @ts-expect-error Bubble series cannot smooth a connecting line.
+  <Chart groups={[smoothBubble]} />;
+  const explodedBubble = {
+    ...bubble,
+    series: [{ ...bubble.series[0], points: { 0: { explosion: 10 } } }],
+  } as const;
+  // @ts-expect-error A bubble point cannot explode from a pie center.
+  chart({ groups: [explodedBubble] });
   chart({
     axes: valueAxes,
     groups: [{ ...scatter, axes: { x: "depth", y: "height" } }],

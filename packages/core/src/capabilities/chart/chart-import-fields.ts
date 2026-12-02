@@ -1187,7 +1187,7 @@ function readPointLabelText(
           hasFields = true;
           const field = readPointLabelField(
             child.attr("type"),
-            (kind === "scatter" || kind === "bubble"),
+            kind === "scatter" || kind === "bubble",
           );
           tokens.push({ text, style, field, xpath: child.xpath });
         } else {
@@ -1466,7 +1466,8 @@ function readDataLabelSettingsBody(
     }
   }
 
-  const xValue = (kind === "scatter" || kind === "bubble") ? showCatName : undefined;
+  const xValue =
+    kind === "scatter" || kind === "bubble" ? showCatName : undefined;
   const value = showVal;
   const percent =
     kind === "pie" || kind === "doughnut" ? showPercent : undefined;
@@ -1487,7 +1488,7 @@ function readDataLabelSettingsBody(
       : undefined;
 
   return {
-    ...((kind === "scatter" || kind === "bubble")
+    ...(kind === "scatter" || kind === "bubble"
       ? {}
       : {
           categoryFlags: {
@@ -1831,7 +1832,8 @@ export function readSeriesTrendlines(
         return undefined;
       }
       if (
-        (kind !== "scatter" && kind !== "bubble") &&
+        kind !== "scatter" &&
+        kind !== "bubble" &&
         Math.abs(value * 2 - Math.round(value * 2)) > 1e-9
       ) {
         return undefined;

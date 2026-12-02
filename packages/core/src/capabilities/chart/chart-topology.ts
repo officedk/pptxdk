@@ -9,11 +9,11 @@ import {
 } from "./chart-schemas.ts";
 import type { ChartGroup } from "./chart-types.ts";
 import { resolveBarColumn } from "./groups/bar-column/resolve.ts";
+import { resolveBubble } from "./groups/bubble/resolve.ts";
 import { visitChartGroup, type FamilyHandlers } from "./groups/families.ts";
 import { resolveLineArea } from "./groups/line-area/resolve.ts";
 import { resolveCircular } from "./groups/pie-doughnut/resolve.ts";
 import type { GroupResolveContext } from "./groups/resolve-context.ts";
-import { resolveBubble } from "./groups/bubble/resolve.ts";
 import { resolveScatter } from "./groups/scatter/resolve.ts";
 
 const groupResolvers: FamilyHandlers<

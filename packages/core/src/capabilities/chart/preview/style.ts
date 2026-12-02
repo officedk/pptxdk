@@ -4,8 +4,10 @@ import type {
   SchemeColorName,
   ThemeContext,
 } from "#/kernel/capability.ts";
+import { chartFillPaint, type ChartFill } from "#chart/chart-fill.ts";
 import type { ChartLine, ChartLineDash } from "#chart/chart-types.ts";
 
+import type { ChartTextClipAllocator } from "./text-render.ts";
 import { assertNever } from "./types.ts";
 
 const chartAccentCycle = [
@@ -29,6 +31,32 @@ export function resolveSeriesColor(
   theme: ThemeContext,
 ): ResolvedColor {
   return theme.resolveColor(color ?? chartAccentSlot(seriesIndex));
+}
+
+export type ChartFillPainter = (fill: ChartFill) => {
+  paint: string;
+  opacity: number;
+};
+
+/** Reuse one SVG paint server for repeated points and their legend swatch. */
+export function createChartFillPainter(
+  theme: ThemeContext,
+  allocator: ChartTextClipAllocator,
+): ChartFillPainter {
+  const cache = new Map<ChartFill, ReturnType<ChartFillPainter>>();
+  return (fill) => {
+    let paint = cache.get(fill);
+    if (paint === undefined) {
+      paint = chartFillPaint(
+        fill,
+        theme,
+        allocator.nextClipId(),
+        allocator.defs,
+      );
+      cache.set(fill, paint);
+    }
+    return paint;
+  };
 }
 
 /** Maps an OOXML preset chart line dash pattern to an SVG stroke-dasharray string. */

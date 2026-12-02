@@ -1,9 +1,11 @@
 import type { ColorValue, ThemeContext } from "#/kernel/capability.ts";
+import type { ChartFill } from "#chart/chart-fill.ts";
 import type { ChartMarker, ChartMarkerSymbol } from "#chart/chart-types.ts";
 
 import {
   resolveChartLineStroke,
-  resolveSeriesColor,
+  chartAccentSlot,
+  type ChartFillPainter,
   strokeAttrs,
   type ResolvedStroke,
 } from "./style.ts";
@@ -28,8 +30,7 @@ const AUTO_MARKER_SYMBOLS: readonly VisibleMarkerSymbol[] = [
 export type ResolvedMarker = {
   readonly symbol: VisibleMarkerSymbol;
   readonly radius: number;
-  readonly fillHex: string;
-  readonly fillAlpha: number;
+  readonly fill: ChartFill;
   readonly stroke?: ResolvedStroke;
 };
 
@@ -95,14 +96,12 @@ export function resolveEffectiveMarker(options: {
   const sizePt = pointObj?.size ?? seriesObj?.size ?? DEFAULT_MARKER_SIZE_PT;
   const radius = (sizePt * (4 / 3)) / 2;
 
-  const fillColor = resolveSeriesColor(
-    pointObj?.fill ?? seriesObj?.fill ?? pointColor ?? seriesColor,
-    seriesIndex,
-    theme,
-  );
-  const fillHex = fillColor.hex;
-  const fillAlpha = fillColor.alpha ?? 1;
-
+  const fill =
+    pointObj?.fill ??
+    seriesObj?.fill ??
+    pointColor ??
+    seriesColor ??
+    chartAccentSlot(seriesIndex);
   const lineSpec = pointObj?.line ?? seriesObj?.line;
   const explicitStroke =
     lineSpec === undefined
@@ -112,21 +111,11 @@ export function resolveEffectiveMarker(options: {
           width: 1,
         });
 
-  const stroke: ResolvedStroke | undefined =
-    symbol === "plus" || symbol === "x" || symbol === "star"
-      ? (explicitStroke ?? {
-          hex: fillHex,
-          alpha: fillAlpha,
-          width: Math.max(1.25, radius * 0.35),
-        })
-      : explicitStroke;
-
   return {
     symbol,
     radius,
-    fillHex,
-    fillAlpha,
-    ...(stroke === undefined ? {} : { stroke }),
+    fill,
+    ...(explicitStroke === undefined ? {} : { stroke: explicitStroke }),
   };
 }
 
@@ -137,9 +126,15 @@ export function renderMarkerSvg(
   cx: number,
   cy: number,
   marker: ResolvedMarker,
+  paintFill: ChartFillPainter,
 ): string {
   const r = marker.radius;
-  const fillAttr = `fill="#${marker.fillHex}" fill-opacity="${marker.fillAlpha}"`;
+  const fill = paintFill(marker.fill);
+  const fillAttr = `fill="${fill.paint}" fill-opacity="${fill.opacity}"`;
+  const openStroke =
+    marker.stroke === undefined
+      ? `stroke="${fill.paint}" stroke-opacity="${fill.opacity}" stroke-width="${Math.max(1.25, r * 0.35)}"`
+      : strokeAttrs(marker.stroke);
   const strokeAttr =
     marker.stroke === undefined ? "" : ` ${strokeAttrs(marker.stroke)}`;
 
@@ -153,28 +148,13 @@ export function renderMarkerSvg(
     case "triangle":
       return `<path d="M${cx} ${cy - r}L${cx + r} ${cy + r}L${cx - r} ${cy + r}Z" ${fillAttr}${strokeAttr}/>`;
     case "plus": {
-      const stroke = marker.stroke ?? {
-        hex: marker.fillHex,
-        alpha: marker.fillAlpha,
-        width: Math.max(1.25, r * 0.35),
-      };
-      return `<path d="M${cx - r} ${cy}H${cx + r}M${cx} ${cy - r}V${cy + r}" fill="none" ${strokeAttrs(stroke)} stroke-linecap="round"/>`;
+      return `<path d="M${cx - r} ${cy}H${cx + r}M${cx} ${cy - r}V${cy + r}" fill="none" ${openStroke} stroke-linecap="round"/>`;
     }
     case "x": {
-      const stroke = marker.stroke ?? {
-        hex: marker.fillHex,
-        alpha: marker.fillAlpha,
-        width: Math.max(1.25, r * 0.35),
-      };
-      return `<path d="M${cx - r} ${cy - r}L${cx + r} ${cy + r}M${cx - r} ${cy + r}L${cx + r} ${cy - r}" fill="none" ${strokeAttrs(stroke)} stroke-linecap="round"/>`;
+      return `<path d="M${cx - r} ${cy - r}L${cx + r} ${cy + r}M${cx - r} ${cy + r}L${cx + r} ${cy - r}" fill="none" ${openStroke} stroke-linecap="round"/>`;
     }
     case "star": {
-      const stroke = marker.stroke ?? {
-        hex: marker.fillHex,
-        alpha: marker.fillAlpha,
-        width: Math.max(1.25, r * 0.35),
-      };
-      return `<path d="M${cx - r} ${cy - r}L${cx + r} ${cy + r}M${cx - r} ${cy + r}L${cx + r} ${cy - r}M${cx} ${cy - r}V${cy + r}" fill="none" ${strokeAttrs(stroke)} stroke-linecap="round"/>`;
+      return `<path d="M${cx - r} ${cy - r}L${cx + r} ${cy + r}M${cx - r} ${cy + r}L${cx + r} ${cy - r}M${cx} ${cy - r}V${cy + r}" fill="none" ${openStroke} stroke-linecap="round"/>`;
     }
     case "dot":
       return `<rect x="${cx}" y="${cy - r * 0.25}" width="${r}" height="${r * 0.5}" ${fillAttr}${strokeAttr}/>`;

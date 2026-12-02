@@ -3,13 +3,15 @@ import type { ParsedColumnOrBarGroup } from "#chart/chart-model.ts";
 
 import {
   resolveChartLineStroke,
-  resolveSeriesColor,
+  chartAccentSlot,
+  type ChartFillPainter,
   strokeAttrs,
 } from "./style.ts";
 import type { AxisScale, PlottedBarAnchor } from "./types.ts";
 
 export function renderColumnOrBarGroup(options: {
   readonly group: ParsedColumnOrBarGroup;
+  readonly paintFill: ChartFillPainter;
   readonly groupIndex: number;
   readonly scales: ReadonlyMap<string, AxisScale>;
   readonly plotRect: Rect;
@@ -52,13 +54,17 @@ export function renderColumnOrBarGroup(options: {
   }) => {
     const series = group.series[params.groupSeriesIndex]!;
     const point = series.points?.[params.pointIndex];
-    const fill = resolveSeriesColor(
+    const baseFill =
+      point?.color ??
+      series.color ??
+      chartAccentSlot(
+        group.varyColors ? params.pointIndex : series.seriesIndex,
+      );
+    const inverted =
       params.rawValue < 0 &&
-        (point?.invertIfNegative ?? series.invertIfNegative)
-        ? "#FFFFFF"
-        : (point?.color ?? series.color),
-      group.varyColors ? params.pointIndex : series.seriesIndex,
-      theme,
+      (point?.invertIfNegative ?? series.invertIfNegative);
+    const fill = options.paintFill(
+      inverted && baseFill !== "none" ? "#FFFFFF" : baseFill,
     );
     const lineSpec = point?.line ?? series.line;
     const stroke =
@@ -90,7 +96,7 @@ export function renderColumnOrBarGroup(options: {
     if (width > 0 && height > 0) {
       const strokeAttr = stroke === undefined ? "" : ` ${strokeAttrs(stroke)}`;
       parts.push(
-        `<rect x="${x}" y="${y}" width="${width}" height="${height}" fill="#${fill.hex}" fill-opacity="${fill.alpha ?? 1}"${strokeAttr}/>`,
+        `<rect x="${x}" y="${y}" width="${width}" height="${height}" fill="${fill.paint}" fill-opacity="${fill.opacity}"${strokeAttr}/>`,
       );
     } else if (stroke !== undefined) {
       parts.push(

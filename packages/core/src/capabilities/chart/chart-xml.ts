@@ -13,7 +13,7 @@ import {
   xmlEscape,
 } from "#/kernel/pptx-write/xml.ts";
 
-import { chartFillXml } from "./chart-fill.ts";
+import { chartFillXml, solidChartColor, type ChartFill } from "./chart-fill.ts";
 import {
   chartAxisPositionCodes,
   chartDataLabelPositions,
@@ -432,9 +432,7 @@ function markerShapeProperties(
   return el(
     "c:spPr",
     null,
-    value.fill === undefined
-      ? undefined
-      : el("a:solidFill", null, color(value.fill, theme)),
+    value.fill === undefined ? undefined : raw(chartFillXml(value.fill, theme)),
     value.line === undefined ? undefined : chartLine(value.line, theme),
   );
 }
@@ -900,20 +898,21 @@ function dataLabels(
 
 function seriesShape(
   kind: ChartKind,
-  itemColor: ColorValue | undefined,
+  itemColor: ChartFill | undefined,
   line: ChartLine | undefined,
   theme: ThemeContext,
 ): XmlElement | undefined {
   if (kind === "line") {
+    const lineColor = solidChartColor(itemColor);
     const stroke =
       line === undefined
-        ? itemColor === undefined
+        ? lineColor === undefined
           ? undefined
-          : { color: itemColor }
+          : { color: lineColor }
         : {
             ...line,
-            ...(line.color === undefined && itemColor !== undefined
-              ? { color: itemColor }
+            ...(line.color === undefined && lineColor !== undefined
+              ? { color: lineColor }
               : {}),
           };
     return stroke === undefined
@@ -924,43 +923,7 @@ function seriesShape(
   return el(
     "c:spPr",
     null,
-    itemColor === undefined
-      ? undefined
-      : el("a:solidFill", null, color(itemColor, theme)),
-    line === undefined ? undefined : chartLine(line, theme),
-  );
-}
-
-function pointShape(
-  kind: ChartKind,
-  point: ChartPoint,
-  theme: ThemeContext,
-): XmlElement | undefined {
-  const line =
-    kind === "line"
-      ? point.line === undefined
-        ? point.color === undefined
-          ? undefined
-          : { color: point.color }
-        : {
-            ...point.line,
-            ...(point.line.color === undefined && point.color !== undefined
-              ? { color: point.color }
-              : {}),
-          }
-      : point.line;
-  if (kind === "line") {
-    return line === undefined
-      ? undefined
-      : el("c:spPr", null, chartLine(line, theme));
-  }
-  if (point.color === undefined && line === undefined) return undefined;
-  return el(
-    "c:spPr",
-    null,
-    point.color === undefined
-      ? undefined
-      : el("a:solidFill", null, color(point.color, theme)),
+    itemColor === undefined ? undefined : raw(chartFillXml(itemColor, theme)),
     line === undefined ? undefined : chartLine(line, theme),
   );
 }
@@ -1134,7 +1097,7 @@ function categoryChartSeries(
       : undefined);
   const points = Object.entries<ChartPoint>(series.points ?? {}).flatMap(
     ([pointIndex, point]) => {
-      const shape = pointShape(kind, point, theme);
+      const shape = seriesShape(kind, point.color, point.line, theme);
       const marker =
         lineChart && point.marker !== undefined
           ? chartMarker(point.marker, theme)
@@ -1284,7 +1247,7 @@ function scatterChartSeries(
       : seriesShape("line", series.color, series.line, theme);
   const points = Object.entries<ChartPoint>(series.points ?? {}).flatMap(
     ([pointIndex, point]) => {
-      const shape = pointShape("scatter", point, theme);
+      const shape = seriesShape("scatter", point.color, point.line, theme);
       const marker =
         point.marker === undefined
           ? undefined

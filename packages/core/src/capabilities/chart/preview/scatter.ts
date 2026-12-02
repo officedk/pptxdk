@@ -14,6 +14,7 @@ import {
 } from "./markers.ts";
 import {
   chartAccentSlot,
+  type ChartFillPainter,
   resolveChartLineStroke,
   resolveSeriesColor,
   type ResolvedStroke,
@@ -28,6 +29,7 @@ type ScatterPlottedNode = Point2D & {
 
 export function renderScatterGroup(options: {
   readonly group: ParsedScatterGroup;
+  readonly paintFill: ChartFillPainter;
   readonly groupIndex: number;
   readonly scales: ReadonlyMap<string, AxisScale>;
   readonly plotRect: Rect;
@@ -198,7 +200,9 @@ export function renderScatterGroup(options: {
 
     for (const item of markerQueue) {
       if (item.marker !== undefined) {
-        parts.push(renderMarkerSvg(item.x, item.y, item.marker));
+        parts.push(
+          renderMarkerSvg(item.x, item.y, item.marker, options.paintFill),
+        );
       } else if (item.isolated) {
         const dotColor = resolveSeriesColor(
           series.line?.color ?? series.color,

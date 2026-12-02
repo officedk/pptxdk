@@ -17,6 +17,7 @@ import {
 } from "./pie-doughnut.ts";
 import { buildAxisScales } from "./scales.ts";
 import { renderScatterGroup } from "./scatter.ts";
+import { createChartFillPainter } from "./style.ts";
 import { resolveChartLineStroke, strokeAttrs } from "./style.ts";
 import {
   createChartClipAllocator,
@@ -72,6 +73,7 @@ export function drawChartPreview(
     context.slideNumber,
     context.objectId,
   );
+  const paintFill = createChartFillPainter(context.theme, clipAllocator);
   const outerClipId = clipAllocator.nextClipId();
   clipAllocator.defs.push(
     `<clipPath id="${outerClipId}" clipPathUnits="userSpaceOnUse"><rect x="${box.x}" y="${box.y}" width="${Math.max(0, box.width)}" height="${Math.max(0, box.height)}"/></clipPath>`,
@@ -131,6 +133,7 @@ export function drawChartPreview(
           scales,
           plotRect: layout.plotRect,
           theme: context.theme,
+          paintFill,
         });
         if (rendered.svg !== "") plotParts.push(rendered.svg);
         anchors.push(...rendered.anchors);
@@ -145,6 +148,7 @@ export function drawChartPreview(
           plotRect: layout.plotRect,
           displayBlanksAs: parsed.displayBlanksAs,
           theme: context.theme,
+          paintFill,
         });
         if (rendered.svg !== "") plotParts.push(rendered.svg);
         anchors.push(...rendered.anchors);
@@ -158,6 +162,7 @@ export function drawChartPreview(
           plotRect: layout.plotRect,
           displayBlanksAs: parsed.displayBlanksAs,
           theme: context.theme,
+          paintFill,
         });
         if (rendered.svg !== "") plotParts.push(rendered.svg);
         anchors.push(...rendered.anchors);
@@ -185,7 +190,7 @@ export function drawChartPreview(
         sliceLabels.push(...labels);
         if (slices.length > 0) {
           plotParts.push(
-            renderPieOrDoughnutGroup(group, slices, context.theme),
+            renderPieOrDoughnutGroup(group, slices, context.theme, paintFill),
           );
         }
         anchors.push(...slices);
@@ -313,6 +318,7 @@ export function drawChartPreview(
     bodyParts.push(frameSvg(parsed.legend, layout.legendBox));
     bodyParts.push(
       renderLegendSvg({
+        paintFill,
         measured: layout.measuredLegend,
         position: parsed.legend.position,
         legendBox: layout.legendBox,

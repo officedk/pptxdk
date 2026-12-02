@@ -41,6 +41,15 @@ export const chartFillSchema: z.ZodType<ChartFill> = z.union([
     ),
 ]);
 
+/** A shape fill can supply a default line color only when it is a solid color. */
+export function solidChartColor(
+  fill: ChartFill | undefined,
+): ColorValue | undefined {
+  return fill === "none" || (fill !== undefined && isTextGradient(fill))
+    ? undefined
+    : fill;
+}
+
 export function chartFillXml(fill: ChartFill, theme: ThemeContext): string {
   if (fill === "none") return "<a:noFill/>";
   if (isTextGradient(fill))

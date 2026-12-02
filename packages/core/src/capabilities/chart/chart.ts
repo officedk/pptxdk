@@ -1,3 +1,5 @@
+import type { ChartFill } from "./chart-fill.ts";
+import { resolveGradientSpec } from "#/capabilities/shared/visual.ts";
 import { resolveChartTopology } from "./chart-topology.ts";
 import { fontPresentationContributions, type FontEmbeddingUse } from "#/capabilities/shared/font/font-embedding.ts";
 import { parseLinkTarget, parseMorphKey, parseOptionalName } from "#/capabilities/shared/identity.ts";
@@ -874,6 +876,12 @@ function validateChartColors(parsed: ParsedChart, theme: ThemeContext): void {
   const checkColor = (color: ColorValue | undefined) => {
     if (color !== undefined) theme.resolveColor(color);
   };
+  const checkFill = (fill: ChartFill | undefined) => {
+    if (fill === undefined || fill === "none") return;
+    if (isTextGradient(fill))
+      resolveGradientSpec(theme, fill, undefined, "fill");
+    else checkColor(fill);
+  };
   const checkLine = (line: boolean | ChartLine | undefined) => {
     if (typeof line === "object") checkColor(line.color);
   };
@@ -890,7 +898,7 @@ function validateChartColors(parsed: ParsedChart, theme: ThemeContext): void {
   }
   const checkMarker = (marker: boolean | ChartMarker | undefined) => {
     if (typeof marker === "object") {
-      checkColor(marker.fill);
+      checkFill(marker.fill);
       checkLine(marker.line);
     }
   };
@@ -906,12 +914,12 @@ function validateChartColors(parsed: ParsedChart, theme: ThemeContext): void {
   const checkCommonSeries = (
     series: ParsedChartSeries | ParsedScatterSeries,
   ) => {
-    checkColor(series.color);
+    checkFill(series.color);
     checkLine(series.line);
     checkMarker(series.marker);
     checkLabels(series.dataLabels);
     for (const point of Object.values(series.points ?? {})) {
-      checkColor(point.color);
+      checkFill(point.color);
       checkLine(point.line);
       checkMarker(point.marker);
       checkLabels(point.dataLabels);

@@ -657,6 +657,7 @@ export type ChartTextStyleXml = {
   readonly groupDataLabels?: ReadonlyMap<number, string>;
   readonly seriesDataLabels?: ReadonlyMap<number, string>;
   readonly pointLabels?: ReadonlyMap<string, PointLabelXml>;
+  readonly trendlineLabels?: ReadonlyMap<string, PointLabelXml>;
 };
 
 export type PointLabelXml = {
@@ -943,11 +944,16 @@ function pointShape(
   );
 }
 
-function trendlineXml(value: ChartTrendline, theme: ThemeContext): XmlElement {
+function trendlineXml(
+  value: ChartTrendline,
+  theme: ThemeContext,
+  label: PointLabelXml | undefined,
+): XmlElement {
   const type = chartTrendlineTypeValues[value.type];
   return el(
     "c:trendline",
     null,
+    value.name === undefined ? undefined : el("c:name", null, value.name),
     value.line === undefined
       ? undefined
       : el("c:spPr", null, chartLine(value.line, theme)),
@@ -982,6 +988,20 @@ function trendlineXml(value: ChartTrendline, theme: ThemeContext): XmlElement {
       : value.displayEquation === undefined
         ? undefined
         : el("c:dispEq", { val: value.displayEquation }),
+    value.label === undefined
+      ? undefined
+      : el(
+          "c:trendlineLbl",
+          null,
+          raw(label?.customText),
+          value.label.numberFormat === undefined
+            ? undefined
+            : el("c:numFmt", {
+                formatCode: value.label.numberFormat,
+                sourceLinked: false,
+              }),
+          raw(label?.properties),
+        ),
   );
 }
 
@@ -1141,8 +1161,12 @@ function categoryChartSeries(
       : undefined,
     points,
     dataLabels(group, series, groupIndex, textStyles, theme, categoryRange),
-    (series.trendlines ?? []).map((trendline) =>
-      trendlineXml(trendline, theme),
+    (series.trendlines ?? []).map((trendline, index) =>
+      trendlineXml(
+        trendline,
+        theme,
+        textStyles.trendlineLabels?.get(`${series.seriesIndex}:${index}`),
+      ),
     ),
     series.errorBars === undefined
       ? undefined
@@ -1267,8 +1291,12 @@ function scatterChartSeries(
     scatterMarkerXml(group, series, theme),
     points,
     dataLabels(group, series, groupIndex, textStyles, theme),
-    (series.trendlines ?? []).map((trendline) =>
-      trendlineXml(trendline, theme),
+    (series.trendlines ?? []).map((trendline, index) =>
+      trendlineXml(
+        trendline,
+        theme,
+        textStyles.trendlineLabels?.get(`${series.seriesIndex}:${index}`),
+      ),
     ),
     series.errorBars?.x === undefined
       ? undefined

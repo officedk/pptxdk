@@ -588,6 +588,16 @@ const presentationComboProps = {
             },
             {
               type: "linear" as const,
+              name: "Outlook",
+              label: {
+                text: "Estimate",
+                numberFormat: "0.00",
+                style: {
+                  fontFamily: jostFont,
+                  fontWeight: 700 as const,
+                  color: "#824726" as const,
+                },
+              },
               forward: 0.5,
               line: { color: "#9333EA" as const, width: 1.5 },
             },
@@ -1075,7 +1085,13 @@ export const chartMechanismVerifications: Pick<
   },
   "chart-trendline": {
     scenario: chartPresentationRoundtripScenario,
-    assertNative({ stage, validation }) {
+    assertNative({ stage, pptx, validation }) {
+      const xml = strFromU8(unzipSync(pptx)["ppt/charts/chart1.xml"]!);
+      assert.match(xml, /<c:name>Outlook<\/c:name>/);
+      assert.match(
+        xml,
+        /<c:trendlineLbl><c:tx>.*?<a:t>Estimate<\/a:t>.*?<\/c:tx><c:numFmt formatCode="0.00" sourceLinked="0"\/><c:txPr>.*?val="824726".*?<\/c:trendlineLbl>/s,
+      );
       assert.equal(validation.errors.length, 0, `${stage} validation errors`);
       const combo = validation.slides[0]?.objects[0]?.chart;
       assert.ok(combo);
@@ -1102,6 +1118,12 @@ export const chartMechanismVerifications: Pick<
       assert.deepEqual(initial.pages[0]?.errors, []);
       assert.deepEqual(roundtrip.pages[0]?.errors, []);
       assert.deepEqual(roundtrip.pages[1]?.errors, []);
+      for (const paint of [initial, roundtrip]) {
+        assert.ok(
+          paint.pages[0]?.svg?.includes("#824726"),
+          "custom trendline label paint",
+        );
+      }
       assert.ok(initial.pages[0]?.svg?.includes("#EF4444"));
       assert.ok(roundtrip.pages[0]?.svg?.includes("#EF4444"));
       assert.ok(roundtrip.pages[1]?.svg?.includes("#EC4899"));

@@ -1954,6 +1954,7 @@ function readSeriesTrendlines(
   stacking: "stacked" | "percent" | undefined,
   pointCount: number,
   fitPoints: readonly { readonly x: number; readonly y: number }[],
+  inheritedStyle: NativeChartTextStyle | undefined,
   ctx: ChartImportContext,
 ): readonly ChartTrendline[] | undefined {
   const nodes = serCursor.children(C_NS, "trendline");
@@ -1964,6 +1965,7 @@ function readSeriesTrendlines(
 
   for (const tl of nodes) {
     const nameEl = tl.child(C_NS, "name");
+    const name = nameEl?.textContent;
     if (nameEl !== undefined) consumeSubtree(nameEl);
 
     const spPr = readChartSpPr(tl, ctx);
@@ -1981,11 +1983,34 @@ function readSeriesTrendlines(
     const rawIntercept = readFloatVal(tl.child(C_NS, "intercept"));
     const displayRSquared = readBoolVal(tl.child(C_NS, "dispRSqr"));
     const displayEquation = readBoolVal(tl.child(C_NS, "dispEq"));
-    const label = tl.child(C_NS, "trendlineLbl");
-    if (label !== undefined) {
-      const labelSpPr = readChartSpPr(label, ctx);
+    const labelNode = tl.child(C_NS, "trendlineLbl");
+    let label: ChartTrendline["label"];
+    if (labelNode !== undefined) {
+      const format = labelNode.child(C_NS, "numFmt");
+      const numberFormat = format?.attr("formatCode");
+      if (format !== undefined) consumeSubtree(format);
+      const labelSpPr = readChartSpPr(labelNode, ctx);
       if (labelSpPr !== undefined) consumeSubtree(labelSpPr);
-      consumeSubtree(label);
+      const txPr = labelNode.child(C_NS, "txPr");
+      const textStyle =
+        txPr === undefined ? {} : readChartTextProperties(txPr, ctx);
+      const tx = labelNode.child(C_NS, "tx");
+      const content =
+        tx === undefined ? undefined : readPointLabelText(tx, kind, ctx);
+      const text = content?.tokens.map((token) => token.text).join("");
+      const style = diffNativeChartStyle(
+        cascadeChartStyle(
+          textStyle,
+          content?.tokens.find((token) => token.text !== "")?.style,
+        ),
+        inheritedStyle,
+      );
+      label = {
+        ...(text ? { text } : {}),
+        ...(numberFormat ? { numberFormat } : {}),
+        ...(style === undefined ? {} : { style }),
+      };
+      consumeSubtree(labelNode);
     }
     consumeSubtree(tl);
 
@@ -2006,6 +2031,8 @@ function readSeriesTrendlines(
     const forward = validForecast(rawForward);
     const backward = validForecast(rawBackward);
     const baseFields = {
+      ...(name ? { name } : {}),
+      ...(label === undefined ? {} : { label }),
       ...(line === undefined ? {} : { line }),
       ...(forward === undefined ? {} : { forward }),
       ...(backward === undefined ? {} : { backward }),
@@ -2294,6 +2321,7 @@ function readCategorySeries(
   source: ReturnType<typeof readSeriesCategoryData>,
   stacking: "stacked" | "percent" | undefined,
   inheritedChartStyle: NativeChartTextStyle | undefined,
+  chartStyle: NativeChartTextStyle | undefined,
   groupLabels: ImportedDataLabelsResult | undefined,
   ctx: ChartImportContext,
 ): ImportedCategorySeriesDraft {
@@ -2413,6 +2441,7 @@ function readCategorySeries(
     stacking,
     valData.length,
     fitPoints,
+    chartStyle,
     ctx,
   );
   const errorBars = readCategoryErrorBars(serCursor, kind, valData.length, ctx);
@@ -2514,6 +2543,7 @@ function readScatterSeries(
   groupMarkers: boolean,
   fallbackIndex: number,
   inheritedChartStyle: NativeChartTextStyle | undefined,
+  chartStyle: NativeChartTextStyle | undefined,
   groupLabels: ImportedDataLabelsResult | undefined,
   ctx: ChartImportContext,
 ): {
@@ -2612,6 +2642,7 @@ function readScatterSeries(
     undefined,
     x.length,
     fitPoints,
+    chartStyle,
     ctx,
   );
   const errorBars = readScatterErrorBars(serCursor, x.length, ctx);
@@ -2990,6 +3021,7 @@ function readChartGroupElement(
           markers,
           idx,
           seriesBaseStyle,
+          inheritedChartStyle,
           groupLabelsResult,
           ctx,
         ),
@@ -3088,6 +3120,7 @@ function readChartGroupElement(
         source,
         stacking,
         seriesBaseStyle,
+        inheritedChartStyle,
         groupLabelsResult,
         ctx,
       ),

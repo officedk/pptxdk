@@ -667,7 +667,22 @@ export const chartTrendlineTypeSchema: z.ZodType<ChartTrendlineType> =
       : never
   >;
 
+type ChartTrendlineLabel = {
+  readonly text?: string | undefined;
+  readonly numberFormat?: string | undefined;
+  readonly style?: ChartTextStyle | undefined;
+};
+
 const trendlineBaseFields = {
+  name: z.string().min(1).optional(),
+  label: z
+    .strictObject({
+      text: z.string().min(1).optional(),
+      numberFormat: z.string().min(1).optional(),
+      style: rawChartTextStyleSchema.optional(),
+    })
+    .readonly()
+    .optional(),
   line: rawChartLineSchema.optional(),
   forward: z.number().finite().positive().optional(),
   backward: z.number().finite().positive().optional(),
@@ -678,7 +693,12 @@ const trendlineDisplayFields = {
   displayRSquared: z.boolean().optional(),
 };
 
-export type ChartTrendline =
+export type ChartTrendline = {
+  /** Editable legend entry for this trendline. */
+  readonly name?: string | undefined;
+  /** Custom text replaces the automatic equation and R-squared annotation. */
+  readonly label?: ChartTrendlineLabel | undefined;
+} & (
   | {
       readonly line?: ChartLine | undefined;
       readonly forward?: number | undefined;
@@ -722,7 +742,8 @@ export type ChartTrendline =
       readonly order?: undefined;
       readonly displayEquation?: undefined;
       readonly displayRSquared?: undefined;
-    };
+    }
+);
 const rawChartTrendlineSchema = z.discriminatedUnion("type", [
   z
     .strictObject({

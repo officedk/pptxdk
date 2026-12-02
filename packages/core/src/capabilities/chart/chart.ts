@@ -2003,6 +2003,9 @@ function* chartResourceClaims(
       "categories" in item ? item.categories : [],
     ),
     ...parsed.series.map(({ name }) => name),
+    ...(parsed.legend && parsed.legendStyle === undefined
+      ? collectLegendEntries(parsed, theme).map(({ label }) => label)
+      : []),
     ...dataLabelText,
   ];
   const percentStacked = parsed.groups.some(
@@ -2054,6 +2057,7 @@ function* chartResourceClaims(
     groupDataLabels?: Map<number, string>;
     seriesDataLabels?: Map<number, string>;
     pointLabels?: Map<string, PointLabelXml>;
+    trendlineLabels?: Map<string, PointLabelXml>;
   } = { chart: chart.xml };
   if (parsed.legendStyle !== undefined) {
     const output = yield* writeChartTextProperties(
@@ -2168,6 +2172,31 @@ function* chartResourceClaims(
       );
     }
     for (const series of group.series) {
+      for (const [index, trendline] of (series.trendlines ?? []).entries()) {
+        const label = trendline.label;
+        if (
+          label === undefined ||
+          (label.style === undefined && label.text === undefined)
+        )
+          continue;
+        const texts =
+          label.text === undefined
+            ? [numberLabelCharacters(label.numberFormat, false)]
+            : [label.text];
+        const output = yield* writeLabelStyle(
+          label.style ?? {},
+          texts,
+          `Chart.groups[${groupIndex}].series[${series.groupSeriesIndex}].trendlines[${index}].label`,
+          label.text,
+        );
+        textStyles.trendlineLabels ??= new Map();
+        textStyles.trendlineLabels.set(`${series.seriesIndex}:${index}`, {
+          properties: output.xml,
+          ...(output.customTextXml === undefined
+            ? {}
+            : { customText: output.customTextXml }),
+        });
+      }
       const localSeriesLabels = series.dataLabels;
       const seriesLabels = effectiveSeriesLabels(group, series);
       if (

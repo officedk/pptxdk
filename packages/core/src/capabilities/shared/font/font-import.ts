@@ -580,6 +580,7 @@ function upgradeChartTextStyleContainer(
 
 function upgradeChartSeriesFonts(
   series: unknown,
+  chartContext: FontCascadeContext,
   inherited: FontCascadeContext,
   lookup: EmbeddedFontLookup,
 ): unknown {
@@ -591,6 +592,20 @@ function upgradeChartSeriesFonts(
   );
   const patch: Record<string, unknown> = {};
   if (labels.changed) patch["dataLabels"] = labels.value;
+  const rawTrendlines = series["trendlines"];
+  if (Array.isArray(rawTrendlines)) {
+    const trendlines = rawTrendlines.map((trendline) => {
+      if (!isPlainRecord(trendline)) return trendline;
+      const label = upgradeChartTextStyleContainer(
+        trendline["label"],
+        chartContext,
+        lookup,
+      );
+      return label.changed ? { ...trendline, label: label.value } : trendline;
+    });
+    if (trendlines.some((item, index) => item !== rawTrendlines[index]))
+      patch["trendlines"] = trendlines;
+  }
   const rawPoints = series["points"];
   if (isPlainRecord(rawPoints)) {
     const changedPoints: Record<string, unknown> = {};
@@ -687,7 +702,12 @@ function upgradeChartPropsFonts(
       const rawSeries = group["series"];
       const series = Array.isArray(rawSeries)
         ? rawSeries.map((entry) =>
-            upgradeChartSeriesFonts(entry, labelsUp.nextContext, lookup),
+            upgradeChartSeriesFonts(
+              entry,
+              chartContext,
+              labelsUp.nextContext,
+              lookup,
+            ),
           )
         : [];
       const seriesChanged =

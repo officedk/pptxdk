@@ -151,6 +151,33 @@ describe("trendlines", () => {
     }
   });
 
+  it("writes the trendline name and editable formatted label in native order", async () => {
+    const props = categoryChart([
+      {
+        name: "Units",
+        values: [1, 2, 3, 4, 5],
+        trendlines: [
+          {
+            type: "linear",
+            name: "Forecast",
+            label: {
+              text: "Expected",
+              numberFormat: "0.00",
+              style: { color: "#824726" },
+            },
+          },
+        ],
+      },
+    ]);
+    for (const entry of ["document", "react"] as const) {
+      const xml = chartXml(await buildInEntry(entry, props));
+      assert.match(
+        xml,
+        /<c:trendline><c:name>Forecast<\/c:name><c:trendlineType val="linear"\/><c:trendlineLbl><c:tx>.*?<a:t>Expected<\/a:t>.*?<\/c:tx><c:numFmt formatCode="0.00" sourceLinked="0"\/><c:txPr>.*?val="824726".*?<\/c:trendlineLbl>/s,
+      );
+    }
+  });
+
   it("accepts multiple trendlines owned by one series", async () => {
     const pptx = await buildInEntry(
       "document",

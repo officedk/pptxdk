@@ -1,3 +1,4 @@
+import { isCircularGroup } from "#chart/circular-kind.ts";
 import {
   fontPresentationContributions,
   type FontEmbeddingUse,
@@ -251,6 +252,8 @@ export const chartColumnMechanism = defineChartCanvasMechanism("chart-column");
 export const chartBarMechanism = defineChartCanvasMechanism("chart-bar");
 export const chartLineMechanism = defineChartCanvasMechanism("chart-line");
 export const chartAreaMechanism = defineChartCanvasMechanism("chart-area");
+export const chartPieOfPieMechanism = defineChartCanvasMechanism("chart-pie-of-pie");
+export const chartBarOfPieMechanism = defineChartCanvasMechanism("chart-bar-of-pie");
 export const chartPieMechanism = defineChartCanvasMechanism("chart-pie");
 export const chartDoughnutMechanism =
   defineChartCanvasMechanism("chart-doughnut");
@@ -289,6 +292,7 @@ const chartMechanismsByKind = {
   bar: chartBarMechanism,
   line: chartLineMechanism,
   area: chartAreaMechanism,
+  pieOfPie: chartPieOfPieMechanism, barOfPie: chartBarOfPieMechanism,
   pie: chartPieMechanism,
   doughnut: chartDoughnutMechanism,
   radar: chartRadarMechanism,
@@ -304,6 +308,8 @@ export const chartCapability: ObjectCapabilityModule<
     SealedCanvasMechanism<"chart-bar">,
     SealedCanvasMechanism<"chart-line">,
     SealedCanvasMechanism<"chart-area">,
+    SealedCanvasMechanism<"chart-pie-of-pie">,
+    SealedCanvasMechanism<"chart-bar-of-pie">,
     SealedCanvasMechanism<"chart-pie">,
     SealedCanvasMechanism<"chart-doughnut">,
     SealedCanvasMechanism<"chart-radar">,
@@ -326,6 +332,7 @@ export const chartCapability: ObjectCapabilityModule<
     chartBarMechanism,
     chartLineMechanism,
     chartAreaMechanism,
+    chartPieOfPieMechanism, chartBarOfPieMechanism,
     chartPieMechanism,
     chartDoughnutMechanism,
     chartRadarMechanism,
@@ -1055,8 +1062,7 @@ function validateChartColors(parsed: ParsedChart, theme: ThemeContext): void {
   }
   checkLine(parsed.dataTable?.line);
   for (const group of parsed.groups) {
-    if (group.kind === "column" || group.kind === "bar")
-      checkLine(group.seriesLines);
+    if ("seriesLines" in group) checkLine(group.seriesLines);
     if (group.kind === "line" || group.kind === "area")
       checkLine(group.dropLines);
     if (group.kind === "line") {
@@ -1099,8 +1105,7 @@ function* chartResourceClaims(
     if (
       group.kind === "scatter" ||
       group.kind === "bubble" ||
-      group.kind === "pie" ||
-      group.kind === "doughnut"
+      isCircularGroup(group)
     ) {
       continue;
     }
@@ -1514,6 +1519,9 @@ export {
   type ChartValueAxis,
   type ChartXYAxisReferences,
   type ColumnOrBarChartGroup,
+  type PieOfPieChartGroup,
+  type BarOfPieChartGroup,
+  type OfPieSplit,
   type DoughnutChartGroup,
   type IndependentCategoryData,
   type IndependentCategorySeries,

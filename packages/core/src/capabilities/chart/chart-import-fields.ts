@@ -1,3 +1,4 @@
+import { isCircularKind } from "#chart/circular-kind.ts";
 import { z } from "zod";
 
 import {
@@ -1497,7 +1498,7 @@ function readDataLabelSettingsBody(
     kind === "scatter" || kind === "bubble" ? showCatName : undefined;
   const value = showVal;
   const percent =
-    kind === "pie" || kind === "doughnut" ? showPercent : undefined;
+    isCircularKind(kind) ? showPercent : undefined;
   const seriesName = showSerName;
 
   const settings: ChartDataLabelSettings = {
@@ -1510,7 +1511,7 @@ function readDataLabelSettingsBody(
     ...(numberFormat === undefined ? {} : { numberFormat }),
   };
   const leaderLines =
-    !isPointLevel && (kind === "pie" || kind === "doughnut")
+    !isPointLevel && (isCircularKind(kind))
       ? (leaderLineStyle ?? showLeaderLines)
       : undefined;
 
@@ -1798,7 +1799,7 @@ export function readSeriesTrendlines(
   const nodes = serCursor.children(C_NS, "trendline");
   if (nodes.length === 0) return undefined;
   const supported =
-    kind !== "pie" && kind !== "doughnut" && stacking === undefined;
+    !isCircularKind(kind) && stacking === undefined;
   const result: ChartTrendline[] = [];
 
   for (const tl of nodes) {
@@ -2061,7 +2062,7 @@ export function readCategoryErrorBars(
   let result: ChartErrorBars | undefined;
   for (const node of nodes) {
     const parsed = readSingleErrorBars(node, pointCount, ctx);
-    if (kind !== "pie" && kind !== "doughnut" && result === undefined) {
+    if (!isCircularKind(kind) && result === undefined) {
       result = parsed.bars;
     }
   }

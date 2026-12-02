@@ -1,3 +1,4 @@
+import { isCircularGroup } from "#chart/circular-kind.ts";
 import type { ThemeContext } from "#/kernel/capability.ts";
 
 import {
@@ -202,7 +203,7 @@ export function dataLabels(
         ? undefined
         : el("c:showPercent", {
             val:
-              group.kind === "pie" || group.kind === "doughnut"
+              isCircularGroup(group)
                 ? (labels.percent ?? false)
                 : false,
           }),

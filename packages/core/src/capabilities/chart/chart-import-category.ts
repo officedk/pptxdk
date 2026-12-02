@@ -1,3 +1,5 @@
+import { isCircularKind } from "#chart/circular-kind.ts";
+import { isCircularGroup } from "#chart/circular-kind.ts";
 import { z } from "zod";
 
 import { C_NS, type XmlElementCursor } from "#/kernel/pptx-read/index.ts";
@@ -136,7 +138,7 @@ function readCategorySeries(
   const explosionCursor = serCursor.child(C_NS, "explosion");
   const explosionVal = readIntVal(explosionCursor);
   const explosion =
-    (kind === "pie" || kind === "doughnut") &&
+    (isCircularKind(kind)) &&
     explosionVal !== undefined &&
     explosionVal >= 0
       ? explosionVal
@@ -156,7 +158,7 @@ function readCategorySeries(
     const pMarker = lineSeries ? importedPointMarker : undefined;
     const pExplosionVal = readIntVal(dPt.child(C_NS, "explosion"));
     const pExplosion =
-      (kind === "pie" || kind === "doughnut") &&
+      (isCircularKind(kind)) &&
       pExplosionVal !== undefined &&
       pExplosionVal >= 0
         ? pExplosionVal
@@ -274,7 +276,7 @@ function readCategorySeries(
   }
   const pointCount = Math.max(categories.length, valData.length);
   const total =
-    kind === "pie" || kind === "doughnut"
+    isCircularKind(kind)
       ? valData.reduce<number>((sum, value) => sum + Math.max(0, value ?? 0), 0)
       : 0;
   for (const [index, dataLabels] of readEffectivePointLabels(
@@ -415,7 +417,7 @@ export function normalizeCategoryData(
 ) {
   const { chartLocation, diagnostics, sharedDomainByCatAxis } = context;
   const catAxisId =
-    group.kind === "pie" || group.kind === "doughnut"
+    isCircularGroup(group)
       ? undefined
       : group.axisIds[0];
   const domain =
@@ -458,7 +460,7 @@ export function normalizeCategoryData(
           ? item.values
           : domain.map((_, idx) => item.values[idx] ?? null);
     const safeValues =
-      group.kind === "pie" || group.kind === "doughnut"
+      isCircularGroup(group)
         ? values.map((v) => (v !== null && v < 0 ? null : v))
         : values;
     const trimmedPoints = trimSeriesPointsToLength(

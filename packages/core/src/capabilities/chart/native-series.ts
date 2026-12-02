@@ -1,3 +1,5 @@
+import { isCircularKind } from "#chart/circular-kind.ts";
+import { isCircularGroup } from "#chart/circular-kind.ts";
 import type { ThemeContext } from "#/kernel/capability.ts";
 
 import { chartFillXml, solidChartColor, type ChartFill } from "./chart-fill.ts";
@@ -84,13 +86,13 @@ export function categoryChartSeries(
   const kind: ChartKind = group.kind;
   const bar = kind === "column" || kind === "bar";
   const lineChart = kind === "line";
-  const pie = kind === "pie" || kind === "doughnut";
+  const pie = isCircularKind(kind);
   const markerSeries = lineChart || (group.kind === "radar" && !group.filled);
   const shapeKind = group.kind === "radar" && !group.filled ? "line" : kind;
   const itemShape = seriesShape(shapeKind, series.color, series.line, theme);
   const seriesExplosion =
     series.explosion ??
-    (group.kind === "pie" || group.kind === "doughnut"
+    (isCircularGroup(group)
       ? group.explosion
       : undefined);
   const points = Object.entries<ChartPoint>(series.points ?? {}).flatMap(

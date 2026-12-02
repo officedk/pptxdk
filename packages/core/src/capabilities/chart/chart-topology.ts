@@ -1,3 +1,4 @@
+import { resolveOfPie } from "./groups/of-pie/resolve.ts";
 import { CapabilityError } from "#/kernel/capability.ts";
 
 import { supportsBlankValues } from "./blank-values.ts";
@@ -25,6 +26,7 @@ const groupResolvers: FamilyHandlers<
 > = {
   "bar-column": resolveBarColumn,
   "line-area": resolveLineArea,
+  "of-pie": resolveOfPie,
   "pie-doughnut": resolveCircular,
   radar: resolveRadar,
   bubble: resolveBubble,

@@ -1,3 +1,4 @@
+import { emitOfPie } from "./groups/of-pie/emit.ts";
 import type {
   NativeLink,
   NativePlaceholderRef,
@@ -349,6 +350,7 @@ const groupWriters: FamilyHandlers<
 > = {
   "bar-column": emitColumn,
   "line-area": emitLineArea,
+  "of-pie": emitOfPie,
   "pie-doughnut": emitPie,
   radar: emitRadar,
   bubble: emitBubble,

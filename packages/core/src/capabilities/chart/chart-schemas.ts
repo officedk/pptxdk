@@ -1,3 +1,4 @@
+import { isCircularGroup } from "#chart/circular-kind.ts";
 import { z } from "zod";
 
 import {
@@ -75,7 +76,11 @@ import type {
 import { scatterDeclaration } from "./groups/scatter/schema.ts";
 import { type ScatterChartGroup } from "./groups/scatter/types.ts";
 
+import { ofPieDeclaration } from "./groups/of-pie/schema.ts";
+import type { PieOfPieChartGroup, BarOfPieChartGroup } from "./groups/of-pie/types.ts";
+export type { PieOfPieChartGroup, BarOfPieChartGroup, OfPieSplit } from "./groups/of-pie/types.ts";
 export type ChartGroup =
+  | PieOfPieChartGroup | BarOfPieChartGroup
   | ColumnOrBarChartGroup
   | LineOrAreaChartGroup
   | PieChartGroup
@@ -90,6 +95,8 @@ const declarations = {
   line: lineDeclaration,
   area: areaDeclaration,
   pie: pieDeclaration,
+  pieOfPie: ofPieDeclaration,
+  barOfPie: ofPieDeclaration,
   doughnut: doughnutDeclaration,
   radar: radarDeclaration,
   bubble: bubbleDeclaration,
@@ -379,7 +386,7 @@ type CartesianGroup<Axes extends ChartAxes | undefined> = ChartAxes extends Axes
 
 type PolarGroup<Axes extends ChartAxes | undefined> = RadarChartGroup &
   GroupReferences<Axes, CategoryReferences<Axes>, DefaultCategoryReferences>;
-type AxislessGroup = PieChartGroup | DoughnutChartGroup;
+type AxislessGroup = PieChartGroup | DoughnutChartGroup | PieOfPieChartGroup | BarOfPieChartGroup;
 type ChartCoordinates<Axes extends ChartAxes | undefined> =
   | {
       readonly axes?: Axes | undefined;
@@ -534,7 +541,7 @@ export const chartPropsSchema = rawChartPropsSchema.superRefine(
         ["displayBlanksAs"],
       );
     const axisless = props.groups.some(
-      (group) => group.kind === "pie" || group.kind === "doughnut",
+      (group) => isCircularGroup(group),
     );
     if (
       axisless &&

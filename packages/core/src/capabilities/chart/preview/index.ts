@@ -1,3 +1,4 @@
+import { isCircularGroup } from "#chart/circular-kind.ts";
 import { parseTextContent } from "#/capabilities/shared/text-service.ts";
 import type { Rect, PaintContext, PaintOutput } from "#/kernel/capability.ts";
 import { chartFillPaint } from "#chart/chart-fill.ts";
@@ -158,8 +159,7 @@ export function drawChartPreview(
     const group =
       parsed.series.length > 1 &&
       declared.varyColors &&
-      declared.kind !== "pie" &&
-      declared.kind !== "doughnut"
+      !isCircularGroup(declared)
         ? { ...declared, varyColors: false }
         : declared;
     const rendered = visitChartGroup(

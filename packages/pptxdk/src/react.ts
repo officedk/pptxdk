@@ -286,6 +286,7 @@ export type {
   ChartXYAxisReferences,
   ColumnOrBarChartGroup,
   CustomGeometry,
+  PieOfPieChartGroup, BarOfPieChartGroup, OfPieSplit,
   DoughnutChartGroup,
   Easing,
   Effect,

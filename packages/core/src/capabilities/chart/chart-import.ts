@@ -1,3 +1,4 @@
+import { isCircularGroup } from "#chart/circular-kind.ts";
 import { z } from "zod";
 
 import {
@@ -698,7 +699,7 @@ function buildChartAxesAndGroups(
   const validGroupDrafts: ImportedGroupDraft[] = [];
 
   for (const group of groupDrafts) {
-    const needsAxes = group.kind !== "pie" && group.kind !== "doughnut";
+    const needsAxes = !isCircularGroup(group);
     const [firstId, secondId] = group.axisIds;
     const firstAxis = firstId === undefined ? undefined : axisById.get(firstId);
     const secondAxis =
@@ -887,7 +888,7 @@ function buildChartAxesAndGroups(
   };
 
   for (const group of validGroupDrafts) {
-    if (group.kind === "pie" || group.kind === "doughnut") continue;
+    if (isCircularGroup(group)) continue;
     if (group.kind === "scatter" || group.kind === "bubble") {
       const [xId, yId] = group.axisIds;
       if (xId !== undefined) assignName(xId, "x");
@@ -982,8 +983,7 @@ function buildChartAxesAndGroups(
     if (
       group.kind === "scatter" ||
       group.kind === "bubble" ||
-      group.kind === "pie" ||
-      group.kind === "doughnut"
+      isCircularGroup(group)
     ) {
       continue;
     }
@@ -1715,7 +1715,7 @@ export function readChartGraphicFrame(
     return { node, diagnostics };
   }
   const circular = groups.find(
-    (group) => group.kind === "pie" || group.kind === "doughnut",
+    (group) => isCircularGroup(group),
   );
   if (circular !== undefined && (groups.length !== 1 || axes !== undefined)) {
     diagnostics.push({
@@ -1747,8 +1747,7 @@ export function readChartGraphicFrame(
             ...appearance,
             groups: groups.filter(
               (group) =>
-                group.kind !== "pie" &&
-                group.kind !== "doughnut" &&
+                !isCircularGroup(group) &&
                 group.kind !== "radar",
             ),
             ...(axes === undefined ? {} : { axes }),

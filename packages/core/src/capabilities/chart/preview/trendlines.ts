@@ -1,3 +1,4 @@
+import { isCircularGroup } from "#chart/circular-kind.ts";
 import type { TextStyle } from "#/capabilities/shared/text-service.ts";
 import {
   CapabilityError,
@@ -599,7 +600,7 @@ export function renderTrendlinesSvg(options: {
 
   for (let groupIndex = 0; groupIndex < parsed.groups.length; groupIndex += 1) {
     const group = parsed.groups[groupIndex]!;
-    if (group.kind === "pie" || group.kind === "doughnut") continue;
+    if (isCircularGroup(group)) continue;
 
     const seriesTargets: {
       readonly seriesIndex: number;

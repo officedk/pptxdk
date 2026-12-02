@@ -1,3 +1,4 @@
+import { isCircularGroup } from "#chart/circular-kind.ts";
 import { CapabilityError } from "#/kernel/capability.ts";
 
 import {
@@ -64,7 +65,7 @@ function axisEntries(
     (group) => group.kind === "scatter" || group.kind === "bubble",
   );
   if (
-    groups.every((group) => group.kind === "pie" || group.kind === "doughnut")
+    groups.every((group) => isCircularGroup(group))
   ) {
     if (groups.length !== 1) {
       fail(
@@ -83,7 +84,7 @@ function axisEntries(
     return { entries: [], axisless: true };
   }
   if (
-    groups.some((group) => group.kind === "pie" || group.kind === "doughnut")
+    groups.some((group) => isCircularGroup(group))
   ) {
     fail(
       "unsupported-chart-group-combination",

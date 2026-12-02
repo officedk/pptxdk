@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
 import {
   cp,
   copyFile,
@@ -123,10 +122,18 @@ async function checkConsumer(consumer: string, node: string, spec: string) {
     await readFile(join(installedPackage, "LICENSE"), "utf8"),
     /MIT License[\s\S]+Copyright \(c\) 2026 officedk/u,
   );
-  assert.equal(
-    existsSync(join(installedPackage, "README.md")),
-    false,
-    "Packed @officedk/pptxdk must not ship README.md",
+  const packageReadme = await readFile(
+    join(installedPackage, "README.md"),
+    "utf8",
+  );
+  assert(
+    packageReadme.trim().length > 0,
+    "Packed @officedk/pptxdk README.md must not be empty",
+  );
+  assert.doesNotMatch(
+    packageReadme,
+    /(?:\]\(|(?:src|href)=["'])(?:\.\.?\/)*(?:resources\/|README_ZH_CN\.md\b|examples(?:\/|[)"'#]))/u,
+    "Packed @officedk/pptxdk README.md must use absolute repository URLs instead of repo-root relative paths",
   );
   const dtsFiles = await collectDtsFiles(join(installedPackage, "dist"));
   assert(dtsFiles.length > 0, "Expected packed .d.ts files under dist/");

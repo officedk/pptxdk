@@ -158,13 +158,83 @@ function checkConsumer(spec: string, registryIntegrity?: string): void {
   );
 }
 
-async function checkTarball(tarball: string): Promise<void> {
-  const readme = await readFile("README_ZH_CN.md", "utf8");
-  const source = /^```tsx\r?\n([\s\S]*?)^```\r?$/mu.exec(readme)?.[1];
-  const workflow = /^```sh\r?\n([\s\S]*?)^```\r?$/mu.exec(readme)?.[1];
+type ReadmeSnippets = {
+  readonly reactSource: string;
+  readonly vanillaSource: string;
+  readonly workflow: string;
+  readonly apiScript: string;
+};
+
+function extractReadmeSnippets(
+  markdown: string,
+  label: string,
+): ReadmeSnippets {
+  const byLang = new Map<string, string[]>();
+  let currentLang: string | undefined;
+  let lines: string[] = [];
+  for (const line of markdown.split(/\r?\n/u)) {
+    if (currentLang === undefined) {
+      const open = /^```(\S+)\s*$/u.exec(line);
+      if (open?.[1]) {
+        currentLang = open[1];
+        lines = [];
+      }
+    } else if (line === "```") {
+      const group = byLang.get(currentLang) ?? [];
+      group.push(`${lines.join("\n")}\n`);
+      byLang.set(currentLang, group);
+      currentLang = undefined;
+    } else {
+      lines.push(line);
+    }
+  }
+  assert.equal(currentLang, undefined, `Unclosed code fence in ${label}`);
+  const tsx = byLang.get("tsx") ?? [];
+  const sh = byLang.get("sh") ?? [];
+  const ts = byLang.get("ts") ?? [];
+  const [reactSource] = tsx;
+  const [workflow] = sh;
+  const [vanillaSource, apiScript] = ts;
   assert(
-    source && workflow,
-    "Expected a TSX example and shell workflow in the Chinese README",
+    tsx.length === 1 && reactSource !== undefined,
+    `Expected 1 tsx block in ${label}`,
+  );
+  assert(
+    sh.length === 1 && workflow !== undefined,
+    `Expected 1 sh block in ${label}`,
+  );
+  assert(
+    ts.length === 2 && vanillaSource !== undefined && apiScript !== undefined,
+    `Expected 2 ts blocks in ${label}`,
+  );
+  return { reactSource, vanillaSource, workflow, apiScript };
+}
+
+// pnpm pack ignores symlinks, and package.json repository.directory resolves relative
+// links under packages/pptxdk/ on npm, so the package maintains a standalone README.md
+// with absolute repository URLs while keeping identical code examples across all three.
+async function checkTarball(tarball: string): Promise<void> {
+  const [enReadme, zhReadme] = await Promise.all([
+    readFile("README.md", "utf8"),
+    readFile("README_ZH_CN.md", "utf8"),
+  ]);
+  const packedReadme = execFileSync(
+    "tar",
+    ["-xOf", tarball, "package/README.md"],
+    {
+      encoding: "utf8",
+    },
+  );
+  const snippets = extractReadmeSnippets(enReadme, "README.md");
+  assert.deepEqual(
+    extractReadmeSnippets(zhReadme, "README_ZH_CN.md"),
+    snippets,
+    "Code blocks in README_ZH_CN.md must match README.md",
+  );
+  assert.deepEqual(
+    extractReadmeSnippets(packedReadme, "package/README.md"),
+    snippets,
+    "Code blocks in packed package/README.md must match README.md",
   );
 
   execFileSync(
@@ -178,7 +248,7 @@ async function checkTarball(tarball: string): Promise<void> {
       tarball,
     ],
     {
-      input: JSON.stringify({ source, workflow }),
+      input: JSON.stringify(snippets),
       stdio: ["pipe", "inherit", "inherit"],
     },
   );

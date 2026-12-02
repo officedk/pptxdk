@@ -4,6 +4,8 @@
 
 <p align="center"><strong>pptxdk</strong> · 面向 Agent 与开发者的 <code>code-first</code> 原生 PPTX 工具包</p>
 
+<p align="center"><a href="README.md">English</a> | 简体中文</p>
+
 <p align="center">
   <img src="resources/example-slides.png" alt="aether-link 与 deepseek-systems 示例无头渲染拼图">
 </p>

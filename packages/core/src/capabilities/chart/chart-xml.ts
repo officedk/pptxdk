@@ -180,10 +180,14 @@ export function chartPartXml(
     (typeof parsed.style?.lang === "string" ? parsed.style.lang : undefined) ??
     theme.textStyle.lang ??
     "en-US";
-  // PowerPoint defaults omitted blank display to zero and draws a closing tick on a closed day.
+  // PowerPoint otherwise plots incomplete bubble observations and closed market days at zero.
   const blanks =
     parsed.displayBlanksAs ??
-    (parsed.groups.some((group) => group.kind === "stock") ? "gap" : undefined);
+    (parsed.groups.some(
+      (group) => group.kind === "stock" || group.kind === "bubble",
+    )
+      ? "gap"
+      : undefined);
   const cells = chartCells(parsed);
   const channels = errorBarChannels(parsed, cells.nextColumn + 1);
   const title = typeof parsed.title === "object" ? parsed.title : undefined;

@@ -106,6 +106,42 @@ it("binds signed bubble sizes to a third worksheet column in a shared XY plot", 
   assert.doesNotMatch(sheet, /<c r="F3"/u);
 });
 
+it("preserves incomplete bubble observations as gaps across native export and import", async () => {
+  const { build } = await import("../../../test-helpers.ts");
+  const { createImporter } = await import("@pptxdk/core/stages");
+  const { validatePptx } = await import("@pptxdk/validation");
+  const series = {
+    name: "Samples",
+    x: [1, null, 3, 4, 5],
+    y: [4, 2, null, 3, 5],
+    size: [6, 6, 6, null, 6],
+  };
+  const doc = deck({ width: 480, height: 320 }).append(
+    slide({ id: "gaps" }).append(
+      chart({
+        groups: [{ kind: "bubble", data: { kind: "xy" }, series: [series] }],
+      }),
+    ),
+  );
+  const { pptx } = await build(doc);
+  const imported = await createImporter([chartCapability])(pptx);
+  assert.deepEqual(imported.report.diagnostics, []);
+  for (const bytes of [pptx, (await build(imported.document)).pptx]) {
+    const file = await validatePptx(bytes);
+    assert.deepEqual(file.errors, []);
+    const observed = file.slides[0]?.objects[0]?.chart;
+    assert.equal(observed?.displayBlanksAs, "gap");
+    for (const values of [
+      observed?.series[0],
+      observed?.embeddedWorkbook?.series[0],
+    ]) {
+      assert.deepEqual(values?.x, series.x);
+      assert.deepEqual(values?.y, series.y);
+      assert.deepEqual(values?.size, series.size);
+    }
+  }
+});
+
 it("scales visible bubble area or diameter and outlines negative sizes", async () => {
   const { preview } = await import("../../../test-helpers.ts");
   for (const [sizeRepresents, scale, negatives, expectedRatio] of [

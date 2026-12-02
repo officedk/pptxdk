@@ -142,6 +142,109 @@ it("preserves incomplete bubble observations as gaps across native export and im
   }
 });
 
+it("keeps editable bubble inputs while chart-wide zero display plots incomplete sizes as unavailable", async () => {
+  const { build } = await import("../../../test-helpers.ts");
+  const { createImporter } = await import("@pptxdk/core/stages");
+  const { validatePptx } = await import("@pptxdk/validation");
+  const { strFromU8, unzipSync } = await import("fflate");
+  const x = [1, null, 3, 4, 5];
+  const y = [4, 2, null, 3, 5];
+  const size = [6, 8, 7, null, 9];
+  const doc = deck({ width: 480, height: 320 }).append(
+    slide({ id: "editable" }).append(
+      chart({
+        displayBlanksAs: "zero",
+        groups: [
+          {
+            kind: "bubble",
+            data: { kind: "xy" },
+            series: [{ name: "Samples", x, y, size }],
+          },
+          {
+            kind: "scatter",
+            data: { kind: "xy" },
+            series: [{ name: "Reference", x: [1, 2], y: [3, null] }],
+          },
+        ],
+      }),
+    ),
+  );
+  const { pptx } = await build(doc);
+  const imported = await createImporter([chartCapability])(pptx);
+  assert.deepEqual(imported.report.diagnostics, []);
+  for (const bytes of [pptx, (await build(imported.document)).pptx]) {
+    const result = await validatePptx(bytes);
+    assert.deepEqual(result.errors, []);
+    const observed = result.slides[0]?.objects[0]?.chart;
+    assert.equal(observed?.displayBlanksAs, "zero");
+    assert.deepEqual(observed?.series[0]?.size, [6, null, null, null, 9]);
+    assert.deepEqual(observed?.series[0]?.x, x);
+    assert.deepEqual(observed?.series[0]?.y, y);
+    assert.deepEqual(observed?.series[1]?.y, [3, null]);
+    const files = unzipSync(bytes);
+    const xml = strFromU8(files["ppt/charts/chart1.xml"]!);
+    assert.match(xml, /<c:plotVisOnly val="0"\/>/u);
+    const book = Object.entries(files).find(([part]) =>
+      part.endsWith(".xlsx"),
+    )![1];
+    const sheet = strFromU8(unzipSync(book)["xl/worksheets/sheet1.xml"]!);
+    assert.match(sheet, /<c r="D3"><v>8<\/v><\/c>/u);
+    assert.match(sheet, /<c r="D4"><v>7<\/v><\/c>/u);
+    assert.doesNotMatch(sheet, /<c r="(?:B3|C4|D5)"/u);
+    assert.match(
+      sheet,
+      /<f>IF\(COUNT\(B3:D3\)=3,D3,NA\(\)\)<\/f><v>#N\/A<\/v>/u,
+    );
+  }
+});
+
+it("preserves stacked chart blank display beside an incomplete bubble series", async () => {
+  const { build } = await import("../../../test-helpers.ts");
+  const { validatePptx } = await import("@pptxdk/validation");
+  const { createImporter } = await import("@pptxdk/core/stages");
+  const { pptx } = await build(
+    deck({ width: 480, height: 320 }).append(
+      slide({ id: "stack" }).append(
+        chart({
+          axes: {
+            period: { kind: "category" },
+            amount: { kind: "value" },
+            x: { kind: "value" },
+            y: { kind: "value" },
+          },
+          groups: [
+            {
+              kind: "line",
+              stacking: "stacked",
+              axes: { category: "period", value: "amount" },
+              data: { kind: "shared-categories", categories: ["A", "B"] },
+              series: [{ name: "Indicator", values: [1, null] }],
+            },
+            {
+              kind: "bubble",
+              axes: { x: "x", y: "y" },
+              data: { kind: "xy" },
+              series: [
+                { name: "Samples", x: [null, 2], y: [3, 4], size: [4, 2] },
+              ],
+            },
+          ],
+        }),
+      ),
+    ),
+  );
+  const imported = await createImporter([chartCapability])(pptx);
+  assert.deepEqual(imported.report.diagnostics, []);
+  for (const bytes of [pptx, (await build(imported.document)).pptx]) {
+    const file = await validatePptx(bytes);
+    assert.deepEqual(file.errors, []);
+    const observed = file.slides[0]?.objects[0]?.chart;
+    assert.equal(observed?.displayBlanksAs, "zero");
+    assert.deepEqual(observed?.series[0]?.values, [1, null]);
+    assert.deepEqual(observed?.series[1]?.size, [null, 2]);
+  }
+});
+
 it("scales visible bubble area or diameter and outlines negative sizes", async () => {
   const { preview } = await import("../../../test-helpers.ts");
   for (const [sizeRepresents, scale, negatives, expectedRatio] of [

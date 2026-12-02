@@ -98,6 +98,7 @@ import {
   buildBarColumnGroup,
 } from "./groups/bar-column/import.ts";
 import { buildBubbleGroup, readBubbleGroup } from "./groups/bubble/import.ts";
+import { bubbleSizeReader } from "./groups/bubble/workbook-import.ts";
 import { visitChartGroup } from "./groups/families.ts";
 import {
   readLineAreaGroup,
@@ -1295,14 +1296,27 @@ export function readChartGraphicFrame(
   for (const ac of chartSpace.children(MC_NS, "AlternateContent")) {
     consumeChartAlternateContent(ac);
   }
+  const chartRels = pkg.readRelationships(chartPartPath);
+  diagnostics.push(...chartRels.diagnostics);
+  const externalData = chartSpace.child(C_NS, "externalData");
+  const workbookId = externalData?.attr("id", R_NS);
+  if (externalData !== undefined) consumeSubtree(externalData);
   const chartCtx: ChartImportContext = {
     dateOffset,
     reportedLabelFallbacks: new Set(),
     location: { ...chartLocation, part: chartPartPath },
     diagnostics,
+    readBubbleSize: bubbleSizeReader(() => {
+      const rel = chartRels.entries.find(
+        (r) =>
+          r.Id === workbookId &&
+          r.Type === `${R_NS}/package` &&
+          r.TargetMode === "Internal",
+      );
+      const path = rel && resolvePartPath(chartPartPath, rel.Target);
+      return path ? pkg.readDetachedBytes(path) : undefined;
+    }),
   };
-  const chartRels = pkg.readRelationships(chartPartPath);
-  diagnostics.push(...chartRels.diagnostics);
   const themeOverride = readPartThemeOverride(
     pkg,
     chartRels.entries,
@@ -1351,9 +1365,6 @@ export function readChartGraphicFrame(
   );
   const chartSpPr = readChartSpPr(chartSpace, chartCtx);
   if (chartSpPr !== undefined) consumeSubtree(chartSpPr);
-  const externalData = chartSpace.child(C_NS, "externalData");
-  if (externalData !== undefined) consumeSubtree(externalData);
-
   const chartEl = chartSpace.child(C_NS, "chart");
   if (chartEl === undefined) {
     diagnostics.push({

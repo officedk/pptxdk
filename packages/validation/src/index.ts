@@ -4587,7 +4587,7 @@ function chartNumberCache(
   reference: XmlElement | undefined,
   part: string,
   errors: ValidationIssue[],
-  stockPrices = false,
+  allowUnavailable = false,
 ): ChartCache<number | null> | undefined {
   const formulaElement =
     reference === undefined ? undefined : first(reference, chartNamespace, "f");
@@ -4616,7 +4616,7 @@ function chartNumberCache(
     const index = integerAttribute(point, "idx");
     const text = first(point, chartNamespace, "v")?.textContent;
     const value =
-      stockPrices && text === "#N/A"
+      allowUnavailable && text === "#N/A"
         ? null
         : text?.trim()
           ? Number(text)
@@ -5049,14 +5049,14 @@ function readEmbeddedWorkbook(
 
   const readNumberRange = (
     range: FormulaRange,
-    stockPrices = false,
+    allowUnavailable = false,
   ): (number | null)[] =>
     Array.from({ length: range.endRow - range.startRow + 1 }, (_, index) => {
       const row = range.startRow + index;
       const text = cellAt(range.startColumn, row);
       if (
         text === undefined ||
-        (stockPrices &&
+        (allowUnavailable &&
           unavailableCells.has(
             `${spreadsheetColumn(range.startColumn - 1)}${row}`,
           ))
@@ -5285,7 +5285,7 @@ function readEmbeddedWorkbook(
           );
           continue;
         }
-        size = readNumberRange(range);
+        size = readNumberRange(range, true);
       }
       const errorBars = readWorkbookErrorBars(series, formula, xValues.length);
       if (
@@ -7121,6 +7121,7 @@ function validateChart(
               first(sizeNode, chartNamespace, "numRef"),
               chartPart,
               errors,
+              true,
             );
       if (
         bubbleType &&

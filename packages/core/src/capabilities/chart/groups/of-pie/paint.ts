@@ -7,6 +7,7 @@ import {
 import { layoutSliceDataLabels } from "../../preview/data-labels.ts";
 import { resolveChartLineStroke, strokeAttrs } from "../../preview/style.ts";
 import type { PlottedBarAnchor } from "../../preview/types.ts";
+import { assertNever } from "../emit-context.ts";
 import type { GroupPaintContext, PaintedGroup } from "../paint-context.ts";
 import type { OfPieSplit } from "./types.ts";
 
@@ -18,21 +19,27 @@ function secondaryPoints(
   values: readonly (number | null)[],
   total: number,
 ) {
-  const custom = split.kind === "custom" ? new Set(split.indices) : undefined;
-  return values.map((value, i) => {
-    switch (split.kind) {
-      case "auto":
-        return i >= values.length - Math.ceil(values.length / 3);
-      case "position":
-        return i >= values.length - split.count;
-      case "value":
-        return (value ?? 0) < split.threshold;
-      case "percent":
-        return (value ?? 0) < (split.threshold / 100) * total;
-      case "custom":
-        return custom!.has(i);
+  switch (split.kind) {
+    case "auto":
+    case "position": {
+      const count =
+        split.kind === "position" ? split.count : Math.ceil(values.length / 3);
+      return values.map((_, i) => i >= values.length - count);
     }
-  });
+    case "value":
+    case "percent": {
+      const threshold =
+        split.kind === "value"
+          ? split.threshold
+          : (split.threshold / 100) * total;
+      return values.map((value) => (value ?? 0) < threshold);
+    }
+    case "custom": {
+      const indices = new Set(split.indices);
+      return values.map((_, i) => indices.has(i));
+    }
+  }
+  return assertNever(split);
 }
 
 /** Touch the outside edge of the secondary pie even when its wedges are individually exploded. */

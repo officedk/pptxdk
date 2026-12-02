@@ -1,10 +1,10 @@
 import { CapabilityError } from "#/kernel/capability.ts";
-import {validateCircularLeaderLines} from "../../circular-series.ts";
 import type {
   ParsedPieGroup,
   ParsedDoughnutGroup,
 } from "#chart/chart-model.ts";
 
+import { validateCircularLeaderLines } from "../../circular-series.ts";
 import {
   categorySeries,
   type GroupResolveContext,
@@ -15,7 +15,12 @@ export function resolveCircular(
   ctx: GroupResolveContext,
 ): ParsedPieGroup | ParsedDoughnutGroup {
   const series = categorySeries(group, ctx);
-  validateCircularLeaderLines(group.kind,group.dataLabels,series,ctx.groupIndex);
+  validateCircularLeaderLines(
+    group.kind,
+    group.dataLabels,
+    series,
+    ctx.groupIndex,
+  );
   const common = {
     varyColors: group.varyColors,
     firstSliceAngle: group.firstSliceAngle ?? 0,

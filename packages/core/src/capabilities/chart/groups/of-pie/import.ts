@@ -16,7 +16,7 @@ import { readAnalysisLine } from "../../native-analysis-lines.ts";
 import type { OfPieSplit } from "./types.ts";
 
 function readSplit(node: XmlElementCursor, count: number): OfPieSplit {
-  const kind = readValAttr(node.child(C_NS, "splitType"));
+  const kind = readValAttr(node.child(C_NS, "splitType")) ?? "auto";
   const pos = readFloatVal(node.child(C_NS, "splitPos")) ?? 0;
   switch (kind) {
     case "pos":

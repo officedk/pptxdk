@@ -17,7 +17,7 @@ import {
   fontFaceCoversCodePoint,
   isTrueTypeFontEmbeddable,
   openMeasureFontFace,
-  resolveDeclaredFaceSlot,
+  matchingDeclaredFontResources,
   shapeFontAdvances,
   shapeFontOutlines,
   unkernedFontAdvances,
@@ -37,11 +37,9 @@ import {
   componentLabel,
   maximumParagraphIndentPx,
   type DeclarationNode,
-  hasFontFaceBytes,
   isFont,
   isTextGradient,
   paddingStyleKeys,
-  peekFontFaceResource,
   resolveFontClassification,
   type LinearGradient,
   type RadialGradient,
@@ -580,17 +578,12 @@ function normalizedFontsForReference(
   const weight = weightValue(fontWeight);
   const faceStyle = fontStyle ?? "normal";
   const faces = family.faces ?? [];
-  const matchingFaces = faces.filter((candidate) => {
-    const slot = resolveDeclaredFaceSlot(candidate);
-    if (slot.matchAnyWeightOnFvarOrCorrupt) {
-      return candidate.style === undefined || slot.style === faceStyle;
-    }
-    return slot.weight === weight && slot.style === faceStyle;
+  const resources = matchingDeclaredFontResources(faces, {
+    family: family.family,
+    weight,
+    style: faceStyle,
   });
-  const providedFaces = matchingFaces.filter((candidate) =>
-    hasFontFaceBytes(candidate),
-  );
-  if (providedFaces.length === 0) {
+  if (resources.length === 0) {
     return [
       {
         family: family.family,
@@ -603,24 +596,16 @@ function normalizedFontsForReference(
       },
     ];
   }
-  return providedFaces.flatMap((face) => {
-    const faceResource = peekFontFaceResource(face);
-    if (faceResource === undefined) {
-      return [];
-    }
-    return [
-      {
-        family: family.family,
-        weight,
-        style: faceStyle,
-        substitute: family.substitute ?? false,
-        embeddable: family.embeddable ?? true,
-        hasResource: true,
-        identity: faceResource.sha256,
-        data: faceResource.bytes,
-      },
-    ];
-  });
+  return resources.map((resource) => ({
+    family: family.family,
+    weight,
+    style: faceStyle,
+    substitute: family.substitute ?? false,
+    embeddable: family.embeddable ?? true,
+    hasResource: true,
+    identity: resource.sha256,
+    data: resource.bytes,
+  }));
 }
 
 function normalizedFonts(style: RunStyle): NormalizedFont[] {

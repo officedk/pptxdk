@@ -1,3 +1,4 @@
+import { supportsBlankValues } from "./blank-values.ts";
 import {
   fontPresentationContributions,
   type FontEmbeddingUse,
@@ -921,32 +922,8 @@ function displayBlanksAs(
 ): ChartDisplayBlanksAs | undefined {
   const requested = parseChartDisplayBlanksAsBySchema(value);
   if (requested === undefined) return undefined;
-  const unsupported = groups.find((group) => {
-    if (group.kind === "scatter") {
-      // Span needs a connecting line; markers-only groups cannot span the missing point.
-      return (
-        requested === "span" &&
-        (group.line === undefined || group.line === false)
-      );
-    }
-    if (group.kind === "line") {
-      return group.stacking === undefined
-        ? !["gap", "zero", "span"].includes(requested)
-        : requested !== "zero";
-    }
-    if (group.kind === "area") {
-      return group.stacking === undefined
-        ? !["gap", "zero"].includes(requested)
-        : requested !== "zero";
-    }
-    return !["gap", "zero"].includes(requested);
-  });
-  if (unsupported !== undefined) {
-    const detail =
-      unsupported.kind === "scatter"
-        ? `scatter chart group without a connecting line does not support displayBlanksAs "${requested}"`
-        : `${unsupported.kind}${unsupported.stacking === undefined ? "" : ` ${unsupported.stacking}`} chart does not support displayBlanksAs "${requested}"`;
-    fail("invalid-chart-missing-values", detail, "displayBlanksAs");
+  if (!supportsBlankValues(groups, requested)) {
+    fail("invalid-chart-missing-values", `The chart groups do not support displayBlanksAs "${requested}"`, "displayBlanksAs");
   }
   return requested;
 }

@@ -957,30 +957,6 @@ describe("chart combination and dual-axis topology", () => {
       },
       "invalid-prop",
     );
-    await rejectsWithCode(
-      {
-        displayBlanksAs: "span",
-        axes: {
-          category: { kind: "category" },
-          value: { kind: "value" },
-        },
-        groups: [
-          {
-            kind: "column",
-            axes: { category: "category", value: "value" },
-            data: categoryData,
-            series: singleSeries,
-          },
-          {
-            kind: "line",
-            axes: { category: "category", value: "value" },
-            data: categoryData,
-            series: singleSeries,
-          },
-        ],
-      },
-      "invalid-prop",
-    );
   });
 
   it("keeps category and independent XY columns separate in one chart", async () => {
@@ -1506,7 +1482,7 @@ describe("chart combination and dual-axis topology", () => {
       displayBlanksAs,
       groups,
     });
-    for (const mode of ["gap", "zero"] as const) {
+    for (const mode of ["gap", "zero", "span"] as const) {
       const result = await buildSingleChart(config(mode));
       const file = await validatePptx(result.pptx);
       assert.deepEqual(file.errors, []);
@@ -1516,11 +1492,7 @@ describe("chart combination and dual-axis topology", () => {
         new RegExp(`<c:dispBlanksAs val="${mode}"/>`, "u"),
       );
     }
-    await assert.rejects(buildSingleChart(config("span")), (error: unknown) => {
-      assert.ok(error instanceof BuildError);
-      assert.equal(error.diagnostics[0]?.code, "invalid-prop");
-      return true;
-    });
+
   });
 
   it("keeps series and category motion targets aligned with the shared slot map", async () => {

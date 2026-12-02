@@ -688,7 +688,7 @@ describe("scatter depth", () => {
     }
   });
 
-  it("rejects span when any participating scatter group has no connecting line", async () => {
+  it("accepts span when at least one scatter group has a connecting line", async () => {
     const base = {
       style: {
         position: "absolute" as const,
@@ -707,14 +707,13 @@ describe("scatter depth", () => {
       { ...base, groups: [markerGroup] },
       "invalid-prop",
     );
-    await rejectsInBothEntries(
-      { ...base, groups: [lineGroup, markerGroup] },
-      "invalid-prop",
-    );
-    await rejectsInBothEntries(
-      { ...base, groups: [markerGroup, lineGroup] },
-      "invalid-prop",
-    );
+    for (const groups of [[lineGroup, markerGroup], [markerGroup, lineGroup]]) {
+      for (const entry of ["react", "document"] as const) {
+        const file = await validatePptx(await buildInEntry(entry, { ...base, groups }));
+        assert.deepEqual(file.errors, []);
+        assert.equal(file.slides[0]?.objects[0]?.chart?.displayBlanksAs, "span");
+      }
+    }
   });
 
   it("writes scatter X and Y label content through group, series, and point inheritance", async () => {

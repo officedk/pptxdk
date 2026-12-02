@@ -1,3 +1,4 @@
+import { supportsBlankValues } from "./blank-values.ts";
 import { z } from "zod";
 
 import {
@@ -4491,28 +4492,8 @@ export function readChartGraphicFrame(
     return { diagnostics };
   }
 
-  // Guard displayBlanksAs against chart kind / stacking constraints.
-  if (displayBlanksAs !== undefined) {
-    const supported = groups.every((group) => {
-      if (group.kind === "scatter") {
-        return !(
-          displayBlanksAs === "span" &&
-          (group.line === undefined || group.line === false)
-        );
-      }
-      if (group.kind === "line") {
-        return group.stacking === undefined ? true : displayBlanksAs === "zero";
-      }
-      if (group.kind === "area") {
-        return group.stacking === undefined
-          ? displayBlanksAs === "gap" || displayBlanksAs === "zero"
-          : displayBlanksAs === "zero";
-      }
-      return displayBlanksAs === "gap" || displayBlanksAs === "zero";
-    });
-    if (!supported) {
-      displayBlanksAs = undefined;
-    }
+  if (displayBlanksAs !== undefined && !supportsBlankValues(groups, displayBlanksAs)) {
+    displayBlanksAs = undefined;
   }
 
   const props: ChartProps = {

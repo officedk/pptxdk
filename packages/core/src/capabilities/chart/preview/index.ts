@@ -103,7 +103,15 @@ export function drawChartPreview(
     slideNumber: context.slideNumber,
   };
   for (let groupIndex = 0; groupIndex < parsed.groups.length; groupIndex += 1) {
-    const group = parsed.groups[groupIndex]!;
+    const declared = parsed.groups[groupIndex]!;
+    // Office varies Cartesian points only in single-series charts, including combination charts.
+    const group =
+      parsed.series.length > 1 &&
+      declared.varyColors &&
+      declared.kind !== "pie" &&
+      declared.kind !== "doughnut"
+        ? { ...declared, varyColors: false }
+        : declared;
     switch (group.kind) {
       case "column":
       case "bar": {

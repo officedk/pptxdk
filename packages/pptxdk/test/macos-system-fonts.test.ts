@@ -44,7 +44,7 @@ it("reads the installed Core Text descriptor's face from a collection", async ()
   }
 });
 
-it("excludes approximate, variable and unsupported Core Text candidates", async () => {
+it("excludes approximate and unsupported Core Text candidates", async () => {
   const path = fileURLToPath(
     new URL("./assets/fonts/Jost-400-Book.ttf", import.meta.url),
   );
@@ -59,9 +59,6 @@ it("excludes approximate, variable and unsupported Core Text candidates", async 
       [],
     );
   }
-  const arabic = fileURLToPath(
-    new URL("./assets/fonts/NotoNaskhArabic.ttf", import.meta.url),
-  );
   const unsupported = fileURLToPath(
     new URL("./assets/fonts/Jost-OFL.txt", import.meta.url),
   );
@@ -69,11 +66,46 @@ it("excludes approximate, variable and unsupported Core Text candidates", async 
     await queryMacSystemFonts(
       { family: "Noto Naskh Arabic", weight: 400, style: "normal" },
       undefined,
-      async () => [
-        { path: arabic, postscriptName: "NotoNaskhArabic-Regular" },
-        { path: unsupported, postscriptName: "Unknown" },
-      ],
+      async () => [{ path: unsupported, postscriptName: "Unknown" }],
     ),
     [],
   );
+});
+
+it("matches a Core Text instance by the collection member's family and axes", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "pptxdk-core-text-"));
+  try {
+    const regular = await readFile(
+      new URL("./assets/fonts/Jost-400-Book.ttf", import.meta.url),
+    );
+    const variable = await readFile(
+      new URL("./assets/fonts/AxisSample-ital.ttf", import.meta.url),
+    );
+    const path = join(directory, "installed faces.ttc");
+    await writeFile(path, buildTestTtc([regular, variable]));
+    const discover = async () => [
+      { path, postscriptName: "AxisSample-BoldItalic" },
+    ];
+    const matches = await queryMacSystemFonts(
+      { family: "Axis Sample", weight: 575, style: "italic" },
+      undefined,
+      discover,
+    );
+    assert.equal(matches.length, 1);
+    const face = create(Buffer.from(matches[0]!));
+    assert("variationAxes" in face);
+    assert.equal(face.familyName, "Axis Sample");
+    assert.ok(face.variationAxes.ital);
+    for (const requested of [
+      { family: "Jost*", weight: 400, style: "normal" },
+      { family: "Axis Sample", weight: 999, style: "italic" },
+    ] as const) {
+      assert.deepEqual(
+        await queryMacSystemFonts(requested, undefined, discover),
+        [],
+      );
+    }
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
 });

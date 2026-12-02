@@ -1,6 +1,6 @@
 import type { FontStyleDescriptor } from "@pptxdk/core/kernel";
 
-/** Platform adapters return exact static SFNT bytes, including the selected member of a collection. */
+/** Adapters return matching static faces or variable sources as single-face SFNTs. */
 export async function querySystemFonts(
   face: FontStyleDescriptor,
   signal?: AbortSignal,

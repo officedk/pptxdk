@@ -1920,7 +1920,25 @@ export function unpackFontCollectionFaces(
   return unpacked;
 }
 
-/** Selects the installed file's exact static face. Native collection indices are zero-based. */
+export type SystemFontMatch = {
+  readonly bytes: Uint8Array;
+  readonly variable: boolean;
+};
+
+/** Prefer a static face across all family models, then use the native family order to break ties. */
+export function preferredSystemFontFaces(
+  ...families: (readonly SystemFontMatch[])[]
+): Uint8Array[] {
+  for (const variable of [false, true]) {
+    for (const matches of families) {
+      const selected = matches.filter((match) => match.variable === variable);
+      if (selected.length) return selected.map((match) => match.bytes);
+    }
+  }
+  return [];
+}
+
+/** Returns the original single-face SFNT so resolution can pin a variable match on demand. */
 export function matchSystemFontFace(
   file: Uint8Array,
   index: number,
@@ -1929,7 +1947,7 @@ export function matchSystemFontFace(
     readonly weight: number;
     readonly style: FontFaceStyle;
   },
-): Uint8Array | undefined {
+): SystemFontMatch | undefined {
   if (!Number.isSafeInteger(index) || index < 0 || file.length < 12)
     return undefined;
   let bytes = file;
@@ -1943,11 +1961,12 @@ export function matchSystemFontFace(
     return undefined;
   }
   const parsed = tryGetOrParseFontBinary(bytes);
-  return parsed?.sfnt !== undefined &&
-    !parsed.hasFvar &&
-    parsed.weightClass === requested.weight &&
-    parsed.style === requested.style &&
-    matchesAnyUnicodeFamily(parsed, requested.family)
-    ? bytes
+  if (!parsed?.sfnt || !matchesAnyUnicodeFamily(parsed, requested.family))
+    return undefined;
+  const variable = parsed.hasFvar;
+  if (variable && !isSupportedVariableFont(parsed)) return undefined;
+  return supportsFontWeight(parsed, requested.weight) &&
+    supportsFontStyle(parsed, requested.style)
+    ? { bytes, variable }
     : undefined;
 }

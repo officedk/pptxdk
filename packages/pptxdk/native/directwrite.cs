@@ -33,20 +33,10 @@ public static class DirectWrite
     [ComImport, Guid("5E7FA7CA-DDE3-424C-89F0-9FCD6FED58CD"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     interface IDWriteFontFaceReference
     {
-        void CreateFontFace(out IDWriteFontFace3 face);
-        void _VtblGap1_2();
+        void _VtblGap1_3();
         [PreserveSig] uint GetFontFaceIndex();
         [PreserveSig] uint GetSimulations();
         void GetFontFile(out IDWriteFontFile file);
-    }
-
-    [ComImport, Guid("D37D7598-09BE-4222-A236-2081341CC1F2"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    interface IDWriteFontFace3
-    {
-        void _VtblGap1_34();
-        [PreserveSig] uint GetWeight();
-        void _VtblGap2_1();
-        [PreserveSig] uint GetStyle();
     }
 
     [ComImport, Guid("739D886A-CEF5-47DC-8769-1A8B41BEBBB0"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -75,7 +65,7 @@ public static class DirectWrite
         public uint Index;
     }
 
-    public static IEnumerable<Candidate> Find(string family, uint weight, bool italic)
+    public static IEnumerable<Candidate> Find(string family)
     {
         var iid = typeof(IDWriteFactory6).GUID;
         IDWriteFactory6 factory;
@@ -95,9 +85,6 @@ public static class DirectWrite
                 IDWriteFontFaceReference face;
                 matches.GetFontFaceReference(i, out face);
                 if (face.GetSimulations() != 0) continue;
-                IDWriteFontFace3 nativeFace;
-                face.CreateFontFace(out nativeFace);
-                if (nativeFace.GetWeight() != weight || (nativeFace.GetStyle() != 0) != italic) continue;
                 IDWriteFontFile file;
                 face.GetFontFile(out file);
                 object loader;

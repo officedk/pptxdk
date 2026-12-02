@@ -13,7 +13,7 @@ export function normalizeFontFamily(value: string): string {
   return value.trim().replace(/\s+/gu, " ");
 }
 
-/** Returns exact static SFNT faces from the installed fonts, or an empty list for an absent face. */
+/** Returns the best matching installed SFNTs, preferring exact static faces to variable sources. */
 export type SystemFontQuery = (
   face: FontStyleDescriptor,
   signal?: AbortSignal,

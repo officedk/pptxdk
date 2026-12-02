@@ -265,17 +265,22 @@ it("spaces observations by elapsed calendar days and paints explicit axis text r
 });
 
 it("retains category intervals and native value display units across import", async () => {
-  const pptx = await buildChartDeck({
-    style: { width: 600, height: 320 },
+  const props = {
+    style: { width: 600, height: 320, fontFamily: jostFont },
     axes: {
       category: {
         kind: "category",
+        style: { color: "#A91D47" },
         tickLabelSkip: 2,
         tickMarkSkip: 3,
         labelOffset: 125,
       },
       value: {
         kind: "value",
+        style: { color: "#274DA6" },
+        min: 1000,
+        max: 4000,
+        majorUnit: 1000,
         displayUnits: { unit: "thousands", title: "Thousands sold" },
         crossBetween: "midCategory",
       },
@@ -287,7 +292,20 @@ it("retains category intervals and native value display units across import", as
         series: [{ name: "Sales", values: [1000, 2000, 3000, 4000] }],
       },
     ],
-  });
+  } as const;
+  const pptx = await buildChartDeck(props);
+  const rendered = await paint(
+    await resolveDocument(
+      deck({ width: 640, height: 360 }).append(
+        slide({ id: "units" }).append(chart(props)),
+      ),
+    ),
+  );
+  const svg = rendered.pages[0]?.svg ?? "";
+  // Every other category label contributes one glyph. The value axis draws four scaled digits and the 13 non-space glyphs of its unit title.
+  assert.equal([...svg.matchAll(/<path [^>]*fill="#A91D47"/giu)].length, 2);
+  assert.equal([...svg.matchAll(/<path [^>]*fill="#274DA6"/giu)].length, 17);
+
   const xml = strFromU8(unzipSync(pptx)["ppt/charts/chart1.xml"]!);
   for (const fragment of [
     '<c:tickLblSkip val="2"',

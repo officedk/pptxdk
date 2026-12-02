@@ -82,11 +82,11 @@ it.each(["TTF", "TTC"])(
 );
 
 it("reports weight and style requests outside the variable face range, including explicitly declared coordinates", async () => {
-  for (const [face, weight, style, reason] of [
-    [{ data: hebrew }, 99, "normal", "weight-mismatch"],
-    [{ data: hebrew, weight: 901 }, 400, "normal", "weight-mismatch"],
-    [{ data: hebrew }, 500, "italic", "style-mismatch"],
-    [{ data: hebrew, style: "italic" }, 400, "normal", "style-mismatch"],
+  for (const [face, weight, style, field] of [
+    [{ data: hebrew }, 99, "normal", "style.fontWeight"],
+    [{ data: hebrew, weight: 901 }, 400, "normal", "faces.0.weight"],
+    [{ data: hebrew }, 500, "italic", "style.fontStyle"],
+    [{ data: hebrew, style: "italic" }, 400, "normal", "faces.0.style"],
   ] as const) {
     const doc = weightSlides(font(family, [face]), [weight], style);
     await assert.rejects(
@@ -101,11 +101,7 @@ it("reports weight and style requests outside the variable face range, including
           "weight" in face ? face.weight : weight,
         );
         assert.equal(issue.font.style, "style" in face ? face.style : style);
-        assert.ok(
-          issue.message.includes(
-            reason === "weight-mismatch" ? "weight" : "style",
-          ),
-        );
+        assert.equal(issue.field, field);
         return true;
       },
     );

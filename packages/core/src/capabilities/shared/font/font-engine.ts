@@ -816,6 +816,7 @@ type AxisMismatch = "font-weight-mismatch" | "font-style-mismatch";
 function failAxisMismatch(
   request: FontEmbeddingContext,
   code: AxisMismatch,
+  field: string,
 ): never {
   const coordinate =
     code === "font-weight-mismatch"
@@ -825,6 +826,7 @@ function failAxisMismatch(
     request,
     code,
     `Variable font "${request.family}" cannot provide ${coordinate}`,
+    { field },
   );
 }
 
@@ -835,7 +837,7 @@ export function matchingDeclaredFontResources(
 ): FaceResource[] {
   const matches: FaceResource[] = [];
   let mismatch: AxisMismatch | undefined;
-  for (const face of faces) {
+  for (const [index, face] of faces.entries()) {
     const resource = peekFontFaceResource(face);
     if (!resource) continue;
     const parsed = tryGetOrParseFontBinary(resource.bytes, resource.sha256);
@@ -847,12 +849,14 @@ export function matchingDeclaredFontResources(
         failAxisMismatch(
           { ...request, weight: face.weight },
           "font-weight-mismatch",
+          `faces.${index}.weight`,
         );
       }
       if (face.style !== undefined && !supportsFontStyle(parsed, face.style)) {
         failAxisMismatch(
           { ...request, style: face.style },
           "font-style-mismatch",
+          `faces.${index}.style`,
         );
       }
       if (
@@ -883,7 +887,15 @@ export function matchingDeclaredFontResources(
       }
     }
   }
-  if (!matches.length && mismatch) failAxisMismatch(request, mismatch);
+  if (!matches.length && mismatch) {
+    failAxisMismatch(
+      request,
+      mismatch,
+      mismatch === "font-weight-mismatch"
+        ? "style.fontWeight"
+        : "style.fontStyle",
+    );
+  }
   return matches;
 }
 

@@ -133,7 +133,9 @@ export function categoryChartSeries(
     bar
       ? el("c:invertIfNegative", { val: series.invertIfNegative ?? false })
       : undefined,
-    markerSeries && (group.kind !== "radar" || series.marker !== undefined) ? chartMarker(series.marker, theme) : undefined,
+    markerSeries && (group.kind !== "radar" || series.marker !== undefined)
+      ? chartMarker(series.marker, theme)
+      : undefined,
     pie && seriesExplosion !== undefined
       ? el("c:explosion", { val: Math.round(seriesExplosion) })
       : undefined,

@@ -563,23 +563,22 @@ export const scatterDataLabelOverrideSchema: z.ZodType<ScatterDataLabelOverride>
       : never
   >;
 
-export const rawChartPointObject = z
-  .strictObject({
-    invertIfNegative: z.boolean().optional(),
-    color: chartFillSchema.optional(),
-    line: rawChartLineSchema.optional(),
-    marker: z.unknown().optional(),
-    explosion: roundedIntInRangeSchema({
-      minimum: 0,
-      maximum: maximumExplosionForCurrentValidationProfile,
-      boundary: "rounded-result",
-      errorCode: "invalid-chart-option",
-      label: "explosion",
-    }).optional(),
-    dataLabels: z
-      .union([z.literal(false), rawChartDataLabelOverrideSchema])
-      .optional(),
-  });
+export const rawChartPointObject = z.strictObject({
+  invertIfNegative: z.boolean().optional(),
+  color: chartFillSchema.optional(),
+  line: rawChartLineSchema.optional(),
+  marker: z.unknown().optional(),
+  explosion: roundedIntInRangeSchema({
+    minimum: 0,
+    maximum: maximumExplosionForCurrentValidationProfile,
+    boundary: "rounded-result",
+    errorCode: "invalid-chart-option",
+    label: "explosion",
+  }).optional(),
+  dataLabels: z
+    .union([z.literal(false), rawChartDataLabelOverrideSchema])
+    .optional(),
+});
 const ChartPointRawSchema = rawChartPointObject.readonly();
 
 export type ChartPoint = {
@@ -1548,11 +1547,11 @@ export function validateDataLabelSettingsForKind(
   const position = labels.position;
   if (position === undefined) return;
   const mapped = chartDataLabelPositions[position];
-  if (kind === "area") {
+  if (kind === "area" || kind === "radar") {
     addChartIssue(
       ctx,
       "invalid-data-labels",
-      "Office does not allow dLblPos for areaChart series data labels",
+      `Office does not allow dLblPos for ${kind}Chart series data labels`,
       [...path, "position"],
     );
   } else if (kind === "doughnut") {

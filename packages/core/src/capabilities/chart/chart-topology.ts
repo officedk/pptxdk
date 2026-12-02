@@ -1,4 +1,3 @@
-import { resolveRadar } from "./groups/radar/resolve.ts";
 import { CapabilityError } from "#/kernel/capability.ts";
 
 import { supportsBlankValues } from "./blank-values.ts";
@@ -13,6 +12,7 @@ import { resolveBarColumn } from "./groups/bar-column/resolve.ts";
 import { visitChartGroup, type FamilyHandlers } from "./groups/families.ts";
 import { resolveLineArea } from "./groups/line-area/resolve.ts";
 import { resolveCircular } from "./groups/pie-doughnut/resolve.ts";
+import { resolveRadar } from "./groups/radar/resolve.ts";
 import type { GroupResolveContext } from "./groups/resolve-context.ts";
 import { resolveScatter } from "./groups/scatter/resolve.ts";
 

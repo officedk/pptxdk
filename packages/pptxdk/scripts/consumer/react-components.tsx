@@ -530,3 +530,91 @@ function checkChartAxes(forwarded: ChartProps) {
   return <Chart {...missing} />;
 }
 void checkChartAxes;
+
+function checkRadarDeclarations() {
+  const data = {
+    kind: "shared-categories",
+    categories: ["A", "B", "C"],
+  } as const;
+  const series = [{ name: "Basis", values: [1, 2, 3] }] as const;
+  const radar = { kind: "radar", data, series } as const;
+  const filled = { ...radar, filled: true } as const;
+  const axes = {
+    angle: { kind: "category" },
+    radius: { kind: "value" },
+  } as const;
+  const bound = {
+    ...radar,
+    axes: { category: "angle", value: "radius" },
+  } as const;
+  chart({ axes, groups: [bound] });
+  <Chart groups={[filled, { ...radar, markers: true }]} />;
+  // @ts-expect-error Polar and Cartesian groups cannot share a chart.
+  chart({ groups: [radar, { ...radar, kind: "line" }] });
+  // @ts-expect-error Polar and axisless groups cannot share a chart.
+  <Chart groups={[radar, { ...radar, kind: "pie" }]} />;
+  const possiblyEmpty: readonly (typeof radar)[] = [radar];
+  // @ts-expect-error A polar plot requires at least one radar group.
+  chart({ groups: possiblyEmpty });
+  // @ts-expect-error Filled radar has no marker channel.
+  chart({ groups: [{ ...filled, markers: false }] });
+  // @ts-expect-error Filled series cannot override a marker.
+  <Chart groups={[{ ...filled, series: [{ ...series[0], marker: false }] }]} />;
+  const markedPoint = {
+    groups: [
+      {
+        ...filled,
+        series: [{ ...series[0], points: { 1: { marker: true } } }],
+      },
+    ],
+  } as const;
+  // @ts-expect-error Filled points cannot override a marker.
+  chart(markedPoint);
+  // @ts-expect-error Radar series cannot be smoothed.
+  chart({ groups: [{ ...radar, series: [{ ...series[0], smooth: true }] }] });
+  // @ts-expect-error Radar series cannot carry trendlines.
+  <Chart groups={[{ ...radar, series: [{ ...series[0], trendlines: [] }] }]} />;
+  const errorBars = {
+    groups: [
+      {
+        ...radar,
+        series: [{ ...series[0], errorBars: { type: "standardError" } }],
+      },
+    ],
+  } as const;
+  // @ts-expect-error Radar series cannot carry error bars.
+  chart(errorBars);
+  const misplaced = {
+    axes: { ...axes, angle: { kind: "category", position: "top" } },
+    groups: [bound],
+  } as const;
+  // @ts-expect-error Angular categories have no rectangular position.
+  chart(misplaced);
+  const radialCrossing = {
+    axes: { ...axes, radius: { kind: "value", crossBetween: "between" } },
+    groups: [bound],
+  } as const;
+  // @ts-expect-error Radial axes have no crossing category.
+  <Chart {...radialCrossing} />;
+  // @ts-expect-error Polar axes cannot cross at rectangular edges.
+  chart({
+    axes: { ...axes, radius: { kind: "value", crosses: "max" } },
+    groups: [bound],
+  });
+  // @ts-expect-error Polar axes cannot declare a numeric rectangular crossing.
+  chart({
+    axes: { ...axes, radius: { kind: "value", crossesAt: 3 } },
+    groups: [bound],
+  });
+  const reversedRoles = {
+    axes: axes,
+    groups: [{ ...bound, axes: { category: "radius", value: "angle" } }],
+  } as const;
+  // @ts-expect-error Group references must resolve to a named angular category and radius.
+  <Chart {...reversedRoles} />;
+  // @ts-expect-error Radar cannot span missing observations.
+  <Chart groups={[radar]} displayBlanksAs="span" />;
+  // @ts-expect-error Native data tables require a compatible Cartesian plot.
+  chart({ groups: [radar], dataTable: true });
+}
+void checkRadarDeclarations;

@@ -125,6 +125,7 @@ export function collectLegendEntries(
         }
         break;
       }
+      case "radar":
       case "line": {
         for (const series of group.series) {
           const fallbackColor =
@@ -137,7 +138,7 @@ export function collectLegendEntries(
           })!;
           const marker = toLegendMarker(
             resolveEffectiveMarker({
-              groupDefaultEnabled: false,
+              groupDefaultEnabled: group.kind === "radar" && group.markers,
               seriesMarker: series.marker,
               pointMarker: undefined,
               seriesColor: solidChartColor(series.color),
@@ -150,7 +151,12 @@ export function collectLegendEntries(
             label: series.name,
             colorHex: stroke.hex,
             colorAlpha: stroke.alpha,
-            kind: "line",
+            kind: group.kind === "radar" && group.filled ? "swatch" : "line",
+            ...(group.kind === "radar" &&
+            group.filled &&
+            series.color !== undefined
+              ? { fill: series.color }
+              : {}),
             strokeWidth: stroke.width,
             ...(stroke.dashArray === undefined
               ? {}

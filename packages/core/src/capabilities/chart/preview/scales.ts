@@ -160,6 +160,14 @@ function collectAxisValues(
         }
         break;
       }
+      case "radar": {
+        if (group.axes.value !== axis) break;
+        hasBaselineZero = true;
+        for (const series of group.series)
+          for (const value of series.values)
+            if (value !== null) values.push(value);
+        break;
+      }
       case "scatter": {
         const isX = group.axes.x === axis;
         const isY = group.axes.y === axis;

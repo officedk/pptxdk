@@ -13,6 +13,7 @@ import type {
   PaintedGroup,
 } from "../groups/paint-context.ts";
 import { paintCircular } from "../groups/pie-doughnut/paint.ts";
+import { paintRadar, renderRadarAxes } from "../groups/radar/paint.ts";
 import { renderScatterGroup } from "../groups/scatter/paint.ts";
 import { renderAxesSvg, renderGridlinesSvg } from "./axes-and-grid.ts";
 import type { PlacedDataLabel } from "./data-labels.ts";
@@ -44,6 +45,7 @@ const groupPainters: FamilyHandlers<
     renderColumnOrBarGroup({ group, ...context }),
   "line-area": (group, context) => renderLineOrAreaGroup({ group, ...context }),
   "pie-doughnut": paintCircular,
+  radar: paintRadar,
   scatter: (group, context) => renderScatterGroup({ group, ...context }),
 };
 
@@ -119,14 +121,29 @@ export function drawChartPreview(
     return `<rect x="${rect.x}" y="${rect.y}" width="${rect.width}" height="${rect.height}" fill="${paint}" fill-opacity="${opacity}" ${stroke === undefined ? 'stroke="none"' : strokeAttrs(stroke)}/>`;
   }
   bodyParts.push(frameSvg(parsed.plotArea, layout.plotRect));
+  const firstGroup = parsed.groups[0];
+  const radialScale =
+    firstGroup?.kind === "radar"
+      ? scales.get(firstGroup.axes.value.name)
+      : undefined;
+  const polar =
+    firstGroup?.kind === "radar" && radialScale?.kind === "value"
+      ? renderRadarAxes(firstGroup, radialScale, {
+          plotRect: layout.plotRect,
+          baseChartTextStyle,
+          theme: context.theme,
+          slideNumber: context.slideNumber,
+        })
+      : undefined;
   // 1. Background gridlines
   bodyParts.push(
-    renderGridlinesSvg({
-      parsed,
-      scales,
-      plotRect: layout.plotRect,
-      theme: context.theme,
-    }),
+    polar?.grid ??
+      renderGridlinesSvg({
+        parsed,
+        scales,
+        plotRect: layout.plotRect,
+        theme: context.theme,
+      }),
   );
 
   // 2. Plotted series clipped to plotRect
@@ -192,7 +209,7 @@ export function drawChartPreview(
 
   // Subtle zero baseline when a value axis spans negative and positive values without an axis line at zero.
   for (const axis of parsed.axes) {
-    if (axis.kind !== "value") continue;
+    if (polar || axis.kind !== "value") continue;
     const valScale = scales.get(axis.name);
     if (valScale?.kind !== "value") continue;
     if (valScale.logBase !== undefined) continue;
@@ -215,6 +232,7 @@ export function drawChartPreview(
 
   // 3. Axes, tick marks, tick labels, and axis titles
   bodyParts.push(
+    polar?.labels ?? "",
     renderAxesSvg({
       parsed,
       chartBox: box,

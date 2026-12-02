@@ -173,12 +173,12 @@ export type ParsedScatterGroup = ParsedGroupBase & {
 };
 
 export type ParsedRadarGroup = ParsedGroupBase & {
- readonly kind:"radar";
- readonly filled:boolean;
- readonly markers:boolean;
- readonly data: SharedCategoryData;
- readonly series: readonly ParsedChartSeries[];
- readonly axes: ResolvedCartesianAxes;
+  readonly kind: "radar";
+  readonly filled: boolean;
+  readonly markers: boolean;
+  readonly data: SharedCategoryData;
+  readonly series: readonly ParsedChartSeries[];
+  readonly axes: ResolvedCartesianAxes;
 };
 
 export type ParsedChartGroup =

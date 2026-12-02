@@ -3,6 +3,7 @@ import { A_NS, C_NS, type XmlElementCursor } from "#/kernel/pptx-read/index.ts";
 import {
   readCategoryGroup,
   normalizeCategoryData,
+  normalizeCircularLeaderLines,
 } from "../../chart-import-category.ts";
 import {
   readValAttr,
@@ -49,7 +50,6 @@ export function readOfPieGroup(
   const data = readCategoryGroup(node, style, ctx, kind);
   const first = data.series[0];
   const count = first?.categories.length ?? 0;
-  const summary = first?.points?.[count];
   const summaryNode = node
     .children(C_NS, "ser")[0]
     ?.children(C_NS, "dPt")
@@ -59,26 +59,9 @@ export function readOfPieGroup(
       ?.child(C_NS, "spPr")
       ?.child(A_NS, "ln")
       ?.child(A_NS, "noFill") !== undefined;
-  const { [count]: _aggregate, ...points } = first?.points ?? {};
-  const labels = summary?.dataLabels;
-  const { text, ...settings } = labels || {};
   return {
     ...data,
-    series: first ? [{ ...first, points }] : [],
-    summarySlice:
-      summary === undefined && !noOutline
-        ? undefined
-        : {
-            fill: summary?.color,
-            border: noOutline ? "none" : summary?.line,
-            label: text,
-            dataLabels:
-              labels === false
-                ? false
-                : Object.keys(settings).length
-                  ? settings
-                  : undefined,
-          },
+    noOutline,
     split: readSplit(node, count),
     secondPlotSize: readIntVal(node.child(C_NS, "secondPieSize")),
     gapWidth: readIntVal(node.child(C_NS, "gapWidth")),
@@ -89,17 +72,44 @@ export function buildOfPieGroup(
   group: ReturnType<typeof readOfPieGroup>,
   context: GroupImportAxes,
 ) {
-  const { data, normalizedSeries } = normalizeCategoryData(group, context);
+  const { data, domain, normalizedSeries } = normalizeCategoryData(
+    group,
+    context,
+  );
+  const normalized = normalizeCircularLeaderLines(
+    group.kind,
+    normalizedSeries,
+    group.dataLabels,
+  );
+  const first = normalized.series[0];
+  // Office stores summary labels at N. They can enable leader lines even when
+  // every source point has its labels switched off.
+  const { [domain.length]: summary, ...points } = first?.points ?? {};
+  const labels = summary?.dataLabels;
+  const { text, ...settings } = labels || {};
   return {
     kind: group.kind,
     data,
-    series: normalizedSeries,
+    series: first ? [{ ...first, points }] : [],
     split: group.split,
     secondPlotSize: group.secondPlotSize,
     gapWidth: group.gapWidth,
     seriesLines: group.seriesLines,
     varyColors: group.varyColors,
-    dataLabels: group.dataLabels,
-    summarySlice: group.summarySlice,
+    dataLabels: normalized.dataLabels,
+    summarySlice:
+      summary === undefined && !group.noOutline
+        ? undefined
+        : {
+            fill: summary?.color,
+            border: group.noOutline ? "none" : summary?.line,
+            label: text,
+            dataLabels:
+              labels === false
+                ? false
+                : Object.keys(settings).length
+                  ? settings
+                  : undefined,
+          },
   };
 }

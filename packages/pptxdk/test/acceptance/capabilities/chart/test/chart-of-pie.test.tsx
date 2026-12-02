@@ -247,6 +247,66 @@ it("imports an external composite bar with an aggregate no-outline style, standa
   );
 });
 
+it("rebuilds external composite leader lines only when a retained label can display them", async () => {
+  const value = '<c:showVal val="1"/>';
+  const lines = '<c:showLeaderLines val="1"/>';
+  const point = (index: number) =>
+    `<c:dLbl><c:idx val="${index}"/>${value}</c:dLbl>`;
+  const cases = [
+    { group: '<c:showVal val="0"/>' + lines, series: "", visible: false },
+    { group: "", series: lines, visible: false },
+    { group: value + lines, series: "", visible: true },
+    { group: lines, series: value, visible: true },
+    { group: lines, series: point(3), visible: true },
+    { group: "", series: point(4) + lines, visible: true },
+  ];
+  const resolve = createResolver([chartCapability]);
+  const doc = deck().append(
+    ...cases.map((_, i) =>
+      slide({ id: `leader-lines-${i}` }).append(
+        chart({
+          groups: [{ kind: i % 2 ? "barOfPie" : "pieOfPie", data, series }],
+        }),
+      ),
+    ),
+  );
+  const parts = unzipSync((await emit(await resolve(doc))).pptx);
+  for (const [i, settings] of cases.entries()) {
+    const part = `ppt/charts/chart${i + 1}.xml`;
+    let xml = strFromU8(parts[part]!);
+    if (settings.group)
+      xml = xml.replace(
+        "</c:ser>",
+        `</c:ser><c:dLbls>${settings.group}</c:dLbls>`,
+      );
+    if (settings.series)
+      xml = xml.replace(
+        "<c:cat>",
+        `<c:dLbls>${settings.series}</c:dLbls><c:cat>`,
+      );
+    parts[part] = strToU8(xml);
+  }
+  const { document } = await createImporter([chartCapability])(zipSync(parts));
+  const codegen = createCodegen(documentCapabilities);
+  const scenarioId = "external-composite-leader-lines";
+  await verifyBatchGeneratedSourcesAndRelocatedRebuilds(
+    (["vanilla", "react"] as const).map((target) => ({
+      scenarioId,
+      originLabel: "roundtrip-imported",
+      result: codegen(document, { target }),
+      assertRebuilt: (_, pptx) => {
+        const rebuilt = unzipSync(pptx);
+        for (const [i, settings] of cases.entries()) {
+          const xml = strFromU8(rebuilt[`ppt/charts/chart${i + 1}.xml`]!);
+          assert.equal(xml.includes(lines), settings.visible, `chart ${i + 1}`);
+        }
+      },
+    })),
+    [scenarioId],
+    "roundtrip-imported",
+  );
+});
+
 it("rejects invalid composite ranges, point indexes and incompatible axisless declarations at resolve", async () => {
   const resolve = createResolver([chartCapability]);
   const group = { kind: "barOfPie", data, series } as const;

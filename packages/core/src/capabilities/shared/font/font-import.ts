@@ -580,6 +580,7 @@ function upgradeChartTextStyleContainer(
 
 function upgradeChartSeriesFonts(
   series: unknown,
+  chartContext: FontCascadeContext,
   inherited: FontCascadeContext,
   lookup: EmbeddedFontLookup,
 ): unknown {
@@ -591,6 +592,20 @@ function upgradeChartSeriesFonts(
   );
   const patch: Record<string, unknown> = {};
   if (labels.changed) patch["dataLabels"] = labels.value;
+  const rawTrendlines = series["trendlines"];
+  if (Array.isArray(rawTrendlines)) {
+    const trendlines = rawTrendlines.map((trendline) => {
+      if (!isPlainRecord(trendline)) return trendline;
+      const label = upgradeChartTextStyleContainer(
+        trendline["label"],
+        chartContext,
+        lookup,
+      );
+      return label.changed ? { ...trendline, label: label.value } : trendline;
+    });
+    if (trendlines.some((item, index) => item !== rawTrendlines[index]))
+      patch["trendlines"] = trendlines;
+  }
   const rawPoints = series["points"];
   if (isPlainRecord(rawPoints)) {
     const changedPoints: Record<string, unknown> = {};
@@ -619,13 +634,31 @@ function upgradeChartPropsFonts(
 ): void {
   const patch: Record<string, unknown> = {};
 
-  const legendUp = upgradeStyleRecordFontAndWeight(
-    node.props["legendStyle"],
-    chartContext,
-    lookup,
-  );
-  if (legendUp.changed && legendUp.value !== undefined) {
-    patch["legendStyle"] = legendUp.value;
+  const legend = node.props["legend"];
+  if (isPlainRecord(legend)) {
+    const legendUp = upgradeChartTextStyleContainer(
+      legend,
+      chartContext,
+      lookup,
+    );
+    const entries = legend["entries"];
+    const entryPatch: Record<string, unknown> = {};
+    if (isPlainRecord(entries)) {
+      for (const [index, entry] of Object.entries(entries)) {
+        const up = upgradeChartTextStyleContainer(
+          entry,
+          legendUp.nextContext,
+          lookup,
+        );
+        if (up.changed) entryPatch[index] = up.value;
+      }
+    }
+    if (Object.keys(entryPatch).length > 0)
+      patch["legend"] = {
+        ...(legendUp.value ?? legend),
+        entries: { ...(isPlainRecord(entries) ? entries : {}), ...entryPatch },
+      };
+    else if (legendUp.changed) patch["legend"] = legendUp.value;
   }
 
   const titleUp = upgradeChartTextStyleContainer(
@@ -687,7 +720,12 @@ function upgradeChartPropsFonts(
       const rawSeries = group["series"];
       const series = Array.isArray(rawSeries)
         ? rawSeries.map((entry) =>
-            upgradeChartSeriesFonts(entry, labelsUp.nextContext, lookup),
+            upgradeChartSeriesFonts(
+              entry,
+              chartContext,
+              labelsUp.nextContext,
+              lookup,
+            ),
           )
         : [];
       const seriesChanged =

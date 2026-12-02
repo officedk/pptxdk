@@ -29,7 +29,7 @@ export function MlaMoeEfficiencyPage() {
           id="mla-kv-cache-chart"
           enter={wipe({ from: "left", duration: 460 })}
           legend={false}
-          plotArea={{ left: 146, top: 18, width: 344, height: 204 }}
+          plotArea={{ layout: { left: 146, top: 18, width: 344, height: 204 } }}
           axes={{
             category: {
               kind: "category",
@@ -219,7 +219,7 @@ export function MlaMoeEfficiencyPage() {
           id="moe-training-flops-chart"
           enter={wipe({ duration: 460 })}
           legend={false}
-          plotArea={{ left: 58, top: 24, width: 474, height: 194 }}
+          plotArea={{ layout: { left: 58, top: 24, width: 474, height: 194 } }}
           axes={{
             category: {
               kind: "category",

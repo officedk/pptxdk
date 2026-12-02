@@ -3,7 +3,7 @@ import type { Rect, ThemeContext } from "#/kernel/capability.ts";
 import { hasVisibleDataLabels, mergeDataLabels } from "#chart/chart-labels.ts";
 import type { ParsedChart, ParsedChartAxis } from "#chart/chart-model.ts";
 import { formatChartNumber } from "#chart/chart-number-format.ts";
-import type { ChartTextStyle } from "#chart/chart-schemas.ts";
+import type { ChartTextStyle, ChartFrameLayout } from "#chart/chart-schemas.ts";
 
 import {
   collectLegendEntries,
@@ -166,21 +166,43 @@ export function computeChartLayout(options: {
     slideNumber,
   } = options;
 
-  const legendEntries =
-    parsed.legend !== undefined && parsed.legend !== false
-      ? collectLegendEntries(parsed, theme)
-      : [];
+  const titleFrame =
+    typeof parsed.title === "object" ? parsed.title : undefined;
+  function manualBox(
+    layout: ChartFrameLayout,
+    measured: { width: number; height: number },
+  ): Rect {
+    return {
+      x: box.x + layout.left,
+      y: box.y + layout.top,
+      width: layout.width ?? Math.min(measured.width, box.width - layout.left),
+      height:
+        layout.height ?? Math.min(measured.height, box.height - layout.top),
+    };
+  }
+  function measureWidth(
+    layout: ChartFrameLayout | undefined,
+    fallback: number,
+  ): number {
+    return layout === undefined
+      ? fallback
+      : (layout.width ?? box.width - layout.left);
+  }
 
-  if (parsed.plotArea !== undefined) {
+  const legendEntries =
+    parsed.legend !== undefined ? collectLegendEntries(parsed, theme) : [];
+
+  const plot = parsed.plotArea?.layout;
+  if (plot !== undefined) {
     const plotRect: Rect = {
-      x: box.x + parsed.plotArea.left,
-      y: box.y + parsed.plotArea.top,
-      width: parsed.plotArea.width,
-      height: parsed.plotArea.height,
+      x: box.x + plot.left,
+      y: box.y + plot.top,
+      width: plot.width,
+      height: plot.height,
     };
     let titleBox: Rect | undefined;
     if (parsed.title !== undefined) {
-      const topRoom = Math.max(0, parsed.plotArea.top - 4);
+      const topRoom = Math.max(0, plot.top - 4);
       const t = titleTextOf(parsed.title);
       const measured = measureChartText({
         text: t.text,
@@ -188,71 +210,78 @@ export function computeChartLayout(options: {
         theme,
         slideNumber,
         labelPath: "Chart.title",
-        availableWidth: Math.max(10, box.width - 16),
+        availableWidth: measureWidth(
+          titleFrame?.layout,
+          Math.max(10, box.width - 16),
+        ),
       });
       const h = Math.min(measured.height, Math.max(12, topRoom));
-      titleBox = {
-        x: box.x + 8,
-        y: box.y + 2,
-        width: Math.max(10, box.width - 16),
-        height: h,
-      };
+      titleBox =
+        titleFrame?.layout === undefined
+          ? {
+              x: box.x + 8,
+              y: box.y + 2,
+              width: Math.max(10, box.width - 16),
+              height: h,
+            }
+          : manualBox(titleFrame.layout, measured);
     }
     let measuredLegend: MeasuredLegend | undefined;
     let legendBox: Rect | undefined;
     if (
       parsed.legend !== undefined &&
-      parsed.legend !== false &&
-      legendEntries.length > 0
+      (legendEntries.length > 0 || parsed.legend.layout !== undefined)
     ) {
       measuredLegend = measureLegend({
         entries: legendEntries,
-        position: parsed.legend,
-        maxWidth: Math.max(20, box.width - 16),
+        position: parsed.legend.position,
+        maxWidth: measureWidth(
+          parsed.legend.layout,
+          Math.max(20, box.width - 16),
+        ),
         fontSizePx: baseFontSizePx,
-        style: mergeChartTextStyle(baseChartTextStyle, parsed.legendStyle),
+        style: mergeChartTextStyle(baseChartTextStyle, parsed.legend.style),
         theme,
         slideNumber,
       });
       const bottomRoom = Math.max(
         14,
-        box.height - (parsed.plotArea.top + parsed.plotArea.height) - 4,
+        box.height - (plot.top + plot.height) - 4,
       );
-      if (parsed.legend === "bottom") {
+      if (parsed.legend.layout !== undefined) {
+        legendBox = manualBox(parsed.legend.layout, measuredLegend);
+      } else if (parsed.legend.position === "bottom") {
         legendBox = {
           x: box.x + 8,
           y: box.y + box.height - bottomRoom - 2,
           width: Math.max(10, box.width - 16),
           height: bottomRoom,
         };
-      } else if (parsed.legend === "top") {
+      } else if (parsed.legend.position === "top") {
         legendBox = {
           x: box.x + 8,
           y: box.y + (titleBox ? titleBox.height + 4 : 2),
           width: Math.max(10, box.width - 16),
-          height: Math.min(
-            measuredLegend.height,
-            Math.max(14, parsed.plotArea.top - 4),
-          ),
+          height: Math.min(measuredLegend.height, Math.max(14, plot.top - 4)),
         };
-      } else if (parsed.legend === "left") {
+      } else if (parsed.legend.position === "left") {
         legendBox = {
           x: box.x + 4,
           y: plotRect.y,
-          width: Math.max(14, parsed.plotArea.left - 8),
+          width: Math.max(14, plot.left - 8),
           height: plotRect.height,
         };
       } else {
         const rightRoom = Math.max(
           14,
-          box.width - (parsed.plotArea.left + parsed.plotArea.width) - 8,
+          box.width - (plot.left + plot.width) - 8,
         );
         legendBox = {
           x: plotRect.x + plotRect.width + 4,
           y: plotRect.y,
           width: rightRoom,
           height:
-            parsed.legend === "topRight"
+            parsed.legend.position === "topRight"
               ? Math.min(measuredLegend.height, plotRect.height)
               : plotRect.height,
         };
@@ -353,18 +382,30 @@ export function computeChartLayout(options: {
       theme,
       slideNumber,
       labelPath: "Chart.title",
-      availableWidth: avail.width,
+      availableWidth: measureWidth(titleFrame?.layout, avail.width),
     });
     const gap = Math.min(6, avail.height * 0.03);
     const maxTitleH = Math.max(4, avail.height * 0.25);
     const h = Math.min(measured.height, maxTitleH);
-    titleBox = {
-      x: avail.x,
-      y: avail.y,
-      width: avail.width,
-      height: h,
-    };
-    const consume = Math.min(h + gap, Math.max(0, avail.height - 4));
+    titleBox =
+      titleFrame?.layout === undefined
+        ? {
+            x: avail.x,
+            y: avail.y,
+            width: avail.width,
+            height: h,
+          }
+        : manualBox(titleFrame.layout, measured);
+    const consume =
+      titleFrame?.overlay === true
+        ? 0
+        : Math.max(
+            0,
+            Math.min(
+              titleBox.y + titleBox.height - avail.y + gap,
+              avail.height - 4,
+            ),
+          );
     avail.y += consume;
     avail.height = Math.max(4, avail.height - consume);
   }
@@ -373,68 +414,62 @@ export function computeChartLayout(options: {
   let legendBox: Rect | undefined;
   if (
     parsed.legend !== undefined &&
-    parsed.legend !== false &&
-    legendEntries.length > 0
+    (legendEntries.length > 0 || parsed.legend.layout !== undefined)
   ) {
-    const pos = parsed.legend;
+    const pos = parsed.legend.position;
     measuredLegend = measureLegend({
       entries: legendEntries,
       position: pos,
-      maxWidth: avail.width,
+      maxWidth: measureWidth(parsed.legend.layout, avail.width),
       fontSizePx: baseFontSizePx,
-      style: mergeChartTextStyle(baseChartTextStyle, parsed.legendStyle),
+      style: mergeChartTextStyle(baseChartTextStyle, parsed.legend.style),
       theme,
       slideNumber,
     });
     const gap = Math.min(6, Math.min(avail.width, avail.height) * 0.03);
-    if (pos === "top" || pos === "bottom") {
+    if (parsed.legend.layout !== undefined) {
+      legendBox = manualBox(parsed.legend.layout, measuredLegend);
+    } else if (pos === "top" || pos === "bottom") {
       const h = Math.min(
         measuredLegend.height,
         Math.max(4, avail.height * 0.28),
       );
-      const consume = Math.min(h + gap, Math.max(0, avail.height - 4));
-      if (pos === "top") {
-        legendBox = { x: avail.x, y: avail.y, width: avail.width, height: h };
-        avail.y += consume;
-      } else {
-        legendBox = {
-          x: avail.x,
-          y: avail.y + avail.height - h,
-          width: avail.width,
-          height: h,
-        };
-      }
-      avail.height = Math.max(4, avail.height - consume);
-    } else if (pos === "left" || pos === "right") {
-      const w = Math.min(measuredLegend.width, Math.max(4, avail.width * 0.32));
-      const consume = Math.min(w + gap, Math.max(0, avail.width - 4));
-      if (pos === "left") {
-        legendBox = { x: avail.x, y: avail.y, width: w, height: avail.height };
-        avail.x += consume;
-      } else {
-        legendBox = {
-          x: avail.x + avail.width - w,
-          y: avail.y,
-          width: w,
-          height: avail.height,
-        };
-      }
-      avail.width = Math.max(4, avail.width - consume);
-    } else {
-      // topRight
-      const w = Math.min(measuredLegend.width, Math.max(4, avail.width * 0.32));
-      const h = Math.min(
-        measuredLegend.height,
-        Math.max(4, avail.height * 0.5),
-      );
-      const consume = Math.min(w + gap, Math.max(0, avail.width - 4));
       legendBox = {
-        x: avail.x + avail.width - w,
-        y: avail.y,
-        width: w,
+        x: avail.x,
+        y: pos === "top" ? avail.y : avail.y + avail.height - h,
+        width: avail.width,
         height: h,
       };
-      avail.width = Math.max(4, avail.width - consume);
+    } else {
+      const w = Math.min(measuredLegend.width, Math.max(4, avail.width * 0.32));
+      legendBox = {
+        x: pos === "left" ? avail.x : avail.x + avail.width - w,
+        y: avail.y,
+        width: w,
+        height:
+          pos === "topRight"
+            ? Math.min(measuredLegend.height, Math.max(4, avail.height * 0.5))
+            : avail.height,
+      };
+    }
+    if (parsed.legend.overlay !== true) {
+      if (pos === "top" || pos === "bottom") {
+        const occupied =
+          pos === "top"
+            ? legendBox.y + legendBox.height - avail.y
+            : avail.y + avail.height - legendBox.y;
+        const consume = Math.max(0, Math.min(occupied + gap, avail.height - 4));
+        if (pos === "top") avail.y += consume;
+        avail.height -= consume;
+      } else {
+        const occupied =
+          pos === "left"
+            ? legendBox.x + legendBox.width - avail.x
+            : avail.x + avail.width - legendBox.x;
+        const consume = Math.max(0, Math.min(occupied + gap, avail.width - 4));
+        if (pos === "left") avail.x += consume;
+        avail.width -= consume;
+      }
     }
   }
 

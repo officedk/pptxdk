@@ -53,7 +53,7 @@ const sharedRingGroups = [
       { name: "Forecast", values: [11, 16, 19] },
     ],
   },
-];
+] as const;
 
 const independentRingGroups = [
   {
@@ -78,7 +78,7 @@ const independentRingGroups = [
       },
     ],
   },
-];
+] as const;
 
 const sharedCombo = {
   axes: {
@@ -117,7 +117,7 @@ const sharedCombo = {
       series: [{ name: "Share", values: [30, 70, 45] }],
     },
   ],
-};
+} as const;
 
 const mixedDomainCombo = {
   axes: {
@@ -146,7 +146,7 @@ const mixedDomainCombo = {
       ],
     },
   ],
-};
+} as const;
 
 function chartEffects(
   motion: ResolvedMotion,
@@ -666,7 +666,7 @@ describe("chart animation topology integration", () => {
           { name: "Empty South", values: [], color: "#C2410C" as const },
         ],
       },
-    ];
+    ] as const;
     const result = await build(
       <Deck width={1000} height={620}>
         <Slide id="all-zero-orders">
@@ -949,7 +949,7 @@ describe("chart animation topology integration", () => {
           },
         ],
       },
-    ];
+    ] as const;
     const result = await build(
       <Deck width={1000} height={620}>
         <Slide id="mixed-ring-orders">
@@ -1043,7 +1043,7 @@ describe("chart animation topology integration", () => {
           { name: "Three points", x: [5, 6, 7], y: [8, 9, 10] },
         ],
       },
-    ];
+    ] as const;
     const result = await build(
       <Deck width={1000} height={620}>
         <Slide id="mixed-xy-orders">
@@ -1139,7 +1139,7 @@ describe("chart animation topology integration", () => {
         },
         series: [{ name: "Filled", values: [1, 2] }],
       },
-    ];
+    ] as const;
     const axes = {
       emptyCategories: {
         kind: "category" as const,

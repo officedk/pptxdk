@@ -68,7 +68,9 @@ describe("column and bar depth", () => {
               fontSize: "12pt",
               color: "#112233",
             }}
-            plotArea={{ left: 72, top: 64, width: 456, height: 220 }}
+            plotArea={{
+              layout: { left: 72, top: 64, width: 456, height: 220 },
+            }}
             axes={{
               category: {
                 kind: "category",
@@ -405,6 +407,7 @@ describe("column and bar depth", () => {
         ...base,
         axes: {
           category: { kind: "category" },
+          // @ts-expect-error Exercise the runtime boundary for untyped authors.
           value: { kind: "value", crosses: "max", crossesAt: 1 },
         },
       },

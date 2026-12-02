@@ -464,7 +464,7 @@ function getDataLabelText(
       );
 }
 
-type PlacedDataLabel = {
+export type PlacedDataLabel = {
   readonly text: string;
   readonly style: TextStyle | undefined;
   readonly placement: LabelPlacement;
@@ -474,7 +474,7 @@ type PlacedDataLabel = {
   readonly outside?: true;
 };
 
-type DataLabelTextContext = {
+export type DataLabelTextContext = {
   readonly baseChartTextStyle: TextStyle | undefined;
   readonly theme: ThemeContext;
   readonly slideNumber: number;

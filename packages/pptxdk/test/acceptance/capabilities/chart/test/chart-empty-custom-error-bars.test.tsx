@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 
 import {
   type ChartErrorBars,
-  type ChartGroup,
+  type LineChartGroup,
 } from "@pptxdk/core/capabilities/chart";
 import {
   chart as documentChart,
@@ -39,7 +39,7 @@ const customBoth = {
   line: { color: "#336699" as const, width: 1 },
 };
 
-function lineZeroGroups(errorBars: ChartErrorBars): readonly ChartGroup[] {
+function lineZeroGroups(errorBars: ChartErrorBars): readonly LineChartGroup[] {
   return [
     {
       kind: "line",
@@ -66,12 +66,14 @@ describe("zero-observation custom error bars", () => {
               }}
               groups={[
                 {
-                  kind,
+                  ...(kind === "line"
+                    ? ({ kind } as const)
+                    : ({ kind } as const)),
                   data: { kind: "shared-categories", categories: [] },
                   series: [
                     { name: "Empty", values: [], errorBars: customBoth },
                   ],
-                } as ChartGroup,
+                },
               ]}
             />
           </Slide>

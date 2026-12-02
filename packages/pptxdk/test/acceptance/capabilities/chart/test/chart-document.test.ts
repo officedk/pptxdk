@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-import type { ChartSeries } from "@pptxdk/core/capabilities/chart";
+import type { BarColumnChartSeries } from "@pptxdk/core/capabilities/chart";
 import { chart, deck, slide } from "@pptxdk/core/document";
 import { CommonContainer, CommonNode } from "@pptxdk/core/kernel";
 import { BuildError } from "@pptxdk/core/kernel";
@@ -28,7 +28,7 @@ function chartObject(
 
 function fileSeries(
   categories: readonly string[],
-  series: readonly ChartSeries[],
+  series: readonly BarColumnChartSeries[],
   groupIndex = 0,
 ): FileChartSeries[] {
   return series.map((item, index) => ({
@@ -106,12 +106,12 @@ function sharedStringWorkbook(
 describe("chart authoring through the common document", () => {
   it("writes the six established chart kinds with group-owned series and matching native caches", async () => {
     const cartesianCategories = ["Q1", "Q2", "Q3"];
-    const cartesianSeries: ChartSeries[] = [
+    const cartesianSeries = [
       { name: "Alpha", values: [10, 20, 30] },
       { name: "Beta", values: [5, null, 15] },
     ];
     const shareCategories = ["Direct", "Partner"];
-    const shareSeries: ChartSeries[] = [{ name: "Share", values: [3, 2] }];
+    const shareSeries = [{ name: "Share", values: [3, 2] }];
     const document = deck({ width: 960, height: 540 }).append(
       slide({ id: "charts" }).append(
         chart({
@@ -762,6 +762,7 @@ describe("chart authoring through the common document", () => {
         build(
           deck({ width: 400, height: 300 }).append(
             slide({ id: item.id }).append(
+              // @ts-expect-error Exercise invalid external axis references.
               chart({
                 id: item.id,
                 style: { width: 300, height: 200 },

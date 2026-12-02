@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 
 import {
   type ChartProps,
-  type ChartSeries,
+  type BarColumnChartSeries,
   type ChartTrendline,
 } from "@pptxdk/core/capabilities/chart";
 import {
@@ -65,7 +65,7 @@ async function rejectsInBothEntries(
   }
 }
 
-function categoryChart(series: readonly ChartSeries[]): ChartProps {
+function categoryChart(series: readonly BarColumnChartSeries[]): ChartProps {
   return {
     style: { position: "absolute", left: 10, top: 10, width: 420, height: 260 },
     groups: [
@@ -147,6 +147,33 @@ describe("trendlines", () => {
       assert.match(
         xml,
         /<c:trendline><c:spPr><a:ln w="14288"><a:solidFill>[\s\S]*?<c:trendlineType val="linear"\/><c:forward val="1.5"\/><c:backward val="0.5"\/><c:intercept val="2"\/><c:dispRSqr val="1"\/><c:dispEq val="1"\/><\/c:trendline>/,
+      );
+    }
+  });
+
+  it("writes the trendline name and editable formatted label in native order", async () => {
+    const props = categoryChart([
+      {
+        name: "Units",
+        values: [1, 2, 3, 4, 5],
+        trendlines: [
+          {
+            type: "linear",
+            name: "Forecast",
+            label: {
+              text: "Expected",
+              numberFormat: "0.00",
+              style: { color: "#824726" },
+            },
+          },
+        ],
+      },
+    ]);
+    for (const entry of ["document", "react"] as const) {
+      const xml = chartXml(await buildInEntry(entry, props));
+      assert.match(
+        xml,
+        /<c:trendline><c:name>Forecast<\/c:name><c:trendlineType val="linear"\/><c:trendlineLbl><c:tx>.*?<a:t>Expected<\/a:t>.*?<\/c:tx><c:numFmt formatCode="0.00" sourceLinked="0"\/><c:txPr>.*?val="824726".*?<\/c:trendlineLbl>/s,
       );
     }
   });
@@ -285,7 +312,7 @@ describe("trendlines", () => {
 
   it("diagnoses inapplicable trendline structures and parameters", async () => {
     const base = categoryChart([{ name: "S", values: [1, 2, 3, 4, 5] }]);
-    const cases: readonly [string, ChartProps][] = [
+    const cases: readonly [string, object][] = [
       [
         "invalid-prop",
         categoryChart([
@@ -354,51 +381,6 @@ describe("trendlines", () => {
       ],
       [
         "invalid-prop",
-        {
-          ...base,
-          groups: [
-            {
-              kind: "column",
-              stacking: "stacked",
-              data: {
-                kind: "shared-categories",
-                categories: ["Q1", "Q2", "Q3", "Q4", "Q5"],
-              },
-              series: [
-                {
-                  name: "S",
-                  values: [1, 2, 3, 4, 5],
-                  trendlines: [{ type: "linear" }],
-                },
-              ],
-            },
-          ],
-        },
-      ],
-      [
-        "invalid-prop",
-        {
-          ...base,
-          groups: [
-            {
-              kind: "pie",
-              data: {
-                kind: "shared-categories",
-                categories: ["Q1", "Q2", "Q3", "Q4", "Q5"],
-              },
-              series: [
-                {
-                  name: "S",
-                  values: [1, 2, 3, 4, 5],
-                  trendlines: [{ type: "linear" }],
-                },
-              ],
-            },
-          ],
-        },
-      ],
-      [
-        "invalid-prop",
         categoryChart([
           {
             name: "S",
@@ -419,7 +401,23 @@ describe("trendlines", () => {
       ],
     ];
     for (const [code, props] of cases) {
-      await rejectsInBothEntries(props, code);
+      await rejectsInBothEntries(props as ChartProps, code);
+    }
+    for (const shape of [
+      { kind: "column", stacking: "stacked" },
+      { kind: "pie" },
+    ]) {
+      for (const trendlines of [[], [{ type: "linear" }]]) {
+        const group = {
+          ...shape,
+          data: { kind: "shared-categories", categories: ["Q1"] },
+          series: [{ name: "S", values: [1], trendlines }],
+        };
+        await rejectsInBothEntries(
+          { ...base, groups: [group] } as unknown as ChartProps,
+          "invalid-prop",
+        );
+      }
     }
   });
 

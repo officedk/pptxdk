@@ -47,7 +47,7 @@ const mapping = {
 } as const;
 
 const pie: ChartProps = {
-  plotArea: { left: 10, top: 10, width: 160, height: 160 },
+  plotArea: { layout: { left: 10, top: 10, width: 160, height: 160 } },
   style: { position: "absolute", top: 20, width: 180, height: 180 },
   groups: [
     {
@@ -299,7 +299,7 @@ it("keeps a chart theme local to its chart and preserves its independent package
         fillStyles: [{ kind: "solid", color: { color: "#456789" } }],
       },
     },
-  } satisfies ChartProps;
+  } as const satisfies ChartProps;
   const layout = defineSlideLayout({
     id: "brand-layout",
     name: "Brand Layout",
@@ -470,8 +470,10 @@ it("embeds fonts from chart theme slots and restores their native weights after 
       text: "Market",
       style: { fontFamily: "major", fontWeight: 600, color: "accent4" },
     },
-    legend: "right",
-    legendStyle: { eastAsianFontFamily: "major", color: "accent6" },
+    legend: {
+      position: "right",
+      style: { eastAsianFontFamily: "major", color: "accent6" },
+    },
     axes: {
       category: {
         kind: "category",
@@ -523,7 +525,7 @@ it("embeds fonts from chart theme slots and restores their native weights after 
         minorEastAsian: cjk,
       },
     },
-  } satisfies ChartProps;
+  } as const satisfies ChartProps;
   const authorVanilla = (props: ChartProps) =>
     deck({ width: 420, height: 280 }).append(
       slide({ id: "fonts" }).append(chart(props)),

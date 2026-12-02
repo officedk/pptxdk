@@ -6,6 +6,8 @@ import {
   deck,
   defineSlideLayout,
   font,
+  linearGradient,
+  radialGradient,
   slide,
   slideLayout,
   slideMaster,
@@ -67,6 +69,7 @@ const comboProps = {
   groups: [
     {
       kind: "column" as const,
+      varyColors: true,
       axes: { category: "period", value: "amount" },
       data: { kind: "shared-categories" as const, categories: comboCategories },
       series: [{ name: "Actual", values: [12, null, 28] }],
@@ -84,10 +87,11 @@ const comboProps = {
       series: [{ name: "Baseline", values: [8, 16, 20] }],
     },
   ],
-};
+} as const;
 
 export const chartComboRoundtripScenario: CapabilityScenario = {
   id: "mechanism-chart-combo-roundtrip",
+  emitOptions: { embedFonts: "subset" },
   capability: "chart",
   description:
     "Multi-group combo chart (column + line + area) with primary/secondary axes and duplicate category labels.",
@@ -121,6 +125,9 @@ export const chartComboRoundtripScenario: CapabilityScenario = {
 
 const barProps = {
   id: "bar-dup",
+  themeOverride: {
+    colors: { accent2: "#246EA9" as const, accent4: "#23A176" as const },
+  },
   legend: "bottom" as const,
   style: {
     position: "absolute" as const,
@@ -136,12 +143,20 @@ const barProps = {
       kind: "bar" as const,
       data: {
         kind: "shared-categories" as const,
-        categories: ["North", "North", "South"],
+        categories: ["North", "North", "South", "East"],
       },
-      series: [{ name: "Units", values: [0, 15, null] }],
+      varyColors: true,
+      series: [
+        {
+          name: "Units",
+          values: [-4, -15, null, 8],
+          invertIfNegative: true,
+          points: { 1: { invertIfNegative: false } },
+        },
+      ],
     },
   ],
-};
+} as const;
 
 const pieProps = {
   id: "pie-dup",
@@ -163,11 +178,22 @@ const pieProps = {
         kind: "shared-categories" as const,
         categories: ["Direct", "Partner", "Partner"],
       },
-      series: [{ name: "Mix", values: [40, 35, 25] }],
+      varyColors: false,
+      series: [
+        {
+          name: "Mix",
+          values: [40, 35, 25],
+          color: linearGradient(45, "#AC2357", "#107030"),
+          points: {
+            0: { color: radialGradient("#0011AA", "#FA0197") },
+            1: { color: "none" as const },
+          },
+        },
+      ],
       dataLabels: { value: true, percent: true, category: true },
     },
   ],
-};
+} as const;
 
 const scatterProps = {
   id: "scatter-nulls",
@@ -185,23 +211,29 @@ const scatterProps = {
       kind: "scatter" as const,
       line: "straight" as const,
       markers: true,
+      varyColors: true,
       data: { kind: "xy" as const },
       series: [
         {
           name: "Observations",
+          marker: {
+            symbol: "auto" as const,
+            fill: radialGradient("#10B771", "#0C324C"),
+          },
           x: [1, null, 3, 4],
           y: [10, 20, null, 40],
         },
       ],
     },
   ],
-};
+} as const;
 
 export const chartBarPieScatterRoundtripScenario: CapabilityScenario = {
   id: "mechanism-chart-bar-pie-scatter-roundtrip",
+  emitOptions: { embedFonts: "subset" },
   capability: "chart",
   description:
-    "Bar with zero/null/duplicate categories, Pie with duplicate categories, and Scatter with X/Y null slots.",
+    "Bar with inverted negative values and null/duplicate categories, Pie with duplicate categories, and Scatter with X/Y null slots.",
   visualCheckpoints: [
     "All three slides render distinct bar, pie, and scatter charts.",
   ],
@@ -260,7 +292,7 @@ const sharedDoughnutProps = {
       ],
     },
   ],
-};
+} as const;
 
 const independentDoughnutProps = {
   id: "doughnut-independent",
@@ -294,7 +326,7 @@ const independentDoughnutProps = {
       dataLabels: { value: true, category: true },
     },
   ],
-};
+} as const;
 
 export const chartDoughnutRoundtripScenario: CapabilityScenario = {
   id: "mechanism-chart-doughnut-roundtrip",
@@ -428,7 +460,7 @@ const chartHolderProps = {
       series: [{ name: "Share", values: [60, 40] }],
     },
   ],
-};
+} as const;
 
 export const chartPlaceholderRoundtripScenario: CapabilityScenario = {
   id: "mechanism-chart-placeholder-roundtrip",
@@ -483,6 +515,10 @@ const presentationComboProps = {
   id: "pres-combo",
   title: {
     text: "Presentation Combo",
+    overlay: true,
+    layout: { left: 24, top: 8 },
+    fill: "none" as const,
+    border: { color: "#135724" as const },
     style: {
       fontSize: 16,
       fontWeight: "bold" as const,
@@ -490,7 +526,34 @@ const presentationComboProps = {
       textDecoration: "underline" as const,
     },
   },
-  legend: "topRight" as const,
+  legend: {
+    position: "topRight" as const,
+    overlay: true,
+    layout: { left: 420, top: 16, width: 120 },
+    fill: {
+      type: "radial-gradient" as const,
+      stops: [
+        { position: 0, color: "#D3CAB4" as const },
+        { position: 1, color: "#FFFFFF" as const },
+      ],
+    },
+    border: "none" as const,
+    entries: {
+      1: { hidden: true },
+      2: { style: { color: "#2E354A" as const, fontWeight: "bold" as const } },
+    },
+  },
+  plotArea: {
+    fill: {
+      type: "linear-gradient" as const,
+      angle: 45,
+      stops: [
+        { position: 0, color: "#CDBA98" as const },
+        { position: 1, color: "#FFFFFF" as const },
+      ],
+    },
+    border: { color: "#341861" as const, dash: "dashDot" as const },
+  },
   displayBlanksAs: "gap" as const,
   style: {
     position: "absolute" as const,
@@ -588,6 +651,16 @@ const presentationComboProps = {
             },
             {
               type: "linear" as const,
+              name: "Outlook",
+              label: {
+                text: "Estimate",
+                numberFormat: "0.00",
+                style: {
+                  fontFamily: jostFont,
+                  fontWeight: 700 as const,
+                  color: "#824726" as const,
+                },
+              },
               forward: 0.5,
               line: { color: "#9333EA" as const, width: 1.5 },
             },
@@ -647,11 +720,11 @@ const presentationComboProps = {
       ],
     },
   ],
-};
+} as const;
 
 const presentationScatterProps = {
   id: "pres-scatter",
-  plotArea: { left: 48, top: 36, width: 220, height: 220 },
+  plotArea: { layout: { left: 48, top: 36, width: 220, height: 220 } },
   style: {
     position: "absolute" as const,
     left: 16,
@@ -686,6 +759,15 @@ const presentationScatterProps = {
           trendlines: [
             {
               type: "exponential" as const,
+              displayEquation: true,
+              label: {
+                numberFormat: "0.000",
+                style: {
+                  fontFamily: jostFont,
+                  fontWeight: "bold" as const,
+                  color: "#11824B" as const,
+                },
+              },
               line: { color: "#EC4899" as const },
             },
             { type: "logarithmic" as const },
@@ -718,7 +800,7 @@ const presentationScatterProps = {
       ],
     },
   ],
-};
+} as const;
 
 const presentationPieProps = {
   id: "pres-pie",
@@ -765,7 +847,7 @@ const presentationPieProps = {
       ],
     },
   ],
-};
+} as const;
 
 export const chartPresentationRoundtripScenario: CapabilityScenario = {
   id: "mechanism-chart-presentation-roundtrip",
@@ -860,6 +942,19 @@ export const chartMechanismVerifications: Pick<
       assertComboNative(validation, stage);
     },
     assertPaint({ initial, roundtrip }) {
+      for (const paint of [initial, roundtrip]) {
+        const fills = [
+          ...(paint.pages[0]?.svg ?? "").matchAll(
+            /<rect [^>]*fill="(#[0-9a-f]+)" fill-opacity="1"/gi,
+          ),
+        ];
+        assert.ok(fills.length >= 2);
+        assert.equal(
+          fills[0]?.[1],
+          fills[1]?.[1],
+          "multi-series chart retains the series color",
+        );
+      }
       assert.deepEqual(initial.pages[0]?.errors, []);
       assert.ok(initial.pages[0]?.png instanceof Uint8Array);
       assert.equal(roundtrip.pages.length, 1);
@@ -889,25 +984,55 @@ export const chartMechanismVerifications: Pick<
   },
   "chart-bar": {
     scenario: chartBarPieScatterRoundtripScenario,
-    assertNative({ stage, validation }) {
+    assertNative({ stage, pptx, validation }) {
       assert.equal(validation.errors.length, 0, `${stage} validation errors`);
       const ch = validation.slides[0]?.objects[0]?.chart;
       assert.ok(ch);
       assert.deepEqual(ch.types, ["barChart"]);
       assert.equal(ch.groups[0]?.direction, "bar");
-      assert.deepEqual(ch.series[0]?.categories, ["North", "North", "South"]);
-      assert.deepEqual(ch.series[0]?.values, [0, 15, null]);
-      assert.deepEqual(ch.embeddedWorkbook?.series, ch.series);
+      assert.deepEqual(ch.series[0]?.categories, [
+        "North",
+        "North",
+        "South",
+        "East",
+      ]);
+      assert.deepEqual(ch.series[0]?.values, [-4, -15, null, 8]);
+      const xml = strFromU8(unzipSync(pptx)["ppt/charts/chart1.xml"]!);
+      assert.match(xml, /<c:varyColors val="1"\/>/);
+      assert.match(
+        xml,
+        /<c:invertIfNegative val="1"\/><c:dPt><c:idx val="1"\/><c:invertIfNegative val="0"\/>/,
+      );
+      assert.deepEqual(ch.embeddedWorkbook?.series[0]?.values, [
+        -4,
+        -15,
+        null,
+        8,
+      ]);
     },
     assertPaint({ initial, roundtrip }) {
       assert.deepEqual(initial.pages[0]?.errors, []);
       assert.ok(initial.pages[0]?.png instanceof Uint8Array);
       assert.equal(roundtrip.pages.length, 3);
+      for (const paint of [initial, roundtrip]) {
+        const svg = paint.pages[0]?.svg ?? "";
+        assert.match(svg, /<rect [^>]*fill="#FFFFFF" fill-opacity="1"/);
+        assert.match(
+          svg,
+          /<rect [^>]*fill="#246EA9" fill-opacity="1"/,
+          "the point explicitly disables inversion",
+        );
+        assert.match(
+          svg,
+          /<rect [^>]*fill="#23A176" fill-opacity="1"/,
+          "the positive bar follows the null slot",
+        );
+      }
     },
   },
   "chart-pie": {
     scenario: chartBarPieScatterRoundtripScenario,
-    assertNative({ stage, validation }) {
+    assertNative({ stage, pptx, validation }) {
       assert.equal(validation.errors.length, 0, `${stage} validation errors`);
       const ch = validation.slides[1]?.objects[0]?.chart;
       assert.ok(ch);
@@ -919,9 +1044,34 @@ export const chartMechanismVerifications: Pick<
         "Partner",
       ]);
       assert.deepEqual(ch.series[0]?.values, [40, 35, 25]);
-      assert.deepEqual(ch.embeddedWorkbook?.series, ch.series);
+      assert.deepEqual(
+        ch.embeddedWorkbook?.series[0]?.values,
+        ch.series[0]?.values,
+      );
+      const xml = strFromU8(unzipSync(pptx)["ppt/charts/chart2.xml"]!);
+      assert.match(xml, /<c:varyColors val="0"\/>/);
+      assert.match(
+        xml,
+        /<\/c:tx><c:spPr><a:gradFill[^>]*>.*?val="AC2357".*?<a:lin /s,
+      );
+      assert.match(
+        xml,
+        /<c:dPt><c:idx val="0"\/><c:spPr><a:gradFill[^>]*>.*?<a:path /s,
+      );
+      assert.match(
+        xml,
+        /<c:dPt><c:idx val="1"\/><c:spPr><a:noFill\/><\/c:spPr>/,
+      );
     },
     assertPaint({ initial, roundtrip }) {
+      for (const paint of [initial, roundtrip]) {
+        const svg = paint.pages[1]?.svg ?? "";
+        assert.match(svg, /<path [^>]*fill="none" fill-opacity="1"/);
+        for (const kind of ["linearGradient", "radialGradient"]) {
+          const id = svg.match(new RegExp(`<${kind} id="([^"]+)"`))?.[1];
+          assert.ok(id && svg.includes(`fill="url(#${id})"`), kind);
+        }
+      }
       assert.deepEqual(initial.pages[1]?.errors, []);
       assert.ok(initial.pages[1]?.png instanceof Uint8Array);
       assert.equal(roundtrip.pages.length, 3);
@@ -936,9 +1086,22 @@ export const chartMechanismVerifications: Pick<
       assert.deepEqual(ch.types, ["scatterChart"]);
       assert.deepEqual(ch.series[0]?.x, [1, null, 3, 4]);
       assert.deepEqual(ch.series[0]?.y, [10, 20, null, 40]);
-      assert.deepEqual(ch.embeddedWorkbook?.series, ch.series);
+      assert.deepEqual(ch.embeddedWorkbook?.series[0]?.y, ch.series[0]?.y);
     },
     assertPaint({ initial, roundtrip }) {
+      for (const paint of [initial, roundtrip]) {
+        const svg = paint.pages[2]?.svg ?? "";
+        assert.match(
+          svg,
+          /<path [^>]*fill="url\(#/,
+          "point zero has the automatic diamond marker",
+        );
+        assert.match(
+          svg,
+          /<path [^>]*fill="none" stroke="url\(#/,
+          "point three retains its automatic cross marker after null slots",
+        );
+      }
       assert.deepEqual(initial.pages[2]?.errors, []);
       assert.ok(initial.pages[2]?.png instanceof Uint8Array);
       assert.equal(roundtrip.pages.length, 3);
@@ -1058,8 +1221,7 @@ export const chartMechanismVerifications: Pick<
 
       const files = unzipSync(pptx);
       const chart1Xml = strFromU8(files["ppt/charts/chart1.xml"]!);
-      assert.ok(chart1Xml.includes("<c:layout/>"));
-      assert.ok(!chart1Xml.includes("<c:manualLayout>"));
+      assert.ok(chart1Xml.includes("<c:plotArea><c:layout/>"));
       const chart3Xml = strFromU8(files["ppt/charts/chart3.xml"]!);
       assert.ok(chart3Xml.includes("<c:separator> | </c:separator>"));
     },
@@ -1075,7 +1237,13 @@ export const chartMechanismVerifications: Pick<
   },
   "chart-trendline": {
     scenario: chartPresentationRoundtripScenario,
-    assertNative({ stage, validation }) {
+    assertNative({ stage, pptx, validation }) {
+      const xml = strFromU8(unzipSync(pptx)["ppt/charts/chart1.xml"]!);
+      assert.match(xml, /<c:name>Outlook<\/c:name>/);
+      assert.match(
+        xml,
+        /<c:trendlineLbl><c:tx>.*?<a:t>Estimate<\/a:t>.*?<\/c:tx><c:numFmt formatCode="0.00" sourceLinked="0"\/><c:txPr>.*?val="824726".*?<\/c:trendlineLbl>/s,
+      );
       assert.equal(validation.errors.length, 0, `${stage} validation errors`);
       const combo = validation.slides[0]?.objects[0]?.chart;
       assert.ok(combo);
@@ -1102,8 +1270,19 @@ export const chartMechanismVerifications: Pick<
       assert.deepEqual(initial.pages[0]?.errors, []);
       assert.deepEqual(roundtrip.pages[0]?.errors, []);
       assert.deepEqual(roundtrip.pages[1]?.errors, []);
+      for (const paint of [initial, roundtrip]) {
+        assert.ok(
+          paint.pages[0]?.svg?.includes("#824726"),
+          "custom trendline label paint",
+        );
+      }
       assert.ok(initial.pages[0]?.svg?.includes("#EF4444"));
       assert.ok(roundtrip.pages[0]?.svg?.includes("#EF4444"));
+      for (const paint of [initial, roundtrip])
+        assert.ok(
+          paint.pages[1]?.svg?.includes("#11824B"),
+          "formatted automatic equation survives font subsetting",
+        );
       assert.ok(roundtrip.pages[1]?.svg?.includes("#EC4899"));
     },
   },
@@ -1143,7 +1322,36 @@ export const chartMechanismVerifications: Pick<
   },
   "chart-markers-and-points": {
     scenario: chartPresentationRoundtripScenario,
-    assertNative({ stage, validation }) {
+    assertNative({ stage, validation, pptx }) {
+      const xml = strFromU8(unzipSync(pptx)["ppt/charts/chart1.xml"]!);
+      const title = xml.match(/<c:title>(.*?)<\/c:title>/su)?.[1] ?? "";
+      assert.match(
+        title,
+        /<c:x val="0.039474"\/><c:y val="0.02439"\/><\/c:manualLayout>/u,
+      );
+      assert.match(
+        title,
+        /<c:overlay val="1"\/><c:spPr><a:noFill\/><a:ln[^>]*><a:solidFill><a:srgbClr val="135724"/u,
+      );
+      const legend = xml.match(/<c:legend>(.*?)<\/c:legend>/su)?.[1] ?? "";
+      assert.match(
+        legend,
+        /<c:legendEntry><c:idx val="1"\/><c:delete val="1"\/><\/c:legendEntry>/u,
+      );
+      assert.match(
+        legend,
+        /<c:legendEntry><c:idx val="2"\/><c:txPr>.*?val="2E354A"/su,
+      );
+      assert.match(legend, /<c:w val="0.197368"\/><\/c:manualLayout>/u);
+      assert.match(
+        legend,
+        /<c:overlay val="1"\/><c:spPr><a:gradFill.*?<a:path path="circle".*?<a:ln><a:noFill\/><\/a:ln>/su,
+      );
+      assert.match(xml, /<c:plotArea><c:layout\/>/u);
+      assert.match(
+        xml,
+        /<a:lin ang="18900000".*?<a:prstDash val="dashDot"\/><\/a:ln><\/c:spPr><\/c:plotArea>/su,
+      );
       assert.equal(validation.errors.length, 0, `${stage} validation errors`);
       const combo = validation.slides[0]?.objects[0]?.chart;
       assert.ok(combo);
@@ -1156,6 +1364,24 @@ export const chartMechanismVerifications: Pick<
       assert.equal(pie.series[0]?.pointExplosions?.[0], 18);
     },
     assertPaint({ initial, roundtrip }) {
+      for (const result of [initial, roundtrip]) {
+        const svg = result.pages[0]?.svg ?? "";
+        for (const [tag, color] of [
+          ["linearGradient", "#CDBA98"],
+          ["radialGradient", "#D3CAB4"],
+        ]) {
+          const id = svg.match(
+            new RegExp(
+              `<${tag} id="([^"]+)"[^>]*><stop[^>]*stop-color="${color}"`,
+              "u",
+            ),
+          )?.[1];
+          assert.ok(id);
+          assert.ok(svg.includes(`fill="url(#${id})"`));
+        }
+        assert.ok(svg.includes('stroke="#135724"'));
+        assert.ok(svg.includes("#2E354A"));
+      }
       assert.deepEqual(initial.pages[0]?.errors, []);
       assert.deepEqual(roundtrip.pages[0]?.errors, []);
       assert.deepEqual(roundtrip.pages[1]?.errors, []);

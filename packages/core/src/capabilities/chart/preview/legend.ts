@@ -1,10 +1,12 @@
 import type { TextStyle } from "#/capabilities/shared/text-service.ts";
 import type { Rect, ThemeContext } from "#/kernel/capability.ts";
+import { solidChartColor } from "#chart/chart-fill.ts";
 import type { ParsedChart } from "#chart/chart-model.ts";
 
 import { renderMarkerSvg, resolveEffectiveMarker } from "./markers.ts";
 import {
   chartAccentSlot,
+  type ChartFillPainter,
   resolveChartLineStroke,
   resolveSeriesColor,
 } from "./style.ts";
@@ -23,8 +25,7 @@ function toLegendMarker(
   if (resolved === undefined) return undefined;
   return {
     symbol: resolved.symbol,
-    fillHex: resolved.fillHex,
-    fillAlpha: resolved.fillAlpha,
+    fill: resolved.fill,
     ...(resolved.stroke === undefined
       ? {}
       : {
@@ -38,7 +39,7 @@ function toLegendMarker(
 export function collectLegendEntries(
   parsed: ParsedChart,
   theme: ThemeContext,
-): ChartLegendEntry[] {
+): (ChartLegendEntry & { readonly index: number })[] {
   const entries: ChartLegendEntry[] = [];
   for (const group of parsed.groups) {
     switch (group.kind) {
@@ -47,7 +48,7 @@ export function collectLegendEntries(
       case "area": {
         for (const series of group.series) {
           const color = resolveSeriesColor(
-            series.color,
+            solidChartColor(series.color),
             series.seriesIndex,
             theme,
           );
@@ -60,6 +61,7 @@ export function collectLegendEntries(
                 });
           entries.push({
             label: series.name,
+            ...(series.color === undefined ? {} : { fill: series.color }),
             colorHex: color.hex,
             colorAlpha: color.alpha ?? 1,
             kind: "swatch",
@@ -86,8 +88,8 @@ export function collectLegendEntries(
         for (let j = 0; j < firstSeries.categories.length; j += 1) {
           const point = firstSeries.points?.[j];
           const color = resolveSeriesColor(
-            point?.color ?? firstSeries.color,
-            j,
+            solidChartColor(point?.color ?? firstSeries.color),
+            group.varyColors === false ? firstSeries.seriesIndex : j,
             theme,
           );
           const lineSpec = point?.line ?? firstSeries.line;
@@ -100,6 +102,12 @@ export function collectLegendEntries(
                 });
           entries.push({
             label: firstSeries.categories[j] ?? "",
+            fill:
+              point?.color ??
+              firstSeries.color ??
+              chartAccentSlot(
+                group.varyColors === false ? firstSeries.seriesIndex : j,
+              ),
             colorHex: color.hex,
             colorAlpha: color.alpha ?? 1,
             kind: "swatch",
@@ -121,7 +129,7 @@ export function collectLegendEntries(
         for (const series of group.series) {
           const fallbackColor =
             series.line?.color ??
-            series.color ??
+            solidChartColor(series.color) ??
             chartAccentSlot(series.seriesIndex);
           const stroke = resolveChartLineStroke(series.line, theme, {
             color: fallbackColor,
@@ -132,7 +140,7 @@ export function collectLegendEntries(
               groupDefaultEnabled: false,
               seriesMarker: series.marker,
               pointMarker: undefined,
-              seriesColor: series.color,
+              seriesColor: solidChartColor(series.color),
               pointColor: undefined,
               seriesIndex: series.seriesIndex,
               theme,
@@ -185,8 +193,8 @@ export function collectLegendEntries(
           );
           entries.push({
             label: series.name,
-            colorHex: stroke?.hex ?? marker?.fillHex ?? color.hex,
-            colorAlpha: stroke?.alpha ?? marker?.fillAlpha ?? color.alpha ?? 1,
+            colorHex: stroke?.hex ?? color.hex,
+            colorAlpha: stroke?.alpha ?? color.alpha ?? 1,
             kind: hasLine ? "line" : "marker",
             ...(stroke === undefined
               ? {}
@@ -203,7 +211,46 @@ export function collectLegendEntries(
       }
     }
   }
-  return entries;
+  for (const series of parsed.series) {
+    for (const trendline of series.trendlines ?? []) {
+      const nativeNames = {
+        linear: "Linear",
+        polynomial: "Poly.",
+        logarithmic: "Log.",
+        exponential: "Expon.",
+        power: "Power",
+        movingAverage: `${trendline.period ?? ""} per. Mov. Avg.`,
+      };
+      const stroke = resolveChartLineStroke(trendline.line, theme, {
+        color:
+          solidChartColor(series.color) ?? chartAccentSlot(series.seriesIndex),
+        width: 1.5,
+      });
+      if (stroke === undefined) continue;
+      entries.push({
+        label:
+          trendline.name ?? `${nativeNames[trendline.type]} (${series.name})`,
+        kind: "line",
+        colorHex: stroke.hex,
+        colorAlpha: stroke.alpha,
+        strokeWidth: stroke.width,
+        ...(stroke.dashArray === undefined
+          ? {}
+          : { dashArray: stroke.dashArray }),
+      });
+    }
+  }
+  return entries.flatMap((entry, index) => {
+    const config = parsed.legend?.entries?.[index];
+    if (config?.hidden === true) return [];
+    return [
+      {
+        ...entry,
+        index,
+        ...(config?.style === undefined ? {} : { style: config.style }),
+      },
+    ];
+  });
 }
 
 type MeasuredLegendItem = {
@@ -247,7 +294,7 @@ export function measureLegend(options: {
   const items: MeasuredLegendItem[] = entries.map((entry) => {
     const measured = measureChartText({
       text: entry.label,
-      style,
+      style: { ...style, ...entry.style },
       theme,
       slideNumber,
       labelPath: "Chart.legend",
@@ -334,6 +381,7 @@ function renderLegendIconSvg(
   x: number,
   rowY: number,
   measured: MeasuredLegend,
+  paintFill: ChartFillPainter,
 ): string {
   const cy = rowY + measured.rowHeight / 2;
   const cx = x + measured.iconWidth / 2;
@@ -350,7 +398,11 @@ function renderLegendIconSvg(
       entry.strokeWidth === undefined
         ? ""
         : ` stroke="#${entry.strokeHex ?? entry.colorHex}" stroke-opacity="${entry.strokeAlpha ?? 1}" stroke-width="${Math.min(1.5, entry.strokeWidth)}"${dashAttr}`;
-    return `<rect x="${swatchX}" y="${swatchY}" width="${size}" height="${size}" fill="#${entry.colorHex}" fill-opacity="${entry.colorAlpha}"${strokeAttr}/>`;
+    const fill =
+      entry.fill === undefined
+        ? { paint: `#${entry.colorHex}`, opacity: entry.colorAlpha }
+        : paintFill(entry.fill);
+    return `<rect x="${swatchX}" y="${swatchY}" width="${size}" height="${size}" fill="${fill.paint}" fill-opacity="${fill.opacity}"${strokeAttr}/>`;
   }
 
   const parts: string[] = [];
@@ -368,21 +420,25 @@ function renderLegendIconSvg(
   if (entry.marker !== undefined) {
     const r = Math.min(measured.swatchSize * 0.42, 4);
     parts.push(
-      renderMarkerSvg(cx, cy, {
-        symbol: entry.marker.symbol,
-        radius: r,
-        fillHex: entry.marker.fillHex,
-        fillAlpha: entry.marker.fillAlpha,
-        ...(entry.marker.strokeHex === undefined
-          ? {}
-          : {
-              stroke: {
-                hex: entry.marker.strokeHex,
-                alpha: entry.marker.strokeAlpha ?? 1,
-                width: Math.min(1.5, entry.marker.strokeWidth ?? 1),
-              },
-            }),
-      }),
+      renderMarkerSvg(
+        cx,
+        cy,
+        {
+          symbol: entry.marker.symbol,
+          radius: r,
+          fill: entry.marker.fill,
+          ...(entry.marker.strokeHex === undefined
+            ? {}
+            : {
+                stroke: {
+                  hex: entry.marker.strokeHex,
+                  alpha: entry.marker.strokeAlpha ?? 1,
+                  width: Math.min(1.5, entry.marker.strokeWidth ?? 1),
+                },
+              }),
+        },
+        paintFill,
+      ),
     );
   }
 
@@ -390,6 +446,7 @@ function renderLegendIconSvg(
 }
 
 export function renderLegendSvg(options: {
+  readonly paintFill: ChartFillPainter;
   readonly measured: MeasuredLegend;
   readonly position: LegendPosition;
   readonly legendBox: Rect;
@@ -440,7 +497,15 @@ export function renderLegendSvg(options: {
         : legendBox.x;
 
     for (const item of row) {
-      parts.push(renderLegendIconSvg(item.entry, cursorX, rowY, measured));
+      parts.push(
+        renderLegendIconSvg(
+          item.entry,
+          cursorX,
+          rowY,
+          measured,
+          options.paintFill,
+        ),
+      );
       const textX = cursorX + measured.iconWidth + measured.swatchGap;
       const availableTextWidth = Math.max(
         1,
@@ -458,7 +523,7 @@ export function renderLegendSvg(options: {
             width: availableTextWidth,
             height: measured.rowHeight,
           },
-          style,
+          style: { ...style, ...item.entry.style },
           theme,
           slideNumber,
           labelPath: "Chart.legend",

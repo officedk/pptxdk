@@ -5,7 +5,9 @@ import {
   type Rect,
   type ThemeContext,
 } from "#/kernel/capability.ts";
+import { solidChartColor } from "#chart/chart-fill.ts";
 import type { ParsedChart } from "#chart/chart-model.ts";
+import { formatChartNumber } from "#chart/chart-number-format.ts";
 import type { ChartTrendline } from "#chart/chart-types.ts";
 
 import {
@@ -157,28 +159,38 @@ function computeRSquared(
   return Math.max(0, 1 - ssRes / ssTot);
 }
 
-function formatNum(value: number): string {
+function formatNum(value: number, code?: string): string {
+  if (code !== undefined) return formatChartNumber(value, code);
   const clean = Math.abs(value) < 1e-10 ? 0 : Number(value.toPrecision(4));
   return String(clean);
 }
 
-function formatLinearTerm(slope: number, variable: string): string {
-  return `${formatNum(slope)}${variable}`;
+function formatLinearTerm(
+  slope: number,
+  variable: string,
+  code?: string,
+): string {
+  return `${formatNum(slope, code)}${variable}`;
 }
 
-function formatSignedOffset(value: number): string {
+function formatSignedOffset(value: number, code?: string): string {
   const clean = Math.abs(value) < 1e-10 ? 0 : value;
   if (clean === 0) return "";
-  return clean > 0 ? ` + ${formatNum(clean)}` : ` - ${formatNum(-clean)}`;
+  return clean > 0
+    ? ` + ${formatNum(clean, code)}`
+    : ` - ${formatNum(-clean, code)}`;
 }
 
-function formatPolynomialEquation(coeffsX: readonly number[]): string {
+function formatPolynomialEquation(
+  coeffsX: readonly number[],
+  code?: string,
+): string {
   const terms: string[] = [];
   for (let p = coeffsX.length - 1; p >= 0; p -= 1) {
     const c = coeffsX[p]!;
     if (Math.abs(c) < 1e-10 && p > 0) continue;
     if (p === 0 && Math.abs(c) < 1e-10 && terms.length > 0) continue;
-    const absStr = formatNum(Math.abs(c));
+    const absStr = formatNum(Math.abs(c), code);
     const varPart = p === 0 ? "" : p === 1 ? "x" : `x^${p}`;
     if (terms.length === 0) {
       terms.push(`${c < 0 ? "-" : ""}${absStr}${varPart}`);
@@ -250,6 +262,7 @@ export function fitTrendline(
     return { kind: "movingAverage", points: out };
   }
 
+  const code = trendline.label?.numberFormat;
   let rawMinX = points[0]!.x;
   let rawMaxX = points[0]!.x;
   for (const pt of points) {
@@ -270,7 +283,7 @@ export function fitTrendline(
         xMax,
         evalY,
         rSquared: computeRSquared(points, evalY),
-        equationText: `y = ${formatLinearTerm(fit.slope, "x")}${formatSignedOffset(fit.intercept)}`,
+        equationText: `y = ${formatLinearTerm(fit.slope, "x", code)}${formatSignedOffset(fit.intercept, code)}`,
       };
     }
     case "exponential": {
@@ -295,7 +308,7 @@ export function fitTrendline(
         xMax,
         evalY,
         rSquared: computeRSquared(points, evalY),
-        equationText: `y = ${formatNum(a)}e^(${formatNum(b)}x)`,
+        equationText: `y = ${formatNum(a, code)}e^(${formatNum(b, code)}x)`,
       };
     }
     case "logarithmic": {
@@ -313,7 +326,7 @@ export function fitTrendline(
         xMax,
         evalY,
         rSquared: computeRSquared(points, evalY),
-        equationText: `y = ${formatNum(fit.slope)}ln(x)${formatSignedOffset(fit.intercept)}`,
+        equationText: `y = ${formatNum(fit.slope, code)}ln(x)${formatSignedOffset(fit.intercept, code)}`,
       };
     }
     case "power": {
@@ -336,7 +349,7 @@ export function fitTrendline(
         xMax,
         evalY,
         rSquared: computeRSquared(points, evalY),
-        equationText: `y = ${formatNum(a)}x^${formatNum(b)}`,
+        equationText: `y = ${formatNum(a, code)}x^${formatNum(b, code)}`,
       };
     }
     case "polynomial": {
@@ -388,7 +401,7 @@ export function fitTrendline(
           xMax,
           evalY,
           rSquared: computeRSquared(points, evalY),
-          equationText: formatPolynomialEquation(coeffsX),
+          equationText: formatPolynomialEquation(coeffsX, code),
         };
       }
 
@@ -446,7 +459,7 @@ export function fitTrendline(
         xMax,
         evalY,
         rSquared: computeRSquared(points, evalY),
-        equationText: formatPolynomialEquation(coeffsX),
+        equationText: formatPolynomialEquation(coeffsX, code),
       };
     }
   }
@@ -463,6 +476,26 @@ function categoryFitPositionToNormalized(
       ? index / (catScale.count - 1)
       : (index + 0.5) / catScale.count;
   return catScale.reversed ? 1 - rawT : rawT;
+}
+
+/** The visible annotation supplies both the text outline and the font subset. */
+export function trendlineLabelLines(
+  trendline: ChartTrendline,
+  model: FittedTrendlineModel | undefined,
+): { readonly candidates: readonly string[] }[] {
+  if (trendline.label?.text !== undefined)
+    return trendline.label.text
+      .split("\n")
+      .map((text) => ({ candidates: [text] }));
+  if (model?.kind !== "curve") return [];
+  const lines = [];
+  if (trendline.displayEquation)
+    lines.push({ candidates: [model.equationText] });
+  if (trendline.displayRSquared) {
+    const r2 = formatNum(model.rSquared, trendline.label?.numberFormat);
+    lines.push({ candidates: [`R² = ${r2}`, `R^2 = ${r2}`] });
+  }
+  return lines;
 }
 
 function renderSafeTrendlineText(options: {
@@ -588,7 +621,7 @@ export function renderTrendlinesSvg(options: {
         }
         seriesTargets.push({
           seriesIndex: series.seriesIndex,
-          seriesColor: series.color,
+          seriesColor: solidChartColor(series.color),
           trendlines: series.trendlines,
           fitPoints: collectScatterFitPoints(series.x, series.y),
           isLinearCartesian: false,
@@ -622,7 +655,7 @@ export function renderTrendlinesSvg(options: {
         }
         seriesTargets.push({
           seriesIndex: series.seriesIndex,
-          seriesColor: series.color,
+          seriesColor: solidChartColor(series.color),
           trendlines: series.trendlines,
           fitPoints: collectCategoryFitPoints(series.values),
           isLinearCartesian,
@@ -689,9 +722,9 @@ export function renderTrendlinesSvg(options: {
         }
 
         if (
-          model.kind === "curve" &&
-          (trendline.displayEquation === true ||
-            trendline.displayRSquared === true)
+          trendline.label?.text !== undefined ||
+          trendline.displayEquation === true ||
+          trendline.displayRSquared === true
         ) {
           const anchorPt = screenPts[screenPts.length - 1];
           if (anchorPt === undefined) continue;
@@ -701,20 +734,11 @@ export function renderTrendlinesSvg(options: {
               9,
               resolveChartFontSizePixels(baseChartTextStyle?.fontSize) * 0.85,
             ),
+            ...trendline.label?.style,
           });
           const labelPath = `Chart.groups[${groupIndex}].trendline`;
-          const r2Val = formatNum(model.rSquared);
 
-          const lines: { readonly candidates: readonly string[] }[] = [];
-          if (trendline.displayEquation === true) {
-            lines.push({ candidates: [model.equationText] });
-          }
-          if (trendline.displayRSquared === true) {
-            lines.push({
-              candidates: [`R\u00B2 = ${r2Val}`, `R^2 = ${r2Val}`],
-            });
-          }
-
+          const lines = trendlineLabelLines(trendline, model);
           const lineSpacing =
             resolveChartFontSizePixels(labelStyle?.fontSize) * 1.25;
           let cursorY = Math.max(

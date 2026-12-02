@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 
-import { type ChartProps } from "@pptxdk/core/capabilities/chart";
+import {
+  type ChartProps,
+  type LineOrAreaChartGroup,
+} from "@pptxdk/core/capabilities/chart";
 import {
   chart as documentChart,
   deck,
@@ -218,23 +221,25 @@ describe("line and area depth", () => {
         },
         displayBlanksAs,
         groups: [
-          {
-            kind,
-            ...(stacking === undefined ? {} : { stacking }),
-            data: { kind: "shared-categories", categories },
-            series:
-              kind === "line"
-                ? series.map((item, index) => ({
-                    ...item,
-                    marker: { symbol: index === 0 ? "square" : "triangle" },
-                    smooth: index === 0,
-                  }))
-                : series,
-            ...(kind === "line"
-              ? { dataLabels: { value: true, numberFormat: "0.0" } }
-              : {}),
-          },
-        ],
+          kind === "line"
+            ? {
+                kind,
+                stacking,
+                data: { kind: "shared-categories", categories },
+                series: series.map((item, index) => ({
+                  ...item,
+                  marker: { symbol: index === 0 ? "square" : "triangle" },
+                  smooth: index === 0,
+                })),
+                dataLabels: { value: true, numberFormat: "0.0" },
+              }
+            : {
+                kind,
+                stacking,
+                data: { kind: "shared-categories", categories },
+                series,
+              },
+        ] as readonly LineOrAreaChartGroup[],
       });
     const result = await buildDocument(
       deck({ width: 900, height: 520 }).append(
@@ -344,7 +349,7 @@ describe("line and area depth", () => {
                   ],
                 },
               ],
-            }),
+            } as unknown as ChartProps),
           ),
         ),
       ),
@@ -424,7 +429,7 @@ describe("line and area depth", () => {
       kind: "shared-categories" as const,
       categories: ["Q1", "Q2"],
     };
-    const cases: readonly [string, ChartProps][] = [
+    const cases: readonly [string, object][] = [
       [
         "invalid-prop",
         {
@@ -612,7 +617,7 @@ describe("line and area depth", () => {
       ],
     ];
     for (const [code, props] of cases) {
-      await rejectsWithCode(props, code);
+      await rejectsWithCode(props as ChartProps, code);
     }
   });
   it("reads native marker and smooth values from the actual file and rejects malformed values", async () => {

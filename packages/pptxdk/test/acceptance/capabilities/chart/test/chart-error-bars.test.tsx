@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 
 import {
   type ChartProps,
-  type ChartGroup,
-  type ChartSeries,
+  type LineChartSeries,
+  type BarColumnChartSeries,
   type ScatterChartGroup,
 } from "@pptxdk/core/capabilities/chart";
 import {
@@ -58,28 +58,28 @@ async function buildInEntry(
 }
 
 function columnChart(
-  series: readonly ChartSeries[],
+  series: readonly (BarColumnChartSeries & LineChartSeries)[],
   kind: "column" | "bar" | "line" = "column",
 ): ChartProps {
   return {
     style: { position: "absolute", left: 0, top: 0, width: 400, height: 260 },
     groups: [
       {
-        kind,
+        ...(kind === "line" ? ({ kind } as const) : ({ kind } as const)),
         data: {
           kind: "shared-categories",
           categories: ["North", "South", "East"],
         },
         series,
-      } as ChartGroup,
+      },
     ],
   };
 }
 
-async function rejectsWithCode(props: ChartProps, code: string): Promise<void> {
+async function rejectsWithCode(props: object, code: string): Promise<void> {
   for (const entry of ["document", "react"] as const) {
     await assert.rejects(
-      buildInEntry(entry, props),
+      buildInEntry(entry, props as ChartProps),
       (error: unknown) => {
         assert.ok(error instanceof BuildError);
         assert.equal(error.diagnostics[0]?.code, code);
@@ -308,11 +308,11 @@ describe("native chart error bars", () => {
   it("keeps declared error values after the source arrays are mutated", async () => {
     const plus = [0.4, 0.5, 0.6];
     const minus = [0.1, 0.2, 0.3];
-    const series: ChartSeries = {
+    const series = {
       name: "Snapshotted",
       values: [1, 2, 3],
       errorBars: { type: "custom", plus, minus },
-    };
+    } satisfies BarColumnChartSeries;
     const node = documentChart(columnChart([series]));
     const document = deck({ width: 480, height: 320 }).append(
       documentSlide({ id: "snapshot" }).append(node),

@@ -11,10 +11,14 @@ import type {
   ChartAxisCrossing,
   ChartAxisPosition,
   ChartCategoryAxis,
+  ChartLegendConfig,
+  ChartLegendPosition,
   ChartDataLabelSettings,
   ChartDisplayBlanksAs,
   ChartProps,
-  ChartSeries,
+  ColumnOrBarChartGroup,
+  LineOrAreaChartGroup,
+  PieChartGroup,
   ChartTitle,
   ChartValueAxis,
   IndependentCategoryData,
@@ -38,7 +42,13 @@ export function textOnlyChartStyle(value: unknown): TextStyle | undefined {
   );
 }
 
-export type ParsedChartSeries = ChartSeries & {
+export type CategorySeries = (
+  | ColumnOrBarChartGroup
+  | LineOrAreaChartGroup
+  | PieChartGroup
+)["series"][number];
+
+export type ParsedChartSeries = CategorySeries & {
   /** Resolved ordered category domain: the shared group domain or this ring's own. */
   readonly categories: readonly string[];
   readonly groupIndex: number;
@@ -104,6 +114,7 @@ export type ResolvedScatterAxes = {
 };
 
 type ParsedGroupBase = {
+  readonly varyColors?: boolean | undefined;
   readonly dataLabels?: false | ChartDataLabelSettings;
 };
 
@@ -188,8 +199,9 @@ export type ParsedChart = {
   readonly categoryCount: number;
   readonly title?: ChartTitle;
   readonly displayBlanksAs?: ChartDisplayBlanksAs;
-  readonly legend?: ChartProps["legend"];
-  readonly legendStyle?: ChartProps["legendStyle"];
+  readonly legend?: ChartLegendConfig & {
+    readonly position: ChartLegendPosition;
+  };
   readonly plotArea?: ChartProps["plotArea"];
   readonly style?: TextStyle & LayoutStyle;
   readonly contract: CapabilityLayoutContract;

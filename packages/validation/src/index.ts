@@ -7808,7 +7808,7 @@ function validateChart(
   }
   if (
     displayBlanksAs === "span" &&
-    groups.some(({ type, grouping: groupGrouping, scatterStyle }) => {
+    groups.every(({ type, grouping: groupGrouping, scatterStyle }) => {
       if (type === "lineChart") return groupGrouping !== "standard";
       if (type === "scatterChart") return scatterStyle === "marker";
       return true;
@@ -7818,7 +7818,7 @@ function validateChart(
       errors,
       chartPart,
       "invalid-chart-missing-values",
-      "Chart displayBlanksAs span requires a connecting line in every group",
+      "Chart displayBlanksAs span requires at least one group with a connecting line",
     );
   }
   const chartObservation: FileChart = {

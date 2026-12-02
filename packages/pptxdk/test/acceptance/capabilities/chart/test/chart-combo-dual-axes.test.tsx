@@ -197,7 +197,7 @@ describe("chart combination and dual-axis topology", () => {
           categories: ["Q1", "Q1", "Q3"],
         },
         series: [{ name: kind, values: [1, null, 3 + index] }],
-      })) as ChartGroup[];
+      })) as Exclude<ChartGroup, { kind: "pie" | "doughnut" | "scatter" }>[];
       return buildSingleChart({
         style: {
           position: "absolute",
@@ -957,30 +957,6 @@ describe("chart combination and dual-axis topology", () => {
       },
       "invalid-prop",
     );
-    await rejectsWithCode(
-      {
-        displayBlanksAs: "span",
-        axes: {
-          category: { kind: "category" },
-          value: { kind: "value" },
-        },
-        groups: [
-          {
-            kind: "column",
-            axes: { category: "category", value: "value" },
-            data: categoryData,
-            series: singleSeries,
-          },
-          {
-            kind: "line",
-            axes: { category: "category", value: "value" },
-            data: categoryData,
-            series: singleSeries,
-          },
-        ],
-      },
-      "invalid-prop",
-    );
   });
 
   it("keeps category and independent XY columns separate in one chart", async () => {
@@ -1217,13 +1193,12 @@ describe("chart combination and dual-axis topology", () => {
       ),
       "unknown-chart-axis",
     );
-    await expectError(
+    const withSpan = await validatePptx(
       mutate((xml) =>
         xml.replace("</c:chart>", '<c:dispBlanksAs val="span"/></c:chart>'),
       ),
-      "invalid-chart-missing-values",
     );
-
+    assert.deepEqual(withSpan.errors, []);
     const shared = await buildSingleChart({
       style: {
         position: "absolute",
@@ -1506,7 +1481,7 @@ describe("chart combination and dual-axis topology", () => {
       displayBlanksAs,
       groups,
     });
-    for (const mode of ["gap", "zero"] as const) {
+    for (const mode of ["gap", "zero", "span"] as const) {
       const result = await buildSingleChart(config(mode));
       const file = await validatePptx(result.pptx);
       assert.deepEqual(file.errors, []);
@@ -1516,11 +1491,6 @@ describe("chart combination and dual-axis topology", () => {
         new RegExp(`<c:dispBlanksAs val="${mode}"/>`, "u"),
       );
     }
-    await assert.rejects(buildSingleChart(config("span")), (error: unknown) => {
-      assert.ok(error instanceof BuildError);
-      assert.equal(error.diagnostics[0]?.code, "invalid-prop");
-      return true;
-    });
   });
 
   it("keeps series and category motion targets aligned with the shared slot map", async () => {
@@ -2468,14 +2438,10 @@ describe("chart combination and dual-axis topology", () => {
   it("checks known crossesAt endpoints against explicit sides", async () => {
     const make = (
       position: "bottom" | "top",
-      value: {
-        readonly kind: "value";
-        readonly min: number;
-        readonly max: number;
-        readonly crossesAt?: number;
-        readonly crosses?: "autoZero";
-        readonly reversed?: boolean;
-      },
+      value: Extract<
+        NonNullable<ChartProps["axes"]>[string],
+        { kind: "value" }
+      >,
     ): ChartProps => ({
       style: {
         position: "absolute",

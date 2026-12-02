@@ -659,6 +659,9 @@ describe("chart import, editing, and native-23-absent roundtrip", () => {
       );
       const scatterGroup = scatterProps.groups[0]!;
       assert.ok(scatterGroup.kind === "scatter");
+      assert.ok(
+        scatterGroup.line === "straight" && scatterGroup.markers !== false,
+      );
       scatterChart
         .set({
           ...bindChartFont(scatterProps),
@@ -1216,7 +1219,7 @@ describe("chart import, editing, and native-23-absent roundtrip", () => {
       slide({ id: "presentation-scatter-pie" }).append(
         chart({
           id: "scatter-rich",
-          plotArea: { left: 48, top: 36, width: 220, height: 220 },
+          plotArea: { layout: { left: 48, top: 36, width: 220, height: 220 } },
           style: {
             position: "absolute",
             left: 16,
@@ -1372,6 +1375,8 @@ describe("chart import, editing, and native-23-absent roundtrip", () => {
     assert.equal(colGroup.series[1]?.dataLabels, false);
 
     // An inherited color follows edits to the group while the point keeps its own color.
+    const lineGroup = colLineProps.groups[1]!;
+    assert.ok(lineGroup.kind === "line");
     colLineNode.set({
       groups: [
         {
@@ -1394,7 +1399,7 @@ describe("chart import, editing, and native-23-absent roundtrip", () => {
             colGroup.series[1],
           ],
         },
-        colLineProps.groups[1]!,
+        lineGroup,
       ],
     });
 
@@ -1469,6 +1474,180 @@ describe("chart import, editing, and native-23-absent roundtrip", () => {
     assert.equal(fileScatter.series[0]?.errorBars?.length, 2);
   });
 
+  it("retains scatter data and active point styles when native files also style disabled channels", async () => {
+    const series = { name: "Samples", x: [1, 2], y: [2, 3] };
+    const pptx = await buildChartDeck({
+      style: { width: 600, height: 320 },
+      groups: [
+        {
+          kind: "scatter",
+          data: { kind: "xy" },
+          series: [
+            {
+              ...series,
+              points: { 0: { marker: { symbol: "square", fill: "#AABBCC" } } },
+            },
+          ],
+        },
+        {
+          kind: "scatter",
+          data: { kind: "xy" },
+          line: "straight",
+          markers: false,
+          series: [
+            {
+              ...series,
+              points: { 0: { line: { color: "#225588" } } },
+            },
+          ],
+        },
+      ],
+    });
+    const part = "ppt/charts/chart1.xml";
+    const entries = unzipSync(pptx);
+    const xml = strFromU8(entries[part]!)
+      .replace(
+        "</c:marker></c:dPt>",
+        '</c:marker><c:spPr><a:ln w="19050"><a:solidFill><a:srgbClr val="ABBCCA"/></a:solidFill></a:ln></c:spPr></c:dPt>',
+      )
+      .replace(
+        '<c:idx val="0"/><c:spPr><a:ln w="9525">',
+        '<c:idx val="0"/><c:marker><c:symbol val="triangle"/></c:marker><c:spPr><a:ln w="9525">',
+      );
+    const imported = await importPptx(
+      zipSync({ ...entries, [part]: strToU8(xml) }),
+    );
+    const groups = chartAt(imported.document, 0).props.groups;
+    assert.equal(groups.length, 2);
+    assert.deepEqual(
+      imported.report.diagnostics.map((d) => [
+        d.code,
+        d.disposition,
+        d.location.xpath,
+      ]),
+      [
+        [
+          "unsupported-mechanism",
+          "omitted",
+          "/c:chartSpace/c:chart/c:plotArea/c:scatterChart[1]/c:ser/c:dPt/c:spPr/a:ln",
+        ],
+        [
+          "unsupported-mechanism",
+          "omitted",
+          "/c:chartSpace/c:chart/c:plotArea/c:scatterChart[2]/c:ser/c:dPt/c:marker",
+        ],
+      ],
+    );
+    const generate = createCodegen(documentCapabilities);
+    await verifyBatchGeneratedSourcesAndRelocatedRebuilds(
+      (["vanilla", "react"] as const).map((target) => ({
+        scenarioId: "scatter-point-channels",
+        originLabel: "roundtrip-imported",
+        result: generate(imported.document, { target }),
+        assertRebuilt(validation, bytes) {
+          const fileChart = validation.slides[0]?.objects[0]?.chart;
+          assert.deepEqual(
+            fileChart?.series.map((item) => [item.x, item.y]),
+            [
+              [
+                [1, 2],
+                [2, 3],
+              ],
+              [
+                [1, 2],
+                [2, 3],
+              ],
+            ],
+          );
+          const rebuilt = strFromU8(unzipSync(bytes)[part]!);
+          assert.match(
+            rebuilt,
+            /<c:symbol val="square"\/><c:spPr><a:solidFill><a:srgbClr val="AABBCC"/u,
+          );
+          assert.match(
+            rebuilt,
+            /<c:dPt><c:idx val="0"\/><c:spPr><a:ln[^>]*><a:solidFill><a:srgbClr val="225588"/u,
+          );
+        },
+      })),
+      ["scatter-point-channels"],
+      "roundtrip-imported",
+    );
+  });
+
+  it("retains the inherited marker geometry when a point clears its fill", async () => {
+    const series = {
+      name: "Sales",
+      marker: { symbol: "diamond", size: 12, fill: "#882211" },
+      points: {
+        0: { marker: { fill: "none", line: { color: "#ABCDEF", width: 2 } } },
+      },
+    } as const;
+    const groups = [
+      {
+        kind: "line",
+        data: { kind: "shared-categories", categories: ["A", "B"] },
+        series: [{ ...series, values: [1, 2] }],
+      },
+      {
+        kind: "scatter",
+        data: { kind: "xy" },
+        series: [{ ...series, x: [1, 2], y: [1, 2] }],
+      },
+    ] as const;
+    for (const group of groups) {
+      const authored = deck({ width: 500, height: 300 }).append(
+        slide({ id: "s1" }).append(
+          chart({
+            style: { width: 500, height: 300, fontFamily: jostFont },
+            groups: [group],
+          }),
+        ),
+      );
+      const resolved = await resolveDocument(authored);
+      const exported = await emit(resolved, { embedFonts: "subset" });
+      const imported = await importPptx(exported.pptx);
+      assert.deepEqual(imported.report.diagnostics, []);
+      const painted = await paint(resolved);
+      const restored = await paint(await resolveDocument(imported.document));
+      assert.deepEqual(painted.pages[0]?.errors, []);
+      assert.deepEqual(restored.pages[0]?.errors, []);
+      const marker = /<[^>]+stroke="#ABCDEF"[^>]*>/u;
+      const authoredGlyph = painted.pages[0]?.svg?.match(marker)?.[0] ?? "";
+      assert.match(authoredGlyph, /<path [^>]*fill="none"/u);
+      assert.equal(restored.pages[0]?.svg?.match(marker)?.[0], authoredGlyph);
+    }
+  });
+
+  it("preserves an unpainted frame stroke with native width and dash settings", async () => {
+    const pptx = await buildChartDeck({
+      groups: [
+        {
+          kind: "column",
+          data: { kind: "shared-categories", categories: ["Q1"] },
+          series: [{ name: "Sales", values: [2] }],
+        },
+      ],
+      style: { width: 600, height: 320 },
+      plotArea: { border: "none" },
+    });
+    const entries = unzipSync(pptx);
+    const part = "ppt/charts/chart1.xml";
+    const frame = "<c:spPr><a:ln><a:noFill/></a:ln></c:spPr></c:plotArea>";
+    const xml = strFromU8(entries[part]!).replace(
+      frame,
+      '<c:spPr><a:ln w="19050"><a:noFill/><a:prstDash val="dash"/></a:ln></c:spPr></c:plotArea>',
+    );
+    assert.ok(xml.includes('<a:prstDash val="dash"/>'));
+    const imported = await importPptx(
+      zipSync({ ...entries, [part]: strToU8(xml) }),
+    );
+    assert.equal(chartAt(imported.document, 0).props.plotArea?.border, "none");
+    assert.deepEqual(imported.report.diagnostics, []);
+    const rebuilt = await emit(await resolveDocument(imported.document));
+    assert.ok(strFromU8(unzipSync(rebuilt.pptx)[part]!).includes(frame));
+  });
+
   it("locates unsupported chart shape fills and retains chart data", async () => {
     const pptx = await buildChartDeck({
       id: "unconsumed-sppr",
@@ -1491,16 +1670,16 @@ describe("chart import, editing, and native-23-absent roundtrip", () => {
     const entries = unzipSync(pptx);
     const baseChartXml = strFromU8(entries["ppt/charts/chart1.xml"]!);
 
-    const gradFill =
-      '<a:gradFill><a:gsLst><a:gs pos="0"><a:srgbClr val="FF0000"/></a:gs><a:gs pos="100000"><a:srgbClr val="0000FF"/></a:gs></a:gsLst></a:gradFill>';
+    const pattern = '<a:pattFill prst="pct25"/>';
 
     const chartXml = baseChartXml
       .replaceAll(
         "<c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr>",
-        `<c:spPr>${gradFill}</c:spPr>`,
+        `<c:spPr>${pattern}</c:spPr>`,
       )
-      .replace("</c:legend>", `<c:spPr>${gradFill}</c:spPr></c:legend>`)
-      .replace("</c:ser>", `<c:spPr>${gradFill}</c:spPr></c:ser>`);
+      .replace("</c:plotArea>", `<c:spPr>${pattern}</c:spPr></c:plotArea>`)
+      .replace("</c:legend>", `<c:spPr>${pattern}</c:spPr></c:legend>`)
+      .replace("</c:ser>", `<c:spPr>${pattern}</c:spPr></c:ser>`);
     const { document, report } = await importPptx(
       zipSync({ ...entries, "ppt/charts/chart1.xml": strToU8(chartXml) }),
     );
@@ -1517,13 +1696,13 @@ describe("chart import, editing, and native-23-absent roundtrip", () => {
         ])
         .sort((a, b) => String(a[3]).localeCompare(String(b[3]))),
       [
-        "/c:chartSpace/c:chart/c:legend/c:spPr/a:gradFill",
-        "/c:chartSpace/c:chart/c:plotArea/c:barChart/c:ser/c:spPr/a:gradFill",
-        "/c:chartSpace/c:chart/c:plotArea/c:spPr/a:gradFill",
-        "/c:chartSpace/c:spPr/a:gradFill",
+        "/c:chartSpace/c:chart/c:legend/c:spPr/a:pattFill",
+        "/c:chartSpace/c:chart/c:plotArea/c:barChart/c:ser/c:spPr/a:pattFill",
+        "/c:chartSpace/c:chart/c:plotArea/c:spPr/a:pattFill",
+        "/c:chartSpace/c:spPr/a:pattFill",
       ].map((xpath) => [
         "unsupported-mechanism",
-        "gradFill",
+        "pattFill",
         "chart-shape-fill",
         xpath,
       ]),
@@ -1531,6 +1710,55 @@ describe("chart import, editing, and native-23-absent roundtrip", () => {
     const group = chartAt(document, 0).props.groups[0];
     assert.equal(group?.kind, "column");
     assert.deepEqual(group.series[0]?.values, [1, 2]);
+  });
+
+  it("omits the private inverted fill while retaining the standard series and point settings", async () => {
+    const pptx = await buildChartDeck({
+      groups: [
+        {
+          kind: "bar",
+          data: { kind: "shared-categories", categories: ["A", "B"] },
+          series: [
+            {
+              name: "Units",
+              values: [-3, -6],
+              invertIfNegative: true,
+              points: { 1: { invertIfNegative: false } },
+            },
+          ],
+        },
+      ],
+    });
+    const entries = unzipSync(pptx);
+    const part = "ppt/charts/chart1.xml";
+    const ns = "http://schemas.microsoft.com/office/drawing/2007/8/2/chart";
+    const extension = `<c:extLst><c:ext uri="{6F2FDCE9-48DA-4B69-8628-5D25D57E5C99}"><c14:invertSolidFillFmt xmlns:c14="${ns}"><c14:spPr><a:solidFill><a:srgbClr val="CC0011"/></a:solidFill></c14:spPr></c14:invertSolidFillFmt></c:ext></c:extLst>`;
+    const xml = strFromU8(entries[part]!).replace(
+      "</c:ser>",
+      extension + "</c:ser>",
+    );
+    const imported = await importPptx(
+      zipSync({ ...entries, [part]: strToU8(xml) }),
+    );
+    const diagnostics = imported.report.diagnostics.filter(
+      (item) => item.location.part === part,
+    );
+    assert.equal(diagnostics.length, 1);
+    assert.equal(diagnostics[0]?.code, "unsupported-mechanism");
+    assert.equal(
+      diagnostics[0]?.location.xpath,
+      `/c:chartSpace/c:chart/c:plotArea/c:barChart/c:ser/c:extLst/c:ext/{${ns}}invertSolidFillFmt`,
+    );
+    const rebuilt = strFromU8(
+      unzipSync((await emit(await resolveDocument(imported.document))).pptx)[
+        part
+      ]!,
+    );
+    assert.doesNotMatch(rebuilt, /invertSolidFillFmt/);
+    assert.match(
+      rebuilt,
+      /<c:invertIfNegative val="1"\/><c:dPt><c:idx val="1"\/><c:invertIfNegative val="0"\/>/,
+    );
   });
 
   it("retains line and text effects while omitting point, marker and analysis fills", async () => {
@@ -2930,7 +3158,7 @@ it("renders custom text on separate lines and suppresses automatic fields in eac
     kind: "shared-categories",
     categories: ["First", "Second"],
   } as const;
-  const groups: ChartProps["groups"] = [
+  const groups = [
     {
       kind: "column",
       data,
@@ -2955,7 +3183,7 @@ it("renders custom text on separate lines and suppresses automatic fields in eac
       dataLabels: { xValue: true },
       series: [{ name: "Series", x: [1, 7], y: [1, 3], points }],
     },
-  ];
+  ] as const;
   const doc = deck({ width: 640, height: 360 });
   for (const group of groups) {
     doc.append(
@@ -3129,7 +3357,7 @@ it("claims the glyphs used by a custom point label without automatic fields", as
 it("reports native manual offsets on individual point labels and rebuilds their remaining settings", async () => {
   const pptx = await buildChartDeck({
     style: { width: 600, height: 320 },
-    plotArea: { left: 20, top: 20, width: 250, height: 250 },
+    plotArea: { layout: { left: 20, top: 20, width: 250, height: 250 } },
     groups: [
       {
         kind: "pie",
@@ -3184,8 +3412,8 @@ it("reports native manual offsets on individual point labels and rebuilds their 
   );
 
   const { props } = chartAt(imported.document, 0);
-  assert.ok(props.plotArea);
-  assert.ok(Math.abs(props.plotArea.width - 250) < 0.001);
+  assert.ok(props.plotArea?.layout);
+  assert.ok(Math.abs(props.plotArea.layout.width - 250) < 0.001);
   const group = props.groups[0];
   assert.equal(group?.kind, "pie");
   const series = group.series[0];

@@ -1,24 +1,27 @@
 import type { Rect, ThemeContext } from "#/kernel/capability.ts";
+import type { ParsedScatterGroup } from "#chart/chart-model.ts";
 import type { ChartDisplayBlanksAs } from "#chart/chart-types.ts";
-
-import type { ParsedScatterGroup } from "../chart-model.ts";
 import {
   renderStyledLineRun,
   resolvePointSegmentStroke,
   type Point2D,
-} from "./line-area.ts";
+} from "#chart/preview/line-path.ts";
 import {
   renderMarkerSvg,
   resolveEffectiveMarker,
   type ResolvedMarker,
-} from "./markers.ts";
+} from "#chart/preview/markers.ts";
 import {
   chartAccentSlot,
+  type ChartFillPainter,
   resolveChartLineStroke,
   resolveSeriesColor,
   type ResolvedStroke,
-} from "./style.ts";
-import type { AxisScale, PlottedCartesianPointAnchor } from "./types.ts";
+} from "#chart/preview/style.ts";
+import type {
+  AxisScale,
+  PlottedCartesianPointAnchor,
+} from "#chart/preview/types.ts";
 
 type ScatterPlottedNode = Point2D & {
   readonly pointIndex: number;
@@ -28,6 +31,7 @@ type ScatterPlottedNode = Point2D & {
 
 export function renderScatterGroup(options: {
   readonly group: ParsedScatterGroup;
+  readonly paintFill: ChartFillPainter;
   readonly groupIndex: number;
   readonly scales: ReadonlyMap<string, AxisScale>;
   readonly plotRect: Rect;
@@ -123,14 +127,20 @@ export function renderScatterGroup(options: {
             pointMarker: point?.marker,
             seriesColor: series.color,
             pointColor: point?.color,
-            seriesIndex: series.seriesIndex,
+            seriesIndex: group.varyColors ? i : series.seriesIndex,
             theme,
           })
         : undefined;
 
       const segmentStroke = resolvePointSegmentStroke({
         pointLine: point?.line,
-        pointColor: point?.color,
+        pointColor:
+          point?.color ??
+          (group.varyColors &&
+          series.line?.color === undefined &&
+          series.color === undefined
+            ? chartAccentSlot(i)
+            : undefined),
         seriesLine: series.line,
         seriesColor: series.color,
         seriesIndex: series.seriesIndex,
@@ -190,7 +200,9 @@ export function renderScatterGroup(options: {
 
     for (const item of markerQueue) {
       if (item.marker !== undefined) {
-        parts.push(renderMarkerSvg(item.x, item.y, item.marker));
+        parts.push(
+          renderMarkerSvg(item.x, item.y, item.marker, options.paintFill),
+        );
       } else if (item.isolated) {
         const dotColor = resolveSeriesColor(
           series.line?.color ?? series.color,

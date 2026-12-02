@@ -17,15 +17,12 @@ import type { CommonNode } from "#/kernel/document.ts";
 
 import {
   chartAllowedPropKeys,
-  chartAxesSchema,
-  chartDisplayBlanksAsSchema,
   chartLegendSchema,
   chartPlotAreaSchema,
   chartStyleSchema,
-  chartTextStyleSchema,
   chartTitleSchema,
-  parseChartGroupBySchema,
 } from "./chart-schemas.ts";
+import { resolveChartTopology } from "./chart-topology.ts";
 
 const chartAllowedPropKeySet = new Set(chartAllowedPropKeys);
 const objectMotionPropKeys = motionPropKeySet;
@@ -52,41 +49,19 @@ function validateChartStructure(
   props: Readonly<Record<string, unknown>>,
   ctx: CodegenContext,
 ): void {
-  const rawGroups = props["groups"];
-  if (!Array.isArray(rawGroups) || rawGroups.length === 0) {
-    ctx.fail(
-      "unexpressible-value",
-      "Chart.groups must be a non-empty array",
-      "@groups",
-    );
+  try {
+    resolveChartTopology(props);
+  } catch (error) {
+    if (!(error instanceof CapabilityError)) throw error;
+    const field = error.details?.["field"];
+    const path =
+      typeof field === "string"
+        ? field.replace(/\.(\d+)(?=\.|$)/gu, "[$1]")
+        : "groups";
+    ctx.fail("unexpressible-value", error.message, `@${path}`);
   }
-  for (const [index, rawGroup] of rawGroups.entries()) {
-    try {
-      parseChartGroupBySchema(rawGroup, `groups.${index}`);
-    } catch (error) {
-      const message =
-        error instanceof CapabilityError
-          ? error.message
-          : `Chart.groups[${index}] is invalid`;
-      ctx.fail("unexpressible-value", message, `@groups[${index}]`);
-    }
-  }
-
-  validatePropWithSchema(chartAxesSchema, props["axes"], "axes", ctx);
   validatePropWithSchema(chartTitleSchema, props["title"], "title", ctx);
-  validatePropWithSchema(
-    chartDisplayBlanksAsSchema,
-    props["displayBlanksAs"],
-    "displayBlanksAs",
-    ctx,
-  );
   validatePropWithSchema(chartLegendSchema, props["legend"], "legend", ctx);
-  validatePropWithSchema(
-    chartTextStyleSchema,
-    props["legendStyle"],
-    "legendStyle",
-    ctx,
-  );
   validatePropWithSchema(
     chartPlotAreaSchema,
     props["plotArea"],

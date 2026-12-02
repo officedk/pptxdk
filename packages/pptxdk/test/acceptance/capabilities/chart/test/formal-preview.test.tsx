@@ -4,7 +4,13 @@ import { readFileSync } from "node:fs";
 import { documentCapabilities } from "@pptxdk/core";
 import { slideBackgroundCapability } from "@pptxdk/core";
 import { chartCapability } from "@pptxdk/core/capabilities/chart";
-import { chart, deck, font, slide } from "@pptxdk/core/document";
+import {
+  chart,
+  deck,
+  font,
+  slide,
+  type ChartProps,
+} from "@pptxdk/core/document";
 import {
   type CapabilityModule,
   CommonNode,
@@ -44,6 +50,68 @@ describe("Chart static preview, layout parity, and textCapability isolation", ()
       ),
     },
   ]);
+
+  it("keeps automatic pie geometry when the plot is decorated and floating frames overlay it", async () => {
+    const base: ChartProps = {
+      style: { width: 300, height: 200, fontFamily: jostFont },
+      groups: [
+        {
+          kind: "pie",
+          data: { kind: "shared-categories", categories: ["A", "B"] },
+          series: [{ name: "Slices", values: [1, 2] }],
+        },
+      ],
+    };
+    const floating = {
+      title: {
+        text: "Sales",
+        layout: { left: 12, top: 6 },
+        overlay: true,
+        fill: "#113355" as const,
+      },
+      legend: {
+        position: "bottom" as const,
+        layout: { left: 18, top: 130 },
+        overlay: true,
+        fill: "#557799" as const,
+      },
+    };
+    const docs = [
+      base,
+      { ...base, plotArea: { fill: "#EEEEEE" as const }, ...floating },
+      { ...base, ...floating, legend: { ...floating.legend, overlay: false } },
+    ];
+    const pages = await runDocPreview([
+      slideBackgroundCapability,
+      chartCapability,
+    ])(
+      deck({ width: 300, height: 200 }).append(
+        ...docs.map((props, index) =>
+          slide({ id: `frame-${index}` }).append(chart(props)),
+        ),
+      ),
+    );
+    const slices = pages.pages.map(({ svg, errors }) => {
+      assert.deepEqual(errors, []);
+      const path = svg?.match(/<path d="([^"]*A[^"]*)"/u)?.[1];
+      assert.ok(path);
+      return path;
+    });
+    assert.equal(slices[0], slices[1]);
+    assert.notEqual(slices[1], slices[2]);
+    for (const [x, y, color] of [
+      [12, 6, "113355"],
+      [18, 130, "557799"],
+    ]) {
+      assert.match(
+        pages.pages[1]?.svg ?? "",
+        new RegExp(
+          `<rect x="${x}" y="${y}" width="[1-9][^"]*" height="[1-9][^"]*" fill="#${color}"`,
+          "u",
+        ),
+      );
+    }
+  });
 
   it("renders finite clustered column chart with zero diagnostics, preserves native chart, and works without textCapability", async () => {
     const trimmedPreview = runDocPreview([
@@ -395,7 +463,7 @@ describe("Chart static preview, layout parity, and textCapability isolation", ()
         label: "explicit-plotArea",
         node: chart({
           ...baseProps,
-          plotArea: { left: 40, top: 20, width: 400, height: 220 },
+          plotArea: { layout: { left: 40, top: 20, width: 400, height: 220 } },
           groups: [
             {
               kind: "column",
@@ -843,7 +911,9 @@ describe("Chart static preview, layout parity, and textCapability isolation", ()
                 width: 300,
                 height: 230,
               },
-              plotArea: { left: 40, top: 40, width: 200, height: 120 },
+              plotArea: {
+                layout: { left: 40, top: 40, width: 200, height: 120 },
+              },
               groups: [
                 {
                   ...(kind === "pie" ? { kind } : { kind, holeSize: 50 }),
@@ -956,7 +1026,9 @@ describe("Chart static preview, layout parity, and textCapability isolation", ()
                 fontFamily: jostFont,
                 fontSize: 14,
               },
-              plotArea: { left: 40, top: 50, width: 240, height: 220 },
+              plotArea: {
+                layout: { left: 40, top: 50, width: 240, height: 220 },
+              },
               groups: [
                 {
                   kind: "pie",
@@ -1030,7 +1102,9 @@ describe("Chart static preview, layout parity, and textCapability isolation", ()
                 fontFamily: jostFont,
                 fontSize,
               },
-              plotArea: { left: 40, top: 40, width: 200, height: 200 },
+              plotArea: {
+                layout: { left: 40, top: 40, width: 200, height: 200 },
+              },
               groups: [
                 {
                   kind: "pie",
@@ -1797,7 +1871,7 @@ describe("Chart static preview, layout parity, and textCapability isolation", ()
         },
         series: [{ name: "Margin", values: [0.25, 0.45, 0.8, 1.1] }],
       },
-    ];
+    ] as const;
 
     const vanillaResult = await previewDoc(
       deck({ width: 640, height: 360 }).append(
@@ -2119,7 +2193,7 @@ describe("Chart static preview, layout parity, and textCapability isolation", ()
           chart({
             id: "explicit-area",
             style: chartStyle,
-            plotArea: explicitPlotArea,
+            plotArea: { layout: explicitPlotArea },
             groups,
           }),
         ),
@@ -2135,7 +2209,7 @@ describe("Chart static preview, layout parity, and textCapability isolation", ()
           createElement(Chart, {
             id: "explicit-area",
             style: chartStyle,
-            plotArea: explicitPlotArea,
+            plotArea: { layout: explicitPlotArea },
             groups,
           }),
         ),

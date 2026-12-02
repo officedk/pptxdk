@@ -52,14 +52,6 @@ const jostItalic = new Uint8Array(
     ),
   ),
 );
-const notoArabic = new Uint8Array(
-  readFileSync(
-    new URL(
-      "../../../../test/assets/fonts/NotoNaskhArabic.ttf",
-      import.meta.url,
-    ),
-  ),
-);
 const notoSansScWoff2 = new Uint8Array(
   readFileSync(
     new URL(
@@ -300,7 +292,7 @@ describe("fromFontCollection (.ttc / .otc) unpacking", () => {
     assert.equal(extractedOtc.faces?.length, 2);
   });
 
-  it("rejects corrupt containers, missing families, multi-family substitute ambiguity, fvar collections, and raw ttcf passed to font()", async () => {
+  it("rejects corrupt containers, missing families, multi-family substitute ambiguity, and raw ttcf passed to font()", async () => {
     assert.throws(
       () => fromFontCollection(jostBook, "Jost*"),
       (err: unknown) =>
@@ -333,15 +325,6 @@ describe("fromFontCollection (.ttc / .otc) unpacking", () => {
       () => fromFontCollection(multiTtc, "Unknown Alias", { substitute: true }),
       (err: unknown) =>
         err instanceof CapabilityError && err.code === "font-family-mismatch",
-    );
-
-    // NotoNaskhArabic.ttf has an fvar table
-    const fvarTtc = buildTestTtc([notoArabic]);
-    assert.throws(
-      () => fromFontCollection(fvarTtc, "Noto Naskh Arabic"),
-      (err: unknown) =>
-        err instanceof CapabilityError &&
-        err.code === "unsupported-font-format",
     );
 
     // Passing raw ttcf directly to font() still rejects in resolve()

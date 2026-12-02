@@ -53,8 +53,11 @@ const fontWeightSchema = z.union([
  * When `data` is a static single-font binary and `weight` or `style` is omitted,
  * the SDK infers the effective value from `OS/2.usWeightClass` and italic metadata
  * (`OS/2.fsSelection.italic`, `OS/2.fsSelection.oblique`, or non-zero `post.italicAngle`).
- * Explicit values that disagree with file metadata fail validation during build.
- * When `embedFonts` is enabled, only static TrueType (`glyf`) faces are supported
+ * A variable TrueType face with monochrome `glyf` outlines covers its weight and
+ * italic/slant axes unless constrained by explicit `weight` or `style`.
+ * Resolve pins each requested style to a static instance and uses defaults for other axes.
+ * Explicit values outside the file's supported weights and styles fail validation during build.
+ * When `embedFonts` is enabled, the resulting face must have TrueType outlines
  * and the owning `Font.family` must match the file's
  * native Unicode legacy family name (`Name ID 1`).
  */
@@ -64,10 +67,10 @@ export type FontFace = {
   /** Glyph style (`"normal"` or `"italic"`); defaults to `"normal"` when `data` is omitted. */
   readonly style?: FontFaceStyle | undefined;
   /**
-   * Static single-font bytes.
+   * Single-font bytes.
    *
    * Content measurement and static preview accept static `TTF`, `OTF`, `WOFF`,
-   * and `WOFF2` binaries (variable fonts containing an `fvar` table are rejected).
+   * and `WOFF2` binaries, and variable monochrome TrueType (`glyf`) fonts.
    * Enabling `embedFonts` (`"subset"` or `"full"`) supports only static TrueType
    * (`glyf`) outlines and rejects other container or outline formats at emit time
    * with a typed `BuildError`.

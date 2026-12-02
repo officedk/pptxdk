@@ -10,11 +10,13 @@ import {
   peekFontFaceResource,
   type FontEmbeddingMode,
   type FontFaceStyle,
+  type FontFace,
 } from "#/kernel/capability.ts";
 import { packSfnt } from "#/kernel/sfnt.ts";
 
 import type {} from "./emscripten.d.ts";
-import { subsetFont } from "./font-subset.ts";
+import { instantiateFont, subsetFont } from "./font-subset.ts";
+import { instanceNames } from "./instance-names.ts";
 
 /** Normalizes a font family name for case-insensitive, whitespace-collapsed lookup. */
 export function fontFamilyKey(value: string): string {
@@ -74,6 +76,7 @@ type ParsedFontBinary = {
   readonly names: UnicodeFontNames;
   readonly hasGlyf: boolean;
   readonly hasFvar: boolean;
+  readonly axes: ReadonlyMap<string, VariationAxis>;
   readonly hasColorOrBitmapTable: boolean;
   readonly hasOs2: boolean;
   readonly weightClass: number | undefined;
@@ -161,10 +164,20 @@ const unsupportedColorFontTables = [
   "CPAL",
   "SVG ",
   "sbix",
+  "EBDT",
+  "EBLC",
+  "EBSC",
+  "bdat",
+  "bloc",
 ] as const;
 
 const parsedFontCache = new Map<string, ParsedFontBinary>();
 const measureFaceCache = new WeakMap<FontMeasureFace, ParsedFontBinary>();
+
+const staticInstances = new Map<
+  string,
+  { bytes: Uint8Array; sha256: string }
+>();
 
 let sharedHbBuffer: hb.Buffer | undefined;
 let sharedHbBufferBusy = false;
@@ -459,6 +472,49 @@ function isValidWeightClass(value: unknown): value is number {
   );
 }
 
+type VariationAxis = {
+  readonly min: number;
+  readonly default: number;
+  readonly max: number;
+};
+
+function readVariationAxes(
+  bytes: Uint8Array,
+  table: SfntTableRecord | undefined,
+): ReadonlyMap<string, VariationAxis> {
+  const axes = new Map<string, VariationAxis>();
+  if (!table) return axes;
+  const view = new DataView(
+    bytes.buffer,
+    bytes.byteOffset + table.offset,
+    table.length,
+  );
+  const offset = view.getUint16(4);
+  const count = view.getUint16(8);
+  const stride = view.getUint16(10);
+  if (
+    view.getUint32(0) !== 0x10000 ||
+    count === 0 ||
+    stride < 20 ||
+    offset < 16 ||
+    offset + count * stride > table.length
+  ) {
+    throw new Error("Invalid OpenType fvar axis directory");
+  }
+  for (let i = 0; i < count; i++) {
+    const record = offset + i * stride;
+    const start = table.offset + record;
+    const tag = String.fromCharCode(...bytes.subarray(start, start + 4));
+    const min = view.getInt32(record + 4) / 65536;
+    const defaultValue = view.getInt32(record + 8) / 65536;
+    const max = view.getInt32(record + 12) / 65536;
+    if (min > defaultValue || defaultValue > max || axes.has(tag))
+      throw new Error(`Invalid OpenType fvar axis "${tag}"`);
+    axes.set(tag, { min, default: defaultValue, max });
+  }
+  return axes;
+}
+
 function parseFontBinaryUncached(
   bytes: Uint8Array,
   identity: string,
@@ -565,6 +621,7 @@ function parseFontBinaryUncached(
     names,
     hasGlyf,
     hasFvar,
+    axes: readVariationAxes(safeBytes, sfnt?.tables.get("fvar")),
     hasColorOrBitmapTable,
     hasOs2,
     weightClass,
@@ -683,8 +740,8 @@ function failFont(
 /**
  * Attempts to read static single-font weight (`OS/2.usWeightClass`) and glyph style
  * (`italic || oblique || italicAngle !== 0`) for `font()` construction.
- * Returns `undefined` for corrupt bytes, font collections, or variable (`fvar`) fonts
- * so `resolve`/`emit` can report a node-path-attributed `BuildError`.
+ * Leaves variable coordinates unspecified for matching at resolve time. Corrupt or unsupported
+ * resources are also deferred so diagnostics can identify the requesting node.
  */
 export function tryInferStaticFontFaceMetadata(
   bytes: Uint8Array,
@@ -713,48 +770,209 @@ export function tryInferStaticFontFaceMetadata(
   };
 }
 
-/**
- * Resolves the effective `(weight, style)` slot of a declared `FontFace` for style matching.
- * Supports unconstructed literal `{ data }` faces and ensures `fvar`/corrupt omitted-weight
- * faces are still selected so `resolve` rejects them with full path context.
- */
-export function resolveDeclaredFaceSlot(face: {
-  readonly weight?: number | undefined;
-  readonly style?: FontFaceStyle | undefined;
-  readonly data?: Uint8Array | undefined;
-}): {
-  readonly weight: number;
-  readonly style: FontFaceStyle;
-  readonly matchAnyWeightOnFvarOrCorrupt: boolean;
-} {
-  if (face.weight !== undefined && face.style !== undefined) {
-    return {
-      weight: face.weight,
-      style: face.style,
-      matchAnyWeightOnFvarOrCorrupt: false,
-    };
+function isSupportedVariableFont(parsed: ParsedFontBinary): boolean {
+  return (
+    parsed.hasFvar &&
+    parsed.hasGlyf &&
+    !parsed.hasColorOrBitmapTable &&
+    parsed.axes.size > 0
+  );
+}
+
+function supportsFontWeight(parsed: ParsedFontBinary, weight: number): boolean {
+  const axis = parsed.axes.get("wght");
+  return axis
+    ? axis.min <= weight && weight <= axis.max
+    : weight === parsed.weightClass;
+}
+
+function variableStyleCoordinates(
+  parsed: ParsedFontBinary,
+  style: FontFaceStyle,
+): ReadonlyMap<string, number> | undefined {
+  const coordinates = new Map<string, number>();
+  const ital = parsed.axes.get("ital");
+  const slnt = parsed.axes.get("slnt");
+  if (ital && ital.max >= 1)
+    coordinates.set("ital", style === "italic" ? 1 : 0);
+  if (slnt && slnt.min < 0)
+    coordinates.set("slnt", style === "italic" ? slnt.min : 0);
+  if (!coordinates.size && style !== parsed.style) return undefined;
+  for (const [tag, coordinate] of coordinates) {
+    const axis = parsed.axes.get(tag)!;
+    if (coordinate < axis.min || coordinate > axis.max) return undefined;
   }
-  const resource = peekFontFaceResource(face);
-  if (resource === undefined) {
-    return {
-      weight: face.weight ?? 400,
-      style: face.style ?? "normal",
-      matchAnyWeightOnFvarOrCorrupt: false,
-    };
+  return coordinates;
+}
+
+function supportsFontStyle(
+  parsed: ParsedFontBinary,
+  style: FontFaceStyle,
+): boolean {
+  return variableStyleCoordinates(parsed, style) !== undefined;
+}
+
+type FaceResource = { readonly bytes: Uint8Array; readonly sha256: string };
+type AxisMismatch = "font-weight-mismatch" | "font-style-mismatch";
+
+function failAxisMismatch(
+  request: FontEmbeddingContext,
+  code: AxisMismatch,
+): never {
+  const coordinate =
+    code === "font-weight-mismatch"
+      ? `weight ${request.weight}`
+      : `style "${request.style}"`;
+  return failFont(
+    request,
+    code,
+    `Variable font "${request.family}" cannot provide ${coordinate}`,
+  );
+}
+
+/** Resolves the requested coordinates across all declared files, including separate upright and italic variable faces. */
+export function matchingDeclaredFontResources(
+  faces: readonly FontFace[],
+  request: FontEmbeddingContext,
+): FaceResource[] {
+  const matches: FaceResource[] = [];
+  let mismatch: AxisMismatch | undefined;
+  for (const face of faces) {
+    const resource = peekFontFaceResource(face);
+    if (!resource) continue;
+    const parsed = tryGetOrParseFontBinary(resource.bytes, resource.sha256);
+    if (parsed && isSupportedVariableFont(parsed)) {
+      if (
+        face.weight !== undefined &&
+        !supportsFontWeight(parsed, face.weight)
+      ) {
+        failAxisMismatch(
+          { ...request, weight: face.weight },
+          "font-weight-mismatch",
+        );
+      }
+      if (face.style !== undefined && !supportsFontStyle(parsed, face.style)) {
+        failAxisMismatch(
+          { ...request, style: face.style },
+          "font-style-mismatch",
+        );
+      }
+      if (
+        (face.weight !== undefined && face.weight !== request.weight) ||
+        (face.style !== undefined && face.style !== request.style)
+      )
+        continue;
+      if (!supportsFontStyle(parsed, request.style)) {
+        mismatch ??= "font-style-mismatch";
+      } else if (!supportsFontWeight(parsed, request.weight)) {
+        mismatch = "font-weight-mismatch";
+      } else {
+        matches.push(staticFontResource(parsed, request));
+      }
+    } else {
+      // A corrupt or unsupported variable source must reach validation, even when its slot was omitted.
+      const inferredWeight =
+        parsed && !parsed.hasFvar
+          ? (parsed.weightClass ?? 400)
+          : request.weight;
+      const inferredStyle =
+        parsed && !parsed.hasFvar ? parsed.style : request.style;
+      if (
+        (face.weight ?? inferredWeight) === request.weight &&
+        (face.style ?? inferredStyle) === request.style
+      ) {
+        matches.push(resource);
+      }
+    }
   }
-  const parsed = tryGetOrParseFontBinary(resource.bytes, resource.sha256);
-  if (parsed === undefined || parsed.hasFvar) {
-    return {
-      weight: face.weight ?? parsed?.weightClass ?? 400,
-      style: face.style ?? parsed?.style ?? "normal",
-      matchAnyWeightOnFvarOrCorrupt: face.weight === undefined,
-    };
+  if (!matches.length && mismatch) failAxisMismatch(request, mismatch);
+  return matches;
+}
+
+/** Materializes only the requested instance. All remaining axes use the font's default coordinates. */
+function staticFontResource(
+  parsed: ParsedFontBinary,
+  request: FontEmbeddingContext,
+): FaceResource {
+  const key = `${parsed.identity}/${request.weight}/${request.style}`;
+  const cached = staticInstances.get(key);
+  if (cached !== undefined) return cached;
+  const coordinates = new Map<string, number>();
+  const style = variableStyleCoordinates(parsed, request.style)!;
+  for (const [tag, axis] of parsed.axes) {
+    coordinates.set(
+      tag,
+      tag === "wght" ? request.weight : (style.get(tag) ?? axis.default),
+    );
   }
-  return {
-    weight: face.weight ?? parsed.weightClass ?? 400,
-    style: face.style ?? parsed.style,
-    matchAnyWeightOnFvarOrCorrupt: false,
-  };
+  try {
+    const pinned = instantiateFont(parsed.bytes, coordinates);
+    const directory = readSfntDirectory(pinned);
+    if (
+      directory.tables.has("fvar") ||
+      directory.tables.has("gvar") ||
+      !directory.tables.has("glyf")
+    ) {
+      throw new Error("HarfBuzz did not produce a static TrueType instance");
+    }
+    const tables = sfntTableBytes(directory.tables, pinned);
+    const os2 = tables.get("OS/2")!;
+    const head = tables.get("head")!;
+    const os2View = new DataView(os2.buffer, os2.byteOffset, os2.byteLength);
+    const headView = new DataView(
+      head.buffer,
+      head.byteOffset,
+      head.byteLength,
+    );
+    const bold = request.weight >= 600;
+    const italic = request.style === "italic";
+    const selection =
+      (bold ? 0x20 : 0) | (italic ? 1 : 0) | (!bold && !italic ? 0x40 : 0);
+    os2View.setUint16(4, request.weight);
+    // Also clear OBLIQUE: Office uses ITALIC for the two italic slots.
+    os2View.setUint16(62, (os2View.getUint16(62) & ~0x261) | selection);
+    headView.setUint16(
+      44,
+      (headView.getUint16(44) & ~3) | (bold ? 1 : 0) | (italic ? 2 : 0),
+    );
+    const post = tables.get("post");
+    if (!italic && post && post.length >= 8) {
+      // A variable font may have an italic default. A pinned upright face must also read as upright through post.
+      new DataView(post.buffer, post.byteOffset, post.byteLength).setInt32(
+        4,
+        0,
+      );
+    }
+    const subfamily = bold
+      ? italic
+        ? "Bold Italic"
+        : "Bold"
+      : italic
+        ? "Italic"
+        : "Regular";
+    const originalNames = parsed.sfnt!.tables.get("name")!;
+    tables.set(
+      "name",
+      instanceNames(
+        parsed.bytes.subarray(
+          originalNames.offset,
+          originalNames.offset + originalNames.length,
+        ),
+        subfamily,
+        parsed.names.primaryLegacyFamily,
+      ),
+    );
+    const bytes = packSfnt(directory.signature, tables);
+    const instance = { bytes, sha256: bytesSha256(bytes) };
+    staticInstances.set(key, instance);
+    return instance;
+  } catch (error) {
+    return failFont(
+      request,
+      "unsupported-font-format",
+      `Cannot instantiate variable font "${request.family}": ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
 }
 
 /**
@@ -778,7 +996,7 @@ export function validateFontFaceResource(
     return failFont(
       source,
       "unsupported-font-format",
-      `Variable font "${source.family}" contains an OpenType "fvar" axis table and is not supported; supply static per-weight font files instead`,
+      `Variable font "${source.family}" requires monochrome TrueType outlines`,
     );
   }
   if (parsed.weightClass === undefined) {
@@ -1106,7 +1324,7 @@ export function validateEmbeddableTrueTypeFont(
     return failFont(
       input,
       "unsupported-font-format",
-      `Variable font "${input.family}" contains an OpenType "fvar" axis table and cannot be embedded; supply static per-weight TrueType font files instead`,
+      `Variable font "${input.family}" must be resolved to a static monochrome TrueType instance before embedding`,
     );
   }
   if (parsed.hasColorOrBitmapTable) {
@@ -1524,29 +1742,28 @@ export function inspectImportedEmbeddedFont(
   };
 }
 
-function packStandaloneSfnt(
-  signature: string,
+function sfntTableBytes(
   records: ReadonlyMap<string, SfntTableRecord>,
   bytes: Uint8Array,
-): Uint8Array {
+): Map<string, Uint8Array> {
   const tables = new Map<string, Uint8Array>();
   for (const [tag, { offset, length }] of records) {
     tables.set(tag, bytes.subarray(offset, offset + length));
   }
-  return packSfnt(signature, tables);
+  return tables;
 }
 
 export type UnpackedCollectionFace = {
   readonly bytes: Uint8Array;
-  readonly weight: number;
-  readonly style: FontFaceStyle;
+  readonly weight?: number;
+  readonly style?: FontFaceStyle;
   readonly panose?: string | undefined;
   readonly pitchFamily: number;
 };
 
 /**
  * Parses a TrueType/OpenType Collection (`ttcf` v1/v2) binary buffer and reconstructs standalone
- * static SFNT faces for members matching `family` (or the sole family when `substitute: true`).
+ * SFNT faces for members matching `family` (or the sole family when `substitute: true`).
  */
 export function unpackFontCollectionFaces(
   bytes: Uint8Array,
@@ -1657,12 +1874,6 @@ export function unpackFontCollectionFaces(
 
   const unpacked: UnpackedCollectionFace[] = [];
   for (const member of matched) {
-    if (member.sfnt.tables.has("fvar")) {
-      return failCollection(
-        "unsupported-font-format",
-        `Variable font "${family}" inside font collection contains an OpenType "fvar" axis table and is not supported; supply static per-weight font files instead`,
-      );
-    }
     if (
       !member.sfnt.tables.has("OS/2") ||
       !member.sfnt.tables.has("head") ||
@@ -1673,10 +1884,9 @@ export function unpackFontCollectionFaces(
         `Member font for "${family}" in font collection is missing required SFNT tables`,
       );
     }
-    const standaloneBytes = packStandaloneSfnt(
+    const standaloneBytes = packSfnt(
       member.sfnt.signature,
-      member.sfnt.tables,
-      bytes,
+      sfntTableBytes(member.sfnt.tables, bytes),
     );
     const sha256 = bytesSha256(standaloneBytes);
     const parsed = tryGetOrParseFontBinary(standaloneBytes, sha256);
@@ -1686,10 +1896,10 @@ export function unpackFontCollectionFaces(
         `Failed to parse reconstructed SFNT face for "${family}" from font collection`,
       );
     }
-    if (parsed.hasFvar) {
+    if (parsed.hasFvar && !isSupportedVariableFont(parsed)) {
       return failCollection(
         "unsupported-font-format",
-        `Variable font "${family}" inside font collection contains an OpenType "fvar" axis table and is not supported; supply static per-weight font files instead`,
+        `Variable font "${family}" inside font collection requires monochrome TrueType outlines`,
       );
     }
     if (parsed.weightClass === undefined) {
@@ -1700,8 +1910,9 @@ export function unpackFontCollectionFaces(
     }
     unpacked.push({
       bytes: standaloneBytes,
-      weight: parsed.weightClass,
-      style: parsed.style,
+      ...(parsed.hasFvar
+        ? {}
+        : { weight: parsed.weightClass, style: parsed.style }),
       ...(parsed.panose === undefined ? {} : { panose: parsed.panose }),
       pitchFamily: parsed.pitchFamily,
     });
@@ -1727,7 +1938,7 @@ export function matchSystemFontFace(
     const count = view.getUint32(8);
     if (index >= count || count > (file.byteLength - 12) / 4) return undefined;
     const member = readSfntDirectoryAt(file, view.getUint32(12 + index * 4));
-    bytes = packStandaloneSfnt(member.signature, member.tables, file);
+    bytes = packSfnt(member.signature, sfntTableBytes(member.tables, file));
   } else if (index !== 0) {
     return undefined;
   }

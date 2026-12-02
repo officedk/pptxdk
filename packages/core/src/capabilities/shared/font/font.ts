@@ -78,7 +78,7 @@ export function font(
 }
 
 /**
- * Unpacks a TrueType/OpenType Collection (`.ttc` / `.otc`) buffer by extracting all static
+ * Unpacks a TrueType/OpenType Collection (`.ttc` / `.otc`) buffer by extracting all
  * faces matching `family` (or the sole family when `options.substitute` is `true`) and returns
  * a sealed `Font` value with isolated face byte buffers.
  */

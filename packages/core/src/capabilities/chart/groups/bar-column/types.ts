@@ -1,8 +1,8 @@
 import type { CategorySeriesBase, ChartErrorBars, ChartTrendline, ChartDataLabels, ChartPoint, SharedCategoryData, ChartCategoryAxisReferences } from "../../chart-schemas.ts";
 
-export type BarColumnChartPoint = Omit<ChartPoint, "marker" | "explosion"> & { readonly marker?: never; readonly explosion?: never };
+export type BarColumnChartPoint = Omit<ChartPoint, "marker" | "explosion"> & { readonly invertIfNegative?: boolean | undefined; readonly marker?: never; readonly explosion?: never };
 export type BarColumnChartSeries = CategorySeriesBase<BarColumnChartPoint> & {
-  readonly marker?: never;
+  readonly invertIfNegative?: boolean | undefined; readonly marker?: never;
   readonly smooth?: never;
   readonly explosion?: never;
   readonly trendlines?: readonly ChartTrendline[] | undefined;
@@ -12,6 +12,7 @@ export type StackedBarColumnChartSeries = Omit<BarColumnChartSeries, "trendlines
 
 export type ColumnOrBarChartGroup =
   | {
+      readonly varyColors?: boolean | undefined;
       readonly kind: "column" | "bar";
       readonly data: SharedCategoryData;
       readonly series: readonly BarColumnChartSeries[];
@@ -25,6 +26,7 @@ export type ColumnOrBarChartGroup =
         | undefined;
     }
   | {
+      readonly varyColors?: boolean | undefined;
       readonly kind: "column" | "bar";
       readonly data: SharedCategoryData;
       readonly series: readonly StackedBarColumnChartSeries[];

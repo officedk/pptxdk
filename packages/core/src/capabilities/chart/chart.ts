@@ -171,6 +171,7 @@ function invalidLeaderLinesSeries(
 
 type ParsedGroupDraft =
   | {
+      readonly varyColors?: boolean | undefined;
       readonly kind: Exclude<ChartKind, "scatter">;
       readonly data: ChartGroupData | IndependentCategoryData;
       readonly series: readonly ParsedDraftSeries[];
@@ -184,6 +185,7 @@ type ParsedGroupDraft =
       readonly holeSize?: number;
     }
   | {
+      readonly varyColors?: boolean | undefined;
       readonly kind: "scatter";
       readonly data: ScatterData;
       readonly series: readonly ScatterChartSeries[];
@@ -207,6 +209,7 @@ function chartGroupDrafts(value: unknown): ParsedGroupDraft[] {
     if (group.kind === "scatter") {
       return {
         kind: "scatter",
+        varyColors: group.varyColors,
         data: group.data,
         series: group.series,
         markers: group.markers ?? true,
@@ -253,6 +256,7 @@ function chartGroupDrafts(value: unknown): ParsedGroupDraft[] {
     if (group.kind === "column" || group.kind === "bar") {
       return {
         kind: group.kind,
+        varyColors: group.varyColors,
         data: group.data,
         series,
         ...(group.axes === undefined ? {} : { axes: group.axes }),
@@ -268,6 +272,7 @@ function chartGroupDrafts(value: unknown): ParsedGroupDraft[] {
     if (group.kind === "line" || group.kind === "area") {
       return {
         kind: group.kind,
+        varyColors: group.varyColors,
         data: group.data,
         series,
         ...(group.axes === undefined ? {} : { axes: group.axes }),
@@ -281,6 +286,7 @@ function chartGroupDrafts(value: unknown): ParsedGroupDraft[] {
     if (group.kind === "pie") {
       return {
         kind: "pie",
+        varyColors: group.varyColors,
         data: group.data,
         series,
         ...(group.dataLabels === undefined
@@ -301,6 +307,7 @@ function chartGroupDrafts(value: unknown): ParsedGroupDraft[] {
     }
     return {
       kind: "doughnut",
+      varyColors: group.varyColors,
       data: group.data,
       series,
       ...(group.dataLabels === undefined
@@ -1214,6 +1221,7 @@ export const chartCapability: ObjectCapabilityModule<
         }));
         return {
           kind: "scatter",
+          varyColors: draft.varyColors,
           data: draft.data,
           series,
           axes: { x: resolvedAxes.x, y: resolvedAxes.y },
@@ -1241,6 +1249,7 @@ export const chartCapability: ObjectCapabilityModule<
         }
         return {
           kind: "pie",
+          varyColors: draft.varyColors,
           data: draft.data as SharedCategoryData,
           series: [firstSeries],
           firstSliceAngle: draft.firstSliceAngle ?? 0,
@@ -1255,6 +1264,7 @@ export const chartCapability: ObjectCapabilityModule<
       if (draft.kind === "doughnut") {
         return {
           kind: "doughnut",
+          varyColors: draft.varyColors,
           data: draft.data,
           series,
           firstSliceAngle: draft.firstSliceAngle ?? 0,
@@ -1281,6 +1291,7 @@ export const chartCapability: ObjectCapabilityModule<
       if (draft.kind === "column" || draft.kind === "bar") {
         return {
           kind: draft.kind,
+          varyColors: draft.varyColors,
           data: draft.data as SharedCategoryData,
           series,
           axes: cartesianAxes,
@@ -1294,6 +1305,7 @@ export const chartCapability: ObjectCapabilityModule<
       }
       return {
         kind: draft.kind,
+        varyColors: draft.varyColors,
         data: draft.data as SharedCategoryData,
         series,
         axes: cartesianAxes,
@@ -2064,6 +2076,7 @@ function* chartResourceClaims(
     groupDataLabels?: Map<number, string>;
     seriesDataLabels?: Map<number, string>;
     pointLabels?: Map<string, PointLabelXml>;
+    trendlineLabels?: Map<string, PointLabelXml>;
   } = { chart: chart.xml };
   if (parsed.legend !== undefined) {
     const legend = parsed.legend;
@@ -2202,6 +2215,31 @@ function* chartResourceClaims(
       );
     }
     for (const series of group.series) {
+      for (const [index, trendline] of (series.trendlines ?? []).entries()) {
+        const label = trendline.label;
+        if (
+          label === undefined ||
+          (label.style === undefined && label.text === undefined)
+        )
+          continue;
+        const texts =
+          label.text === undefined
+            ? [numberLabelCharacters(label.numberFormat, false)]
+            : [label.text];
+        const output = yield* writeLabelStyle(
+          label.style ?? {},
+          texts,
+          `Chart.groups[${groupIndex}].series[${series.groupSeriesIndex}].trendlines[${index}].label`,
+          label.text,
+        );
+        textStyles.trendlineLabels ??= new Map();
+        textStyles.trendlineLabels.set(`${series.seriesIndex}:${index}`, {
+          properties: output.xml,
+          ...(output.customTextXml === undefined
+            ? {}
+            : { customText: output.customTextXml }),
+        });
+      }
       const localSeriesLabels = series.dataLabels;
       const seriesLabels = effectiveSeriesLabels(group, series);
       if (

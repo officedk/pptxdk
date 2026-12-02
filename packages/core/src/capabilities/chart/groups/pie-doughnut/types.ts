@@ -1,8 +1,8 @@
 import type { CategorySeriesBase, ChartDataLabels, ChartPoint, SharedCategoryData, IndependentCategoryData } from "../../chart-schemas.ts";
 
-export type CircularChartPoint = Omit<ChartPoint, "marker"> & { readonly marker?: never };
+export type CircularChartPoint = Omit<ChartPoint, "invertIfNegative" | "marker"> & { readonly marker?: never };
 export type CircularChartSeries = CategorySeriesBase<CircularChartPoint> & {
-  readonly marker?: never;
+  readonly invertIfNegative?: never; readonly marker?: never;
   readonly smooth?: never;
   readonly explosion?: number | undefined;
   readonly trendlines?: never;
@@ -11,6 +11,7 @@ export type CircularChartSeries = CategorySeriesBase<CircularChartPoint> & {
 export type IndependentCategorySeries = CircularChartSeries & { readonly categories: readonly string[] };
 
 export type PieChartGroup = {
+  readonly varyColors?: boolean | undefined;
   readonly kind: "pie";
   readonly data: SharedCategoryData;
   readonly series: readonly CircularChartSeries[];
@@ -24,6 +25,7 @@ export type PieChartGroup = {
 
 export type DoughnutChartGroup =
   | {
+      readonly varyColors?: boolean | undefined;
       readonly kind: "doughnut";
       readonly explosion?: number | undefined;
       readonly firstSliceAngle?: number | undefined;
@@ -36,6 +38,7 @@ export type DoughnutChartGroup =
         | undefined;
     }
   | {
+      readonly varyColors?: boolean | undefined;
       readonly kind: "doughnut";
       readonly explosion?: number | undefined;
       readonly firstSliceAngle?: number | undefined;

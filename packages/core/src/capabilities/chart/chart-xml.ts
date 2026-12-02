@@ -678,6 +678,7 @@ export type ChartTextStyleXml = {
   readonly groupDataLabels?: ReadonlyMap<number, string>;
   readonly seriesDataLabels?: ReadonlyMap<number, string>;
   readonly pointLabels?: ReadonlyMap<string, PointLabelXml>;
+  readonly trendlineLabels?: ReadonlyMap<string, PointLabelXml>;
 };
 
 export type PointLabelXml = {
@@ -964,11 +965,16 @@ function pointShape(
   );
 }
 
-function trendlineXml(value: ChartTrendline, theme: ThemeContext): XmlElement {
+function trendlineXml(
+  value: ChartTrendline,
+  theme: ThemeContext,
+  label: PointLabelXml | undefined,
+): XmlElement {
   const type = chartTrendlineTypeValues[value.type];
   return el(
     "c:trendline",
     null,
+    value.name === undefined ? undefined : el("c:name", null, value.name),
     value.line === undefined
       ? undefined
       : el("c:spPr", null, chartLine(value.line, theme)),
@@ -1003,6 +1009,20 @@ function trendlineXml(value: ChartTrendline, theme: ThemeContext): XmlElement {
       : value.displayEquation === undefined
         ? undefined
         : el("c:dispEq", { val: value.displayEquation }),
+    value.label === undefined
+      ? undefined
+      : el(
+          "c:trendlineLbl",
+          null,
+          raw(label?.customText),
+          value.label.numberFormat === undefined
+            ? undefined
+            : el("c:numFmt", {
+                formatCode: value.label.numberFormat,
+                sourceLinked: false,
+              }),
+          raw(label?.properties),
+        ),
   );
 }
 
@@ -1122,7 +1142,8 @@ function categoryChartSeries(
       if (
         shape === undefined &&
         marker === undefined &&
-        point.explosion === undefined
+        point.explosion === undefined &&
+        point.invertIfNegative === undefined
       ) {
         return [];
       }
@@ -1131,7 +1152,9 @@ function categoryChartSeries(
           "c:dPt",
           null,
           el("c:idx", { val: Number(pointIndex) }),
-          bar ? el("c:invertIfNegative", { val: false }) : undefined,
+          bar && point.invertIfNegative !== undefined
+            ? el("c:invertIfNegative", { val: point.invertIfNegative })
+            : undefined,
           bar ? el("c:bubble3D", { val: false }) : undefined,
           marker,
           point.explosion === undefined
@@ -1155,15 +1178,21 @@ function categoryChartSeries(
       ]),
     ),
     itemShape,
-    bar ? el("c:invertIfNegative", { val: false }) : undefined,
+    bar
+      ? el("c:invertIfNegative", { val: series.invertIfNegative ?? false })
+      : undefined,
     lineChart ? chartMarker(series.marker, theme) : undefined,
     pie && seriesExplosion !== undefined
       ? el("c:explosion", { val: Math.round(seriesExplosion) })
       : undefined,
     points,
     dataLabels(group, series, groupIndex, textStyles, theme, categoryRange),
-    (series.trendlines ?? []).map((trendline) =>
-      trendlineXml(trendline, theme),
+    (series.trendlines ?? []).map((trendline, index) =>
+      trendlineXml(
+        trendline,
+        theme,
+        textStyles.trendlineLabels?.get(`${series.seriesIndex}:${index}`),
+      ),
     ),
     series.errorBars === undefined
       ? undefined
@@ -1288,8 +1317,12 @@ function scatterChartSeries(
     scatterMarkerXml(group, series, theme),
     points,
     dataLabels(group, series, groupIndex, textStyles, theme),
-    (series.trendlines ?? []).map((trendline) =>
-      trendlineXml(trendline, theme),
+    (series.trendlines ?? []).map((trendline, index) =>
+      trendlineXml(
+        trendline,
+        theme,
+        textStyles.trendlineLabels?.get(`${series.seriesIndex}:${index}`),
+      ),
     ),
     series.errorBars?.x === undefined
       ? undefined
@@ -1411,7 +1444,9 @@ function chartGroup(
         "c:scatterChart",
         null,
         el("c:scatterStyle", { val: scatterStyle(group) }),
-        el("c:varyColors", { val: false }),
+        group.varyColors === undefined
+          ? undefined
+          : el("c:varyColors", { val: group.varyColors }),
         items,
         groupLabels,
         el("c:axId", { val: group.axes.x.id }),
@@ -1440,7 +1475,9 @@ function chartGroup(
         null,
         el("c:barDir", { val: group.kind === "bar" ? "bar" : "col" }),
         el("c:grouping", { val: grouping(group.stacking) }),
-        el("c:varyColors", { val: false }),
+        group.varyColors === undefined
+          ? undefined
+          : el("c:varyColors", { val: group.varyColors }),
         items,
         groupLabels,
         el("c:gapWidth", { val: Math.round(group.gapWidth) }),
@@ -1472,7 +1509,9 @@ function chartGroup(
         "c:lineChart",
         null,
         el("c:grouping", { val: grouping(group.stacking) }),
-        el("c:varyColors", { val: false }),
+        group.varyColors === undefined
+          ? undefined
+          : el("c:varyColors", { val: group.varyColors }),
         items,
         groupLabels,
         el("c:marker", { val: true }),
@@ -1499,7 +1538,9 @@ function chartGroup(
         "c:areaChart",
         null,
         el("c:grouping", { val: grouping(group.stacking) }),
-        el("c:varyColors", { val: false }),
+        group.varyColors === undefined
+          ? undefined
+          : el("c:varyColors", { val: group.varyColors }),
         items,
         groupLabels,
         axes,
@@ -1521,7 +1562,7 @@ function chartGroup(
       return el(
         group.kind === "pie" ? "c:pieChart" : "c:doughnutChart",
         null,
-        el("c:varyColors", { val: true }),
+        el("c:varyColors", { val: group.varyColors ?? true }),
         items,
         groupLabels,
         el("c:firstSliceAng", { val: group.firstSliceAngle }),

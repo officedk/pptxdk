@@ -87,7 +87,7 @@ export function collectLegendEntries(
           const point = firstSeries.points?.[j];
           const color = resolveSeriesColor(
             point?.color ?? firstSeries.color,
-            j,
+            group.varyColors === false ? firstSeries.seriesIndex : j,
             theme,
           );
           const lineSpec = point?.line ?? firstSeries.line;
@@ -201,6 +201,34 @@ export function collectLegendEntries(
         }
         break;
       }
+    }
+  }
+  for (const series of parsed.series) {
+    for (const trendline of series.trendlines ?? []) {
+      const nativeNames = {
+        linear: "Linear",
+        polynomial: "Poly.",
+        logarithmic: "Log.",
+        exponential: "Expon.",
+        power: "Power",
+        movingAverage: `${trendline.period ?? ""} per. Mov. Avg.`,
+      };
+      const stroke = resolveChartLineStroke(trendline.line, theme, {
+        color: series.color ?? chartAccentSlot(series.seriesIndex),
+        width: 1.5,
+      });
+      if (stroke === undefined) continue;
+      entries.push({
+        label:
+          trendline.name ?? `${nativeNames[trendline.type]} (${series.name})`,
+        kind: "line",
+        colorHex: stroke.hex,
+        colorAlpha: stroke.alpha,
+        strokeWidth: stroke.width,
+        ...(stroke.dashArray === undefined
+          ? {}
+          : { dashArray: stroke.dashArray }),
+      });
     }
   }
   return entries.flatMap((entry, index) => {

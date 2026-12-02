@@ -122,7 +122,11 @@ export function renderScatterGroup(options: {
             seriesMarker: series.marker,
             pointMarker: point?.marker,
             seriesColor: series.color,
-            pointColor: point?.color,
+            pointColor:
+              point?.color ??
+              (group.varyColors && series.color === undefined
+                ? chartAccentSlot(i)
+                : undefined),
             seriesIndex: series.seriesIndex,
             theme,
           })
@@ -130,7 +134,11 @@ export function renderScatterGroup(options: {
 
       const segmentStroke = resolvePointSegmentStroke({
         pointLine: point?.line,
-        pointColor: point?.color,
+        pointColor:
+          point?.color ??
+          (group.varyColors && series.color === undefined
+            ? chartAccentSlot(i)
+            : undefined),
         seriesLine: series.line,
         seriesColor: series.color,
         seriesIndex: series.seriesIndex,

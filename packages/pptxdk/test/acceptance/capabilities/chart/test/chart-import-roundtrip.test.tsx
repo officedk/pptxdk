@@ -1536,6 +1536,55 @@ describe("chart import, editing, and native-23-absent roundtrip", () => {
     assert.deepEqual(group.series[0]?.values, [1, 2]);
   });
 
+  it("omits the private inverted fill while retaining the standard series and point settings", async () => {
+    const pptx = await buildChartDeck({
+      groups: [
+        {
+          kind: "bar",
+          data: { kind: "shared-categories", categories: ["A", "B"] },
+          series: [
+            {
+              name: "Units",
+              values: [-3, -6],
+              invertIfNegative: true,
+              points: { 1: { invertIfNegative: false } },
+            },
+          ],
+        },
+      ],
+    });
+    const entries = unzipSync(pptx);
+    const part = "ppt/charts/chart1.xml";
+    const ns = "http://schemas.microsoft.com/office/drawing/2007/8/2/chart";
+    const extension = `<c:extLst><c:ext uri="{6F2FDCE9-48DA-4B69-8628-5D25D57E5C99}"><c14:invertSolidFillFmt xmlns:c14="${ns}"><c14:spPr><a:solidFill><a:srgbClr val="CC0011"/></a:solidFill></c14:spPr></c14:invertSolidFillFmt></c:ext></c:extLst>`;
+    const xml = strFromU8(entries[part]!).replace(
+      "</c:ser>",
+      extension + "</c:ser>",
+    );
+    const imported = await importPptx(
+      zipSync({ ...entries, [part]: strToU8(xml) }),
+    );
+    const diagnostics = imported.report.diagnostics.filter(
+      (item) => item.location.part === part,
+    );
+    assert.equal(diagnostics.length, 1);
+    assert.equal(diagnostics[0]?.code, "unsupported-mechanism");
+    assert.equal(
+      diagnostics[0]?.location.xpath,
+      `/c:chartSpace/c:chart/c:plotArea/c:barChart/c:ser/c:extLst/c:ext/{${ns}}invertSolidFillFmt`,
+    );
+    const rebuilt = strFromU8(
+      unzipSync((await emit(await resolveDocument(imported.document))).pptx)[
+        part
+      ]!,
+    );
+    assert.doesNotMatch(rebuilt, /invertSolidFillFmt/);
+    assert.match(
+      rebuilt,
+      /<c:invertIfNegative val="1"\/><c:dPt><c:idx val="1"\/><c:invertIfNegative val="0"\/>/,
+    );
+  });
+
   it("retains line and text effects while omitting point, marker and analysis fills", async () => {
     const pptx = await buildChartDeck({
       style: { width: 600, height: 320, fontFamily: jostFont },

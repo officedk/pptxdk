@@ -1,11 +1,11 @@
 import type { CategorySeriesBase, ChartMarker, ChartErrorBars, ChartTrendline, ChartDataLabels, ChartPoint, SharedCategoryData, ChartCategoryAxisReferences } from "../../chart-schemas.ts";
 
-export type LineChartPoint = Omit<ChartPoint, "explosion"> & { readonly explosion?: never };
-export type AreaChartPoint = Omit<ChartPoint, "marker" | "explosion" | "color"> & { readonly marker?: never; readonly explosion?: never; readonly color?: never };
+export type LineChartPoint = Omit<ChartPoint, "invertIfNegative" | "explosion"> & { readonly invertIfNegative?: never; readonly explosion?: never };
+export type AreaChartPoint = Omit<ChartPoint, "invertIfNegative" | "marker" | "explosion" | "color"> & { readonly marker?: never; readonly invertIfNegative?: never; readonly explosion?: never; readonly color?: never };
 export type LineChartSeries = CategorySeriesBase<LineChartPoint> & {
   readonly marker?: boolean | ChartMarker | undefined;
   readonly smooth?: boolean | undefined;
-  readonly explosion?: never;
+  readonly invertIfNegative?: never; readonly explosion?: never;
   readonly trendlines?: readonly ChartTrendline[] | undefined;
   readonly errorBars?: ChartErrorBars | undefined;
 };
@@ -13,13 +13,14 @@ export type StackedLineChartSeries = Omit<LineChartSeries, "trendlines"> & { rea
 export type AreaChartSeries = CategorySeriesBase<AreaChartPoint> & {
   readonly marker?: never;
   readonly smooth?: never;
-  readonly explosion?: never;
+  readonly invertIfNegative?: never; readonly explosion?: never;
   readonly trendlines?: readonly ChartTrendline[] | undefined;
   readonly errorBars?: ChartErrorBars | undefined;
 };
 export type StackedAreaChartSeries = Omit<AreaChartSeries, "trendlines"> & { readonly trendlines?: never };
 
 export type LineChartGroup = {
+  readonly varyColors?: boolean | undefined;
   readonly kind: "line";
   readonly data: SharedCategoryData;
   readonly axes?: ChartCategoryAxisReferences | undefined;
@@ -33,6 +34,7 @@ export type LineChartGroup = {
 );
 
 export type AreaChartGroup = {
+  readonly varyColors?: boolean | undefined;
   readonly kind: "area";
   readonly data: SharedCategoryData;
   readonly axes?: ChartCategoryAxisReferences | undefined;

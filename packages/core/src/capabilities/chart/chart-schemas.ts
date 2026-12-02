@@ -578,6 +578,7 @@ export const scatterDataLabelOverrideSchema: z.ZodType<ScatterDataLabelOverride>
 
 const ChartPointRawSchema = z
   .strictObject({
+    invertIfNegative: z.boolean().optional(),
     color: colorValueSchema.optional(),
     line: rawChartLineSchema.optional(),
     marker: z.unknown().optional(),
@@ -595,6 +596,7 @@ const ChartPointRawSchema = z
   .readonly();
 
 export type ChartPoint = {
+  readonly invertIfNegative?: boolean | undefined;
   readonly color?: ColorValue | undefined;
   readonly line?: ChartLine | undefined;
   readonly explosion?: number | undefined;
@@ -662,7 +664,22 @@ export const chartTrendlineTypeSchema: z.ZodType<ChartTrendlineType> =
       : never
   >;
 
+type ChartTrendlineLabel = {
+  readonly text?: string | undefined;
+  readonly numberFormat?: string | undefined;
+  readonly style?: ChartTextStyle | undefined;
+};
+
 const trendlineBaseFields = {
+  name: z.string().min(1).optional(),
+  label: z
+    .strictObject({
+      text: z.string().min(1).optional(),
+      numberFormat: z.string().min(1).optional(),
+      style: rawChartTextStyleSchema.optional(),
+    })
+    .readonly()
+    .optional(),
   line: rawChartLineSchema.optional(),
   forward: z.number().finite().positive().optional(),
   backward: z.number().finite().positive().optional(),
@@ -673,7 +690,12 @@ const trendlineDisplayFields = {
   displayRSquared: z.boolean().optional(),
 };
 
-export type ChartTrendline =
+export type ChartTrendline = {
+  /** Editable legend entry for this trendline. */
+  readonly name?: string | undefined;
+  /** Custom text replaces the automatic equation and R-squared annotation. */
+  readonly label?: ChartTrendlineLabel | undefined;
+} & (
   | {
       readonly line?: ChartLine | undefined;
       readonly forward?: number | undefined;
@@ -717,7 +739,8 @@ export type ChartTrendline =
       readonly order?: undefined;
       readonly displayEquation?: undefined;
       readonly displayRSquared?: undefined;
-    };
+    }
+);
 const rawChartTrendlineSchema = z.discriminatedUnion("type", [
   z
     .strictObject({
@@ -975,6 +998,7 @@ export const scatterErrorBarsSchema: z.ZodType<ScatterErrorBars> =
   >;
 
 const chartSeriesFormatFields = {
+  invertIfNegative: z.boolean().optional(),
   name: nonEmptyStringSchema(
     "invalid-data",
     "Series.name must be a non-empty string",
@@ -1805,6 +1829,17 @@ function validateCategoryGroupSeries(
         }
       }
     }
+    if (
+      item.invertIfNegative !== undefined &&
+      kind !== "bar" &&
+      kind !== "column"
+    )
+      addChartIssue(
+        ctx,
+        "invalid-chart-option",
+        "invertIfNegative requires a bar or column series",
+        [...seriesPath, "invertIfNegative"],
+      );
     if (item.smooth !== undefined && kind !== "line") {
       addChartIssue(
         ctx,
@@ -1830,6 +1865,17 @@ function validateCategoryGroupSeries(
     );
     if (item.points !== undefined) {
       for (const [rawIndex, point] of Object.entries(item.points)) {
+        if (
+          point.invertIfNegative !== undefined &&
+          kind !== "bar" &&
+          kind !== "column"
+        )
+          addChartIssue(
+            ctx,
+            "invalid-chart-option",
+            "invertIfNegative requires a bar or column point",
+            [...seriesPath, "points", rawIndex, "invertIfNegative"],
+          );
         if (kind === "area" && point.color !== undefined) {
           addChartIssue(
             ctx,
@@ -1907,6 +1953,7 @@ function validateCategoryGroupSeries(
 }
 
 const columnOrBarCommonFields = {
+  varyColors: z.boolean().optional(),
   kind: z.enum(["column", "bar"]),
   data: rawSharedCategoryDataSchema,
   series: z.array(categorySeriesInputSchema).min(1).readonly(),
@@ -1945,6 +1992,7 @@ export const columnOrBarChartGroupSchema = z
 
 const LineChartGroupRawSchema = z
   .strictObject({
+    varyColors: z.boolean().optional(),
     kind: z.literal("line"),
     data: rawSharedCategoryDataSchema,
     series: z.array(categorySeriesInputSchema).min(1).readonly(),
@@ -1965,6 +2013,7 @@ export const lineChartGroupSchema =
 
 const AreaChartGroupRawSchema = z
   .strictObject({
+    varyColors: z.boolean().optional(),
     kind: z.literal("area"),
     data: rawSharedCategoryDataSchema,
     series: z.array(categorySeriesInputSchema).min(1).readonly(),
@@ -1986,6 +2035,7 @@ export const areaChartGroupSchema =
 
 
 const pieOptionsFields = {
+  varyColors: z.boolean().optional(),
   explosion: roundedIntInRangeSchema({
     minimum: 0,
     maximum: maximumExplosionForCurrentValidationProfile,
@@ -2062,6 +2112,7 @@ export const doughnutChartGroupSchema = z
 
 const rawScatterChartGroupSchema = z
   .strictObject({
+    varyColors: z.boolean().optional(),
     kind: z.literal("scatter"),
     data: rawScatterDataSchema,
     series: z.array(scatterChartSeriesSchema).min(1).readonly(),
@@ -2658,6 +2709,7 @@ export function parseChartAxisBySchema(
 // Category, scatter, and pie groups share these structural slots even when
 // their kind-specific schemas omit data or axes.
 const commonGroupShape = ColumnOrBarStackedGroupSchema.unwrap().pick({
+  varyColors: true,
   kind: true,
   data: true,
   series: true,
@@ -2714,11 +2766,7 @@ export function parseChartGroupBySchema(
   const kind = kindParsed.data;
   for (const key of Object.keys(value)) {
     if (
-      key !== "kind" &&
-      key !== "data" &&
-      key !== "series" &&
-      key !== "axes" &&
-      key !== "dataLabels" &&
+      !Object.hasOwn(commonGroupShape, key) &&
       !groupOptionsByKind[kind].includes(key)
     ) {
       const isKnownOtherGroupOption = Object.values(groupOptionsByKind)

@@ -53,8 +53,11 @@ export function renderColumnOrBarGroup(options: {
     const series = group.series[params.groupSeriesIndex]!;
     const point = series.points?.[params.pointIndex];
     const fill = resolveSeriesColor(
-      point?.color ?? series.color,
-      series.seriesIndex,
+      params.rawValue < 0 &&
+        (point?.invertIfNegative ?? series.invertIfNegative)
+        ? "#FFFFFF"
+        : (point?.color ?? series.color),
+      group.varyColors ? params.pointIndex : series.seriesIndex,
       theme,
     );
     const lineSpec = point?.line ?? series.line;

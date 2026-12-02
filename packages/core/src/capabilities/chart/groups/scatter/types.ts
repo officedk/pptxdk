@@ -6,6 +6,7 @@ export type MarkerScatterSeries = Omit<ScatterChartSeries, "line" | "points"> & 
 export type LineScatterSeries = Omit<ScatterChartSeries, "marker" | "points"> & { readonly marker?: never; readonly points?: Readonly<Record<number, LineScatterPoint>> | undefined };
 
 export type ScatterChartGroup = {
+  readonly varyColors?: boolean | undefined;
   readonly kind: "scatter";
   readonly data: ScatterData;
   readonly axes?: ChartXYAxisReferences | undefined;

@@ -2045,6 +2045,7 @@ function readSeriesTrendlines(
   stacking: "stacked" | "percent" | undefined,
   pointCount: number,
   fitPoints: readonly { readonly x: number; readonly y: number }[],
+  inheritedStyle: NativeChartTextStyle | undefined,
   ctx: ChartImportContext,
 ): readonly ChartTrendline[] | undefined {
   const nodes = serCursor.children(C_NS, "trendline");
@@ -2055,6 +2056,7 @@ function readSeriesTrendlines(
 
   for (const tl of nodes) {
     const nameEl = tl.child(C_NS, "name");
+    const name = nameEl?.textContent;
     if (nameEl !== undefined) consumeSubtree(nameEl);
 
     const spPr = readChartSpPr(tl, ctx);
@@ -2072,11 +2074,34 @@ function readSeriesTrendlines(
     const rawIntercept = readFloatVal(tl.child(C_NS, "intercept"));
     const displayRSquared = readBoolVal(tl.child(C_NS, "dispRSqr"));
     const displayEquation = readBoolVal(tl.child(C_NS, "dispEq"));
-    const label = tl.child(C_NS, "trendlineLbl");
-    if (label !== undefined) {
-      const labelSpPr = readChartSpPr(label, ctx);
+    const labelNode = tl.child(C_NS, "trendlineLbl");
+    let label: ChartTrendline["label"];
+    if (labelNode !== undefined) {
+      const format = labelNode.child(C_NS, "numFmt");
+      const numberFormat = format?.attr("formatCode");
+      if (format !== undefined) consumeSubtree(format);
+      const labelSpPr = readChartSpPr(labelNode, ctx);
       if (labelSpPr !== undefined) consumeSubtree(labelSpPr);
-      consumeSubtree(label);
+      const txPr = labelNode.child(C_NS, "txPr");
+      const textStyle =
+        txPr === undefined ? {} : readChartTextProperties(txPr, ctx);
+      const tx = labelNode.child(C_NS, "tx");
+      const content =
+        tx === undefined ? undefined : readPointLabelText(tx, kind, ctx);
+      const text = content?.tokens.map((token) => token.text).join("");
+      const style = diffNativeChartStyle(
+        cascadeChartStyle(
+          textStyle,
+          content?.tokens.find((token) => token.text !== "")?.style,
+        ),
+        inheritedStyle,
+      );
+      label = {
+        ...(text ? { text } : {}),
+        ...(numberFormat ? { numberFormat } : {}),
+        ...(style === undefined ? {} : { style }),
+      };
+      consumeSubtree(labelNode);
     }
     consumeSubtree(tl);
 
@@ -2097,6 +2122,8 @@ function readSeriesTrendlines(
     const forward = validForecast(rawForward);
     const backward = validForecast(rawBackward);
     const baseFields = {
+      ...(name ? { name } : {}),
+      ...(label === undefined ? {} : { label }),
       ...(line === undefined ? {} : { line }),
       ...(forward === undefined ? {} : { forward }),
       ...(backward === undefined ? {} : { backward }),
@@ -2316,6 +2343,7 @@ function readScatterErrorBars(
 }
 
 type ImportedCategorySeriesDraft = {
+  readonly invertIfNegative?: boolean;
   readonly order: number;
   readonly name: string;
   readonly categories: readonly string[];
@@ -2335,12 +2363,26 @@ type ImportedCategorySeriesDraft = {
 
 function readSeriesDataLabelRange(
   serCursor: XmlElementCursor,
+  ctx: ChartImportContext,
 ): StringDataSourceResult | undefined {
   let datalabelsRange: StringDataSourceResult | undefined;
   const extLst = serCursor.child(C_NS, "extLst");
   if (extLst !== undefined) {
     for (const ext of extLst.children(C_NS, "ext")) {
       const uri = ext.attr("uri");
+      const inverted = ext.child(C14_NS, "invertSolidFillFmt");
+      if (inverted !== undefined) {
+        ctx.diagnostics.push({
+          code: "unsupported-mechanism",
+          category: "unsupported",
+          disposition: "omitted",
+          location: { ...ctx.location, xpath: inverted.xpath },
+          namespaceUri: C14_NS,
+          localName: inverted.localName,
+          mechanismHint: "chart-inverted-fill",
+        });
+        inverted.suppressUnconsumed();
+      }
       if (uri === C15_CAT_RANGE_EXT_URI) {
         const range = ext.child(C15_NS, "datalabelsRange");
         if (range !== undefined) {
@@ -2365,11 +2407,14 @@ function readSeriesDataLabelRange(
   return datalabelsRange;
 }
 
-function readSeriesCategoryData(ser: XmlElementCursor) {
+function readSeriesCategoryData(
+  ser: XmlElementCursor,
+  ctx: ChartImportContext,
+) {
   const catCursor = ser.child(C_NS, "cat");
   const categories =
     catCursor === undefined ? { values: [] } : readStringDataSource(catCursor);
-  const range = readSeriesDataLabelRange(ser);
+  const range = readSeriesDataLabelRange(ser, ctx);
   return {
     categories,
     range,
@@ -2385,6 +2430,7 @@ function readCategorySeries(
   source: ReturnType<typeof readSeriesCategoryData>,
   stacking: "stacked" | "percent" | undefined,
   inheritedChartStyle: NativeChartTextStyle | undefined,
+  chartStyle: NativeChartTextStyle | undefined,
   groupLabels: ImportedDataLabelsResult | undefined,
   ctx: ChartImportContext,
 ): ImportedCategorySeriesDraft {
@@ -2396,8 +2442,11 @@ function readCategorySeries(
   const spPr = readChartSpPr(serCursor, ctx);
   const { color, line } = spPr === undefined ? {} : readSeriesSpPr(spPr, false);
 
-  const invertIfNegative = serCursor.child(C_NS, "invertIfNegative");
-  if (invertIfNegative !== undefined) consumeSubtree(invertIfNegative);
+  const bar = kind === "column" || kind === "bar";
+  const invertIfNegative = readBoolVal(
+    serCursor.child(C_NS, "invertIfNegative"),
+    true,
+  );
 
   const markerCursor = serCursor.child(C_NS, "marker");
   const importedMarker =
@@ -2418,8 +2467,7 @@ function readCategorySeries(
   const pointsRecord: Record<number, ChartPoint> = {};
   for (const dPt of serCursor.children(C_NS, "dPt")) {
     const pointIdx = readIntVal(dPt.child(C_NS, "idx"));
-    const inv = dPt.child(C_NS, "invertIfNegative");
-    if (inv !== undefined) consumeSubtree(inv);
+    const inv = readBoolVal(dPt.child(C_NS, "invertIfNegative"), true);
     const bubble3D = dPt.child(C_NS, "bubble3D");
     if (bubble3D !== undefined) consumeSubtree(bubble3D);
     const pMarkerCursor = dPt.child(C_NS, "marker");
@@ -2443,10 +2491,12 @@ function readCategorySeries(
       if (
         pointColor !== undefined ||
         pStyle.line !== undefined ||
+        (bar && inv !== undefined) ||
         pMarker !== undefined ||
         pExplosion !== undefined
       ) {
         pointsRecord[pointIdx] = {
+          ...(bar && inv !== undefined ? { invertIfNegative: inv } : {}),
           ...(pointColor === undefined ? {} : { color: pointColor }),
           ...(pStyle.line === undefined ? {} : { line: pStyle.line }),
           ...(pMarker === undefined ? {} : { marker: pMarker }),
@@ -2504,6 +2554,7 @@ function readCategorySeries(
     stacking,
     valData.length,
     fitPoints,
+    chartStyle,
     ctx,
   );
   const errorBars = readCategoryErrorBars(serCursor, kind, valData.length, ctx);
@@ -2582,6 +2633,7 @@ function readCategorySeries(
       ? {}
       : { categoryFormula: catData.formula }),
     values: valData,
+    ...(bar && invertIfNegative !== undefined ? { invertIfNegative } : {}),
     ...(color === undefined ? {} : { color }),
     ...(line === undefined ? {} : { line }),
     ...(explosion === undefined ? {} : { explosion }),
@@ -2605,6 +2657,7 @@ function readScatterSeries(
   groupMarkers: boolean,
   fallbackIndex: number,
   inheritedChartStyle: NativeChartTextStyle | undefined,
+  chartStyle: NativeChartTextStyle | undefined,
   groupLabels: ImportedDataLabelsResult | undefined,
   ctx: ChartImportContext,
 ): {
@@ -2703,6 +2756,7 @@ function readScatterSeries(
     undefined,
     x.length,
     fitPoints,
+    chartStyle,
     ctx,
   );
   const errorBars = readScatterErrorBars(serCursor, x.length, ctx);
@@ -2710,7 +2764,7 @@ function readScatterSeries(
   const smoothCursor = serCursor.child(C_NS, "smooth");
   if (smoothCursor !== undefined) consumeSubtree(smoothCursor);
 
-  const datalabelsRange = readSeriesDataLabelRange(serCursor);
+  const datalabelsRange = readSeriesDataLabelRange(serCursor, ctx);
   for (const [index, dataLabels] of readEffectivePointLabels(
     "scatter",
     groupLabels,
@@ -2975,6 +3029,7 @@ function readAxisElement(
 type ImportedGroupDraft =
   | {
       readonly kind: Exclude<ChartKind, "scatter">;
+      readonly varyColors?: boolean | undefined;
       readonly xpath: string;
       readonly axisIds: readonly (number | undefined)[];
       readonly series: readonly ImportedCategorySeriesDraft[];
@@ -2988,6 +3043,7 @@ type ImportedGroupDraft =
     }
   | {
       readonly kind: "scatter";
+      readonly varyColors?: boolean | undefined;
       readonly xpath: string;
       readonly axisIds: readonly (number | undefined)[];
       readonly series: readonly ScatterChartSeries[];
@@ -3027,8 +3083,7 @@ function readChartGroupElement(
   ctx: ChartImportContext,
 ): ImportedGroupDraft | undefined {
   const local = groupCursor.localName;
-  const varyColors = groupCursor.child(C_NS, "varyColors");
-  if (varyColors !== undefined) consumeSubtree(varyColors);
+  const varyColors = readBoolVal(groupCursor.child(C_NS, "varyColors"), true);
 
   if (local === "scatterChart") {
     const styleCursor = groupCursor.child(C_NS, "scatterStyle");
@@ -3081,6 +3136,7 @@ function readChartGroupElement(
           markers,
           idx,
           seriesBaseStyle,
+          inheritedChartStyle,
           groupLabelsResult,
           ctx,
         ),
@@ -3101,6 +3157,7 @@ function readChartGroupElement(
     return {
       kind: "scatter",
       xpath: groupCursor.xpath,
+      varyColors,
       axisIds,
       series: rawSeries,
       markers,
@@ -3150,7 +3207,7 @@ function readChartGroupElement(
 
   const seriesSources = groupCursor
     .children(C_NS, "ser")
-    .map((ser) => ({ ser, source: readSeriesCategoryData(ser) }));
+    .map((ser) => ({ ser, source: readSeriesCategoryData(ser, ctx) }));
   const dLblsCursor = groupCursor.child(C_NS, "dLbls");
   const groupLabelsResult =
     dLblsCursor === undefined
@@ -3179,6 +3236,7 @@ function readChartGroupElement(
         source,
         stacking,
         seriesBaseStyle,
+        inheritedChartStyle,
         groupLabelsResult,
         ctx,
       ),
@@ -3227,6 +3285,7 @@ function readChartGroupElement(
   return {
     kind,
     xpath: groupCursor.xpath,
+    varyColors,
     axisIds,
     series: rawSeries,
     ...(groupLabels === undefined ? {} : { dataLabels: groupLabels }),
@@ -3764,6 +3823,9 @@ function buildChartAxesAndGroups(
           };
         });
       return {
+        ...(group.varyColors === undefined
+          ? {}
+          : { varyColors: group.varyColors }),
         kind: "scatter",
         data: { kind: "xy" },
         series: sanitizedScatterSeries,
@@ -3829,6 +3891,9 @@ function buildChartAxesAndGroups(
           [],
         );
         return {
+          ...(group.varyColors === undefined
+            ? {}
+            : { varyColors: group.varyColors }),
           kind: "doughnut",
           data: { kind: "independent-categories" },
           series: normalized.series,
@@ -3890,6 +3955,9 @@ function buildChartAxesAndGroups(
       return {
         name: item.name,
         values: safeValues,
+        ...(item.invertIfNegative === undefined
+          ? {}
+          : { invertIfNegative: item.invertIfNegative }),
         ...(item.color === undefined ? {} : { color: item.color }),
         ...(item.line === undefined ? {} : { line: item.line }),
         ...(item.explosion === undefined ? {} : { explosion: item.explosion }),
@@ -3921,6 +3989,9 @@ function buildChartAxesAndGroups(
         "bestFit",
       ]);
       return {
+        ...(group.varyColors === undefined
+          ? {}
+          : { varyColors: group.varyColors }),
         kind: "pie",
         data: { kind: "shared-categories", categories: domain },
         series: normalized.series,
@@ -3939,6 +4010,9 @@ function buildChartAxesAndGroups(
       );
       const doughnutLabels = narrowGroupDataLabels(normalized.dataLabels, []);
       return {
+        ...(group.varyColors === undefined
+          ? {}
+          : { varyColors: group.varyColors }),
         kind: "doughnut",
         data: { kind: "shared-categories", categories: domain },
         series: normalized.series,
@@ -3974,6 +4048,9 @@ function buildChartAxesAndGroups(
 
     if (group.kind === "column" || group.kind === "bar") {
       const commonColBar = {
+        ...(group.varyColors === undefined
+          ? {}
+          : { varyColors: group.varyColors }),
         kind: group.kind,
         data: { kind: "shared-categories" as const, categories: domain },
         series: normalizedSeries,
@@ -4016,6 +4093,9 @@ function buildChartAxesAndGroups(
         "center",
       ]);
       return {
+        ...(group.varyColors === undefined
+          ? {}
+          : { varyColors: group.varyColors }),
         kind: "line",
         data: { kind: "shared-categories", categories: domain },
         series: normalizedSeries,
@@ -4027,6 +4107,9 @@ function buildChartAxesAndGroups(
 
     const areaLabels = narrowGroupDataLabels(group.dataLabels, []);
     return {
+      ...(group.varyColors === undefined
+        ? {}
+        : { varyColors: group.varyColors }),
       kind: "area",
       data: { kind: "shared-categories", categories: domain },
       series: normalizedSeries,

@@ -17,6 +17,10 @@ export function resolveLineArea(
         ? { kind: "shared-categories", categories: group.data.dates }
         : group.data,
     varyColors: group.varyColors,
+    dropLines: group.dropLines,
+    ...(group.kind === "line"
+      ? { hiLowLines: group.hiLowLines, upDownBars: group.upDownBars }
+      : {}),
     axes: categoryAxes(ctx),
     series: categorySeries(group, ctx),
     stacking: group.stacking ?? "standard",

@@ -228,5 +228,32 @@ export function renderColumnOrBarGroup(options: {
     }
   }
 
+  if (group.seriesLines) {
+    const stroke = resolveChartLineStroke(group.seriesLines, theme)!;
+    const previous = new Map<number, PlottedBarAnchor>();
+    for (const bar of anchors) {
+      const prior = previous.get(bar.seriesIndex);
+      previous.set(bar.seriesIndex, bar);
+      if (!prior || prior.pointIndex + 1 !== bar.pointIndex) continue;
+      let x1 = prior.x,
+        x2 = bar.x,
+        y1 = prior.y,
+        y2 = bar.y;
+      if (bar.horizontal) {
+        if (prior.valueEndSide === "right") x1 += prior.width;
+        if (bar.valueEndSide === "right") x2 += bar.width;
+        if (y1 <= y2) y1 += prior.height;
+        else y2 += bar.height;
+      } else {
+        if (prior.valueEndSide === "bottom") y1 += prior.height;
+        if (bar.valueEndSide === "bottom") y2 += bar.height;
+        if (x1 <= x2) x1 += prior.width;
+        else x2 += bar.width;
+      }
+      parts.push(
+        `<path d="M${x1} ${y1}L${x2} ${y2}" fill="none" ${strokeAttrs(stroke)}/>`,
+      );
+    }
+  }
   return { svg: parts.join(""), anchors };
 }

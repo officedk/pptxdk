@@ -1,11 +1,12 @@
 import type { ParsedColumnOrBarGroup } from "#chart/chart-model.ts";
 
+import { analysisLine } from "../../native-analysis-lines.ts";
 import { type XmlElement, el } from "../../xml-tree.ts";
 import { grouping, type GroupEmitContext } from "../emit-context.ts";
 
 export function emitColumn(
   group: ParsedColumnOrBarGroup,
-  { items, groupLabels }: GroupEmitContext,
+  { items, groupLabels, theme }: GroupEmitContext,
 ): XmlElement {
   return el(
     "c:barChart",
@@ -23,6 +24,7 @@ export function emitColumn(
       : group.stacking === "clustered"
         ? undefined
         : el("c:overlap", { val: 100 }),
+    analysisLine("serLines", group.seriesLines, theme),
     el("c:axId", { val: group.axes.category.id }),
     el("c:axId", { val: group.axes.value.id }),
   );

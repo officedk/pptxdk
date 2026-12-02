@@ -17,6 +17,7 @@ export function resolveBarColumn(
         ? { kind: "shared-categories", categories: group.data.dates }
         : group.data,
     varyColors: group.varyColors,
+    seriesLines: group.seriesLines,
     axes: categoryAxes(ctx),
     series: categorySeries(group, ctx),
     stacking: group.stacking ?? "clustered",

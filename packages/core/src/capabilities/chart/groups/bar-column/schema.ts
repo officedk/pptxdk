@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { analysisLineSchema } from "../../analysis-lines.ts";
 import {
   rawChartDataLabelsBaseSchema,
   categorySeriesInputSchema,
@@ -32,6 +33,7 @@ const ColumnOrBarUnstackedGroupSchema = z
 const ColumnOrBarStackedGroupSchema = z
   .strictObject({
     ...columnOrBarCommonFields,
+    seriesLines: analysisLineSchema.optional(),
     stacking: z.enum(["stacked", "percent"]),
     dataLabels: z
       .union([z.literal(false), rawChartDataLabelsBaseSchema])

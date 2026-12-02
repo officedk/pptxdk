@@ -543,7 +543,7 @@ describe("integrated acceptance", () => {
       ];
     }
 
-    const comboBase: Omit<ChartProps, "groups"> = {
+    const comboBase: Pick<ChartProps, "title" | "legend" | "style" | "axes"> = {
       title: "Revenue and trend",
       legend: "bottom",
       style: {

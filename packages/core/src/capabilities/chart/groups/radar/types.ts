@@ -1,5 +1,6 @@
 import type { ColorValue } from "#/kernel/capability.ts";
 
+import type { NoAnalysisLines } from "../../analysis-lines.ts";
 import type {
   ChartPoint,
   ChartMarker,
@@ -48,21 +49,21 @@ export type FilledRadarChartSeries = RadarSeries<FilledRadarChartPoint> & {
   readonly marker?: never;
 };
 
-export type RadarChartGroup = {
+export type RadarChartGroup = NoAnalysisLines & {
   readonly kind: "radar";
   readonly axes?: ChartCategoryAxisReferences | undefined;
   readonly data: SharedCategoryData;
   readonly dataLabels?: false | ChartDataLabels<never> | undefined;
   readonly varyColors?: boolean | undefined;
 } & (
-  | {
-      readonly filled?: false | undefined;
-      readonly markers?: boolean | undefined;
-      readonly series: readonly RadarChartSeries[];
-    }
-  | {
-      readonly filled: true;
-      readonly markers?: never;
-      readonly series: readonly FilledRadarChartSeries[];
-    }
-);
+    | {
+        readonly filled?: false | undefined;
+        readonly markers?: boolean | undefined;
+        readonly series: readonly RadarChartSeries[];
+      }
+    | {
+        readonly filled: true;
+        readonly markers?: never;
+        readonly series: readonly FilledRadarChartSeries[];
+      }
+  );

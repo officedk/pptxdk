@@ -1,3 +1,4 @@
+import type { NoAnalysisLines } from "../../analysis-lines.ts";
 import type {
   CategorySeriesBase,
   ChartDataLabels,
@@ -22,7 +23,7 @@ export type IndependentCategorySeries = CircularChartSeries & {
   readonly categories: readonly string[];
 };
 
-export type PieChartGroup = {
+export type PieChartGroup = NoAnalysisLines & {
   readonly varyColors?: boolean | undefined;
   readonly kind: "pie";
   readonly axes?: never;
@@ -36,32 +37,34 @@ export type PieChartGroup = {
     | undefined;
 };
 
-export type DoughnutChartGroup =
-  | {
-      readonly varyColors?: boolean | undefined;
-      readonly kind: "doughnut";
-      readonly axes?: never;
-      readonly explosion?: number | undefined;
-      readonly firstSliceAngle?: number | undefined;
-      readonly holeSize?: number | undefined;
-      readonly data: SharedCategoryData;
-      readonly series: readonly CircularChartSeries[];
-      readonly dataLabels?:
-        | false
-        | (Omit<ChartDataLabels, "position"> & { readonly position?: never })
-        | undefined;
-    }
-  | {
-      readonly varyColors?: boolean | undefined;
-      readonly kind: "doughnut";
-      readonly axes?: never;
-      readonly explosion?: number | undefined;
-      readonly firstSliceAngle?: number | undefined;
-      readonly holeSize?: number | undefined;
-      readonly data: IndependentCategoryData;
-      readonly series: readonly IndependentCategorySeries[];
-      readonly dataLabels?:
-        | false
-        | (Omit<ChartDataLabels, "position"> & { readonly position?: never })
-        | undefined;
-    };
+export type DoughnutChartGroup = NoAnalysisLines &
+  (
+    | {
+        readonly varyColors?: boolean | undefined;
+        readonly kind: "doughnut";
+        readonly axes?: never;
+        readonly explosion?: number | undefined;
+        readonly firstSliceAngle?: number | undefined;
+        readonly holeSize?: number | undefined;
+        readonly data: SharedCategoryData;
+        readonly series: readonly CircularChartSeries[];
+        readonly dataLabels?:
+          | false
+          | (Omit<ChartDataLabels, "position"> & { readonly position?: never })
+          | undefined;
+      }
+    | {
+        readonly varyColors?: boolean | undefined;
+        readonly kind: "doughnut";
+        readonly axes?: never;
+        readonly explosion?: number | undefined;
+        readonly firstSliceAngle?: number | undefined;
+        readonly holeSize?: number | undefined;
+        readonly data: IndependentCategoryData;
+        readonly series: readonly IndependentCategorySeries[];
+        readonly dataLabels?:
+          | false
+          | (Omit<ChartDataLabels, "position"> & { readonly position?: never })
+          | undefined;
+      }
+  );

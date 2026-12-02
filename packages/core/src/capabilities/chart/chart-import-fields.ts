@@ -330,6 +330,25 @@ export function consumeBenignChartSpPr(spPr: XmlElementCursor): void {
   }
 }
 
+export function readFrameShape(
+  host: XmlElementCursor,
+  ctx: ChartImportContext,
+) {
+  const spPr = readChartSpPr(host, ctx, true);
+  if (spPr === undefined) return {};
+  const fill = readChartFill(spPr, ctx);
+  const { line, noLine } = readLineFromSpPr(spPr);
+  consumeBenignChartSpPr(spPr);
+  return {
+    ...(fill === undefined ? {} : { fill }),
+    ...(noLine
+      ? { border: "none" as const }
+      : line === undefined
+        ? {}
+        : { border: line }),
+  };
+}
+
 export function readLineFromSpPr(spPr: XmlElementCursor): {
   readonly noLine: boolean;
   readonly line?: ChartLine;

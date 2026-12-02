@@ -1,3 +1,5 @@
+import type { ThemeContext } from "#/kernel/capability.ts";
+
 import { type XmlElement } from "../xml-tree.ts";
 
 export function assertNever(value: never): never {
@@ -21,6 +23,7 @@ export function grouping(
 }
 
 export type GroupEmitContext = {
+  readonly theme: ThemeContext;
   readonly items: readonly XmlElement[];
   readonly groupLabels: XmlElement | undefined;
 };

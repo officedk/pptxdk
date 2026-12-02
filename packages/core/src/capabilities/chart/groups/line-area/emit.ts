@@ -1,11 +1,12 @@
 import type { ParsedAreaGroup, ParsedLineGroup } from "#chart/chart-model.ts";
 
+import { analysisLine, upDownBars } from "../../native-analysis-lines.ts";
 import { type XmlElement, el } from "../../xml-tree.ts";
 import { grouping, type GroupEmitContext } from "../emit-context.ts";
 
 function emitLine(
   group: ParsedLineGroup,
-  { items, groupLabels }: GroupEmitContext,
+  { items, groupLabels, theme }: GroupEmitContext,
 ): XmlElement {
   return el(
     "c:lineChart",
@@ -16,6 +17,9 @@ function emitLine(
       : el("c:varyColors", { val: group.varyColors }),
     items,
     groupLabels,
+    analysisLine("dropLines", group.dropLines, theme),
+    analysisLine("hiLowLines", group.hiLowLines, theme),
+    upDownBars(group.upDownBars, theme),
     el("c:marker", { val: true }),
     el("c:axId", { val: group.axes.category.id }),
     el("c:axId", { val: group.axes.value.id }),
@@ -24,7 +28,7 @@ function emitLine(
 
 function emitArea(
   group: ParsedAreaGroup,
-  { items, groupLabels }: GroupEmitContext,
+  { items, groupLabels, theme }: GroupEmitContext,
 ): XmlElement {
   return el(
     "c:areaChart",
@@ -35,6 +39,7 @@ function emitArea(
       : el("c:varyColors", { val: group.varyColors }),
     items,
     groupLabels,
+    analysisLine("dropLines", group.dropLines, theme),
     el("c:axId", { val: group.axes.category.id }),
     el("c:axId", { val: group.axes.value.id }),
   );

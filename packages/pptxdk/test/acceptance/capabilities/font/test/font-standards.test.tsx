@@ -456,62 +456,88 @@ describe("Unified font module standards & validation", () => {
     }
   });
 
-  it("writes the declared family's language into the EOT header with per-field fallback", async () => {
-    const names = [
-      [1, 0x0409, "Test Sans"],
-      [2, 0x0409, "Regular"],
-      [4, 0x0409, "Test Sans Regular"],
-      [5, 0x0409, "Version 1.0"],
-      [1, 0x0804, "测试黑体"],
-      [2, 0x0804, "常规"],
-      [4, 0x0804, "测试黑体 常规"],
-    ] as const;
-    const data = replaceSfntNameTable(
-      jostBook,
-      names.map(([nameID, languageID, value]) => ({
-        platformID: 3,
-        encodingID: languageID === 0x0804 && nameID !== 1 ? 10 : 1,
-        languageID,
-        nameID,
-        value,
-      })),
-    );
-    const doc = deck({}).append(
-      slide({ id: "name" }).append(
-        shape("AB", {
-          style: {
-            width: 140,
-            height: 50,
-            fontFamily: font("测试黑体", [{ data }]),
-          },
-        }),
-      ),
-    );
-    const resolution = await resolveDocument(doc);
-    for (const embedFonts of ["full", "subset"] as const) {
-      const parts = unzipSync((await emit(resolution, { embedFonts })).pptx);
-      assert.match(
-        strFromU8(parts["ppt/presentation.xml"]!),
-        /<p:font typeface="测试黑体"/u,
-      );
-      const eot = Buffer.from(
-        Object.entries(parts).find(([path]) => path.endsWith(".fntdata"))![1],
-      );
-      let offset = 82;
-      const fields: string[] = [];
-      for (let i = 0; i < 4; i++) {
-        const length = eot.readUInt16LE(offset);
-        fields.push(eot.toString("utf16le", offset + 2, offset + 2 + length));
-        offset += length + 4;
-      }
-      assert.deepEqual(fields, [
-        "测试黑体",
-        "常规",
-        "Version 1.0",
-        "测试黑体 常规",
+  it.each([
+    {
+      family: "测试黑体",
+      chineseNames: [
+        [1, 1, "测试黑体"],
+        [2, 10, "常规"],
+        [4, 10, "测试黑体 常规"],
+      ],
+      fields: ["测试黑体", "常规", "Version 1.0", "测试黑体 常规"],
+    },
+    {
+      family: "𠮷字族",
+      chineseNames: [
+        [1, 1, "吉字族"],
+        [2, 1, "常规"],
+        [4, 1, "吉字族 常规"],
+        [5, 1, "版本一"],
+        [1, 10, "𠮷字族"],
+        [2, 10, "标准"],
+        [4, 10, "𠮷字族 标准"],
+        [5, 10, "版本十"],
+      ],
+      fields: ["𠮷字族", "标准", "版本十", "𠮷字族 标准"],
+    },
+  ] as const)(
+    "writes EOT fields for $family from its encoding, then its language, then English",
+    async ({ family, chineseNames, fields: expected }) => {
+      const englishNames = [
+        [1, "Test Sans"],
+        [2, "Regular"],
+        [4, "Test Sans Regular"],
+        [5, "Version 1.0"],
+      ] as const;
+      const data = replaceSfntNameTable(jostBook, [
+        ...englishNames.map(([nameID, value]) => ({
+          platformID: 3,
+          encodingID: 1,
+          languageID: 0x0409,
+          nameID,
+          value,
+        })),
+        ...chineseNames.map(([nameID, encodingID, value]) => ({
+          platformID: 3,
+          encodingID,
+          languageID: 0x0804,
+          nameID,
+          value,
+        })),
       ]);
-    }
-  });
+      const doc = deck({}).append(
+        slide({ id: "name" }).append(
+          shape("AB", {
+            style: {
+              width: 140,
+              height: 50,
+              fontFamily: font(family, [{ data }]),
+            },
+          }),
+        ),
+      );
+      const resolution = await resolveDocument(doc);
+      for (const embedFonts of ["full", "subset"] as const) {
+        const parts = unzipSync((await emit(resolution, { embedFonts })).pptx);
+        assert.ok(
+          strFromU8(parts["ppt/presentation.xml"]!).includes(
+            `<p:font typeface="${family}"`,
+          ),
+        );
+        const eot = Buffer.from(
+          Object.entries(parts).find(([path]) => path.endsWith(".fntdata"))![1],
+        );
+        let offset = 82;
+        const fields: string[] = [];
+        for (let i = 0; i < 4; i++) {
+          const length = eot.readUInt16LE(offset);
+          fields.push(eot.toString("utf16le", offset + 2, offset + 2 + length));
+          offset += length + 4;
+        }
+        assert.deepEqual(fields, expected);
+      }
+    },
+  );
 
   it("matches non-English Unicode Name ID 1 and Name ID 16 records across Platform 0 and Platform 3 without substitute: true", async () => {
     // Platform 3 Encoding 1 Language 0x0804 (zh-CN) only — no 0x0409 English record.

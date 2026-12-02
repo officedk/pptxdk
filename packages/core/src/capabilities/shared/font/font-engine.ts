@@ -55,6 +55,7 @@ type UnicodeFontNames = {
   readonly eotNames: readonly {
     readonly id: number;
     readonly locale: string;
+    readonly encodingID: number;
     readonly text: string;
     readonly priority: number;
   }[];
@@ -347,6 +348,7 @@ function parseSfntUnicodeNames(
         id: nameID,
         text: decoded,
         locale,
+        encodingID,
         priority,
       });
     }
@@ -1548,12 +1550,17 @@ function getEotNameUtf16Le(
       record.id === 1 &&
       fontFamilyKey(record.text) === fontFamilyKey(context.family),
   );
+  const candidates = names.eotNames.filter((record) => record.id === id);
+  const localized = candidates.filter(
+    (record) => record.locale === family?.locale,
+  );
+  // Two encodings in the same language can spell the family differently.
   const field =
     (id === 1
       ? family
-      : names.eotNames.find(
-          (record) => record.id === id && record.locale === family?.locale,
-        )) ?? names.eotNames.find((record) => record.id === id);
+      : localized.find((record) => record.encodingID === family?.encodingID)) ??
+    localized[0] ??
+    candidates[0];
   if (field === undefined) {
     return failFont(
       context,

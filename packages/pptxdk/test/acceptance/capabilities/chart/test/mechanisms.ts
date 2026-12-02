@@ -19,6 +19,11 @@ import type { CapabilityScenario } from "../../../acceptance-runner.ts";
 import { Chart } from "../../../adapters.ts";
 import { Deck, Slide, SlideLayout, SlideMaster } from "../../../adapters.ts";
 import type { ExhaustiveMechanismVerificationMap } from "../../../mechanism-verification.ts";
+import {
+  radarScenario,
+  assertRadarFile,
+  assertRadarPaint,
+} from "./radar-scenario.tsx";
 
 const jostFont = font("Jost*", [
   {
@@ -1051,6 +1056,7 @@ export type ChartMechanismKey =
   | "chart-area"
   | "chart-pie"
   | "chart-doughnut"
+  | "chart-radar"
   | "chart-scatter"
   | "chart-placeholder"
   | "chart-data-labels"
@@ -1303,6 +1309,16 @@ export const chartMechanismVerifications: Pick<
       assert.deepEqual(initial.pages[1]?.errors, []);
       assert.ok(initial.pages[1]?.png instanceof Uint8Array);
       assert.equal(roundtrip.pages.length, 3);
+    },
+  },
+  "chart-radar": {
+    scenario: radarScenario,
+    assertNative({ pptx }) {
+      assertRadarFile(pptx);
+    },
+    assertPaint({ initial, roundtrip }) {
+      for (const rendered of [initial, roundtrip])
+        assertRadarPaint(rendered.pages[0]!.svg!);
     },
   },
   "chart-scatter": {

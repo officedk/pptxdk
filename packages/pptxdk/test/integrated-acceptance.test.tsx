@@ -500,7 +500,7 @@ describe("integrated acceptance", () => {
       labels: readonly string[] = categories,
       plus: readonly number[] = customPlus,
       minus: readonly number[] = customMinus,
-    ): readonly Exclude<ChartGroup, { kind: "pie" | "doughnut" }>[] {
+    ): readonly Extract<ChartGroup, { kind: "column" | "bar" | "line" }>[] {
       return [
         {
           kind: "column",

@@ -197,7 +197,10 @@ describe("chart combination and dual-axis topology", () => {
           categories: ["Q1", "Q1", "Q3"],
         },
         series: [{ name: kind, values: [1, null, 3 + index] }],
-      })) as Exclude<ChartGroup, { kind: "pie" | "doughnut" | "scatter" }>[];
+      })) as Extract<
+        ChartGroup,
+        { kind: "column" | "bar" | "line" | "area" }
+      >[];
       return buildSingleChart({
         style: {
           position: "absolute",

@@ -612,6 +612,7 @@ export function renderDataLabelsSvg(options: {
       if (
         group.kind !== "line" &&
         group.kind !== "area" &&
+        group.kind !== "radar" &&
         group.kind !== "scatter" &&
         group.kind !== "bubble"
       ) {
@@ -659,6 +660,7 @@ export function renderDataLabelsSvg(options: {
       placement = pointLabelBox(
         anchor,
         pointMerged.position ??
+          anchor.radialLabelSide ??
           (group.kind === "scatter" || group.kind === "bubble"
             ? "right"
             : group.kind === "area"

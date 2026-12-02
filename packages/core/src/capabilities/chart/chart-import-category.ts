@@ -108,15 +108,17 @@ function readCategorySeries(
   chartStyle: NativeChartTextStyle | undefined,
   groupLabels: ImportedDataLabelsResult | undefined,
   ctx: ChartImportContext,
+  filledRadar: boolean,
 ): ImportedCategorySeriesDraft {
   const idx = readIntVal(serCursor.child(C_NS, "idx")) ?? fallbackIndex;
   const order = readIntVal(serCursor.child(C_NS, "order")) ?? idx;
   const nativeName = readSeriesName(serCursor.child(C_NS, "tx"));
   const name = nativeName?.trim() ? nativeName : `Series ${fallbackIndex + 1}`;
 
-  const spPr = readChartSpPr(serCursor, ctx, kind !== "line");
+  const lineSeries = kind === "line" || (kind === "radar" && !filledRadar);
+  const spPr = readChartSpPr(serCursor, ctx, !lineSeries);
   const { color, line } =
-    spPr === undefined ? {} : readCategoryShape(spPr, kind !== "line", ctx);
+    spPr === undefined ? {} : readCategoryShape(spPr, !lineSeries, ctx);
 
   const bar = kind === "column" || kind === "bar";
   const invertIfNegative = readBoolVal(
@@ -129,7 +131,7 @@ function readCategorySeries(
     markerCursor === undefined
       ? undefined
       : readMarkerElement(markerCursor, ctx);
-  const marker = kind === "line" ? importedMarker : undefined;
+  const marker = lineSeries ? importedMarker : undefined;
 
   const explosionCursor = serCursor.child(C_NS, "explosion");
   const explosionVal = readIntVal(explosionCursor);
@@ -151,7 +153,7 @@ function readCategorySeries(
       pMarkerCursor === undefined
         ? undefined
         : readMarkerElement(pMarkerCursor, ctx);
-    const pMarker = kind === "line" ? importedPointMarker : undefined;
+    const pMarker = lineSeries ? importedPointMarker : undefined;
     const pExplosionVal = readIntVal(dPt.child(C_NS, "explosion"));
     const pExplosion =
       (kind === "pie" || kind === "doughnut") &&
@@ -159,7 +161,7 @@ function readCategorySeries(
       pExplosionVal >= 0
         ? pExplosionVal
         : undefined;
-    const fillable = kind !== "line" && kind !== "area";
+    const fillable = !lineSeries && kind !== "area";
     const pSpPr = readChartSpPr(dPt, ctx, fillable);
     const pStyle =
       pSpPr === undefined ? {} : readCategoryShape(pSpPr, fillable, ctx);
@@ -349,6 +351,7 @@ export function readCategoryGroup<
   ctx: ChartImportContext,
   kind: K,
   stacking?: "stacked" | "percent",
+  filledRadar = false,
 ) {
   const seriesSources = groupCursor
     .children(C_NS, "ser")
@@ -384,6 +387,7 @@ export function readCategoryGroup<
         inheritedChartStyle,
         groupLabelsResult,
         ctx,
+        filledRadar,
       ),
     )
     .toSorted((a, b) => a.order - b.order);

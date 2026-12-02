@@ -777,7 +777,7 @@ const commonGroupShape = {
   series: true,
   axes: true,
   dataLabels: true,
-} satisfies Partial<Record<KeysOfUnion<ChartGroup>, boolean>>;
+} satisfies Partial<Record<keyof ChartGroup | "data" | "axes", boolean>>;
 
 /** Validates and parses one chart group entry via its kind-specific local Zod schema. */
 export function parseChartGroupBySchema(

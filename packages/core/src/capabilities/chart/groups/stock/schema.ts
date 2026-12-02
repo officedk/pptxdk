@@ -74,8 +74,8 @@ const schema = z.union([ohlc, hlc]).superRefine((group, ctx) => {
       series.map((price) => price.values[index] ?? null),
     );
     if (issue)
-      addChartIssue(ctx, "invalid-observation-data", issue, [
-        "close",
+      addChartIssue(ctx, "invalid-observation-data", issue.message, [
+        issue.role,
         "values",
         index,
       ]);

@@ -59,9 +59,14 @@ const financial = {
   enter: fade({ by: "series", duration: 100 }),
   legend: "bottom",
   axes: {
-    days: { kind: "date", position: "bottom" },
+    days: { kind: "date", position: "bottom", numberFormat: "mm-dd" },
     volume: { kind: "value", position: "left", min: 0, max: 100 },
-    trading: { kind: "date", position: "bottom" },
+    trading: {
+      kind: "date",
+      position: "bottom",
+      numberFormat: "mm-dd",
+      tickLabelPosition: "none",
+    },
     price: { kind: "value", position: "right", min: 8, max: 18 },
   },
   groups: [
@@ -169,14 +174,14 @@ export function assertStockFile(pptx: Uint8Array) {
   );
   assert.match(chart, /<c:dTable>/u);
   const animation = strFromU8(files["ppt/slides/slide2.xml"]!);
-  assert.deepEqual(
-    [
-      ...[
-        ...animation.matchAll(/<p:animEffect\b[^>]*>(.*?)<\/p:animEffect>/gsu),
-      ].flatMap((effect) => [...effect[1]!.matchAll(/seriesIdx="(\d+)"/gu)]),
-    ].map((m) => Number(m[1])),
-    [0, 1, 2, 3, 4, 5],
-  );
+  const effects = [
+    ...animation.matchAll(/<p:animEffect\b[^>]*>(.*?)<\/p:animEffect>/gsu),
+  ];
+  const animatedSeries = effects.flatMap((effect) => {
+    const index = effect[1]!.match(/seriesIdx="(\d+)"/u)?.[1];
+    return index === undefined ? [] : [Number(index)];
+  });
+  assert.deepEqual(animatedSeries, [0, 1, 2, 3, 4, 5]);
 }
 
 export function assertStockPaint(hlc: string, combo: string) {

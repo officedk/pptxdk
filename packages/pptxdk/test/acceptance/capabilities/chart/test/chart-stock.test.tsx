@@ -63,7 +63,12 @@ it("rejects partial or inconsistent market observations with invalid-data", asyn
     );
     await assert.rejects(resolve(doc), (error: unknown) => {
       assert.ok(error instanceof BuildError);
-      assert.equal(error.diagnostics[0]?.code, "invalid-data");
+      const diagnostic = error.diagnostics[0];
+      assert.ok(diagnostic?.code === "invalid-data");
+      assert.equal(
+        diagnostic.field,
+        `groups.0.${Object.keys(patch)[0]}.values.0`,
+      );
       return true;
     });
   }

@@ -570,7 +570,7 @@ export function createLazyImporter(
   return createImportStage(() => (handlers ??= load().then(collectHandlers)));
 }
 
-/** Starts opening the caller's byte snapshot immediately while the default handlers load. */
+/** Takes the caller's byte snapshot before yielding to asynchronous handler loading. */
 function createImportStage(
   getHandlers: () =>
     | RegisteredImportHandlers
@@ -582,10 +582,8 @@ function createImportStage(
   ): Promise<ImportResult> {
     importOptionsSchema.parse(options);
     options.signal?.throwIfAborted();
-    const [pkg, handlers] = await Promise.all([
-      openPptxPackage(input, options.signal),
-      getHandlers(),
-    ]);
+    const pkg = openPptxPackage(input, options.signal);
+    const handlers = await getHandlers();
     options.signal?.throwIfAborted();
     return importPackage(pkg, handlers, options);
   };

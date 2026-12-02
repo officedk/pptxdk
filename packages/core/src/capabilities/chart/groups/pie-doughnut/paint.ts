@@ -1,3 +1,5 @@
+import {layoutSliceDataLabels} from "#chart/preview/data-labels.ts";
+import type { GroupPaintContext, PaintedGroup } from "../paint-context.ts";
 import type { Rect, ThemeContext } from "#/kernel/capability.ts";
 import type {
   ParsedDoughnutGroup,
@@ -9,8 +11,8 @@ import {
   chartAccentSlot,
   type ChartFillPainter,
   strokeAttrs,
-} from "./style.ts";
-import type { PlottedSliceAnchor } from "./types.ts";
+} from "#chart/preview/style.ts";
+import type { PlottedSliceAnchor } from "#chart/preview/types.ts";
 
 function toScreenRadians(degreesClockwiseFromTop: number): number {
   return ((degreesClockwiseFromTop - 90) * Math.PI) / 180;
@@ -78,7 +80,7 @@ type SliceGeometry = PlottedSliceAnchor & {
 };
 
 /** Places pie and doughnut slices, including their explosion offsets and label anchors. */
-export function layoutPieOrDoughnutGroup(options: {
+function layoutPieOrDoughnutGroup(options: {
   readonly group: ParsedPieGroup | ParsedDoughnutGroup;
   readonly groupIndex: number;
   readonly plotRect: Rect;
@@ -195,7 +197,7 @@ export function layoutPieOrDoughnutGroup(options: {
   return anchors;
 }
 
-export function renderPieOrDoughnutGroup(
+function renderPieOrDoughnutGroup(
   group: ParsedPieGroup | ParsedDoughnutGroup,
   anchors: readonly SliceGeometry[],
   theme: ThemeContext,
@@ -234,4 +236,16 @@ export function renderPieOrDoughnutGroup(
       return `<path d="${d}" fill="${fill.paint}" fill-opacity="${fill.opacity}"${fillRuleAttr}${strokeAttr}/>`;
     })
     .join("");
+}
+
+
+export function paintCircular(group: ParsedPieGroup | ParsedDoughnutGroup, context: GroupPaintContext): PaintedGroup {
+  const options = { group, groupIndex: context.groupIndex, plotRect: context.plotRect };
+  let slices = layoutPieOrDoughnutGroup({ ...options, radiusScale: context.manualPlot ? 1 : 0.88 });
+  let labels = layoutSliceDataLabels(group, slices, context);
+  if (!context.manualPlot && labels.some((label) => label.outside)) {
+    slices = layoutPieOrDoughnutGroup({ ...options, radiusScale: 0.68 });
+    labels = layoutSliceDataLabels(group, slices, context);
+  }
+  return { svg: renderPieOrDoughnutGroup(group, slices, context.theme, context.paintFill), anchors: slices, sliceLabels: labels };
 }

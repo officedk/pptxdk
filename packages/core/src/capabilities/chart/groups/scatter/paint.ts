@@ -1,25 +1,25 @@
 import type { Rect, ThemeContext } from "#/kernel/capability.ts";
 import type { ChartDisplayBlanksAs } from "#chart/chart-types.ts";
 
-import type { ParsedScatterGroup } from "../chart-model.ts";
+import type { ParsedScatterGroup } from "#chart/chart-model.ts";
 import {
   renderStyledLineRun,
   resolvePointSegmentStroke,
   type Point2D,
-} from "./line-area.ts";
+} from "#chart/preview/line-path.ts";
 import {
   renderMarkerSvg,
   resolveEffectiveMarker,
   type ResolvedMarker,
-} from "./markers.ts";
+} from "#chart/preview/markers.ts";
 import {
   chartAccentSlot,
   type ChartFillPainter,
   resolveChartLineStroke,
   resolveSeriesColor,
   type ResolvedStroke,
-} from "./style.ts";
-import type { AxisScale, PlottedCartesianPointAnchor } from "./types.ts";
+} from "#chart/preview/style.ts";
+import type { AxisScale, PlottedCartesianPointAnchor } from "#chart/preview/types.ts";
 
 type ScatterPlottedNode = Point2D & {
   readonly pointIndex: number;

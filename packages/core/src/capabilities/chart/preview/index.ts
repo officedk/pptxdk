@@ -1,36 +1,38 @@
+import { paintCircular } from "../groups/pie-doughnut/paint.ts";
+import { visitChartGroup, type FamilyHandlers } from "../groups/families.ts";
+import type { GroupPaintContext, PaintedGroup } from "../groups/paint-context.ts";
+import type { PlacedDataLabel } from "./data-labels.ts";
+import type { ParsedChartGroup } from "../chart-model.ts";
 import { parseTextContent } from "#/capabilities/shared/text-service.ts";
 import type { Rect, PaintContext, PaintOutput } from "#/kernel/capability.ts";
 import { chartFillPaint } from "#chart/chart-fill.ts";
 import { textOnlyChartStyle, type ParsedChart } from "#chart/chart-model.ts";
 import type { ChartPlotArea } from "#chart/chart-types.ts";
-
 import { renderAxesSvg, renderGridlinesSvg } from "./axes-and-grid.ts";
-import { renderColumnOrBarGroup } from "./bar-column.ts";
-import { layoutSliceDataLabels, renderDataLabelsSvg } from "./data-labels.ts";
+import { renderColumnOrBarGroup } from "../groups/bar-column/paint.ts";
+import { renderDataLabelsSvg } from "./data-labels.ts";
 import { renderErrorBarsSvg } from "./error-bars.ts";
 import { computeChartLayout } from "./layout.ts";
 import { renderLegendSvg } from "./legend.ts";
-import { renderLineOrAreaGroup } from "./line-area.ts";
-import {
-  layoutPieOrDoughnutGroup,
-  renderPieOrDoughnutGroup,
-} from "./pie-doughnut.ts";
+import { renderLineOrAreaGroup } from "../groups/line-area/paint.ts";
 import { buildAxisScales } from "./scales.ts";
-import { renderScatterGroup } from "./scatter.ts";
+import { renderScatterGroup } from "../groups/scatter/paint.ts";
 import { createChartFillPainter } from "./style.ts";
 import { resolveChartLineStroke, strokeAttrs } from "./style.ts";
-import {
-  createChartClipAllocator,
-  mergeChartTextStyle,
-  renderChartTextSvg,
-  resolveChartFontSizePixels,
-} from "./text-render.ts";
+import { createChartClipAllocator, mergeChartTextStyle, renderChartTextSvg, resolveChartFontSizePixels } from "./text-render.ts";
 import { renderTrendlinesSvg } from "./trendlines.ts";
 import type { PlottedPointAnchor } from "./types.ts";
 
 /**
  * Renders a static SVG preview for a resolved chart without mutating or leaking into native emit.
  */
+const groupPainters: FamilyHandlers<ParsedChartGroup, GroupPaintContext, PaintedGroup> = {
+  "bar-column": (group, context) => renderColumnOrBarGroup({group, ...context}),
+  "line-area": (group, context) => renderLineOrAreaGroup({group, ...context}),
+  "pie-doughnut": paintCircular,
+  scatter: (group, context) => renderScatterGroup({group, ...context}),
+};
+
 export function drawChartPreview(
   parsed: ParsedChart,
   box: Rect,
@@ -116,87 +118,15 @@ export function drawChartPreview(
   // 2. Plotted series clipped to plotRect
   const anchors: PlottedPointAnchor[] = [];
   const plotParts: string[] = [];
-  const sliceLabels: ReturnType<typeof layoutSliceDataLabels>[number][] = [];
-  const labelContext = {
-    baseChartTextStyle,
-    theme: context.theme,
-    slideNumber: context.slideNumber,
-  };
-  for (let groupIndex = 0; groupIndex < parsed.groups.length; groupIndex += 1) {
-    const group = parsed.groups[groupIndex]!;
-    switch (group.kind) {
-      case "column":
-      case "bar": {
-        const rendered = renderColumnOrBarGroup({
-          group,
-          groupIndex,
-          scales,
-          plotRect: layout.plotRect,
-          theme: context.theme,
-          paintFill,
-        });
-        if (rendered.svg !== "") plotParts.push(rendered.svg);
-        anchors.push(...rendered.anchors);
-        break;
-      }
-      case "line":
-      case "area": {
-        const rendered = renderLineOrAreaGroup({
-          group,
-          groupIndex,
-          scales,
-          plotRect: layout.plotRect,
-          displayBlanksAs: parsed.displayBlanksAs,
-          theme: context.theme,
-          paintFill,
-        });
-        if (rendered.svg !== "") plotParts.push(rendered.svg);
-        anchors.push(...rendered.anchors);
-        break;
-      }
-      case "scatter": {
-        const rendered = renderScatterGroup({
-          group,
-          groupIndex,
-          scales,
-          plotRect: layout.plotRect,
-          displayBlanksAs: parsed.displayBlanksAs,
-          theme: context.theme,
-          paintFill,
-        });
-        if (rendered.svg !== "") plotParts.push(rendered.svg);
-        anchors.push(...rendered.anchors);
-        break;
-      }
-      case "pie":
-      case "doughnut": {
-        const plotOptions = { group, groupIndex, plotRect: layout.plotRect };
-        let slices = layoutPieOrDoughnutGroup({
-          ...plotOptions,
-          radiusScale: parsed.plotArea?.layout === undefined ? 0.88 : 1,
-        });
-        let labels = layoutSliceDataLabels(group, slices, labelContext);
-        // Reserve the external label margin only after placing labels at the normal radius.
-        if (
-          parsed.plotArea?.layout === undefined &&
-          labels.some((label) => label.outside)
-        ) {
-          slices = layoutPieOrDoughnutGroup({
-            ...plotOptions,
-            radiusScale: 0.68,
-          });
-          labels = layoutSliceDataLabels(group, slices, labelContext);
-        }
-        sliceLabels.push(...labels);
-        if (slices.length > 0) {
-          plotParts.push(
-            renderPieOrDoughnutGroup(group, slices, context.theme, paintFill),
-          );
-        }
-        anchors.push(...slices);
-        break;
-      }
-    }
+  const sliceLabels: PlacedDataLabel[] = [];
+  for (const [groupIndex, group] of parsed.groups.entries()) {
+    const rendered = visitChartGroup(group, {
+      groupIndex, scales, plotRect: layout.plotRect, displayBlanksAs: parsed.displayBlanksAs,
+      baseChartTextStyle, theme: context.theme, slideNumber: context.slideNumber, manualPlot: parsed.plotArea?.layout !== undefined, paintFill,
+    }, groupPainters);
+    if (rendered.svg) plotParts.push(rendered.svg);
+    anchors.push(...rendered.anchors);
+    if (rendered.sliceLabels) sliceLabels.push(...rendered.sliceLabels);
   }
   const errorBarsSvg = renderErrorBarsSvg({
     parsed,

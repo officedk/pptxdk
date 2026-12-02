@@ -19,7 +19,9 @@ import { mergeDataLabels } from "./chart-labels.ts";
 import { textOnlyChartStyle, type ParsedChart, type ParsedChartGroup, type ParsedChartSeries, type ParsedScatterSeries } from "./chart-model.ts";
 import { chartAllowedPropKeys, chartStyleKeys, parseChartCoordinateBySchema, parseChartExtentBySchema, parseChartLegendBySchema, parseChartPlotAreaBySchema, parseChartTitleBySchema, parseChartXmlTextBySchema } from "./chart-schemas.ts";
 import type { ChartAxis, ChartAxisPosition, ChartCategoryAxisReferences, ChartDataLabelSettings, ChartDisplayBlanksAs, ChartGroup, ChartGroupData, ChartKind, ChartLine, ChartMarker, ChartTitle, ChartXYAxisReferences, IndependentCategoryData, IndependentCategorySeries, ScatterChartSeries, ScatterData, ScatterLine, SharedCategoryData } from "./chart-types.ts";
-import { chartFrameXml, chartPartXml, chartUsesCategoryLabelRange, chartWorkbook, type ChartTextStyleXml, type PointLabelXml } from "./chart-xml.ts";
+import {chartFrameXml, chartPartXml} from "./chart-xml.ts";
+import {chartWorkbook} from "./workbook.ts";
+import {chartUsesCategoryLabelRange, type ChartTextStyleXml, type PointLabelXml} from "./native-labels.ts";
 import { drawChartPreview } from "./preview/index.ts";
 import { collectLegendEntries } from "./preview/legend.ts";
 

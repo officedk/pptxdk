@@ -6,8 +6,8 @@ import {
   chartAccentSlot,
   type ChartFillPainter,
   strokeAttrs,
-} from "./style.ts";
-import type { AxisScale, PlottedBarAnchor } from "./types.ts";
+} from "#chart/preview/style.ts";
+import type { AxisScale, PlottedBarAnchor } from "#chart/preview/types.ts";
 
 export function renderColumnOrBarGroup(options: {
   readonly group: ParsedColumnOrBarGroup;

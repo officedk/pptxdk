@@ -1,3 +1,15 @@
+/** Windows BMP and full Unicode records share language IDs and UTF-16BE name data. */
+export function unicodeNameLocale(
+  platform: number,
+  encoding: number,
+  language: number,
+): string | undefined {
+  return platform === 0 ||
+    (platform === 3 && (encoding === 1 || encoding === 10))
+    ? `${platform}/${language}`
+    : undefined;
+}
+
 /** Rebuilds the OpenType name table with RIBBI names in each existing name language. */
 export function instanceNames(
   source: Uint8Array,
@@ -29,17 +41,27 @@ export function instanceNames(
     records.set(key.toString("hex"), entry);
     const language = key.toString("hex", 0, 6);
     languages.set(language, key);
-    if (key.readUInt16BE(6) === 1) families.set(language, entry.value);
+    if (key.readUInt16BE(6) === 1) {
+      families.set(language, entry.value);
+      const locale = unicodeNameLocale(
+        key.readUInt16BE(0),
+        key.readUInt16BE(2),
+        key.readUInt16BE(4),
+      );
+      if (locale !== undefined && !families.has(locale))
+        families.set(locale, entry.value);
+    }
   }
   for (const [language, key] of languages) {
     const platform = key.readUInt16BE(0);
     const encoding = key.readUInt16BE(2);
-    const unicode =
-      platform === 0 || (platform === 3 && (encoding === 1 || encoding === 10));
+    const locale = unicodeNameLocale(platform, encoding, key.readUInt16BE(4));
+    const unicode = locale !== undefined;
     if (!unicode && platform !== 1) continue;
     // Some languages translate only the subfamily. Use the primary family when composing their full names.
     const family =
       families.get(language) ??
+      (locale === undefined ? undefined : families.get(locale)) ??
       (unicode && primaryFamily
         ? Buffer.from(primaryFamily, "utf16le").swap16()
         : undefined);

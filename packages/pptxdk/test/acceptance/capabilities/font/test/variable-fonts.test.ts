@@ -126,7 +126,7 @@ function sfntTables(bytes: Buffer) {
 }
 
 // Small, original glyf fixtures have weight and italic/slant deltas on A and B,
-// plus an additional Chinese family record with no pre-existing subfamily or full name.
+// plus Chinese family and subfamily records in different Windows Unicode encodings.
 it.each(["ital", "slnt"])(
   "embeds and reads back four static slots from a %s-axis font",
   async (axis) => {
@@ -215,22 +215,24 @@ it.each(["ital", "slnt"])(
           if (name.readUInt16BE(record) !== 3) continue;
           const start = name.readUInt16BE(4) + name.readUInt16BE(record + 10);
           names.set(
-            `${name.readUInt16BE(record + 4)}/${name.readUInt16BE(record + 6)}`,
+            `${name.readUInt16BE(record + 2)}/${name.readUInt16BE(record + 4)}/${name.readUInt16BE(record + 6)}`,
             new TextDecoder("utf-16be").decode(
               name.subarray(start, start + name.readUInt16BE(record + 8)),
             ),
           );
         }
+        assert.equal(names.get("10/2052/2"), slot[2]);
+        assert.equal(names.get("10/2052/4"), `轴样本 ${slot[2]}`);
         // French supplies only a subfamily, so its full name uses the primary family.
-        assert.equal(names.get("1036/2"), slot[2]);
-        assert.equal(names.get("1036/4"), `Axis Sample ${slot[2]}`);
+        assert.equal(names.get("1/1036/2"), slot[2]);
+        assert.equal(names.get("1/1036/4"), `Axis Sample ${slot[2]}`);
         for (const [lang, familyName] of [
           [0x409, "Axis Sample"],
           [0x804, "轴样本"],
         ] as const) {
-          assert.equal(names.get(`${lang}/1`), familyName);
-          assert.equal(names.get(`${lang}/2`), slot[2]);
-          assert.equal(names.get(`${lang}/4`), `${familyName} ${slot[2]}`);
+          assert.equal(names.get(`1/${lang}/1`), familyName);
+          assert.equal(names.get(`1/${lang}/2`), slot[2]);
+          assert.equal(names.get(`1/${lang}/4`), `${familyName} ${slot[2]}`);
         }
       }
       assert.equal(seen.size, 4);

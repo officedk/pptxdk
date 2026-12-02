@@ -16,7 +16,7 @@ import { packSfnt } from "#/kernel/sfnt.ts";
 
 import type {} from "./emscripten.d.ts";
 import { instantiateFont, subsetFont } from "./font-subset.ts";
-import { instanceNames } from "./instance-names.ts";
+import { instanceNames, unicodeNameLocale } from "./instance-names.ts";
 
 /** Normalizes a font family name for case-insensitive, whitespace-collapsed lookup. */
 export function fontFamilyKey(value: string): string {
@@ -327,10 +327,8 @@ function parseSfntUnicodeNames(
       nameTableError ??= "Font name string out of bounds";
       continue;
     }
-    const isUnicode =
-      platformID === 0 ||
-      (platformID === 3 && (encodingID === 1 || encodingID === 10));
-    if (!isUnicode) continue;
+    const locale = unicodeNameLocale(platformID, encodingID, languageID);
+    if (locale === undefined) continue;
 
     const raw = bytes.subarray(
       table.offset + offset,
@@ -348,7 +346,7 @@ function parseSfntUnicodeNames(
       eotNames.push({
         id: nameID,
         text: decoded,
-        locale: `${platformID}/${languageID}`,
+        locale,
         priority,
       });
     }

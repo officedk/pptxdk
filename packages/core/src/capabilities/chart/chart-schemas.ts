@@ -21,6 +21,7 @@ import {
   type ThemeOverride,
 } from "#/kernel/capability.ts";
 import { pxToEmu } from "#/kernel/pptx-write/xml.ts";
+import { isCircularGroup } from "#chart/circular-kind.ts";
 
 import { chartFillSchema, type ChartFill } from "./chart-fill.ts";
 import {
@@ -58,6 +59,11 @@ import { bubbleDeclaration } from "./groups/bubble/schema.ts";
 import type { BubbleChartGroup } from "./groups/bubble/types.ts";
 import { lineDeclaration, areaDeclaration } from "./groups/line-area/schema.ts";
 import { type LineOrAreaChartGroup } from "./groups/line-area/types.ts";
+import { ofPieDeclaration } from "./groups/of-pie/schema.ts";
+import type {
+  PieOfPieChartGroup,
+  BarOfPieChartGroup,
+} from "./groups/of-pie/types.ts";
 import {
   pieDeclaration,
   doughnutDeclaration,
@@ -74,8 +80,15 @@ import type {
 } from "./groups/radar/types.ts";
 import { scatterDeclaration } from "./groups/scatter/schema.ts";
 import { type ScatterChartGroup } from "./groups/scatter/types.ts";
-
+export type {
+  PieOfPieChartGroup,
+  BarOfPieChartGroup,
+  OfPieSplit,
+  OfPieSummarySlice,
+} from "./groups/of-pie/types.ts";
 export type ChartGroup =
+  | PieOfPieChartGroup
+  | BarOfPieChartGroup
   | ColumnOrBarChartGroup
   | LineOrAreaChartGroup
   | PieChartGroup
@@ -90,6 +103,8 @@ const declarations = {
   line: lineDeclaration,
   area: areaDeclaration,
   pie: pieDeclaration,
+  pieOfPie: ofPieDeclaration,
+  barOfPie: ofPieDeclaration,
   doughnut: doughnutDeclaration,
   radar: radarDeclaration,
   bubble: bubbleDeclaration,
@@ -379,7 +394,11 @@ type CartesianGroup<Axes extends ChartAxes | undefined> = ChartAxes extends Axes
 
 type PolarGroup<Axes extends ChartAxes | undefined> = RadarChartGroup &
   GroupReferences<Axes, CategoryReferences<Axes>, DefaultCategoryReferences>;
-type AxislessGroup = PieChartGroup | DoughnutChartGroup;
+type AxislessGroup =
+  | PieChartGroup
+  | DoughnutChartGroup
+  | PieOfPieChartGroup
+  | BarOfPieChartGroup;
 type ChartCoordinates<Axes extends ChartAxes | undefined> =
   | {
       readonly axes?: Axes | undefined;
@@ -533,9 +552,7 @@ export const chartPropsSchema = rawChartPropsSchema.superRefine(
         "Radar charts do not support spanning missing values",
         ["displayBlanksAs"],
       );
-    const axisless = props.groups.some(
-      (group) => group.kind === "pie" || group.kind === "doughnut",
-    );
+    const axisless = props.groups.some(isCircularGroup);
     if (
       axisless &&
       (props.groups.length !== 1 ||
@@ -545,7 +562,7 @@ export const chartPropsSchema = rawChartPropsSchema.superRefine(
       addChartIssue(
         ctx,
         "invalid-chart-groups",
-        "Pie and doughnut charts require one axisless group",
+        "Circular charts require one axisless group",
         ["groups"],
       );
     }

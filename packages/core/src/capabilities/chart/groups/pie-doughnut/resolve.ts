@@ -1,13 +1,10 @@
 import { CapabilityError } from "#/kernel/capability.ts";
-import {
-  hasVisibleSeriesDataLabels,
-  mergeDataLabels,
-} from "#chart/chart-labels.ts";
 import type {
   ParsedPieGroup,
   ParsedDoughnutGroup,
 } from "#chart/chart-model.ts";
 
+import { validateCircularLeaderLines } from "../../circular-series.ts";
 import {
   categorySeries,
   type GroupResolveContext,
@@ -18,25 +15,12 @@ export function resolveCircular(
   ctx: GroupResolveContext,
 ): ParsedPieGroup | ParsedDoughnutGroup {
   const series = categorySeries(group, ctx);
-  for (const item of series) {
-    const labels = mergeDataLabels(group.dataLabels, item.dataLabels);
-    if (
-      labels &&
-      labels.leaderLines &&
-      !hasVisibleSeriesDataLabels(group.kind, labels, item.points)
-    ) {
-      const owner =
-        item.dataLabels && item.dataLabels.leaderLines !== undefined
-          ? `groups.${ctx.groupIndex}.series.${item.groupSeriesIndex}`
-          : `groups.${ctx.groupIndex}`;
-      throw new CapabilityError(
-        "invalid-data-labels",
-        "leaderLines requires at least one visible data label",
-        undefined,
-        { field: `${owner}.dataLabels.leaderLines` },
-      );
-    }
-  }
+  validateCircularLeaderLines(
+    group.kind,
+    group.dataLabels,
+    series,
+    ctx.groupIndex,
+  );
   const common = {
     varyColors: group.varyColors,
     firstSliceAngle: group.firstSliceAngle ?? 0,

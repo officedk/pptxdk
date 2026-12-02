@@ -1,4 +1,6 @@
 import type { ThemeContext } from "#/kernel/capability.ts";
+import { isCircularKind } from "#chart/circular-kind.ts";
+import { isCircularGroup } from "#chart/circular-kind.ts";
 
 import { chartFillXml, solidChartColor, type ChartFill } from "./chart-fill.ts";
 import type { ParsedChartGroup, ParsedChartSeries } from "./chart-model.ts";
@@ -12,7 +14,7 @@ import {
   dataLabels,
   categoryLabelRange,
 } from "./native-labels.ts";
-import { chartLine, chartMarker } from "./native-style.ts";
+import { chartLine, chartMarker, frameShape } from "./native-style.ts";
 import {
   sheet,
   columnName,
@@ -84,18 +86,19 @@ export function categoryChartSeries(
   const kind: ChartKind = group.kind;
   const bar = kind === "column" || kind === "bar";
   const lineChart = kind === "line";
-  const pie = kind === "pie" || kind === "doughnut";
+  const pie = isCircularKind(kind);
   const markerSeries = lineChart || (group.kind === "radar" && !group.filled);
   const shapeKind = group.kind === "radar" && !group.filled ? "line" : kind;
   const itemShape = seriesShape(shapeKind, series.color, series.line, theme);
   const seriesExplosion =
-    series.explosion ??
-    (group.kind === "pie" || group.kind === "doughnut"
-      ? group.explosion
-      : undefined);
+    series.explosion ?? (isCircularGroup(group) ? group.explosion : undefined);
   const points = Object.entries<ChartPoint>(series.points ?? {}).flatMap(
     ([pointIndex, point]) => {
-      const shape = seriesShape(shapeKind, point.color, point.line, theme);
+      const shape =
+        (group.kind === "pieOfPie" || group.kind === "barOfPie") &&
+        Number(pointIndex) === series.values.length
+          ? frameShape(group.summarySlice, theme)
+          : seriesShape(shapeKind, point.color, point.line, theme);
       const marker =
         markerSeries && point.marker !== undefined
           ? chartMarker(point.marker, theme, series.marker)

@@ -34,6 +34,7 @@ import {
   type ShapeTreeImportHandler,
   type ShapeTreeImportOutcome,
 } from "#/kernel/pptx-read/index.ts";
+import { isCircularGroup } from "#chart/circular-kind.ts";
 
 import { supportsBlankValues } from "./blank-values.ts";
 import { createChartNode } from "./chart-declaration.ts";
@@ -102,6 +103,7 @@ import {
   readLineAreaGroup,
   buildLineAreaGroup,
 } from "./groups/line-area/import.ts";
+import { readOfPieGroup, buildOfPieGroup } from "./groups/of-pie/import.ts";
 import {
   readPieDoughnutGroup,
   buildPieDoughnutGroup,
@@ -590,8 +592,11 @@ function readAxisElement(
 }
 
 /** Native bar direction selects the public column or bar kind inside its family. */
-type NativeGroupName = `${Exclude<ChartKind, "column">}Chart`;
+type NativeGroupName =
+  | `${Exclude<ChartKind, "column" | "pieOfPie" | "barOfPie">}Chart`
+  | "ofPieChart";
 const nativeGroupReaders = {
+  ofPieChart: readOfPieGroup,
   radarChart: readRadarGroup,
   bubbleChart: readBubbleGroup,
   barChart: readBarColumnGroup,
@@ -698,7 +703,7 @@ function buildChartAxesAndGroups(
   const validGroupDrafts: ImportedGroupDraft[] = [];
 
   for (const group of groupDrafts) {
-    const needsAxes = group.kind !== "pie" && group.kind !== "doughnut";
+    const needsAxes = !isCircularGroup(group);
     const [firstId, secondId] = group.axisIds;
     const firstAxis = firstId === undefined ? undefined : axisById.get(firstId);
     const secondAxis =
@@ -887,7 +892,7 @@ function buildChartAxesAndGroups(
   };
 
   for (const group of validGroupDrafts) {
-    if (group.kind === "pie" || group.kind === "doughnut") continue;
+    if (isCircularGroup(group)) continue;
     if (group.kind === "scatter" || group.kind === "bubble") {
       const [xId, yId] = group.axisIds;
       if (xId !== undefined) assignName(xId, "x");
@@ -982,8 +987,7 @@ function buildChartAxesAndGroups(
     if (
       group.kind === "scatter" ||
       group.kind === "bubble" ||
-      group.kind === "pie" ||
-      group.kind === "doughnut"
+      isCircularGroup(group)
     ) {
       continue;
     }
@@ -1027,6 +1031,7 @@ function buildChartAxesAndGroups(
       {
         "bar-column": buildBarColumnGroup,
         "line-area": buildLineAreaGroup,
+        "of-pie": buildOfPieGroup,
         "pie-doughnut": buildPieDoughnutGroup,
         radar: buildRadarGroup,
         bubble: buildBubbleGroup,
@@ -1055,7 +1060,6 @@ const unsupportedChartGroups: ReadonlySet<string> = new Set([
   "bar3DChart",
   "bubbleChart",
   "line3DChart",
-  "ofPieChart",
   "pie3DChart",
   "stockChart",
   "surfaceChart",
@@ -1714,9 +1718,7 @@ export function readChartGraphicFrame(
     attachDeferredSlideLink(node, clickResult?.deferredSlideLink, context);
     return { node, diagnostics };
   }
-  const circular = groups.find(
-    (group) => group.kind === "pie" || group.kind === "doughnut",
-  );
+  const circular = groups.find(isCircularGroup);
   if (circular !== undefined && (groups.length !== 1 || axes !== undefined)) {
     diagnostics.push({
       code: "corrupt-part",
@@ -1746,10 +1748,7 @@ export function readChartGraphicFrame(
         : createChartNode({
             ...appearance,
             groups: groups.filter(
-              (group) =>
-                group.kind !== "pie" &&
-                group.kind !== "doughnut" &&
-                group.kind !== "radar",
+              (group) => !isCircularGroup(group) && group.kind !== "radar",
             ),
             ...(axes === undefined ? {} : { axes }),
             ...(displayBlanksAs === undefined ? {} : { displayBlanksAs }),

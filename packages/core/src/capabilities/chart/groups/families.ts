@@ -6,6 +6,8 @@ export const chartFamilyByKind = {
   bar: "bar-column",
   line: "line-area",
   area: "line-area",
+  pieOfPie: "of-pie",
+  barOfPie: "of-pie",
   pie: "pie-doughnut",
   doughnut: "pie-doughnut",
   radar: "radar",

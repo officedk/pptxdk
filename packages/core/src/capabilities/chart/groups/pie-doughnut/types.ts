@@ -1,24 +1,14 @@
 import type { NoAnalysisLines } from "../../analysis-lines.ts";
 import type {
-  CategorySeriesBase,
   ChartDataLabels,
-  ChartPoint,
   SharedCategoryData,
   IndependentCategoryData,
 } from "../../chart-schema-fields.ts";
-
-export type CircularChartPoint = Omit<
-  ChartPoint,
-  "invertIfNegative" | "marker"
-> & { readonly invertIfNegative?: never; readonly marker?: never };
-export type CircularChartSeries = CategorySeriesBase<CircularChartPoint> & {
-  readonly invertIfNegative?: never;
-  readonly marker?: never;
-  readonly smooth?: never;
-  readonly explosion?: number | undefined;
-  readonly trendlines?: never;
-  readonly errorBars?: never;
-};
+import type { CircularChartSeries } from "../../circular-series.ts";
+export type {
+  CircularChartSeries,
+  CircularChartPoint,
+} from "../../circular-series.ts";
 export type IndependentCategorySeries = CircularChartSeries & {
   readonly categories: readonly string[];
 };

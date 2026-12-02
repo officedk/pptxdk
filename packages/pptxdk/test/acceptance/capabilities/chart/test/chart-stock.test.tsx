@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 
 import { chartCapability } from "@pptxdk/core/capabilities/chart";
 import { chart, deck, slide } from "@pptxdk/core/document";
-import {BuildError} from "@pptxdk/core/kernel";
-import { createResolver, emit } from "@pptxdk/core/stages";
-import { strFromU8, unzipSync } from "fflate";
+import { BuildError } from "@pptxdk/core/kernel";
+import { createImporter, createResolver, emit } from "@pptxdk/core/stages";
+import { strFromU8, strToU8, zipSync, unzipSync } from "fflate";
 import { it } from "vitest";
 
 const hlc = {
@@ -16,14 +16,29 @@ const hlc = {
 } as const;
 
 it("writes high, low and close in price order while preserving a closed market day", async () => {
-  const doc = deck({width: 480, height: 320}).append(slide({id:"prices"}).append(chart({
-    groups:[hlc], style: {width:420, height:280}
-  })));
+  const doc = deck({ width: 480, height: 320 }).append(
+    slide({ id: "prices" }).append(
+      chart({
+        groups: [hlc],
+        style: { width: 420, height: 280 },
+      }),
+    ),
+  );
   const result = await emit(await createResolver([chartCapability])(doc));
   const xml = strFromU8(unzipSync(result.pptx)["ppt/charts/chart1.xml"]!);
   assert.match(xml, /<c:stockChart>/u);
-  assert.deepEqual([...xml.matchAll(/<c:tx><c:strRef>.*?<c:v>(.*?)<\/c:v>/gu)].map(m=>m[1]), ["Ceiling", "Floor", "Settlement"]);
-  assert.equal(xml.match(/<c:ptCount val="3"\/><c:pt idx="0"><c:v>\d+<\/c:v><\/c:pt><c:pt idx="2">/gu)?.length,3);
+  assert.deepEqual(
+    [...xml.matchAll(/<c:tx><c:strRef>.*?<c:v>(.*?)<\/c:v>/gu)].map(
+      (m) => m[1],
+    ),
+    ["Ceiling", "Floor", "Settlement"],
+  );
+  assert.equal(
+    xml.match(
+      /<c:ptCount val="3"\/><c:pt idx="0"><c:v>\d+<\/c:v><\/c:pt><c:pt idx="2">/gu,
+    )?.length,
+    3,
+  );
   assert.match(xml, /<c:hiLowLines\/>/u);
   assert.match(xml, /<c:symbol val="dot"\/>/u);
   assert.doesNotMatch(xml, /<c:upDownBars>/u);
@@ -32,13 +47,112 @@ it("writes high, low and close in price order while preserving a closed market d
 it("rejects partial or inconsistent market observations with invalid-data", async () => {
   const resolve = createResolver([chartCapability]);
   for (const patch of [
-    {high:{...hlc.high, values:[null,null,12]}},
-    {low:{...hlc.low, values:[16,null,9]}},
-    {close:{...hlc.close, values:[16,null,11]}},
-    {open:{name:"Opening", values:[9,null,11]}},
-    {open:{name:"Opening", values:[null,null,11]}},
+    { high: { ...hlc.high, values: [null, null, 12] } },
+    { low: { ...hlc.low, values: [16, null, 9] } },
+    { close: { ...hlc.close, values: [16, null, 11] } },
+    { open: { name: "Opening", values: [9, null, 11] } },
+    { open: { name: "Opening", values: [null, null, 11] } },
   ]) {
-    const doc = deck({width:480,height:320}).append(slide({id:"prices"}).append(chart({groups:[{...hlc,...patch}],style:{width:420,height:280}})));
-    await assert.rejects(resolve(doc), (error:unknown)=>{assert.ok(error instanceof BuildError); assert.equal(error.diagnostics[0]?.code,"invalid-data");return true;});
+    const doc = deck({ width: 480, height: 320 }).append(
+      slide({ id: "prices" }).append(
+        chart({
+          groups: [{ ...hlc, ...patch }],
+          style: { width: 420, height: 280 },
+        }),
+      ),
+    );
+    await assert.rejects(resolve(doc), (error: unknown) => {
+      assert.ok(error instanceof BuildError);
+      assert.equal(error.diagnostics[0]?.code, "invalid-data");
+      return true;
+    });
   }
+});
+
+it("recovers only dirty observations when reading editable stock caches", async () => {
+  const doc = deck({ width: 480, height: 320 }).append(
+    slide({ id: "prices" }).append(
+      chart({
+        groups: [
+          {
+            ...hlc,
+            data: {
+              kind: "shared-categories",
+              categories: ["M", "T", "W", "T"],
+            },
+            high: { name: "Top", values: [15, 14, 12, 15] },
+            low: { name: "Bottom", values: [10, 11, 9, 11] },
+            close: { name: "Last", values: [13, 12, 11, 15] },
+          },
+        ],
+        style: { width: 420, height: 280 },
+      }),
+    ),
+  );
+  const resolve = createResolver([chartCapability]);
+  const files = unzipSync((await emit(await resolve(doc))).pptx);
+  const key = "ppt/charts/chart1.xml";
+  files[key] = strToU8(
+    strFromU8(files[key]!)
+      .replace('<c:pt idx="0"><c:v>13</c:v>', '<c:pt idx="0"><c:v>21</c:v>')
+      .replace('<c:pt idx="1"><c:v>14</c:v></c:pt>', ""),
+  );
+  const { document, report } = await createImporter([chartCapability])(
+    zipSync(files),
+  );
+  assert.equal(
+    report.diagnostics.filter(
+      (d) =>
+        d.code === "invalid-xml-value" &&
+        d.disposition === "recovered" &&
+        d.attributeOrElement === "c:val",
+    ).length,
+    2,
+  );
+  const restored = strFromU8(
+    unzipSync((await emit(await resolve(document))).pptx)[key]!,
+  );
+  assert.equal(
+    restored.match(
+      /<c:ptCount val="4"\/><c:pt idx="2"><c:v>\d+<\/c:v><\/c:pt><c:pt idx="3">/gu,
+    )?.length,
+    3,
+  );
+  assert.match(restored, /<c:stockChart>/u);
+});
+
+it("rebuilds date-axis volume, OHLC and indicator series from both source targets", async () => {
+  const { stockScenario, assertStockFile, assertStockPaint } =
+    await import("./stock-scenario.tsx");
+  const { runCapabilityScenario } =
+    await import("../../../acceptance-runner.ts");
+  const { verifyBatchGeneratedSourcesAndRelocatedRebuilds } =
+    await import("../../../codegen-batch-acceptance.ts");
+  const { documentCapabilities } = await import("@pptxdk/core");
+  const { createCodegen } = await import("@pptxdk/core/stages");
+  const { roundtrip, runs } = await runCapabilityScenario(stockScenario);
+  for (const run of [...runs, roundtrip]) {
+    assertStockFile(run.pptx);
+    assertStockPaint(run.preview.pages[0]!.svg!, run.preview.pages[1]!.svg!);
+    assert.ok(
+      run.preview.pages.every((page) => page.png instanceof Uint8Array),
+    );
+  }
+  const codegen = createCodegen(documentCapabilities);
+  const batch = await verifyBatchGeneratedSourcesAndRelocatedRebuilds(
+    (["vanilla", "react"] as const).map((target) => ({
+      scenarioId: stockScenario.id,
+      originLabel: "roundtrip-imported",
+      result: codegen(roundtrip.importedDocument, { target }),
+      assertRebuilt(_validation, pptx) {
+        assertStockFile(pptx);
+      },
+    })),
+    [stockScenario.id],
+    "roundtrip-imported",
+  );
+  assert.deepEqual(batch, {
+    typecheckedCaseCount: 2,
+    relocatedRebuildCount: 2,
+  });
 });

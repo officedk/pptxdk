@@ -292,7 +292,7 @@ const chartMechanismsByKind = {
   area: chartAreaMechanism,
   pie: chartPieMechanism,
   doughnut: chartDoughnutMechanism,
-  stock:chartStockMechanism,
+  stock: chartStockMechanism,
   radar: chartRadarMechanism,
   bubble: chartBubbleMechanism,
   scatter: chartScatterMechanism,
@@ -1061,7 +1061,11 @@ function validateChartColors(parsed: ParsedChart, theme: ThemeContext): void {
   for (const group of parsed.groups) {
     if (group.kind === "column" || group.kind === "bar")
       checkLine(group.seriesLines);
-    if (group.kind === "line" || group.kind === "area" || group.kind === "stock")
+    if (
+      group.kind === "line" ||
+      group.kind === "area" ||
+      group.kind === "stock"
+    )
       checkLine(group.dropLines);
     if (group.kind === "line" || group.kind === "stock") {
       checkLine(group.hiLowLines);

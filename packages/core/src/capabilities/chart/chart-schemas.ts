@@ -74,10 +74,9 @@ import type {
 } from "./groups/radar/types.ts";
 import { scatterDeclaration } from "./groups/scatter/schema.ts";
 import { type ScatterChartGroup } from "./groups/scatter/types.ts";
-
-import {stockDeclaration} from "./groups/stock/schema.ts";
-import type {StockChartGroup} from "./groups/stock/types.ts";
-export type {StockChartGroup, StockSeries} from "./groups/stock/types.ts";
+import { stockDeclaration } from "./groups/stock/schema.ts";
+import type { StockChartGroup } from "./groups/stock/types.ts";
+export type { StockChartGroup, StockSeries } from "./groups/stock/types.ts";
 
 export type ChartGroup =
   | StockChartGroup
@@ -96,7 +95,7 @@ const declarations = {
   area: areaDeclaration,
   pie: pieDeclaration,
   doughnut: doughnutDeclaration,
-  stock:stockDeclaration,
+  stock: stockDeclaration,
   radar: radarDeclaration,
   bubble: bubbleDeclaration,
   scatter: scatterDeclaration,
@@ -173,7 +172,11 @@ export function supportsDataTable<G extends { kind: ChartKind }>(
   groups: readonly G[],
 ): groups is readonly (G & { kind: DataTableKind })[] {
   return groups.every(
-    ({ kind }) => kind === "column" || kind === "line" || kind === "area" || kind === "stock",
+    ({ kind }) =>
+      kind === "column" ||
+      kind === "line" ||
+      kind === "area" ||
+      kind === "stock",
   );
 }
 

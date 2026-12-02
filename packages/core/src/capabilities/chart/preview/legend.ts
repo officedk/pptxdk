@@ -126,6 +126,7 @@ export function collectSeriesKeys(
         }
         break;
       }
+      case "stock":
       case "radar":
       case "line": {
         for (const series of group.series) {
@@ -152,7 +153,12 @@ export function collectSeriesKeys(
             label: series.name,
             colorHex: stroke.hex,
             colorAlpha: stroke.alpha,
-            kind: group.kind === "radar" && group.filled ? "swatch" : "line",
+            kind:
+              group.kind === "stock"
+                ? "marker"
+                : group.kind === "radar" && group.filled
+                  ? "swatch"
+                  : "line",
             ...(group.kind === "radar" &&
             group.filled &&
             series.color !== undefined

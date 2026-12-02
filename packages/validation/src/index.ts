@@ -6477,6 +6477,7 @@ function validateChart(
     "areaChart",
     "pieChart",
     "doughnutChart",
+    "stockChart",
     "radarChart",
     "scatterChart",
     "bubbleChart",
@@ -7482,6 +7483,7 @@ function validateChart(
         typeNode.localName !== "lineChart" &&
         typeNode.localName !== "scatterChart" &&
         ((markerNode !== undefined &&
+          typeNode.localName !== "stockChart" &&
           !(typeNode.localName === "radarChart" && radarStyle !== "filled")) ||
           smoothNode !== undefined)
       ) {

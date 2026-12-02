@@ -85,9 +85,15 @@ export function categoryChartSeries(
   const bar = kind === "column" || kind === "bar";
   const lineChart = kind === "line";
   const pie = kind === "pie" || kind === "doughnut";
-  const markerSeries = lineChart || group.kind === "stock" || (group.kind === "radar" && !group.filled);
+  const markerSeries =
+    lineChart ||
+    group.kind === "stock" ||
+    (group.kind === "radar" && !group.filled);
   const shapeKind = group.kind === "radar" && !group.filled ? "line" : kind;
-  const itemShape = group.kind === "stock" ? shapeProperties("none",theme) : seriesShape(shapeKind, series.color, series.line, theme);
+  const itemShape =
+    group.kind === "stock"
+      ? shapeProperties("none", theme)
+      : seriesShape(shapeKind, series.color, series.line, theme);
   const seriesExplosion =
     series.explosion ??
     (group.kind === "pie" || group.kind === "doughnut"

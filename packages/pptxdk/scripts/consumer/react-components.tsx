@@ -466,6 +466,28 @@ function checkChartAxes(forwarded: ChartProps) {
     period: { kind: "date" },
     amount: { kind: "value" },
   } as const;
+  const prices = {
+    kind: "stock",
+    data: line.data,
+    axes: line.axes,
+    high: { name: "High", values: [8] },
+    low: { name: "Low", values: [3] },
+    close: { name: "Close", values: [5] },
+  } as const;
+  const candle = {
+    ...prices,
+    open: { name: "Open", values: [4] },
+    upDownBars: true,
+    data: { kind: "date-categories", dates: ["2024-02-29"] },
+  } as const;
+  chart({ axes, groups: [prices], dataTable: true });
+  <Chart axes={calendarAxes} groups={[candle]} dataTable />;
+  // @ts-expect-error Up/down bars require the open price slot.
+  chart({ axes, groups: [{ ...prices, upDownBars: true }] });
+  // @ts-expect-error Category strings cannot bind to a stock date axis.
+  <Chart axes={calendarAxes} groups={[prices]} />;
+  // @ts-expect-error An unbound stock group needs ordinary categories.
+  chart({ groups: [{ ...candle, axes: undefined }] });
   const dated = {
     ...line,
     data: { kind: "date-categories", dates: ["2024-02-29"] },

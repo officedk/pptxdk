@@ -17,8 +17,7 @@ import { resolveCircular } from "./groups/pie-doughnut/resolve.ts";
 import { resolveRadar } from "./groups/radar/resolve.ts";
 import type { GroupResolveContext } from "./groups/resolve-context.ts";
 import { resolveScatter } from "./groups/scatter/resolve.ts";
-
-import {resolveStock} from "./groups/stock/resolve.ts";
+import { resolveStock } from "./groups/stock/resolve.ts";
 
 const groupResolvers: FamilyHandlers<
   ChartGroup,
@@ -28,7 +27,7 @@ const groupResolvers: FamilyHandlers<
   "bar-column": resolveBarColumn,
   "line-area": resolveLineArea,
   "pie-doughnut": resolveCircular,
-  stock:resolveStock,
+  stock: resolveStock,
   radar: resolveRadar,
   bubble: resolveBubble,
   scatter: resolveScatter,

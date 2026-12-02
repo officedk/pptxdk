@@ -20,6 +20,7 @@ import { emitLineArea } from "./groups/line-area/emit.ts";
 import { emitPie } from "./groups/pie-doughnut/emit.ts";
 import { emitRadar } from "./groups/radar/emit.ts";
 import { scatterChartSeries, emitScatter } from "./groups/scatter/emit.ts";
+import { emitStock } from "./groups/stock/emit.ts";
 import { axes } from "./native-axes.ts";
 import { type ChartTextStyleXml } from "./native-labels.ts";
 import { categoryChartSeries } from "./native-series.ts";
@@ -38,8 +39,6 @@ import {
   serialize,
   serializeFragment,
 } from "./xml-tree.ts";
-
-import {emitStock} from "./groups/stock/emit.ts";
 
 const chartNamespace = "http://schemas.openxmlformats.org/drawingml/2006/chart";
 
@@ -352,7 +351,7 @@ const groupWriters: FamilyHandlers<
   "bar-column": emitColumn,
   "line-area": emitLineArea,
   "pie-doughnut": emitPie,
-  stock:emitStock,
+  stock: emitStock,
   radar: emitRadar,
   bubble: emitBubble,
   scatter: emitScatter,

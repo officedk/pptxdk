@@ -115,7 +115,8 @@ function readCategorySeries(
   const nativeName = readSeriesName(serCursor.child(C_NS, "tx"));
   const name = nativeName?.trim() ? nativeName : `Series ${fallbackIndex + 1}`;
 
-  const lineSeries = kind === "line" || (kind === "radar" && !filledRadar);
+  const lineSeries =
+    kind === "line" || kind === "stock" || (kind === "radar" && !filledRadar);
   const spPr = readChartSpPr(serCursor, ctx, !lineSeries);
   const { color, line } =
     spPr === undefined ? {} : readCategoryShape(spPr, !lineSeries, ctx);

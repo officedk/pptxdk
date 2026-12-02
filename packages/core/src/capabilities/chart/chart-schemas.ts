@@ -583,6 +583,7 @@ export const scatterDataLabelOverrideSchema: z.ZodType<ScatterDataLabelOverride>
 
 const ChartPointRawSchema = z
   .strictObject({
+    invertIfNegative: z.boolean().optional(),
     color: colorValueSchema.optional(),
     line: rawChartLineSchema.optional(),
     marker: z.unknown().optional(),
@@ -600,6 +601,7 @@ const ChartPointRawSchema = z
   .readonly();
 
 export type ChartPoint = {
+  readonly invertIfNegative?: boolean | undefined;
   readonly color?: ColorValue | undefined;
   readonly line?: ChartLine | undefined;
   readonly explosion?: number | undefined;
@@ -1001,6 +1003,7 @@ export const scatterErrorBarsSchema: z.ZodType<ScatterErrorBars> =
   >;
 
 const chartSeriesFormatFields = {
+  invertIfNegative: z.boolean().optional(),
   name: nonEmptyStringSchema(
     "invalid-data",
     "Series.name must be a non-empty string",
@@ -1032,6 +1035,7 @@ const ChartSeriesRawSchema = z
   .readonly();
 
 export type ChartSeries = {
+  readonly invertIfNegative?: boolean | undefined;
   readonly name: string;
   readonly color?: ColorValue | undefined;
   readonly line?: ChartLine | undefined;
@@ -1069,6 +1073,7 @@ const IndependentCategorySeriesRawSchema = z
   .readonly();
 
 export type IndependentCategorySeries = {
+  readonly invertIfNegative?: boolean | undefined;
   readonly name: string;
   readonly color?: ColorValue | undefined;
   readonly line?: ChartLine | undefined;
@@ -1902,6 +1907,17 @@ function validateCategoryGroupSeries(
         }
       }
     }
+    if (
+      item.invertIfNegative !== undefined &&
+      kind !== "bar" &&
+      kind !== "column"
+    )
+      addChartIssue(
+        ctx,
+        "invalid-chart-option",
+        "invertIfNegative requires a bar or column series",
+        [...seriesPath, "invertIfNegative"],
+      );
     if (item.smooth !== undefined && kind !== "line") {
       addChartIssue(
         ctx,
@@ -1927,6 +1943,17 @@ function validateCategoryGroupSeries(
     );
     if (item.points !== undefined) {
       for (const [rawIndex, point] of Object.entries(item.points)) {
+        if (
+          point.invertIfNegative !== undefined &&
+          kind !== "bar" &&
+          kind !== "column"
+        )
+          addChartIssue(
+            ctx,
+            "invalid-chart-option",
+            "invertIfNegative requires a bar or column point",
+            [...seriesPath, "points", rawIndex, "invertIfNegative"],
+          );
         if (kind === "area" && point.color !== undefined) {
           addChartIssue(
             ctx,
@@ -2004,6 +2031,7 @@ function validateCategoryGroupSeries(
 }
 
 const columnOrBarCommonFields = {
+  varyColors: z.boolean().optional(),
   kind: z.enum(["column", "bar"]),
   data: rawSharedCategoryDataSchema,
   series: z.array(chartSeriesSchema).min(1).readonly(),
@@ -2034,6 +2062,7 @@ const ColumnOrBarStackedGroupSchema = z
 
 export type ColumnOrBarChartGroup =
   | {
+      readonly varyColors?: boolean | undefined;
       readonly kind: "column" | "bar";
       readonly data: SharedCategoryData;
       readonly series: readonly ChartSeries[];
@@ -2047,6 +2076,7 @@ export type ColumnOrBarChartGroup =
         | undefined;
     }
   | {
+      readonly varyColors?: boolean | undefined;
       readonly kind: "column" | "bar";
       readonly data: SharedCategoryData;
       readonly series: readonly ChartSeries[];
@@ -2068,6 +2098,7 @@ export const columnOrBarChartGroupSchema = z
 
 const LineChartGroupRawSchema = z
   .strictObject({
+    varyColors: z.boolean().optional(),
     kind: z.literal("line"),
     data: rawSharedCategoryDataSchema,
     series: z.array(chartSeriesSchema).min(1).readonly(),
@@ -2083,6 +2114,7 @@ const LineChartGroupRawSchema = z
   });
 
 export type LineChartGroup = {
+  readonly varyColors?: boolean | undefined;
   readonly kind: "line";
   readonly data: SharedCategoryData;
   readonly series: readonly ChartSeries[];
@@ -2098,6 +2130,7 @@ export const lineChartGroupSchema =
 
 const AreaChartGroupRawSchema = z
   .strictObject({
+    varyColors: z.boolean().optional(),
     kind: z.literal("area"),
     data: rawSharedCategoryDataSchema,
     series: z.array(chartSeriesSchema).min(1).readonly(),
@@ -2113,6 +2146,7 @@ const AreaChartGroupRawSchema = z
   });
 
 export type AreaChartGroup = {
+  readonly varyColors?: boolean | undefined;
   readonly kind: "area";
   readonly data: SharedCategoryData;
   readonly series: readonly ChartSeries[];
@@ -2129,6 +2163,7 @@ export const areaChartGroupSchema =
 export type LineOrAreaChartGroup = LineChartGroup | AreaChartGroup;
 
 const pieOptionsFields = {
+  varyColors: z.boolean().optional(),
   explosion: roundedIntInRangeSchema({
     minimum: 0,
     maximum: maximumExplosionForCurrentValidationProfile,
@@ -2161,6 +2196,7 @@ const PieChartGroupRawSchema = z
   });
 
 export type PieChartGroup = {
+  readonly varyColors?: boolean | undefined;
   readonly kind: "pie";
   readonly data: SharedCategoryData;
   readonly series: readonly ChartSeries[];
@@ -2207,6 +2243,7 @@ const DoughnutIndependentGroupRawSchema = z
 
 export type DoughnutChartGroup =
   | {
+      readonly varyColors?: boolean | undefined;
       readonly kind: "doughnut";
       readonly explosion?: number | undefined;
       readonly firstSliceAngle?: number | undefined;
@@ -2219,6 +2256,7 @@ export type DoughnutChartGroup =
         | undefined;
     }
   | {
+      readonly varyColors?: boolean | undefined;
       readonly kind: "doughnut";
       readonly explosion?: number | undefined;
       readonly firstSliceAngle?: number | undefined;
@@ -2239,6 +2277,7 @@ export const doughnutChartGroupSchema = z
 
 const rawScatterChartGroupSchema = z
   .strictObject({
+    varyColors: z.boolean().optional(),
     kind: z.literal("scatter"),
     data: rawScatterDataSchema,
     series: z.array(scatterChartSeriesSchema).min(1).readonly(),
@@ -2368,6 +2407,7 @@ const rawScatterChartGroupSchema = z
   });
 
 export type ScatterChartGroup = {
+  readonly varyColors?: boolean | undefined;
   readonly kind: "scatter";
   readonly data: ScatterData;
   readonly series: readonly ScatterChartSeries[];
@@ -2747,6 +2787,7 @@ export function parseChartAxisBySchema(
 // Category, scatter, and pie groups share these structural slots even when
 // their kind-specific schemas omit data or axes.
 const commonGroupShape = ColumnOrBarStackedGroupSchema.unwrap().pick({
+  varyColors: true,
   kind: true,
   data: true,
   series: true,
@@ -2803,11 +2844,7 @@ export function parseChartGroupBySchema(
   const kind = kindParsed.data;
   for (const key of Object.keys(value)) {
     if (
-      key !== "kind" &&
-      key !== "data" &&
-      key !== "series" &&
-      key !== "axes" &&
-      key !== "dataLabels" &&
+      !Object.hasOwn(commonGroupShape, key) &&
       !groupOptionsByKind[kind].includes(key)
     ) {
       const isKnownOtherGroupOption = Object.values(groupOptionsByKind)

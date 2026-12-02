@@ -104,6 +104,7 @@ export type ResolvedScatterAxes = {
 };
 
 type ParsedGroupBase = {
+  readonly varyColors?: boolean | undefined;
   readonly dataLabels?: false | ChartDataLabelSettings;
 };
 

@@ -214,7 +214,7 @@ export function renderPieOrDoughnutGroup(
       });
       const fill = resolveSeriesColor(
         point?.color ?? series.color,
-        anchor.pointIndex,
+        group.varyColors === false ? series.seriesIndex : anchor.pointIndex,
         theme,
       );
       const lineSpec = point?.line ?? series.line;

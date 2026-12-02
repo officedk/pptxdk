@@ -138,7 +138,15 @@ const barProps = {
         kind: "shared-categories" as const,
         categories: ["North", "North", "South"],
       },
-      series: [{ name: "Units", values: [0, 15, null] }],
+      varyColors: true,
+      series: [
+        {
+          name: "Units",
+          values: [-4, -15, null],
+          invertIfNegative: true,
+          points: { 1: { invertIfNegative: false } },
+        },
+      ],
     },
   ],
 };
@@ -199,9 +207,10 @@ const scatterProps = {
 
 export const chartBarPieScatterRoundtripScenario: CapabilityScenario = {
   id: "mechanism-chart-bar-pie-scatter-roundtrip",
+  emitOptions: { embedFonts: "subset" },
   capability: "chart",
   description:
-    "Bar with zero/null/duplicate categories, Pie with duplicate categories, and Scatter with X/Y null slots.",
+    "Bar with inverted negative values and null/duplicate categories, Pie with duplicate categories, and Scatter with X/Y null slots.",
   visualCheckpoints: [
     "All three slides render distinct bar, pie, and scatter charts.",
   ],
@@ -899,20 +908,30 @@ export const chartMechanismVerifications: Pick<
   },
   "chart-bar": {
     scenario: chartBarPieScatterRoundtripScenario,
-    assertNative({ stage, validation }) {
+    assertNative({ stage, pptx, validation }) {
       assert.equal(validation.errors.length, 0, `${stage} validation errors`);
       const ch = validation.slides[0]?.objects[0]?.chart;
       assert.ok(ch);
       assert.deepEqual(ch.types, ["barChart"]);
       assert.equal(ch.groups[0]?.direction, "bar");
       assert.deepEqual(ch.series[0]?.categories, ["North", "North", "South"]);
-      assert.deepEqual(ch.series[0]?.values, [0, 15, null]);
-      assert.deepEqual(ch.embeddedWorkbook?.series, ch.series);
+      assert.deepEqual(ch.series[0]?.values, [-4, -15, null]);
+      const xml = strFromU8(unzipSync(pptx)["ppt/charts/chart1.xml"]!);
+      assert.match(xml, /<c:varyColors val="1"\/>/);
+      assert.match(
+        xml,
+        /<c:invertIfNegative val="1"\/><c:dPt><c:idx val="1"\/><c:invertIfNegative val="0"\/>/,
+      );
+      assert.deepEqual(ch.embeddedWorkbook?.series[0]?.values, [-4, -15, null]);
     },
     assertPaint({ initial, roundtrip }) {
       assert.deepEqual(initial.pages[0]?.errors, []);
       assert.ok(initial.pages[0]?.png instanceof Uint8Array);
       assert.equal(roundtrip.pages.length, 3);
+      for (const paint of [initial, roundtrip]) {
+        const svg = paint.pages[0]?.svg ?? "";
+        assert.match(svg, /<rect [^>]*fill="#FFFFFF" fill-opacity="1"/);
+      }
     },
   },
   "chart-pie": {

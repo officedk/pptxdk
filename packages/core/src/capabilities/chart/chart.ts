@@ -170,6 +170,7 @@ function invalidLeaderLinesSeries(
 
 type ParsedGroupDraft =
   | {
+      readonly varyColors?: boolean | undefined;
       readonly kind: Exclude<ChartKind, "scatter">;
       readonly data: ChartGroupData | IndependentCategoryData;
       readonly series: readonly ParsedDraftSeries[];
@@ -183,6 +184,7 @@ type ParsedGroupDraft =
       readonly holeSize?: number;
     }
   | {
+      readonly varyColors?: boolean | undefined;
       readonly kind: "scatter";
       readonly data: ScatterData;
       readonly series: readonly ScatterChartSeries[];
@@ -206,6 +208,7 @@ function chartGroupDrafts(value: unknown): ParsedGroupDraft[] {
     if (group.kind === "scatter") {
       return {
         kind: "scatter",
+        varyColors: group.varyColors,
         data: group.data,
         series: group.series,
         markers: group.markers ?? true,
@@ -252,6 +255,7 @@ function chartGroupDrafts(value: unknown): ParsedGroupDraft[] {
     if (group.kind === "column" || group.kind === "bar") {
       return {
         kind: group.kind,
+        varyColors: group.varyColors,
         data: group.data,
         series,
         ...(group.axes === undefined ? {} : { axes: group.axes }),
@@ -267,6 +271,7 @@ function chartGroupDrafts(value: unknown): ParsedGroupDraft[] {
     if (group.kind === "line" || group.kind === "area") {
       return {
         kind: group.kind,
+        varyColors: group.varyColors,
         data: group.data,
         series,
         ...(group.axes === undefined ? {} : { axes: group.axes }),
@@ -280,6 +285,7 @@ function chartGroupDrafts(value: unknown): ParsedGroupDraft[] {
     if (group.kind === "pie") {
       return {
         kind: "pie",
+        varyColors: group.varyColors,
         data: group.data,
         series,
         ...(group.dataLabels === undefined
@@ -300,6 +306,7 @@ function chartGroupDrafts(value: unknown): ParsedGroupDraft[] {
     }
     return {
       kind: "doughnut",
+      varyColors: group.varyColors,
       data: group.data,
       series,
       ...(group.dataLabels === undefined
@@ -1237,6 +1244,7 @@ export const chartCapability: ObjectCapabilityModule<
         }));
         return {
           kind: "scatter",
+          varyColors: draft.varyColors,
           data: draft.data,
           series,
           axes: { x: resolvedAxes.x, y: resolvedAxes.y },
@@ -1264,6 +1272,7 @@ export const chartCapability: ObjectCapabilityModule<
         }
         return {
           kind: "pie",
+          varyColors: draft.varyColors,
           data: draft.data as SharedCategoryData,
           series: [firstSeries],
           firstSliceAngle: draft.firstSliceAngle ?? 0,
@@ -1278,6 +1287,7 @@ export const chartCapability: ObjectCapabilityModule<
       if (draft.kind === "doughnut") {
         return {
           kind: "doughnut",
+          varyColors: draft.varyColors,
           data: draft.data,
           series,
           firstSliceAngle: draft.firstSliceAngle ?? 0,
@@ -1304,6 +1314,7 @@ export const chartCapability: ObjectCapabilityModule<
       if (draft.kind === "column" || draft.kind === "bar") {
         return {
           kind: draft.kind,
+          varyColors: draft.varyColors,
           data: draft.data as SharedCategoryData,
           series,
           axes: cartesianAxes,
@@ -1317,6 +1328,7 @@ export const chartCapability: ObjectCapabilityModule<
       }
       return {
         kind: draft.kind,
+        varyColors: draft.varyColors,
         data: draft.data as SharedCategoryData,
         series,
         axes: cartesianAxes,

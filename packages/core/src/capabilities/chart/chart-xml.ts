@@ -1121,7 +1121,8 @@ function categoryChartSeries(
       if (
         shape === undefined &&
         marker === undefined &&
-        point.explosion === undefined
+        point.explosion === undefined &&
+        point.invertIfNegative === undefined
       ) {
         return [];
       }
@@ -1130,7 +1131,9 @@ function categoryChartSeries(
           "c:dPt",
           null,
           el("c:idx", { val: Number(pointIndex) }),
-          bar ? el("c:invertIfNegative", { val: false }) : undefined,
+          bar && point.invertIfNegative !== undefined
+            ? el("c:invertIfNegative", { val: point.invertIfNegative })
+            : undefined,
           bar ? el("c:bubble3D", { val: false }) : undefined,
           marker,
           point.explosion === undefined
@@ -1154,7 +1157,9 @@ function categoryChartSeries(
       ]),
     ),
     itemShape,
-    bar ? el("c:invertIfNegative", { val: false }) : undefined,
+    bar
+      ? el("c:invertIfNegative", { val: series.invertIfNegative ?? false })
+      : undefined,
     lineChart ? chartMarker(series.marker, theme) : undefined,
     pie && seriesExplosion !== undefined
       ? el("c:explosion", { val: Math.round(seriesExplosion) })
@@ -1418,7 +1423,9 @@ function chartGroup(
         "c:scatterChart",
         null,
         el("c:scatterStyle", { val: scatterStyle(group) }),
-        el("c:varyColors", { val: false }),
+        group.varyColors === undefined
+          ? undefined
+          : el("c:varyColors", { val: group.varyColors }),
         items,
         groupLabels,
         el("c:axId", { val: group.axes.x.id }),
@@ -1447,7 +1454,9 @@ function chartGroup(
         null,
         el("c:barDir", { val: group.kind === "bar" ? "bar" : "col" }),
         el("c:grouping", { val: grouping(group.stacking) }),
-        el("c:varyColors", { val: false }),
+        group.varyColors === undefined
+          ? undefined
+          : el("c:varyColors", { val: group.varyColors }),
         items,
         groupLabels,
         el("c:gapWidth", { val: Math.round(group.gapWidth) }),
@@ -1479,7 +1488,9 @@ function chartGroup(
         "c:lineChart",
         null,
         el("c:grouping", { val: grouping(group.stacking) }),
-        el("c:varyColors", { val: false }),
+        group.varyColors === undefined
+          ? undefined
+          : el("c:varyColors", { val: group.varyColors }),
         items,
         groupLabels,
         el("c:marker", { val: true }),
@@ -1506,7 +1517,9 @@ function chartGroup(
         "c:areaChart",
         null,
         el("c:grouping", { val: grouping(group.stacking) }),
-        el("c:varyColors", { val: false }),
+        group.varyColors === undefined
+          ? undefined
+          : el("c:varyColors", { val: group.varyColors }),
         items,
         groupLabels,
         axes,
@@ -1528,7 +1541,7 @@ function chartGroup(
       return el(
         group.kind === "pie" ? "c:pieChart" : "c:doughnutChart",
         null,
-        el("c:varyColors", { val: true }),
+        el("c:varyColors", { val: group.varyColors ?? true }),
         items,
         groupLabels,
         el("c:firstSliceAng", { val: group.firstSliceAngle }),

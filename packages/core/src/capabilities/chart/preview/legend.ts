@@ -87,7 +87,7 @@ export function collectLegendEntries(
           const point = firstSeries.points?.[j];
           const color = resolveSeriesColor(
             point?.color ?? firstSeries.color,
-            j,
+            group.varyColors === false ? firstSeries.seriesIndex : j,
             theme,
           );
           const lineSpec = point?.line ?? firstSeries.line;

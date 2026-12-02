@@ -241,7 +241,7 @@ it("drops enabled 3D highlights locally while preserving editable bubble data", 
   assert.equal((rebuilt.match(/<c:errBars>/gu) ?? []).length, 2);
 });
 
-it("keeps native sign inversion editable for opaque series and point gradients", async () => {
+it("writes direct positive gradients and white negative bubbles with editable gradient fills", async () => {
   const { linearGradient, radialGradient } =
     await import("@pptxdk/core/document");
   const { build } = await import("../../../test-helpers.ts");
@@ -290,20 +290,18 @@ it("keeps native sign inversion editable for opaque series and point gradients",
     );
     const series = shapes.find((x) => x.includes("123456"))!;
     const point = shapes.find((x) => x.includes("BBAA00"))!;
-    for (const [shape, geometry] of [
-      [series, "<a:lin "],
-      [point, "<a:path "],
-    ] as const) {
-      assert.ok(shape.includes(geometry));
-      if (showNegativeBubbles) {
-        assert.match(
-          shape,
-          /^<a:solidFill><a:srgbClr val="000000"\/><\/a:solidFill><a:ln .*?<\/a:ln><a:effectLst><a:fillOverlay blend="screen"><a:gradFill/u,
-        );
-      } else {
-        assert.match(shape, /^<a:gradFill/u);
-        assert.doesNotMatch(shape, /fillOverlay/u);
-      }
+    assert.match(series, /^<a:gradFill/u);
+    assert.ok(series.includes("<a:lin "));
+    assert.doesNotMatch(series, /fillOverlay/u);
+    assert.ok(point.includes("<a:path "));
+    if (showNegativeBubbles) {
+      assert.match(
+        point,
+        /^<a:solidFill><a:srgbClr val="FFFFFF"\/><\/a:solidFill><a:ln .*?<\/a:ln><a:effectLst><a:fillOverlay blend="screen"><a:gradFill/u,
+      );
+    } else {
+      assert.match(point, /^<a:gradFill/u);
+      assert.doesNotMatch(point, /fillOverlay/u);
     }
     const { createImporter } = await import("@pptxdk/core/stages");
     const { documentCapabilities } = await import("@pptxdk/core");

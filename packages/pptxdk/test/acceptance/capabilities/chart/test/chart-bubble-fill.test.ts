@@ -71,8 +71,8 @@ const pointXml = (xml: string) =>
       (m) => [Number(m[1]), m[2]!],
     ),
   );
-const whiteScreen =
-  /<a:fillOverlay blend="screen"><a:solidFill><a:srgbClr val="FFFFFF"\/><\/a:solidFill><\/a:fillOverlay>/u;
+const whiteBase =
+  /<c:spPr><a:solidFill><a:srgbClr val="FFFFFF"\/><\/a:solidFill>.*?<a:fillOverlay blend="screen">/u;
 const importPptx = createImporter(documentCapabilities);
 function firstSeries(document: CommonNode) {
   const page = (document as CommonContainer).children.find(
@@ -86,20 +86,18 @@ function firstSeries(document: CommonNode) {
   return group.series[0]!;
 }
 
-it("masks only visible negative bubbles with transparent fills and keeps their declarations editable", async () => {
+it("keeps positive fills editable and rebuilds the white base for visible negative sizes", async () => {
   const pptx = (await build(bubbleDoc(samples))).pptx;
   function checkNative(bytes: Uint8Array) {
     const points = pointXml(xmlOf(bytes));
     assert.deepEqual([...points.keys()], [1, 2, 3, 4, 5, 6, 11]);
     assert.deepEqual(
-      [...points]
-        .filter(([, shape]) => whiteScreen.test(shape))
-        .map(([i]) => i),
-      [1, 3, 6, 11],
+      [...points].filter(([, shape]) => whiteBase.test(shape)).map(([i]) => i),
+      [1, 3, 5, 6, 11],
     );
     assert.match(points.get(2)!, /<a:gradFill/u);
     assert.match(points.get(2)!, /val="CC1133"/u);
-    assert.match(points.get(3)!, /val="phClr"/u);
+    assert.match(points.get(3)!, /<a:fillOverlay blend="screen"><a:noFill\/>/u);
     assert.match(points.get(3)!, /val="2244AA"/u);
     assert.match(points.get(5)!, /<a:fillOverlay blend="screen"><a:gradFill/u);
   }
@@ -116,8 +114,11 @@ it("masks only visible negative bubbles with transparent fills and keeps their d
   };
   const revised = pointXml(xmlOf((await build(bubbleDoc(changed))).pptx));
   assert.equal(revised.get(1)?.includes("fillOverlay"), false);
+  assert.match(revised.get(2)!, whiteBase);
   assert.match(revised.get(2)!, /<a:path /u);
-  assert.doesNotMatch(revised.get(3)!, whiteScreen);
+  assert.doesNotMatch(revised.get(3)!, whiteBase);
+  assert.doesNotMatch(revised.get(4)!, /fillOverlay/u);
+  assert.match(revised.get(4)!, /<a:srgbClr val="FFFFFF"\/>/u);
   const hidden = xmlOf((await build(bubbleDoc(samples, false))).pptx);
   assert.doesNotMatch(hidden, /fillOverlay/u);
   const generate = createCodegen(documentCapabilities);
@@ -140,47 +141,45 @@ it("reports unrelated effects on external bubble shapes without folding them int
   const pptx = (await build(bubbleDoc({ ...samples, color: radial }))).pptx;
   const parts = unzipSync(pptx);
   const xml = xmlOf(pptx);
-  for (const modified of [
-    xml.replace('blend="screen"', 'blend="mult"'),
-    xml.replace("</a:fillOverlay>", '</a:fillOverlay><a:blur rad="12700"/>'),
-    xml.replace('path="circle"', 'path="rect"'),
-    xml.replace('<a:srgbClr val="000000"/>', '<a:srgbClr val="001122"/>'),
-    xml.replace(
-      '<a:srgbClr val="440011"/>',
-      '<a:srgbClr val="440011"><a:alpha val="50000"/></a:srgbClr>',
-    ),
-  ]) {
-    assert.notEqual(modified, xml);
-    parts[path] = strToU8(modified);
+  const point = pointXml(xml).get(1)!;
+  for (const [replacement, color] of [
+    [point.replace('blend="screen"', 'blend="mult"'), "#FFFFFF"],
+    [
+      point.replace(
+        "</a:fillOverlay>",
+        '</a:fillOverlay><a:blur rad="12700"/>',
+      ),
+      "#FFFFFF",
+    ],
+    [point.replace('path="circle"', 'path="rect"'), "#FFFFFF"],
+    [point.replace('val="FFFFFF"', 'val="001122"'), "#001122"],
+    [
+      point.replace(
+        '<a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill>',
+        "<a:noFill/>",
+      ),
+      "none",
+    ],
+    [
+      point.replace(
+        /<a:gradFill.*?<\/a:gradFill>/u,
+        '<a:solidFill><a:srgbClr val="447799"/></a:solidFill>',
+      ),
+      "#FFFFFF",
+    ],
+  ] as const) {
+    assert.notEqual(replacement, point);
+    parts[path] = strToU8(xml.replace(point, replacement));
     const imported = await importPptx(zipSync(parts));
     assert.ok(
       imported.report.diagnostics.some(
         (d) =>
           d.code === "unconsumed-xml" &&
-          d.location.xpath?.endsWith("/c:ser/c:spPr/a:effectLst"),
+          d.location.xpath?.endsWith("/c:dPt[1]/c:spPr/a:effectLst"),
       ),
     );
-    const color = firstSeries(imported.document).color;
-    assert.ok(color === "#000000" || color === "#001122");
+    assert.equal(firstSeries(imported.document).points?.[1]?.color, color);
   }
-});
-
-it("leaves literal no-fill and nonstandard overlays in external point diagnostics", async () => {
-  const parts = unzipSync((await build(bubbleDoc(samples))).pptx);
-  const original = strFromU8(parts[path]!);
-  const filled =
-    '<a:solidFill><a:schemeClr val="phClr"><a:alpha val="0"/></a:schemeClr></a:solidFill>';
-  assert.ok(original.includes(filled));
-  parts[path] = strToU8(original.replace(filled, "<a:noFill/>"));
-  const imported = await importPptx(zipSync(parts));
-  assert.equal(firstSeries(imported.document).points?.[3]?.color, "none");
-  assert.ok(
-    imported.report.diagnostics.some(
-      (d) =>
-        d.code === "unconsumed-xml" &&
-        d.location.xpath?.endsWith("/c:dPt[3]/c:spPr/a:effectLst"),
-    ),
-  );
 });
 
 it("retains the chart accent on a point with only an explicit stroke", async () => {
@@ -191,7 +190,11 @@ it("retains the chart accent on a point with only an explicit stroke", async () 
     size: [4, 4],
     points: { 1: { line: red } },
   };
-  for (const varyColors of [false, true]) {
+  for (const [varyColors, combined, expectedSlot] of [
+    [false, false, "accent1"],
+    [true, false, "accent2"],
+    [true, true, "accent1"],
+  ] as const) {
     const bytes = (
       await build(
         deck({ width: 400, height: 300 }).append(
@@ -205,6 +208,15 @@ it("retains the chart accent on a point with only an explicit stroke", async () 
                   varyColors,
                   series: [series],
                 },
+                ...(combined
+                  ? ([
+                      {
+                        kind: "scatter",
+                        data: { kind: "xy" },
+                        series: [{ name: "Other", x: [1], y: [2] }],
+                      },
+                    ] as const)
+                  : []),
               ],
             }),
           ),
@@ -214,7 +226,7 @@ it("retains the chart accent on a point with only an explicit stroke", async () 
     const point = pointXml(xmlOf(bytes)).get(1)!;
     assert.ok(
       point.includes(
-        `<a:solidFill><a:schemeClr val="${varyColors ? "accent2" : "accent1"}"/></a:solidFill>`,
+        `<a:solidFill><a:schemeClr val="${expectedSlot}"/></a:solidFill>`,
       ),
     );
     const imported = await importPptx(bytes);
@@ -224,4 +236,24 @@ it("retains the chart accent on a point with only an explicit stroke", async () 
       series.points,
     );
   }
+});
+
+it("keeps a visible accent outline on negative gradients with an automatic series stroke", async () => {
+  const series: BubbleChartSeries = {
+    name: "Automatic stroke",
+    x: [1, 2],
+    y: [2, 3],
+    size: [4, -4],
+    color: radial,
+  };
+  const bytes = (await build(bubbleDoc(series))).pptx;
+  const negative = pointXml(xmlOf(bytes)).get(1)!;
+  assert.match(negative, whiteBase);
+  assert.match(
+    negative,
+    /<a:ln w="9525"><a:solidFill><a:schemeClr val="accent1"\/><\/a:solidFill><\/a:ln>/u,
+  );
+  const imported = await importPptx(bytes);
+  assert.deepEqual(imported.report.diagnostics, []);
+  assert.equal(firstSeries(imported.document).points, undefined);
 });

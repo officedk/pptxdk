@@ -7,8 +7,8 @@ import {
 
 import {
   chartAccentSlot,
-  type ChartFill,
   readChartFill,
+  solidChartColor,
 } from "../../chart-fill.ts";
 import {
   consumeSubtree,
@@ -31,7 +31,7 @@ import {
   normalizeXYSeries,
   xyAxes,
 } from "../../chart-import-xy.ts";
-import { bubbleFillMode } from "./fill.ts";
+import { needsWhiteBubbleBase } from "./fill.ts";
 import type { BubbleChartPoint, BubbleChartSeries } from "./types.ts";
 
 /** Inspect the effect on its own cursor so a partial match leaves the original
@@ -71,15 +71,6 @@ function screenOverlay(shape: XmlElementCursor, ctx: ChartImportContext) {
     )
       return undefined;
   }
-  const solid = directElementChild(overlay.element, A_NS, "solidFill");
-  if (solid !== undefined) {
-    const white = directElementChild(solid, A_NS, "srgbClr");
-    if (
-      white?.getAttribute("val")?.toUpperCase() !== "FFFFFF" ||
-      white.children.length !== 0
-    )
-      return undefined;
-  }
   const diagnostics: ImportDiagnostic[] = [];
   const fill = readChartFill(overlay, { ...ctx, diagnostics });
   return !diagnostics.length && !probe.collectUnconsumed().length
@@ -92,62 +83,38 @@ function readBubbleStyle(
   ctx: ChartImportContext,
   showNegatives: boolean,
   parent?: BubbleChartPoint,
-  defaultFill?: ChartFill,
+  accent?: ReturnType<typeof chartAccentSlot>,
 ): BubbleChartPoint {
-  const overlay = screenOverlay(shape, ctx);
+  const base = readChartFill(shape, ctx);
+  const point = showNegatives && parent !== undefined;
   const solid = directElementChild(shape.element, A_NS, "solidFill");
-  const probe =
-    solid === undefined || overlay !== "#FFFFFF"
-      ? undefined
-      : XmlElementCursor.createRoot(solid, shape.part);
-  const slot = probe?.child(A_NS, "schemeClr");
-  const emptyBase =
-    showNegatives &&
-    parent !== undefined &&
-    overlay === "#FFFFFF" &&
-    slot?.attr("val") === "phClr" &&
-    slot.child(A_NS, "alpha")?.attr("val") === "0" &&
-    probe?.collectUnconsumed().length === 0;
-  if (emptyBase) consumeSubtree(shape.child(A_NS, "solidFill")!);
-  const base = emptyBase ? "none" : readChartFill(shape, ctx);
-  const black =
-    solid === undefined
-      ? undefined
-      : directElementChild(solid, A_NS, "srgbClr");
-  const gradient =
-    base === "#000000" &&
-    black?.getAttribute("val") === "000000" &&
-    black.children.length === 0 &&
-    bubbleFillMode(overlay) === "opaque-gradient";
-  const mask =
-    showNegatives &&
-    parent !== undefined &&
-    overlay === "#FFFFFF" &&
-    (base !== "none" || emptyBase) &&
-    bubbleFillMode(base ?? parent.color) === "transparent";
-  const effects = directElementChild(shape.element, A_NS, "effectLst");
-  const reset =
-    effects !== undefined &&
-    effects.children.length === 0 &&
-    effects.attributes.length === 0;
-  if (gradient || mask) consumeSubtree(shape.child(A_NS, "effectLst")!);
-  const fill = gradient ? overlay : base;
+  const white = solid && directElementChild(solid, A_NS, "srgbClr");
+  const overlay =
+    point &&
+    base === "#FFFFFF" &&
+    white?.getAttribute("val")?.toUpperCase() === "FFFFFF" &&
+    white.children.length === 0
+      ? screenOverlay(shape, ctx)
+      : undefined;
+  const composed = overlay !== undefined && needsWhiteBubbleBase(overlay);
+  if (composed) consumeSubtree(shape.child(A_NS, "effectLst")!);
+  const fill = composed ? overlay : base;
   const stroke = readLineFromSpPr(shape).line;
   consumeBenignChartSpPr(shape);
-  // Desktop point shapes replace the whole series shape. Restore inheritance for
-  // duplicated fields only when the recognized native composition required them.
-  const composed =
-    showNegatives && parent !== undefined && (gradient || mask || reset);
+  // Desktop point shapes must repeat inherited fields. Normalize those copies
+  // so that editing the series later still updates its points.
+  const defaultStroke = composed
+    ? { color: solidChartColor(overlay) ?? accent, width: 1 }
+    : undefined;
   const inheritColor =
-    composed &&
-    !mask &&
-    stroke !== undefined &&
+    point &&
+    (composed || stroke !== undefined) &&
     fill !== "#FFFFFF" &&
-    stableJsonEqual(fill, parent.color ?? defaultFill);
+    stableJsonEqual(fill, parent.color ?? accent);
   const inheritLine =
-    composed &&
-    (mask || fill !== undefined) &&
-    stableJsonEqual(stroke, parent.line);
+    point &&
+    fill !== undefined &&
+    stableJsonEqual(stroke, parent.line ?? defaultStroke);
   return {
     ...(fill === undefined || inheritColor ? {} : { color: fill }),
     ...(stroke === undefined || inheritLine ? {} : { line: stroke }),
@@ -177,6 +144,10 @@ export function readBubbleGroup(
     true,
   );
   const varyColors = readBoolVal(host.child(C_NS, "varyColors"), true);
+  const varyPointColors =
+    varyColors === true &&
+    host.element.ownerDocument?.getElementsByTagNameNS(C_NS, "ser").length ===
+      1;
   const data = readXYGroup<
     BubbleChartPoint,
     Pick<BubbleChartSeries, "x" | "y" | "size">
@@ -199,7 +170,7 @@ export function readBubbleGroup(
               parent === undefined
                 ? undefined
                 : chartAccentSlot(
-                    varyColors ? parent.pointIndex : parent.seriesIndex,
+                    varyPointColors ? parent.pointIndex : parent.seriesIndex,
                   ),
             );
       const invertIfNegative = readBoolVal(

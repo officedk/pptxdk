@@ -3,6 +3,7 @@ import type { ThemeContext } from "#/kernel/capability.ts";
 import {
   chartAccentSlot,
   chartFillXml,
+  solidChartColor,
   type ChartFill,
 } from "../../chart-fill.ts";
 import type {
@@ -24,54 +25,24 @@ import {
 } from "../../workbook.ts";
 import { type XmlElement, el, raw } from "../../xml-tree.ts";
 import type { GroupEmitContext } from "../emit-context.ts";
-import { bubbleFillMode, type BubbleFillMode } from "./fill.ts";
+import { needsWhiteBubbleBase } from "./fill.ts";
 
-/** Screen preserves an opaque gradient over the positive black base and the
- * native negative white base. Transparent paint needs a separate white overlay
- * on each currently visible negative observation to keep positives transparent. */
-function bubbleShape(
-  color: ChartFill | undefined,
-  line: ChartLine | undefined,
-  mode: BubbleFillMode,
+/** Both desktop editors show the white base. Screen preserves white in slide
+ * shows while keeping the original fill available when the SDK rebuilds a point. */
+function whiteBubbleShape(
+  color: ChartFill,
+  line: ChartLine,
   theme: ThemeContext,
-  mask = false,
-  pointOverride = false,
 ) {
-  if (!mask && mode !== "opaque-gradient" && !pointOverride)
-    return seriesShape("bubble", color, line, theme);
-  const base = mode === "opaque-gradient" ? "#000000" : color;
-  const overlay = mask
-    ? "#FFFFFF"
-    : mode === "opaque-gradient"
-      ? color
-      : undefined;
-  // A literal noFill gives PowerPoint no surface to overlay. A transparent
-  // placeholder contributes no author color and still provides that surface.
-  const fill =
-    mask && base === "none"
-      ? el(
-          "a:solidFill",
-          null,
-          el("a:schemeClr", { val: "phClr" }, el("a:alpha", { val: 0 })),
-        )
-      : base === undefined
-        ? undefined
-        : raw(chartFillXml(base, theme));
   return el(
     "c:spPr",
     null,
-    fill,
+    raw(chartFillXml("#FFFFFF", theme)),
     chartLine(line, theme),
     el(
       "a:effectLst",
       null,
-      overlay === undefined
-        ? undefined
-        : el(
-            "a:fillOverlay",
-            { blend: "screen" },
-            raw(chartFillXml(overlay, theme)),
-          ),
+      el("a:fillOverlay", { blend: "screen" }, raw(chartFillXml(color, theme))),
     ),
   );
 }
@@ -81,6 +52,7 @@ export function bubbleChartSeries(
   series: ParsedBubbleSeries,
   cells: ChartSeriesCells,
   groupIndex: number,
+  varyPointColors: boolean,
   text: ChartTextStyleXml,
   channels: ErrorBarChannelMap,
   theme: ThemeContext,
@@ -92,47 +64,43 @@ export function bubbleChartSeries(
   )
     throw new Error("Bubble series is missing workbook columns");
   const showNegatives = group.showNegativeBubbles === true;
-  const seriesMode = showNegatives
-    ? bubbleFillMode(series.color, theme)
-    : "native";
   const points = series.size.flatMap((size, index) => {
     const point = series.points?.[index];
-    const mode =
-      showNegatives && point?.color !== undefined
-        ? bubbleFillMode(point.color, theme)
-        : seriesMode;
+    const accent = chartAccentSlot(
+      varyPointColors ? index : series.seriesIndex,
+    );
+    const color = point?.color ?? series.color ?? accent;
+    const line = point?.line ?? series.line;
     const x = series.x[index];
     const y = series.y[index];
-    const mask =
-      mode === "transparent" &&
+    const whiteBase =
+      showNegatives &&
       size !== null &&
       size < 0 &&
       group.bubbleScale !== 0 &&
       x != null &&
       y != null &&
       (group.axes.x.spec.logBase === undefined || x > 0) &&
-      (group.axes.y.spec.logBase === undefined || y > 0);
+      (group.axes.y.spec.logBase === undefined || y > 0) &&
+      needsWhiteBubbleBase(color, theme);
     const styled = point?.color !== undefined || point?.line !== undefined;
-    if (!mask && !styled && point?.invertIfNegative === undefined) return [];
-    // A point spPr replaces both fill and stroke in the desktop chart engines.
-    // An inherited fill can stay absent underneath a fully opaque white mask.
-    const shape =
-      !mask && !styled
-        ? undefined
-        : bubbleShape(
-            showNegatives && !mask
-              ? (point?.color ??
-                  series.color ??
-                  chartAccentSlot(
-                    group.varyColors ? index : series.seriesIndex,
-                  ))
-              : point?.color,
-            showNegatives ? (point?.line ?? series.line) : point?.line,
-            mode,
+    if (!whiteBase && !styled && point?.invertIfNegative === undefined)
+      return [];
+    // A point shape replaces the complete series shape in desktop editors.
+    const shape = whiteBase
+      ? whiteBubbleShape(
+          color,
+          line ?? { color: solidChartColor(color) ?? accent },
+          theme,
+        )
+      : styled
+        ? seriesShape(
+            "bubble",
+            showNegatives ? color : point?.color,
+            showNegatives ? line : point?.line,
             theme,
-            mask,
-            showNegatives,
-          );
+          )
+        : undefined;
     return [
       el(
         "c:dPt",
@@ -155,7 +123,7 @@ export function bubbleChartSeries(
       null,
       strRef(`${sheet}!$${columnName(cells.nameColumn)}$1`, [series.name]),
     ),
-    bubbleShape(series.color, series.line, seriesMode, theme),
+    seriesShape("bubble", series.color, series.line, theme),
     series.invertIfNegative === undefined
       ? undefined
       : el("c:invertIfNegative", { val: series.invertIfNegative }),

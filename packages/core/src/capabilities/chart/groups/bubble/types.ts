@@ -36,6 +36,8 @@ export type BubbleChartGroup = NoAnalysisLines & {
   readonly series: readonly BubbleChartSeries[];
   readonly bubbleScale?: number | undefined;
   readonly sizeRepresents?: "area" | "width" | undefined;
+  /** Shows negative sizes as white bubbles. After a workbook edit crosses zero,
+   * rebuild the chart to refresh a gradient, translucent, or unfilled point. */
   readonly showNegativeBubbles?: boolean | undefined;
   readonly varyColors?: boolean | undefined;
   readonly dataLabels?: false | ScatterDataLabels | undefined;

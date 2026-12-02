@@ -128,6 +128,7 @@ export type ChartKind =
   | "area"
   | "pie"
   | "doughnut"
+  | "radar"
   | "scatter";
 const rawChartKindSchema = z.enum([
   "column",
@@ -136,6 +137,7 @@ const rawChartKindSchema = z.enum([
   "area",
   "pie",
   "doughnut",
+  "radar",
   "scatter",
 ]);
 export const chartKindSchema: z.ZodType<ChartKind> =
@@ -561,7 +563,7 @@ export const scatterDataLabelOverrideSchema: z.ZodType<ScatterDataLabelOverride>
       : never
   >;
 
-const ChartPointRawSchema = z
+export const rawChartPointObject = z
   .strictObject({
     invertIfNegative: z.boolean().optional(),
     color: chartFillSchema.optional(),
@@ -577,8 +579,8 @@ const ChartPointRawSchema = z
     dataLabels: z
       .union([z.literal(false), rawChartDataLabelOverrideSchema])
       .optional(),
-  })
-  .readonly();
+  });
+const ChartPointRawSchema = rawChartPointObject.readonly();
 
 export type ChartPoint = {
   readonly invertIfNegative?: boolean | undefined;
@@ -1811,7 +1813,7 @@ export function validateCategoryGroupSeries(
       );
     }
     if (item.marker !== undefined) {
-      if (kind !== "line") {
+      if (kind !== "line" && kind !== "radar") {
         addChartIssue(
           ctx,
           "invalid-marker",
@@ -1897,7 +1899,7 @@ export function validateCategoryGroupSeries(
           );
         }
         if (point.marker !== undefined) {
-          if (kind !== "line") {
+          if (kind !== "line" && kind !== "radar") {
             addChartIssue(
               ctx,
               "invalid-marker",

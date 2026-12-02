@@ -1,3 +1,4 @@
+import { emitRadar } from "./groups/radar/emit.ts";
 import type {
   NativeLink,
   NativePlaceholderRef,
@@ -318,5 +319,6 @@ const groupWriters: FamilyHandlers<
   "bar-column": emitColumn,
   "line-area": emitLineArea,
   "pie-doughnut": emitPie,
+  radar: emitRadar,
   scatter: emitScatter,
 };

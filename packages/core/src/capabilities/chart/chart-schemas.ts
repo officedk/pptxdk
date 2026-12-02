@@ -61,6 +61,8 @@ import {
   type PieChartGroup,
   type DoughnutChartGroup,
 } from "./groups/pie-doughnut/types.ts";
+import {radarDeclaration} from "./groups/radar/schema.ts";
+import type {RadarChartGroup, PolarCategoryAxis, PolarValueAxis} from "./groups/radar/types.ts";
 import { scatterDeclaration } from "./groups/scatter/schema.ts";
 import { type ScatterChartGroup } from "./groups/scatter/types.ts";
 
@@ -69,6 +71,7 @@ export type ChartGroup =
   | LineOrAreaChartGroup
   | PieChartGroup
   | DoughnutChartGroup
+  | RadarChartGroup
   | ScatterChartGroup;
 
 const declarations = {
@@ -78,6 +81,7 @@ const declarations = {
   area: areaDeclaration,
   pie: pieDeclaration,
   doughnut: doughnutDeclaration,
+  radar: radarDeclaration,
   scatter: scatterDeclaration,
 } satisfies Record<
   ChartKind,
@@ -314,8 +318,15 @@ type CartesianGroup<Axes extends ChartAxes | undefined> =
   | (ScatterChartGroup &
       GroupReferences<Axes, XYReferences<Axes>, DefaultXYReferences>);
 
+type PolarGroup<Axes extends ChartAxes | undefined> = RadarChartGroup & GroupReferences<Axes,CategoryReferences<Axes>,DefaultCategoryReferences>;
 type AxislessGroup = PieChartGroup | DoughnutChartGroup;
 type ChartCoordinates<Axes extends ChartAxes | undefined> =
+  | {
+    readonly axes?: (Axes & Readonly<Record<string,PolarCategoryAxis|PolarValueAxis>>) | undefined;
+    readonly groups: readonly [PolarGroup<Axes>, ...PolarGroup<Axes>[]];
+    readonly dataTable?: never;
+    readonly displayBlanksAs?: "gap"|"zero"|undefined;
+  }
   | {
       readonly axes?: never;
       readonly groups:
@@ -848,4 +859,5 @@ export type {
   ScatterChartGroup,
 } from "./groups/scatter/types.ts";
 
+export type {RadarChartGroup, RadarChartSeries, FilledRadarChartSeries, RadarChartPoint, FilledRadarChartPoint, PolarCategoryAxis, PolarValueAxis} from "./groups/radar/types.ts";
 export * from "./chart-schema-fields.ts";

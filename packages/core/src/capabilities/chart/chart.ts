@@ -251,6 +251,7 @@ export const chartAreaMechanism = defineChartCanvasMechanism("chart-area");
 export const chartPieMechanism = defineChartCanvasMechanism("chart-pie");
 export const chartDoughnutMechanism =
   defineChartCanvasMechanism("chart-doughnut");
+export const chartRadarMechanism = defineChartCanvasMechanism("chart-radar");
 export const chartScatterMechanism =
   defineChartCanvasMechanism("chart-scatter");
 /** Typed native canvas mechanism connecting emit, paint, and import for `chart-placeholder`. */
@@ -279,6 +280,7 @@ const chartMechanismsByKind = {
   area: chartAreaMechanism,
   pie: chartPieMechanism,
   doughnut: chartDoughnutMechanism,
+  radar: chartRadarMechanism,
   scatter: chartScatterMechanism,
 } as const;
 
@@ -292,6 +294,7 @@ export const chartCapability: ObjectCapabilityModule<
     SealedCanvasMechanism<"chart-area">,
     SealedCanvasMechanism<"chart-pie">,
     SealedCanvasMechanism<"chart-doughnut">,
+    SealedCanvasMechanism<"chart-radar">,
     SealedCanvasMechanism<"chart-scatter">,
     SealedCanvasMechanism<"chart-placeholder">,
     SealedCanvasMechanism<"chart-data-labels">,
@@ -309,6 +312,7 @@ export const chartCapability: ObjectCapabilityModule<
     chartAreaMechanism,
     chartPieMechanism,
     chartDoughnutMechanism,
+    chartRadarMechanism,
     chartScatterMechanism,
     chartPlaceholderMechanism,
     chartDataLabelsMechanism,
@@ -1416,6 +1420,13 @@ export {
   type AreaChartGroup,
   type LineOrAreaChartGroup,
   type PieChartGroup,
+  type RadarChartGroup,
+  type RadarChartSeries,
+  type FilledRadarChartSeries,
+  type RadarChartPoint,
+  type FilledRadarChartPoint,
+  type PolarCategoryAxis,
+  type PolarValueAxis,
   type ScatterChartGroup,
   type ScatterChartPoint,
   type ScatterChartSeries,

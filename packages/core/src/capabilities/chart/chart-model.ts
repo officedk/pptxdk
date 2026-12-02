@@ -18,6 +18,7 @@ import type {
   ChartProps,
   ColumnOrBarChartGroup,
   LineOrAreaChartGroup,
+  RadarChartGroup,
   PieChartGroup,
   ChartTitle,
   ChartValueAxis,
@@ -45,6 +46,7 @@ export function textOnlyChartStyle(value: unknown): TextStyle | undefined {
 export type CategorySeries = (
   | ColumnOrBarChartGroup
   | LineOrAreaChartGroup
+  | RadarChartGroup
   | PieChartGroup
 )["series"][number];
 
@@ -170,12 +172,22 @@ export type ParsedScatterGroup = ParsedGroupBase & {
   readonly markers: boolean;
 };
 
+export type ParsedRadarGroup = ParsedGroupBase & {
+ readonly kind:"radar";
+ readonly filled:boolean;
+ readonly markers:boolean;
+ readonly data: SharedCategoryData;
+ readonly series: readonly ParsedChartSeries[];
+ readonly axes: ResolvedCartesianAxes;
+};
+
 export type ParsedChartGroup =
   | ParsedColumnOrBarGroup
   | ParsedLineGroup
   | ParsedAreaGroup
   | ParsedPieGroup
   | ParsedDoughnutGroup
+  | ParsedRadarGroup
   | ParsedScatterGroup;
 
 export type ParsedChart = {

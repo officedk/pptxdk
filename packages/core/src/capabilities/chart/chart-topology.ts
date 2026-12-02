@@ -1,3 +1,4 @@
+import { resolveRadar } from "./groups/radar/resolve.ts";
 import { CapabilityError } from "#/kernel/capability.ts";
 
 import { supportsBlankValues } from "./blank-values.ts";
@@ -23,6 +24,7 @@ const groupResolvers: FamilyHandlers<
   "bar-column": resolveBarColumn,
   "line-area": resolveLineArea,
   "pie-doughnut": resolveCircular,
+  radar: resolveRadar,
   scatter: resolveScatter,
 };
 

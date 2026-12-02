@@ -76,7 +76,9 @@ export function categoryChartSeries(
   const bar = kind === "column" || kind === "bar";
   const lineChart = kind === "line";
   const pie = kind === "pie" || kind === "doughnut";
-  const itemShape = seriesShape(kind, series.color, series.line, theme);
+  const markerSeries = lineChart || (group.kind === "radar" && !group.filled);
+  const shapeKind = group.kind === "radar" && !group.filled ? "line" : kind;
+  const itemShape = seriesShape(shapeKind, series.color, series.line, theme);
   const seriesExplosion =
     series.explosion ??
     (group.kind === "pie" || group.kind === "doughnut"
@@ -84,9 +86,9 @@ export function categoryChartSeries(
       : undefined);
   const points = Object.entries<ChartPoint>(series.points ?? {}).flatMap(
     ([pointIndex, point]) => {
-      const shape = seriesShape(kind, point.color, point.line, theme);
+      const shape = seriesShape(shapeKind, point.color, point.line, theme);
       const marker =
-        lineChart && point.marker !== undefined
+        markerSeries && point.marker !== undefined
           ? chartMarker(point.marker, theme, series.marker)
           : undefined;
       if (
@@ -131,7 +133,7 @@ export function categoryChartSeries(
     bar
       ? el("c:invertIfNegative", { val: series.invertIfNegative ?? false })
       : undefined,
-    lineChart ? chartMarker(series.marker, theme) : undefined,
+    markerSeries && (group.kind !== "radar" || series.marker !== undefined) ? chartMarker(series.marker, theme) : undefined,
     pie && seriesExplosion !== undefined
       ? el("c:explosion", { val: Math.round(seriesExplosion) })
       : undefined,

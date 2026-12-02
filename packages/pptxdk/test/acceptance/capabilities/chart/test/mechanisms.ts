@@ -753,6 +753,15 @@ const presentationScatterProps = {
           trendlines: [
             {
               type: "exponential" as const,
+              displayEquation: true,
+              label: {
+                numberFormat: "0.000",
+                style: {
+                  fontFamily: jostFont,
+                  fontWeight: "bold" as const,
+                  color: "#11824B" as const,
+                },
+              },
               line: { color: "#EC4899" as const },
             },
             { type: "logarithmic" as const },
@@ -1219,6 +1228,11 @@ export const chartMechanismVerifications: Pick<
       }
       assert.ok(initial.pages[0]?.svg?.includes("#EF4444"));
       assert.ok(roundtrip.pages[0]?.svg?.includes("#EF4444"));
+      for (const paint of [initial, roundtrip])
+        assert.ok(
+          paint.pages[1]?.svg?.includes("#11824B"),
+          "formatted automatic equation survives font subsetting",
+        );
       assert.ok(roundtrip.pages[1]?.svg?.includes("#EC4899"));
     },
   },

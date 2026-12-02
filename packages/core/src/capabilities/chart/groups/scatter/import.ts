@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { C_NS, XmlElementCursor } from "#/kernel/pptx-read/index.ts";
+import { C_NS, type XmlElementCursor } from "#/kernel/pptx-read/index.ts";
 
 import {
   consumeSubtree,
@@ -33,7 +33,7 @@ import {
   type ScatterDataLabels,
   type ScatterErrorBars,
   type ScatterLine,
-} from "../../chart-schemas.ts";
+} from "../../chart-schema-fields.ts";
 
 const ScatterStyleSchema = z.object({
   val: z.enum([
@@ -315,47 +315,33 @@ export function buildScatterGroup(
   const yName = yId === undefined ? undefined : axisNameById.get(yId);
   const scatterShowLine = group.line !== undefined && group.line !== false;
   const scatterMarkers = scatterShowLine ? group.markers : true;
-  const sanitizedScatterSeries = group.series
-    .map((item) => {
-      const trimmedPoints = trimSeriesPointsToLength(
-        item.points,
-        item.x.length,
-        chartLocation,
-        diagnostics,
-      );
-      const trimmedTrendlines = filterValidTrendlines(
-        item.trendlines,
-        item.x.length,
-      );
-      const xErr = alignCustomErrorBars(item.errorBars?.x, item.x.length);
-      const yErr = alignCustomErrorBars(item.errorBars?.y, item.y.length);
-      const errorBars =
-        xErr !== undefined || yErr !== undefined
-          ? {
-              ...(xErr === undefined ? {} : { x: xErr }),
-              ...(yErr === undefined ? {} : { y: yErr }),
-            }
-          : undefined;
-      return {
-        ...item,
-        ...(trimmedPoints === undefined
-          ? { points: undefined }
-          : { points: trimmedPoints }),
-        ...(trimmedTrendlines === undefined
-          ? { trendlines: undefined }
-          : { trendlines: trimmedTrendlines }),
-        ...(errorBars === undefined ? { errorBars: undefined } : { errorBars }),
-      };
-    })
-    .map((item) => {
-      const { points: pt, trendlines: tl, errorBars: eb, ...rest } = item;
-      return {
-        ...rest,
-        ...(pt === undefined ? {} : { points: pt }),
-        ...(tl === undefined ? {} : { trendlines: tl }),
-        ...(eb === undefined ? {} : { errorBars: eb }),
-      };
-    });
+  const sanitizedScatterSeries = group.series.map((item) => {
+    const { points, trendlines, errorBars, ...rest } = item;
+    const trimmedPoints = trimSeriesPointsToLength(
+      points,
+      item.x.length,
+      chartLocation,
+      diagnostics,
+    );
+    const trimmedTrendlines = filterValidTrendlines(trendlines, item.x.length);
+    const x = alignCustomErrorBars(errorBars?.x, item.x.length);
+    const y = alignCustomErrorBars(errorBars?.y, item.y.length);
+    return {
+      ...rest,
+      ...(trimmedPoints === undefined ? {} : { points: trimmedPoints }),
+      ...(trimmedTrendlines === undefined
+        ? {}
+        : { trendlines: trimmedTrendlines }),
+      ...(x === undefined && y === undefined
+        ? {}
+        : {
+            errorBars: {
+              ...(x === undefined ? {} : { x }),
+              ...(y === undefined ? {} : { y }),
+            },
+          }),
+    };
+  });
   return {
     ...(group.varyColors === undefined ? {} : { varyColors: group.varyColors }),
     kind: "scatter",

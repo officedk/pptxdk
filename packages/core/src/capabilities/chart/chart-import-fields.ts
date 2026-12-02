@@ -27,7 +27,7 @@ import {
   readOoxmlTextDecoration,
   readRunFillAndStroke,
   readRunFontSlots,
-  XmlElementCursor,
+  type XmlElementCursor,
   emuToPx,
   type ImportDiagnostic,
   type ImportLocation,
@@ -60,7 +60,7 @@ import {
   type ChartMarker,
   type ChartTextStyle,
   type ChartTrendline,
-} from "./chart-schemas.ts";
+} from "./chart-schema-fields.ts";
 
 export const C14_NS =
   "http://schemas.microsoft.com/office/drawing/2007/8/2/chart";

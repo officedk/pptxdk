@@ -49,25 +49,11 @@ import {
   type ChartAxes,
   chartAxesSchema,
 } from "./chart-schema-fields.ts";
-import {
-  columnOrBarChartGroupSchema,
-  barColumnDeclaration,
-} from "./groups/bar-column/schema.ts";
+import { barColumnDeclaration } from "./groups/bar-column/schema.ts";
 import { type ColumnOrBarChartGroup } from "./groups/bar-column/types.ts";
+import { lineDeclaration, areaDeclaration } from "./groups/line-area/schema.ts";
+import { type LineOrAreaChartGroup } from "./groups/line-area/types.ts";
 import {
-  lineChartGroupSchema,
-  areaChartGroupSchema,
-  lineDeclaration,
-  areaDeclaration,
-} from "./groups/line-area/schema.ts";
-import {
-  type LineChartGroup,
-  type AreaChartGroup,
-  type LineOrAreaChartGroup,
-} from "./groups/line-area/types.ts";
-import {
-  pieChartGroupSchema,
-  doughnutChartGroupSchema,
   pieDeclaration,
   doughnutDeclaration,
 } from "./groups/pie-doughnut/schema.ts";
@@ -75,10 +61,7 @@ import {
   type PieChartGroup,
   type DoughnutChartGroup,
 } from "./groups/pie-doughnut/types.ts";
-import {
-  scatterChartGroupSchema,
-  scatterDeclaration,
-} from "./groups/scatter/schema.ts";
+import { scatterDeclaration } from "./groups/scatter/schema.ts";
 import { type ScatterChartGroup } from "./groups/scatter/types.ts";
 
 export type ChartGroup =
@@ -88,14 +71,36 @@ export type ChartGroup =
   | DoughnutChartGroup
   | ScatterChartGroup;
 
-export const chartGroupSchema: z.ZodType<ChartGroup> = z.union([
-  columnOrBarChartGroupSchema,
-  lineChartGroupSchema,
-  areaChartGroupSchema,
-  pieChartGroupSchema,
-  doughnutChartGroupSchema,
-  scatterChartGroupSchema,
-]);
+const declarations = {
+  column: barColumnDeclaration,
+  bar: barColumnDeclaration,
+  line: lineDeclaration,
+  area: areaDeclaration,
+  pie: pieDeclaration,
+  doughnut: doughnutDeclaration,
+  scatter: scatterDeclaration,
+} satisfies Record<
+  ChartKind,
+  {
+    readonly shape: Readonly<Record<string, unknown>>;
+    readonly parse: (
+      value: Record<string, unknown>,
+    ) => z.ZodSafeParseResult<ChartGroup>;
+  }
+>;
+const knownGroupKeys = new Set(
+  Object.values(declarations).flatMap(({ shape }) => Object.keys(shape)),
+);
+
+// Select the precise subform first so an invalid field retains its path in the original group.
+export const chartGroupSchema: z.ZodType<ChartGroup> = z
+  .looseObject({ kind: chartKindSchema })
+  .transform((value, ctx) => {
+    const result = declarations[value.kind].parse(value);
+    if (result.success) return result.data;
+    for (const issue of result.error.issues) ctx.addIssue({ ...issue });
+    return z.NEVER;
+  });
 
 /** Pixel coordinates relative to the chart box's top-left corner. */
 export type ChartManualRect = {
@@ -617,26 +622,6 @@ const commonGroupShape = {
   dataLabels: true,
 } satisfies Record<keyof ChartGroup | "data" | "axes", boolean>;
 
-const declarations = {
-  column: barColumnDeclaration,
-  bar: barColumnDeclaration,
-  line: lineDeclaration,
-  area: areaDeclaration,
-  pie: pieDeclaration,
-  doughnut: doughnutDeclaration,
-  scatter: scatterDeclaration,
-} satisfies Record<
-  ChartKind,
-  {
-    readonly shape: Readonly<Record<string, unknown>>;
-    readonly parse: (
-      value: Record<string, unknown>,
-    ) => z.ZodSafeParseResult<ChartGroup>;
-  }
->;
-const knownGroupKeys = new Set(
-  Object.values(declarations).flatMap(({ shape }) => Object.keys(shape)),
-);
 /** Validates and parses one chart group entry via its kind-specific local Zod schema. */
 export function parseChartGroupBySchema(
   value: unknown,

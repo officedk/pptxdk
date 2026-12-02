@@ -381,51 +381,6 @@ describe("trendlines", () => {
       ],
       [
         "invalid-prop",
-        {
-          ...base,
-          groups: [
-            {
-              kind: "column",
-              stacking: "stacked",
-              data: {
-                kind: "shared-categories",
-                categories: ["Q1", "Q2", "Q3", "Q4", "Q5"],
-              },
-              series: [
-                {
-                  name: "S",
-                  values: [1, 2, 3, 4, 5],
-                  trendlines: [{ type: "linear" }],
-                },
-              ],
-            },
-          ],
-        },
-      ],
-      [
-        "invalid-prop",
-        {
-          ...base,
-          groups: [
-            {
-              kind: "pie",
-              data: {
-                kind: "shared-categories",
-                categories: ["Q1", "Q2", "Q3", "Q4", "Q5"],
-              },
-              series: [
-                {
-                  name: "S",
-                  values: [1, 2, 3, 4, 5],
-                  trendlines: [{ type: "linear" }],
-                },
-              ],
-            },
-          ],
-        },
-      ],
-      [
-        "invalid-prop",
         categoryChart([
           {
             name: "S",
@@ -447,6 +402,22 @@ describe("trendlines", () => {
     ];
     for (const [code, props] of cases) {
       await rejectsInBothEntries(props as ChartProps, code);
+    }
+    for (const shape of [
+      { kind: "column", stacking: "stacked" },
+      { kind: "pie" },
+    ]) {
+      for (const trendlines of [[], [{ type: "linear" }]]) {
+        const group = {
+          ...shape,
+          data: { kind: "shared-categories", categories: ["Q1"] },
+          series: [{ name: "S", values: [1], trendlines }],
+        };
+        await rejectsInBothEntries(
+          { ...base, groups: [group] } as unknown as ChartProps,
+          "invalid-prop",
+        );
+      }
     }
   });
 

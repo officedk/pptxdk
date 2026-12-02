@@ -22,11 +22,9 @@ const LineChartGroupRawSchema = z
       .optional(),
   })
   .readonly()
-  .superRefine((group, ctx) => {
-    validateCategoryGroupSeries(group, ctx);
-  });
+  .superRefine(validateCategoryGroupSeries);
 
-export const lineChartGroupSchema =
+const lineChartGroupSchema =
   LineChartGroupRawSchema as unknown as z.ZodType<LineChartGroup>;
 
 const AreaChartGroupRawSchema = z
@@ -42,11 +40,9 @@ const AreaChartGroupRawSchema = z
       .optional(),
   })
   .readonly()
-  .superRefine((group, ctx) => {
-    validateCategoryGroupSeries(group, ctx);
-  });
+  .superRefine(validateCategoryGroupSeries);
 
-export const areaChartGroupSchema =
+const areaChartGroupSchema =
   AreaChartGroupRawSchema as unknown as z.ZodType<AreaChartGroup>;
 
 export const lineDeclaration = {

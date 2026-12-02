@@ -42,11 +42,9 @@ const PieChartGroupRawSchema = z
       .optional(),
   })
   .readonly()
-  .superRefine((group, ctx) => {
-    validateCategoryGroupSeries(group, ctx);
-  });
+  .superRefine(validateCategoryGroupSeries);
 
-export const pieChartGroupSchema =
+const pieChartGroupSchema =
   PieChartGroupRawSchema as unknown as z.ZodType<PieChartGroup>;
 
 const doughnutOptionsFields = {
@@ -86,10 +84,6 @@ const independentSchema = DoughnutIndependentGroupRawSchema.superRefine(
 const sharedSchema = DoughnutSharedGroupRawSchema.superRefine(
   validateCategoryGroupSeries,
 );
-export const doughnutChartGroupSchema = z.union([
-  sharedSchema,
-  independentSchema,
-]) as unknown as z.ZodType<DoughnutChartGroup>;
 export const pieDeclaration = {
   shape: PieChartGroupRawSchema.unwrap().shape,
   parse: (value: unknown) => pieChartGroupSchema.safeParse(value),

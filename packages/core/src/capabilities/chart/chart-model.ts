@@ -217,6 +217,7 @@ export type ParsedChart = {
   readonly legend?: ChartLegendConfig & {
     readonly position: ChartLegendPosition;
   };
+  readonly dataTable?: Exclude<ChartProps["dataTable"], boolean | undefined>;
   readonly plotArea?: ChartProps["plotArea"];
   readonly style?: TextStyle & LayoutStyle;
   readonly contract: CapabilityLayoutContract;

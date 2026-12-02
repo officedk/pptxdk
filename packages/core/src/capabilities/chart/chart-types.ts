@@ -32,6 +32,7 @@ export type {
   ChartLineDash,
   ChartMarker,
   ChartMarkerSymbol,
+  ChartDataTable,
   ChartPlotArea,
   ChartPoint,
   ChartFactory,

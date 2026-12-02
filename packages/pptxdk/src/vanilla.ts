@@ -237,6 +237,7 @@ export type {
   ChartLegendEntryConfig,
   ChartLegendPosition,
   ChartManualRect,
+  ChartDataTable,
   ChartPlotArea,
   ChartTitle,
   ChartTrendline,

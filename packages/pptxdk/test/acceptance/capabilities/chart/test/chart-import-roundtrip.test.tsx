@@ -87,6 +87,56 @@ function chartAt(
   return { node, props: node.props as unknown as ChartProps };
 }
 
+it("writes and recovers a styled native data table for a column chart", async () => {
+  const table = {
+    showHorzBorder: true,
+    showVertBorder: false,
+    showOutline: true,
+    showKeys: true,
+    line: { color: "#225588" },
+    style: { fontSize: 13 },
+  } as const;
+  const parts = unzipSync(
+    await buildChartDeck({
+      dataTable: table,
+      style: { width: 600, height: 320 },
+      groups: [
+        {
+          kind: "column",
+          data: { kind: "shared-categories", categories: ["Jan", "Feb"] },
+          series: [{ name: "Sold", values: [4, null] }],
+        },
+      ],
+    }),
+  );
+  const path = "ppt/charts/chart1.xml";
+  const xml = strFromU8(parts[path]!);
+  assert.match(
+    xml,
+    /<c:dTable>.*?<c:showHorzBorder val="1".*?<c:showVertBorder val="0".*?<c:showOutline val="1".*?<c:showKeys val="1".*?<c:spPr>.*?<c:txPr>/su,
+  );
+  const imported = await importPptx(zipSync(parts));
+  const restored = chartAt(imported.document, 0).props.dataTable;
+  assert.ok(restored && typeof restored === "object");
+  assert.equal(restored.showVertBorder, false);
+  assert.equal(restored.line?.color, table.line.color);
+  assert.equal(restored.style?.fontSize, "9.75pt");
+  const horizontal = await importPptx(
+    zipSync({
+      ...parts,
+      [path]: strToU8(xml.replace('barDir val="col"', 'barDir val="bar"')),
+    }),
+  );
+  const rejected = chartAt(horizontal.document, 0).props;
+  assert.equal(rejected.groups[0]?.kind, "bar");
+  assert.equal(rejected.dataTable, undefined);
+  assert.ok(
+    horizontal.report.diagnostics.some(
+      (d) => d.localName === "dTable" && d.disposition === "omitted",
+    ),
+  );
+});
+
 it("writes editable Excel serial dates in the category cache and workbook", async () => {
   const pptx = await buildChartDeck({
     style: { width: 600, height: 320 },

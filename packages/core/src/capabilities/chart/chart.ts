@@ -373,7 +373,9 @@ export const chartCapability: ObjectCapabilityModule<
     const morphKey = parseMorphKey(input.props["morphKey"]);
     const link = parseLinkTarget(input.props["link"]);
 
-    const { axes, groups, blanks } = resolveChartTopology(input.props);
+    const { axes, groups, blanks, dataTable } = resolveChartTopology(
+      input.props,
+    );
     const series = groups.flatMap(
       (
         group,
@@ -461,6 +463,7 @@ export const chartCapability: ObjectCapabilityModule<
       series,
       categories,
       categoryCount,
+      ...(dataTable === undefined ? {} : { dataTable }),
       contract,
       ...(requestedName === undefined ? {} : { name: requestedName }),
       ...(title === undefined ? {} : { title }),
@@ -1147,6 +1150,7 @@ function* chartResourceClaims(
   const textStyles: {
     chart: string;
     title?: { text: string; properties: string };
+    dataTable?: string;
     legend?: string;
     legendEntries?: Map<number, string>;
     displayUnitLabels?: Map<string, string>;
@@ -1157,23 +1161,39 @@ function* chartResourceClaims(
     pointLabels?: Map<string, PointLabelXml>;
     trendlineLabels?: Map<string, PointLabelXml>;
   } = { chart: chart.xml };
+  function* textProperties(
+    style: TextStyle,
+    texts: readonly string[],
+    path: string,
+  ): ResolveWork<string> {
+    const output = yield* writeChartTextProperties(style, texts, path, theme);
+    resourceClaims.push(...output.resourceClaims);
+    fontUses.push(...output.fontUses.map((use) => ({ ...use, path })));
+    fontUsages.push(...output.fontUsages);
+    missingGlyphErrors.push(...output.missingGlyphErrors);
+    return output.xml;
+  }
+  if (parsed.dataTable !== undefined) {
+    const texts = parsed.series.flatMap((s) =>
+      "categories" in s
+        ? [
+            s.name,
+            ...s.categories,
+            ...s.values.map((v) => (v === null ? "" : String(v))),
+          ]
+        : [],
+    );
+    textStyles.dataTable = yield* textProperties(
+      { ...chartStyle, ...parsed.dataTable.style },
+      texts,
+      "Chart.dataTable.style",
+    );
+  }
   if (parsed.legend !== undefined) {
     const legend = parsed.legend;
     const legendTextStyle = { ...chartStyle, ...legend.style };
-    function* legendProperties(
-      style: TextStyle,
-      texts: readonly string[],
-      path: string,
-    ): ResolveWork<string> {
-      const output = yield* writeChartTextProperties(style, texts, path, theme);
-      resourceClaims.push(...output.resourceClaims);
-      fontUses.push(...output.fontUses.map((use) => ({ ...use, path })));
-      fontUsages.push(...output.fontUsages);
-      missingGlyphErrors.push(...output.missingGlyphErrors);
-      return output.xml;
-    }
     if (legend.style !== undefined) {
-      textStyles.legend = yield* legendProperties(
+      textStyles.legend = yield* textProperties(
         legendTextStyle,
         labels
           .filter((entry) => entry.style === undefined)
@@ -1187,7 +1207,7 @@ function* chartResourceClaims(
       const text = labels.find((item) => item.index === Number(index))?.label;
       textStyles.legendEntries.set(
         Number(index),
-        yield* legendProperties(
+        yield* textProperties(
           { ...legendTextStyle, ...entry.style },
           text === undefined ? [] : [text],
           `Chart.legend.entries.${index}.style`,
@@ -1459,6 +1479,7 @@ export {
   type ChartLegendEntryConfig,
   type ChartLegendPosition,
   type ChartManualRect,
+  type ChartDataTable,
   type ChartPlotArea,
   type ChartTitle,
   type ChartTrendline,

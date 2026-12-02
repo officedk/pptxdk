@@ -71,6 +71,7 @@ import {
   type ChartDisplayUnits,
   type ChartDisplayUnit,
 } from "./chart-schema-fields.ts";
+import { supportsDataTable } from "./chart-schemas.ts";
 import {
   chartGroupSchema,
   type ChartFrameLayout,
@@ -1485,6 +1486,32 @@ export function readChartGraphicFrame(
           },
         };
 
+  const tableElement = plotAreaEl.child(C_NS, "dTable");
+  const readTable = (table: XmlElementCursor) => {
+    const shape = readFrameShape(table, chartCtx);
+    const tx = table.child(C_NS, "txPr");
+    const style =
+      tx === undefined
+        ? undefined
+        : diffNativeChartStyle(
+            readChartTextProperties(tx, chartCtx),
+            rawChartStyle,
+          );
+    return {
+      showHorzBorder:
+        readBoolVal(table.child(C_NS, "showHorzBorder"), true) ?? false,
+      showVertBorder:
+        readBoolVal(table.child(C_NS, "showVertBorder"), true) ?? false,
+      showOutline: readBoolVal(table.child(C_NS, "showOutline"), true) ?? false,
+      showKeys: readBoolVal(table.child(C_NS, "showKeys"), true) ?? false,
+      ...("border" in shape && typeof shape.border === "object"
+        ? { line: shape.border }
+        : {}),
+      ...(style === undefined ? {} : { style }),
+    };
+  };
+  const dataTable =
+    tableElement === undefined ? undefined : readTable(tableElement);
   const groupDrafts: ImportedGroupDraft[] = [];
   const importedAxes: ImportedAxisRecord[] = [];
   const unsupportedAxisIds = new Set<number>();
@@ -1621,6 +1648,16 @@ export function readChartGraphicFrame(
     displayBlanksAs = undefined;
   }
 
+  if (tableElement !== undefined && !supportsDataTable(groups)) {
+    diagnostics.push({
+      code: "unsupported-mechanism",
+      category: "unsupported",
+      disposition: "omitted",
+      location: { ...chartLocation, xpath: tableElement.xpath },
+      namespaceUri: C_NS,
+      localName: "dTable",
+    });
+  }
   const appearance = {
     ...(themeOverride === undefined ? {} : { themeOverride }),
     ...(colorMapOverride === undefined ? {} : { colorMapOverride }),
@@ -1669,14 +1706,22 @@ export function readChartGraphicFrame(
             ? {}
             : { displayBlanksAs }),
         })
-      : createChartNode({
-          ...appearance,
-          groups: groups.filter(
-            (group) => group.kind !== "pie" && group.kind !== "doughnut",
-          ),
-          ...(axes === undefined ? {} : { axes }),
-          ...(displayBlanksAs === undefined ? {} : { displayBlanksAs }),
-        });
+      : dataTable !== undefined && supportsDataTable(groups)
+        ? createChartNode({
+            ...appearance,
+            groups,
+            axes,
+            dataTable,
+            ...(displayBlanksAs === undefined ? {} : { displayBlanksAs }),
+          })
+        : createChartNode({
+            ...appearance,
+            groups: groups.filter(
+              (group) => group.kind !== "pie" && group.kind !== "doughnut",
+            ),
+            ...(axes === undefined ? {} : { axes }),
+            ...(displayBlanksAs === undefined ? {} : { displayBlanksAs }),
+          });
   attachDeferredSlideLink(node, clickResult?.deferredSlideLink, context);
   return {
     node,

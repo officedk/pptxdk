@@ -3,6 +3,7 @@ import { CapabilityError } from "#/kernel/capability.ts";
 import { supportsBlankValues } from "./blank-values.ts";
 import { parsedAxes } from "./chart-axes.ts";
 import type { ParsedChartGroup } from "./chart-model.ts";
+import { supportsDataTable, chartDataTableSchema } from "./chart-schemas.ts";
 import {
   parseChartGroupBySchema,
   parseChartDisplayBlanksAsBySchema,
@@ -88,5 +89,18 @@ export function resolveChartTopology(props: Readonly<Record<string, unknown>>) {
     firstSeriesIndex += group.series.length;
     return visitChartGroup(group, context, groupResolvers);
   });
-  return { axes, groups, blanks };
+  const table = chartDataTableSchema.optional().safeParse(props["dataTable"]);
+  if (
+    !table.success ||
+    (table.data !== undefined && !supportsDataTable(groups))
+  ) {
+    throw new CapabilityError(
+      "invalid-chart-option",
+      "Chart.dataTable requires a valid table on vertical category groups",
+      undefined,
+      { field: "dataTable" },
+    );
+  }
+  const dataTable = table.data === true ? {} : table.data || undefined;
+  return { axes, groups, blanks, dataTable };
 }

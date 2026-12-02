@@ -3,6 +3,7 @@ import { strToU8, zipSync } from "fflate";
 import { namespaces } from "#/kernel/pptx-write/xml.ts";
 import { isCircularGroup } from "#chart/circular-kind.ts";
 
+import { nativeBlankDisplay } from "./blank-values.ts";
 import { mergeDataLabels } from "./chart-labels.ts";
 import type {
   ParsedChart,
@@ -39,7 +40,11 @@ export type ChartSeriesCells = {
     readonly pointCount: number;
     readonly labelFormats: ScatterXLabelFormats;
   };
-  readonly size?: { readonly column: number; readonly pointCount: number };
+  readonly size?: {
+    readonly column: number;
+    readonly pointCount: number;
+    readonly plottedColumn?: number;
+  };
   readonly y?: {
     readonly column: number;
     readonly pointCount: number;
@@ -66,6 +71,8 @@ export type ChartCells = {
   >;
   readonly series: ReadonlyMap<number, ChartSeriesCells>;
   readonly projectedScatterXAxes: ReadonlySet<number>;
+  readonly displayBlanksAs: ParsedChart["displayBlanksAs"];
+  readonly plottedSizeColumns: readonly number[];
   readonly nextColumn: number;
 };
 
@@ -130,6 +137,7 @@ export function chartCells(parsed: ParsedChart): ChartCells {
     // series starts in B. Mixed charts begin series columns after their category columns.
     nextColumn = 1;
   }
+  const displayBlanksAs = nativeBlankDisplay(parsed);
   const series = new Map<number, ChartSeriesCells>();
   const projectedScatterXAxes = new Set<number>();
   for (const [groupIndex, group] of parsed.groups.entries()) {
@@ -208,12 +216,24 @@ export function chartCells(parsed: ParsedChart): ChartCells {
         },
         value: {
           column: nextColumn,
-          ...(group.kind === "stock" && parsed.displayBlanksAs === "zero"
+          ...(group.kind === "stock" && displayBlanksAs === "zero"
             ? { missingValue: "#N/A" as const }
             : {}),
         },
       });
       nextColumn += 1;
+    }
+  }
+  // Append formula columns after all editable inputs so the series keep their original columns.
+  const plottedSizeColumns: number[] = [];
+  if (displayBlanksAs === "zero") {
+    for (const [index, item] of series) {
+      if (item.size === undefined || item.size.pointCount === 0) continue;
+      plottedSizeColumns.push(nextColumn);
+      series.set(index, {
+        ...item,
+        size: { ...item.size, plottedColumn: nextColumn++ },
+      });
     }
   }
   return {
@@ -222,8 +242,19 @@ export function chartCells(parsed: ParsedChart): ChartCells {
     independentCategoryColumns,
     series,
     projectedScatterXAxes,
+    displayBlanksAs,
+    plottedSizeColumns,
     nextColumn,
   };
+}
+
+/** The hidden size range follows edits to any of the three author-facing inputs. */
+export function plottedBubbleSizeFormula(
+  x: string,
+  size: string,
+  row: number,
+): string {
+  return `IF(COUNT(${x}${row}:${size}${row})=3,${size}${row},NA())`;
 }
 
 export function rangeFormula(column: number, pointCount: number): string {
@@ -456,6 +487,9 @@ export function chartWorkbook(parsed: ParsedChart): Uint8Array {
       }
     }
   }
+  for (const column of cells.plottedSizeColumns) {
+    headerCells.push(inlineString(`${columnName(column)}1`, "Plotted size"));
+  }
   for (const channel of channels) {
     headerCells.push(
       inlineString(`${columnName(channel.column - 1)}1`, channel.header),
@@ -547,6 +581,34 @@ export function chartWorkbook(parsed: ParsedChart): Uint8Array {
                   el("v", null, String(size)),
                 ),
               );
+
+            if (
+              item.size?.plottedColumn !== undefined &&
+              item.x !== undefined
+            ) {
+              const plotted =
+                x == null || y == null || size == null ? "#N/A" : size;
+              addCell(
+                row,
+                el(
+                  "c",
+                  {
+                    r: `${columnName(item.size.plottedColumn)}${row}`,
+                    t: plotted === "#N/A" ? "e" : undefined,
+                  },
+                  el(
+                    "f",
+                    null,
+                    plottedBubbleSizeFormula(
+                      columnName(item.x.column),
+                      columnName(item.size.column),
+                      row,
+                    ),
+                  ),
+                  el("v", null, String(plotted)),
+                ),
+              );
+            }
 
             if (item.x !== undefined) {
               const reference = `${columnName(item.x.column)}${row}`;
@@ -681,6 +743,16 @@ export function chartWorkbook(parsed: ParsedChart): Uint8Array {
     "xl/worksheets/sheet1.xml": el(
       "worksheet",
       { xmlns: spreadsheet },
+      cells.plottedSizeColumns.length > 0 &&
+        el(
+          "cols",
+          null,
+          el("col", {
+            min: cells.plottedSizeColumns[0]! + 1,
+            max: cells.plottedSizeColumns.at(-1)! + 1,
+            hidden: true,
+          }),
+        ),
       el("sheetData", null, header, rowXml),
     ),
     "xl/styles.xml": el(

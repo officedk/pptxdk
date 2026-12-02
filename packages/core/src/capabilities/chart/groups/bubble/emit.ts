@@ -172,8 +172,19 @@ export function bubbleChartSeries(
             "c:bubbleSize",
             null,
             numRef(
-              rangeFormula(cells.size.column, series.size.length),
-              series.size,
+              rangeFormula(
+                cells.size.plottedColumn ?? cells.size.column,
+                series.size.length,
+              ),
+              cells.size.plottedColumn === undefined
+                ? series.size
+                : series.size.map((size, index) =>
+                    series.x[index] == null ||
+                    series.y[index] == null ||
+                    size === null
+                      ? "#N/A"
+                      : size,
+                  ),
             ),
           ),
         ],

@@ -1,7 +1,19 @@
 import { CapabilityError } from "#/kernel/capability.ts";
-import { type ParsedAxisCrossing, type ParsedCategoryAxis, type ParsedChartAxis, type ParsedValueAxis, type ResolvedCartesianAxes, type ResolvedScatterAxes } from "./chart-model.ts";
+
+import {
+  type ParsedAxisCrossing,
+  type ParsedCategoryAxis,
+  type ParsedChartAxis,
+  type ParsedValueAxis,
+  type ResolvedCartesianAxes,
+  type ResolvedScatterAxes,
+} from "./chart-model.ts";
 import { parseChartAxisBySchema } from "./chart-schemas.ts";
-import type { ChartAxis, ChartAxisPosition, ChartGroup } from "./chart-types.ts";
+import type {
+  ChartAxis,
+  ChartAxisPosition,
+  ChartGroup,
+} from "./chart-types.ts";
 const horizontalAxisPositions = ["bottom", "top"] as const;
 const verticalAxisPositions = ["left", "right"] as const;
 const nativeAxisIds = [111111, 222222, 333333, 444444] as const;
@@ -614,4 +626,3 @@ export function parsedAxes(
   );
   return { axes: parsed, groupAxes };
 }
-

@@ -1,12 +1,17 @@
 import type { ThemeContext } from "#/kernel/capability.ts";
+
 import { chartAxisPositionCodes } from "./chart-labels.ts";
-import type { ParsedAxisCrossing, ParsedChart, ParsedChartAxis } from "./chart-model.ts";
+import type {
+  ParsedAxisCrossing,
+  ParsedChart,
+  ParsedChartAxis,
+} from "./chart-model.ts";
 import type { ChartAxis, ChartLine } from "./chart-types.ts";
-import { shapeProperties } from "./native-style.ts";
 import { assertNever } from "./groups/emit-context.ts";
-import { type XmlRaw, type XmlElement, el, raw } from "./xml-tree.ts";
-import { type ChartCells } from "./workbook.ts";
 import { type ChartTextStyleXml } from "./native-labels.ts";
+import { shapeProperties } from "./native-style.ts";
+import { type ChartCells } from "./workbook.ts";
+import { type XmlRaw, type XmlElement, el, raw } from "./xml-tree.ts";
 
 function lineXml(
   value: boolean | ChartLine | undefined,

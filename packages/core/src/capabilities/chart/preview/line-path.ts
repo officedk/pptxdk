@@ -1,6 +1,12 @@
 import type { ColorValue, ThemeContext } from "#/kernel/capability.ts";
 import type { ChartLine } from "#chart/chart-types.ts";
-import { chartAccentSlot, resolveChartLineStroke, strokeAttrs, type ResolvedStroke } from "./style.ts";
+
+import {
+  chartAccentSlot,
+  resolveChartLineStroke,
+  strokeAttrs,
+  type ResolvedStroke,
+} from "./style.ts";
 export type Point2D = {
   readonly x: number;
   readonly y: number;
@@ -165,4 +171,3 @@ export function resolvePointSegmentStroke(options: {
     alpha: baseStroke.alpha,
   })!;
 }
-

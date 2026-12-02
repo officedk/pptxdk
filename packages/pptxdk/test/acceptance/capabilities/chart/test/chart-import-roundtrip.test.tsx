@@ -659,7 +659,9 @@ describe("chart import, editing, and native-23-absent roundtrip", () => {
       );
       const scatterGroup = scatterProps.groups[0]!;
       assert.ok(scatterGroup.kind === "scatter");
-      assert.ok(scatterGroup.line === "straight" && scatterGroup.markers !== false);
+      assert.ok(
+        scatterGroup.line === "straight" && scatterGroup.markers !== false,
+      );
       scatterChart
         .set({
           ...bindChartFont(scatterProps),

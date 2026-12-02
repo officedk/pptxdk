@@ -1,28 +1,46 @@
-import {namespaces} from "#/kernel/pptx-write/xml.ts";
-import type { NativeLink, NativePlaceholderRef, ThemeContext } from "#/kernel/capability.ts";
+import type {
+  NativeLink,
+  NativePlaceholderRef,
+  ThemeContext,
+} from "#/kernel/capability.ts";
+import { namespaces } from "#/kernel/pptx-write/xml.ts";
 import { placeholderRefXml, pxToEmu } from "#/kernel/pptx-write/xml.ts";
+
 import { chartLegendPositions } from "./chart-labels.ts";
 import type { ParsedChart, ParsedChartGroup } from "./chart-model.ts";
-import type { ChartFrameLayout, ChartLegendEntryConfig } from "./chart-types.ts";
-import { visitChartGroup, type FamilyHandlers } from "./groups/families.ts";
-import { frameShape, transparent } from "./native-style.ts";
-import { type GroupEmitContext } from "./groups/emit-context.ts";
-import { scatterChartSeries, emitScatter } from "./groups/scatter/emit.ts";
+import type {
+  ChartFrameLayout,
+  ChartLegendEntryConfig,
+} from "./chart-types.ts";
 import { emitColumn } from "./groups/bar-column/emit.ts";
-import { axes } from "./native-axes.ts";
-import { type XmlElement, el, raw, serialize, serializeFragment } from "./xml-tree.ts";
-import { emitPie } from "./groups/pie-doughnut/emit.ts";
-import { categoryChartSeries } from "./native-series.ts";
-import { type ChartSeriesCells, type ChartCells, chartCells, type ErrorBarChannelMap, errorBarChannels } from "./workbook.ts";
+import { type GroupEmitContext } from "./groups/emit-context.ts";
+import { visitChartGroup, type FamilyHandlers } from "./groups/families.ts";
 import { emitLineArea } from "./groups/line-area/emit.ts";
+import { emitPie } from "./groups/pie-doughnut/emit.ts";
+import { scatterChartSeries, emitScatter } from "./groups/scatter/emit.ts";
+import { axes } from "./native-axes.ts";
 import { type ChartTextStyleXml } from "./native-labels.ts";
+import { categoryChartSeries } from "./native-series.ts";
+import { frameShape, transparent } from "./native-style.ts";
+import {
+  type ChartSeriesCells,
+  type ChartCells,
+  chartCells,
+  type ErrorBarChannelMap,
+  errorBarChannels,
+} from "./workbook.ts";
+import {
+  type XmlElement,
+  el,
+  raw,
+  serialize,
+  serializeFragment,
+} from "./xml-tree.ts";
 
 const chartNamespace = "http://schemas.openxmlformats.org/drawingml/2006/chart";
 
 const drawingNamespace =
   "http://schemas.openxmlformats.org/drawingml/2006/main";
-
-
 
 function chartGroup(
   group: ParsedChartGroup,
@@ -47,10 +65,31 @@ function chartGroup(
     }
     return value;
   };
-  const items = group.kind === "scatter"
-    ? group.series.map((series) => scatterChartSeries(group, series, seriesCell(series.seriesIndex), groupIndex, textStyles, channels, theme))
-    : group.series.map((series) => categoryChartSeries(group, series, seriesCell(series.seriesIndex), groupIndex, textStyles, channels, theme));
-  return visitChartGroup(group, {items, groupLabels}, groupWriters);
+  const items =
+    group.kind === "scatter"
+      ? group.series.map((series) =>
+          scatterChartSeries(
+            group,
+            series,
+            seriesCell(series.seriesIndex),
+            groupIndex,
+            textStyles,
+            channels,
+            theme,
+          ),
+        )
+      : group.series.map((series) =>
+          categoryChartSeries(
+            group,
+            series,
+            seriesCell(series.seriesIndex),
+            groupIndex,
+            textStyles,
+            channels,
+            theme,
+          ),
+        );
+  return visitChartGroup(group, { items, groupLabels }, groupWriters);
 }
 
 function legendEntries(
@@ -271,6 +310,13 @@ export function chartFrameXml(
   );
 }
 
-const groupWriters: FamilyHandlers<ParsedChartGroup, GroupEmitContext, XmlElement> = {
-  "bar-column": emitColumn, "line-area": emitLineArea, "pie-doughnut": emitPie, scatter: emitScatter,
+const groupWriters: FamilyHandlers<
+  ParsedChartGroup,
+  GroupEmitContext,
+  XmlElement
+> = {
+  "bar-column": emitColumn,
+  "line-area": emitLineArea,
+  "pie-doughnut": emitPie,
+  scatter: emitScatter,
 };

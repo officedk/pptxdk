@@ -16,14 +16,30 @@ type FamilyKind<F extends Family> = {
   [K in ChartKind]: (typeof chartFamilyByKind)[K] extends F ? K : never;
 }[ChartKind];
 
-export type FamilyHandlers<Group extends { kind: ChartKind }, Context, Result> = {
-  [F in Family]: (group: Extract<Group, { kind: FamilyKind<F> }>, context: Context) => Result;
+export type FamilyHandlers<
+  Group extends { kind: ChartKind },
+  Context,
+  Result,
+> = {
+  [F in Family]: (
+    group: Extract<Group, { kind: FamilyKind<F> }>,
+    context: Context,
+  ) => Result;
 };
 
-export function visitChartGroup<Group extends { kind: ChartKind }, Context, Result>(
-  group: Group, context: Context, handlers: FamilyHandlers<Group, Context, Result>,
+export function visitChartGroup<
+  Group extends { kind: ChartKind },
+  Context,
+  Result,
+>(
+  group: Group,
+  context: Context,
+  handlers: FamilyHandlers<Group, Context, Result>,
 ): Result {
   // The kind-to-family table selects the same discriminant used by Extract above.
-  const handler = handlers[chartFamilyByKind[group.kind]] as (value: Group, ctx: Context) => Result;
+  const handler = handlers[chartFamilyByKind[group.kind]] as (
+    value: Group,
+    ctx: Context,
+  ) => Result;
   return handler(group, context);
 }

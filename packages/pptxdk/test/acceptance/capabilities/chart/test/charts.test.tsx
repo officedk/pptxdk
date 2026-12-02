@@ -1742,7 +1742,9 @@ describe("native Cartesian charts", () => {
                   height: 120,
                 }}
                 axes={{
-                  category: { kind: "category", [option]: value } as { kind: "category" },
+                  category: { kind: "category", [option]: value } as {
+                    kind: "category";
+                  },
                   value: { kind: "value" },
                 }}
                 groups={[
@@ -1960,21 +1962,36 @@ describe("native Cartesian charts", () => {
   });
 
   it("rejects textWrap, unknown style properties, and unknown parameters on Chart during parse", async () => {
-    const groups = [{ kind: "column", data: { kind: "shared-categories", categories: ["A"] }, series: [{ name: "S", values: [1] }] }] as const;
+    const groups = [
+      {
+        kind: "column",
+        data: { kind: "shared-categories", categories: ["A"] },
+        series: [{ name: "S", values: [1] }],
+      },
+    ] as const;
     for (const props of [
       { groups, style: { width: 200, height: 150, textWrap: "wrap" } },
       { groups, style: { width: 200, height: 150, unknownProp: "forbidden" } },
-      { groups, style: { width: 200, height: 150 }, unknownParameter: "forbidden" },
+      {
+        groups,
+        style: { width: 200, height: 150 },
+        unknownParameter: "forbidden",
+      },
     ]) {
-      await assert.rejects(build(
-        <Deck width={960} height={540}>
-          <Slide id="invalid-chart"><Chart {...props as ChartProps} /></Slide>
-        </Deck>,
-      ), (error: unknown) => {
-        assert.ok(error instanceof BuildError);
-        assert.equal(error.diagnostics[0]?.code, "unknown-prop");
-        return true;
-      });
+      await assert.rejects(
+        build(
+          <Deck width={960} height={540}>
+            <Slide id="invalid-chart">
+              <Chart {...(props as ChartProps)} />
+            </Slide>
+          </Deck>,
+        ),
+        (error: unknown) => {
+          assert.ok(error instanceof BuildError);
+          assert.equal(error.diagnostics[0]?.code, "unknown-prop");
+          return true;
+        },
+      );
     }
   });
   it("produces the same native chart from the React and command entries", async () => {

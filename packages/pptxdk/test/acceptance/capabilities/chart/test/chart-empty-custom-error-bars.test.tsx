@@ -66,7 +66,9 @@ describe("zero-observation custom error bars", () => {
               }}
               groups={[
                 {
-                  ...(kind === "line" ? { kind } as const : { kind } as const),
+                  ...(kind === "line"
+                    ? ({ kind } as const)
+                    : ({ kind } as const)),
                   data: { kind: "shared-categories", categories: [] },
                   series: [
                     { name: "Empty", values: [], errorBars: customBoth },

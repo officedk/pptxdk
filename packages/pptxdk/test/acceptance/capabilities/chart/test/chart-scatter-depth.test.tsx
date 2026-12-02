@@ -100,7 +100,9 @@ function fileLabel(
 
 function xyGroup<const Refs extends ChartXYAxisReferences = { x: "x"; y: "y" }>(
   series: ScatterChartGroup["series"],
-  extra: Omit<ScatterChartGroup, "kind" | "data" | "series" | "axes"> & { axes?: Refs } = {},
+  extra: Omit<ScatterChartGroup, "kind" | "data" | "series" | "axes"> & {
+    axes?: Refs;
+  } = {},
 ): ScatterChartGroup & { axes?: NoInfer<Refs> } {
   return {
     kind: "scatter",
@@ -708,11 +710,19 @@ describe("scatter depth", () => {
       { ...base, groups: [markerGroup] },
       "invalid-prop",
     );
-    for (const groups of [[lineGroup, markerGroup], [markerGroup, lineGroup]]) {
+    for (const groups of [
+      [lineGroup, markerGroup],
+      [markerGroup, lineGroup],
+    ]) {
       for (const entry of ["react", "document"] as const) {
-        const file = await validatePptx(await buildInEntry(entry, { ...base, groups }));
+        const file = await validatePptx(
+          await buildInEntry(entry, { ...base, groups }),
+        );
         assert.deepEqual(file.errors, []);
-        assert.equal(file.slides[0]?.objects[0]?.chart?.displayBlanksAs, "span");
+        assert.equal(
+          file.slides[0]?.objects[0]?.chart?.displayBlanksAs,
+          "span",
+        );
       }
     }
   });

@@ -65,7 +65,7 @@ function columnChart(
     style: { position: "absolute", left: 0, top: 0, width: 400, height: 260 },
     groups: [
       {
-        ...(kind === "line" ? { kind } as const : { kind } as const),
+        ...(kind === "line" ? ({ kind } as const) : ({ kind } as const)),
         data: {
           kind: "shared-categories",
           categories: ["North", "South", "East"],

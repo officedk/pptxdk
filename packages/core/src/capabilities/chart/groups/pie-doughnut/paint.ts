@@ -1,11 +1,9 @@
-import {layoutSliceDataLabels} from "#chart/preview/data-labels.ts";
-import type { GroupPaintContext, PaintedGroup } from "../paint-context.ts";
 import type { Rect, ThemeContext } from "#/kernel/capability.ts";
 import type {
   ParsedDoughnutGroup,
   ParsedPieGroup,
 } from "#chart/chart-model.ts";
-
+import { layoutSliceDataLabels } from "#chart/preview/data-labels.ts";
 import {
   resolveChartLineStroke,
   chartAccentSlot,
@@ -13,6 +11,8 @@ import {
   strokeAttrs,
 } from "#chart/preview/style.ts";
 import type { PlottedSliceAnchor } from "#chart/preview/types.ts";
+
+import type { GroupPaintContext, PaintedGroup } from "../paint-context.ts";
 
 function toScreenRadians(degreesClockwiseFromTop: number): number {
   return ((degreesClockwiseFromTop - 90) * Math.PI) / 180;
@@ -238,14 +238,32 @@ function renderPieOrDoughnutGroup(
     .join("");
 }
 
-
-export function paintCircular(group: ParsedPieGroup | ParsedDoughnutGroup, context: GroupPaintContext): PaintedGroup {
-  const options = { group, groupIndex: context.groupIndex, plotRect: context.plotRect };
-  let slices = layoutPieOrDoughnutGroup({ ...options, radiusScale: context.manualPlot ? 1 : 0.88 });
+export function paintCircular(
+  group: ParsedPieGroup | ParsedDoughnutGroup,
+  context: GroupPaintContext,
+): PaintedGroup {
+  const options = {
+    group,
+    groupIndex: context.groupIndex,
+    plotRect: context.plotRect,
+  };
+  let slices = layoutPieOrDoughnutGroup({
+    ...options,
+    radiusScale: context.manualPlot ? 1 : 0.88,
+  });
   let labels = layoutSliceDataLabels(group, slices, context);
   if (!context.manualPlot && labels.some((label) => label.outside)) {
     slices = layoutPieOrDoughnutGroup({ ...options, radiusScale: 0.68 });
     labels = layoutSliceDataLabels(group, slices, context);
   }
-  return { svg: renderPieOrDoughnutGroup(group, slices, context.theme, context.paintFill), anchors: slices, sliceLabels: labels };
+  return {
+    svg: renderPieOrDoughnutGroup(
+      group,
+      slices,
+      context.theme,
+      context.paintFill,
+    ),
+    anchors: slices,
+    sliceLabels: labels,
+  };
 }

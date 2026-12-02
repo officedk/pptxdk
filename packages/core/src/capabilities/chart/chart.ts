@@ -1,27 +1,106 @@
-import type { ChartFill } from "./chart-fill.ts";
-import { resolveGradientSpec } from "#/capabilities/shared/visual.ts";
-import { resolveChartTopology } from "./chart-topology.ts";
-import { fontPresentationContributions, type FontEmbeddingUse } from "#/capabilities/shared/font/font-embedding.ts";
-import { parseLinkTarget, parseMorphKey, parseOptionalName } from "#/capabilities/shared/identity.ts";
-import { motionAnnotations, pickMotionProps } from "#/capabilities/shared/motion-api.ts";
+import {
+  fontPresentationContributions,
+  type FontEmbeddingUse,
+} from "#/capabilities/shared/font/font-embedding.ts";
+import {
+  parseLinkTarget,
+  parseMorphKey,
+  parseOptionalName,
+} from "#/capabilities/shared/identity.ts";
+import {
+  motionAnnotations,
+  pickMotionProps,
+} from "#/capabilities/shared/motion-api.ts";
 import { compatiblePlaceholderRoles } from "#/capabilities/shared/placeholder-roles.ts";
 import { resolvePlaceholderGeometry } from "#/capabilities/shared/style-inheritance.ts";
-import { writeChartTextProperties, writeChartTitle, type MissingGlyphIssue, type TextResourceClaim } from "#/capabilities/shared/text-service.ts";
+import {
+  writeChartTextProperties,
+  writeChartTitle,
+  type MissingGlyphIssue,
+  type TextResourceClaim,
+} from "#/capabilities/shared/text-service.ts";
 import type { TextStyle } from "#/capabilities/shared/text-service.ts";
-import { isTextGradient, zodIssueField, CapabilityError, colorMapSchema, themeOverrideSchema, parseCapabilityLayoutContract, validateTextStyle, type BoundObjectCapability, type BoundObjectNativeCollaboration, type CapabilityFontUsageClaim, type CapabilityInput, type CapabilityLayoutMeasurement, type CapabilityLayoutRequest, type CapabilityParseContext, type ColorValue, type EmitContext, type EmitOutput, type Rect, type LayoutStyle, type NativePlaceholderRef, type ObjectCapabilityModule, type ObjectResolveContext, type ObjectResolution, type PaintContext, type PaintOutput, type SealedCanvasMechanism, type ThemeContext } from "#/kernel/capability.ts";
+import { resolveGradientSpec } from "#/capabilities/shared/visual.ts";
+import {
+  isTextGradient,
+  zodIssueField,
+  CapabilityError,
+  colorMapSchema,
+  themeOverrideSchema,
+  parseCapabilityLayoutContract,
+  validateTextStyle,
+  type BoundObjectCapability,
+  type BoundObjectNativeCollaboration,
+  type CapabilityFontUsageClaim,
+  type CapabilityInput,
+  type CapabilityLayoutMeasurement,
+  type CapabilityLayoutRequest,
+  type CapabilityParseContext,
+  type ColorValue,
+  type EmitContext,
+  type EmitOutput,
+  type Rect,
+  type LayoutStyle,
+  type NativePlaceholderRef,
+  type ObjectCapabilityModule,
+  type ObjectResolveContext,
+  type ObjectResolution,
+  type PaintContext,
+  type PaintOutput,
+  type SealedCanvasMechanism,
+  type ThemeContext,
+} from "#/kernel/capability.ts";
 import { defineCanvasMechanism } from "#/kernel/pptx-read/index.ts";
-import { effectiveThemeWithOverride, hasThemeOverrideContent, namespaces, themeOverrideContentType, themeOverridePartTemplate, themeOverrideXml } from "#/kernel/pptx-write/xml.ts";
+import {
+  effectiveThemeWithOverride,
+  hasThemeOverrideContent,
+  namespaces,
+  themeOverrideContentType,
+  themeOverridePartTemplate,
+  themeOverrideXml,
+} from "#/kernel/pptx-write/xml.ts";
 import type { ResolveWork } from "#/kernel/resolve-work.ts";
 import { themeContextOverride } from "#/kernel/theme.ts";
+
 import { chartCodegen } from "./chart-codegen.ts";
-import { chartImportHandler, chartPlaceholderImportHandler } from "./chart-import.ts";
+import type { ChartFill } from "./chart-fill.ts";
+import {
+  chartImportHandler,
+  chartPlaceholderImportHandler,
+} from "./chart-import.ts";
 import { mergeDataLabels } from "./chart-labels.ts";
-import { textOnlyChartStyle, type ParsedChart, type ParsedChartGroup, type ParsedChartSeries, type ParsedScatterSeries } from "./chart-model.ts";
-import { chartAllowedPropKeys, chartStyleKeys, parseChartCoordinateBySchema, parseChartExtentBySchema, parseChartLegendBySchema, parseChartPlotAreaBySchema, parseChartTitleBySchema, parseChartXmlTextBySchema } from "./chart-schemas.ts";
-import type { ChartAxis, ChartAxisPosition, ChartCategoryAxisReferences, ChartDataLabelSettings, ChartDisplayBlanksAs, ChartGroup, ChartGroupData, ChartKind, ChartLine, ChartMarker, ChartTitle, ChartXYAxisReferences, IndependentCategoryData, IndependentCategorySeries, ScatterChartSeries, ScatterData, ScatterLine, SharedCategoryData } from "./chart-types.ts";
-import {chartFrameXml, chartPartXml} from "./chart-xml.ts";
-import {chartWorkbook} from "./workbook.ts";
-import {chartUsesCategoryLabelRange, type ChartTextStyleXml, type PointLabelXml} from "./native-labels.ts";
+import {
+  textOnlyChartStyle,
+  type ParsedChart,
+  type ParsedChartGroup,
+  type ParsedChartSeries,
+  type ParsedScatterSeries,
+} from "./chart-model.ts";
+import {
+  chartAllowedPropKeys,
+  chartStyleKeys,
+  parseChartCoordinateBySchema,
+  parseChartExtentBySchema,
+  parseChartLegendBySchema,
+  parseChartPlotAreaBySchema,
+  parseChartTitleBySchema,
+  parseChartXmlTextBySchema,
+} from "./chart-schemas.ts";
+import { resolveChartTopology } from "./chart-topology.ts";
+import type {
+  ChartAxis,
+  ChartDataLabelSettings,
+  ChartLine,
+  ChartMarker,
+  ChartTitle,
+  SharedCategoryData,
+} from "./chart-types.ts";
+import { chartFrameXml, chartPartXml } from "./chart-xml.ts";
+import {
+  chartUsesCategoryLabelRange,
+  type ChartTextStyleXml,
+  type PointLabelXml,
+} from "./native-labels.ts";
 import { drawChartPreview } from "./preview/index.ts";
 import { collectLegendEntries } from "./preview/legend.ts";
 import {
@@ -30,6 +109,7 @@ import {
   fitTrendline,
   trendlineLabelLines,
 } from "./preview/trendlines.ts";
+import { chartWorkbook } from "./workbook.ts";
 
 const chartRelationship =
   "http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart";

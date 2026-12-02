@@ -1,15 +1,25 @@
 import type { ThemeContext } from "#/kernel/capability.ts";
-import type { ParsedChartGroup, ParsedScatterSeries } from "#chart/chart-model.ts";
-import type { ChartPoint } from "#chart/chart-types.ts";
+import type {
+  ParsedChartGroup,
+  ParsedScatterSeries,
+} from "#chart/chart-model.ts";
 import type { ParsedScatterGroup } from "#chart/chart-model.ts";
-import { strRef, numRef } from "../../native-data.ts";
-import { chartMarker } from "../../native-style.ts";
+import type { ChartPoint } from "#chart/chart-types.ts";
+
 import { errorBarXml, trendlineXml } from "../../native-analysis.ts";
-import { type GroupEmitContext } from "../emit-context.ts";
-import { type XmlElement, el } from "../../xml-tree.ts";
-import { seriesShape } from "../../native-series.ts";
-import { sheet, columnName, type ChartSeriesCells, rangeFormula, type ErrorBarChannelMap } from "../../workbook.ts";
+import { strRef, numRef } from "../../native-data.ts";
 import { type ChartTextStyleXml, dataLabels } from "../../native-labels.ts";
+import { seriesShape } from "../../native-series.ts";
+import { chartMarker } from "../../native-style.ts";
+import {
+  sheet,
+  columnName,
+  type ChartSeriesCells,
+  rangeFormula,
+  type ErrorBarChannelMap,
+} from "../../workbook.ts";
+import { type XmlElement, el } from "../../xml-tree.ts";
+import { type GroupEmitContext } from "../emit-context.ts";
 
 function scatterMarkerXml(
   group: Extract<ParsedChartGroup, { kind: "scatter" }>,
@@ -160,17 +170,20 @@ function scatterStyle(
   return "marker";
 }
 
-export function emitScatter(group: ParsedScatterGroup, { items, groupLabels }: GroupEmitContext): XmlElement {
-      return el(
-        "c:scatterChart",
-        null,
-        el("c:scatterStyle", { val: scatterStyle(group) }),
-        group.varyColors === undefined
-          ? undefined
-          : el("c:varyColors", { val: group.varyColors }),
-        items,
-        groupLabels,
-        el("c:axId", { val: group.axes.x.id }),
-        el("c:axId", { val: group.axes.y.id }),
-      );
+export function emitScatter(
+  group: ParsedScatterGroup,
+  { items, groupLabels }: GroupEmitContext,
+): XmlElement {
+  return el(
+    "c:scatterChart",
+    null,
+    el("c:scatterStyle", { val: scatterStyle(group) }),
+    group.varyColors === undefined
+      ? undefined
+      : el("c:varyColors", { val: group.varyColors }),
+    items,
+    groupLabels,
+    el("c:axId", { val: group.axes.x.id }),
+    el("c:axId", { val: group.axes.y.id }),
+  );
 }

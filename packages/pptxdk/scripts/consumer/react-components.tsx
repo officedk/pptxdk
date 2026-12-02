@@ -448,16 +448,44 @@ export const MisplacedTableRow = () => <ComposedTable misplaced />;
 
 // Type-check both installed authoring entries with the same named axes.
 function checkChartAxes() {
-  const axes = { period: { kind: "category" }, amount: { kind: "value" } } as const;
+  const axes = {
+    period: { kind: "category" },
+    amount: { kind: "value" },
+  } as const;
   const line = {
-    kind: "line", data: { kind: "shared-categories", categories: ["Q1"] },
-    series: [{ name: "Sales", values: [2] }], axes: { category: "period", value: "amount" },
+    kind: "line",
+    data: { kind: "shared-categories", categories: ["Q1"] },
+    series: [{ name: "Sales", values: [2] }],
+    axes: { category: "period", value: "amount" },
   } as const;
   chart({ axes, groups: [line] });
-  const wrongRole = { ...line, axes: { category: "amount", value: "amount" } } as const;
+  const wrongRole = {
+    ...line,
+    axes: { category: "amount", value: "amount" },
+  } as const;
   // @ts-expect-error A value axis cannot be the category domain.
   chart({ axes, groups: [wrongRole] });
-  const missing = { axes, groups: [{ ...line, axes: { category: "unknown", value: "amount" } }] } as const;
+  const missing = {
+    axes,
+    groups: [{ ...line, axes: { category: "unknown", value: "amount" } }],
+  } as const;
+  const impossibleCrossing = {
+    axes: { ...axes, amount: { kind: "value", crosses: "min", crossesAt: 2 } },
+    groups: [line],
+  } as const;
+  // @ts-expect-error An axis chooses either a boundary or a numeric crossing.
+  <Chart {...impossibleCrossing} />;
+  const markerOnly = {
+    groups: [
+      {
+        kind: "scatter",
+        data: { kind: "xy" },
+        series: [{ name: "Visits", x: [1], y: [4], line: { width: 1 } }],
+      },
+    ],
+  } as const;
+  // @ts-expect-error Markers-only scatter series have no connecting line to style.
+  <Chart {...markerOnly} />;
   // @ts-expect-error A JSX spread must reference a declared category axis.
   return <Chart {...missing} />;
 }

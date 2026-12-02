@@ -1193,9 +1193,11 @@ describe("chart combination and dual-axis topology", () => {
       ),
       "unknown-chart-axis",
     );
-    const withSpan = await validatePptx(mutate((xml) =>
-      xml.replace("</c:chart>", '<c:dispBlanksAs val="span"/></c:chart>'),
-    ));
+    const withSpan = await validatePptx(
+      mutate((xml) =>
+        xml.replace("</c:chart>", '<c:dispBlanksAs val="span"/></c:chart>'),
+      ),
+    );
     assert.deepEqual(withSpan.errors, []);
     const shared = await buildSingleChart({
       style: {
@@ -1489,7 +1491,6 @@ describe("chart combination and dual-axis topology", () => {
         new RegExp(`<c:dispBlanksAs val="${mode}"/>`, "u"),
       );
     }
-
   });
 
   it("keeps series and category motion targets aligned with the shared slot map", async () => {
@@ -2437,7 +2438,10 @@ describe("chart combination and dual-axis topology", () => {
   it("checks known crossesAt endpoints against explicit sides", async () => {
     const make = (
       position: "bottom" | "top",
-      value: Extract<NonNullable<ChartProps["axes"]>[string], {kind: "value"}>,
+      value: Extract<
+        NonNullable<ChartProps["axes"]>[string],
+        { kind: "value" }
+      >,
     ): ChartProps => ({
       style: {
         position: "absolute",

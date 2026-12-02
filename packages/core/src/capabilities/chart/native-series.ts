@@ -1,13 +1,25 @@
 import type { ThemeContext } from "#/kernel/capability.ts";
+
 import { chartFillXml, solidChartColor, type ChartFill } from "./chart-fill.ts";
 import type { ParsedChartGroup, ParsedChartSeries } from "./chart-model.ts";
 import type { ChartKind, ChartLine, ChartPoint } from "./chart-types.ts";
-import { strRef, numRef } from "./native-data.ts";
-import { chartLine, chartMarker } from "./native-style.ts";
 import { errorBarXml, trendlineXml } from "./native-analysis.ts";
+import { strRef, numRef } from "./native-data.ts";
+import {
+  type ChartTextStyleXml,
+  categoryRangeExtension,
+  dataLabels,
+  categoryLabelRange,
+} from "./native-labels.ts";
+import { chartLine, chartMarker } from "./native-style.ts";
+import {
+  sheet,
+  columnName,
+  type ChartSeriesCells,
+  rangeFormula,
+  type ErrorBarChannelMap,
+} from "./workbook.ts";
 import { type XmlElement, el, raw } from "./xml-tree.ts";
-import { sheet, columnName, type ChartSeriesCells, rangeFormula, type ErrorBarChannelMap } from "./workbook.ts";
-import { type ChartTextStyleXml, categoryRangeExtension, dataLabels, categoryLabelRange } from "./native-labels.ts";
 
 export function seriesShape(
   kind: ChartKind,

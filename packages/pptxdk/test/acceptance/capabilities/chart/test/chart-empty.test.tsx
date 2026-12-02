@@ -185,7 +185,9 @@ describe("editable empty charts", () => {
                   kind,
                   data: { kind: "shared-categories", categories: [] },
                   series: [{ name: `${kind} series`, values: [] }],
-                } as Extract<ChartGroup, {kind: typeof kind}> & { axes?: never },
+                } as Extract<ChartGroup, { kind: typeof kind }> & {
+                  axes?: never;
+                },
               ]}
             />
           </Slide>
@@ -410,7 +412,10 @@ describe("editable empty charts", () => {
       cat2: { kind: "category" },
       val2: { kind: "value", min: 0, max: 10 },
     };
-    const initialGroups: readonly (ColumnOrBarChartGroup | LineOrAreaChartGroup)[] = [
+    const initialGroups: readonly (
+      | ColumnOrBarChartGroup
+      | LineOrAreaChartGroup
+    )[] = [
       {
         kind: "column",
         axes: { category: "cat1", value: "val1" },

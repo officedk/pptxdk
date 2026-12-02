@@ -1,8 +1,11 @@
-import type {Rect} from "#/kernel/capability.ts";
+import type { Rect } from "#/kernel/capability.ts";
 import type { ChartDisplayBlanksAs } from "#chart/chart-types.ts";
-import type {DataLabelTextContext, PlacedDataLabel} from "#chart/preview/data-labels.ts";
-import type {AxisScale, PlottedPointAnchor} from "#chart/preview/types.ts";
-import type {ChartFillPainter} from "#chart/preview/style.ts";
+import type {
+  DataLabelTextContext,
+  PlacedDataLabel,
+} from "#chart/preview/data-labels.ts";
+import type { ChartFillPainter } from "#chart/preview/style.ts";
+import type { AxisScale, PlottedPointAnchor } from "#chart/preview/types.ts";
 
 export type GroupPaintContext = DataLabelTextContext & {
   readonly groupIndex: number;

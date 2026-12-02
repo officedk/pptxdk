@@ -1,6 +1,5 @@
 import type { Rect, ThemeContext } from "#/kernel/capability.ts";
 import type { ParsedColumnOrBarGroup } from "#chart/chart-model.ts";
-
 import {
   resolveChartLineStroke,
   chartAccentSlot,

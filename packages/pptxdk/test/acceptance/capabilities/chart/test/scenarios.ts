@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-import type { LineChartPoint, ChartProps } from "@pptxdk/core/capabilities/chart";
+import type {
+  LineChartPoint,
+  ChartProps,
+} from "@pptxdk/core/capabilities/chart";
 import { chart, deck, font, slide } from "@pptxdk/core/document";
 import { strFromU8, unzipSync } from "fflate";
 import { PNG } from "pngjs";

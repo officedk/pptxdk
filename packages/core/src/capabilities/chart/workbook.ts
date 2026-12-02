@@ -1,8 +1,15 @@
 import { strToU8, zipSync } from "fflate";
+
+import { namespaces } from "#/kernel/pptx-write/xml.ts";
+
 import { mergeDataLabels } from "./chart-labels.ts";
-import type { ParsedChart, ParsedChartGroup, ParsedChartSeries, ParsedScatterSeries } from "./chart-model.ts";
+import type {
+  ParsedChart,
+  ParsedChartGroup,
+  ParsedChartSeries,
+  ParsedScatterSeries,
+} from "./chart-model.ts";
 import type { ChartDataLabelSettings, ChartErrorBars } from "./chart-types.ts";
-import {namespaces} from "#/kernel/pptx-write/xml.ts";
 import { type XmlElement, el, serialize } from "./xml-tree.ts";
 
 export const sheet = "Sheet1";

@@ -1,10 +1,31 @@
 import type { ThemeContext } from "#/kernel/capability.ts";
-import { chartDataLabelPositions, type ChartDataLabelField, hasAutomaticDataLabels, hasVisibleSeriesDataLabels, mergeDataLabels } from "./chart-labels.ts";
-import type { ParsedChart, ParsedChartGroup, ParsedChartSeries, ParsedScatterSeries } from "./chart-model.ts";
-import type { ChartDataLabelSettings, ChartKind, ChartPoint } from "./chart-types.ts";
+
+import {
+  chartDataLabelPositions,
+  type ChartDataLabelField,
+  hasAutomaticDataLabels,
+  hasVisibleSeriesDataLabels,
+  mergeDataLabels,
+} from "./chart-labels.ts";
+import type {
+  ParsedChart,
+  ParsedChartGroup,
+  ParsedChartSeries,
+  ParsedScatterSeries,
+} from "./chart-model.ts";
+import type {
+  ChartDataLabelSettings,
+  ChartKind,
+  ChartPoint,
+} from "./chart-types.ts";
 import { chartLine, transparent } from "./native-style.ts";
+import {
+  sheet,
+  columnName,
+  type SeriesCells,
+  seriesCells,
+} from "./workbook.ts";
 import { type XmlElement, el, raw } from "./xml-tree.ts";
-import { sheet, columnName, type SeriesCells, seriesCells } from "./workbook.ts";
 
 // Microsoft chart extensions used only by independent doughnut category labels.
 const c15Namespace = "http://schemas.microsoft.com/office/drawing/2012/chart";

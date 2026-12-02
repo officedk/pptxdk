@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 
-import { type ChartProps, type LineOrAreaChartGroup } from "@pptxdk/core/capabilities/chart";
+import {
+  type ChartProps,
+  type LineOrAreaChartGroup,
+} from "@pptxdk/core/capabilities/chart";
 import {
   chart as documentChart,
   deck,
@@ -217,12 +220,26 @@ describe("line and area depth", () => {
           height: 150,
         },
         displayBlanksAs,
-        groups: [kind === "line" ? {
-          kind, stacking, data: { kind: "shared-categories", categories },
-          series: series.map((item, index) => ({
-            ...item, marker: { symbol: index === 0 ? "square" : "triangle" }, smooth: index === 0,
-          })), dataLabels: { value: true, numberFormat: "0.0" },
-        } : { kind, stacking, data: { kind: "shared-categories", categories }, series }] as readonly LineOrAreaChartGroup[],
+        groups: [
+          kind === "line"
+            ? {
+                kind,
+                stacking,
+                data: { kind: "shared-categories", categories },
+                series: series.map((item, index) => ({
+                  ...item,
+                  marker: { symbol: index === 0 ? "square" : "triangle" },
+                  smooth: index === 0,
+                })),
+                dataLabels: { value: true, numberFormat: "0.0" },
+              }
+            : {
+                kind,
+                stacking,
+                data: { kind: "shared-categories", categories },
+                series,
+              },
+        ] as readonly LineOrAreaChartGroup[],
       });
     const result = await buildDocument(
       deck({ width: 900, height: 520 }).append(

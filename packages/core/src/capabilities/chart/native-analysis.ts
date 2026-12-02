@@ -1,11 +1,21 @@
 import type { ThemeContext } from "#/kernel/capability.ts";
-import { chartErrorBarValueTypes, chartTrendlineTypeValues } from "./chart-labels.ts";
+
+import {
+  chartErrorBarValueTypes,
+  chartTrendlineTypeValues,
+} from "./chart-labels.ts";
 import type { ChartErrorBars, ChartTrendline } from "./chart-types.ts";
 import { numRef, numLit } from "./native-data.ts";
-import { chartLine } from "./native-style.ts";
-import { type XmlElement, el, raw } from "./xml-tree.ts";
-import { type ErrorBarDirection, type ErrorBarChannel, type ErrorBarChannelMap, errorBarChannelKey, errorBarFormula } from "./workbook.ts";
 import { type PointLabelXml } from "./native-labels.ts";
+import { chartLine } from "./native-style.ts";
+import {
+  type ErrorBarDirection,
+  type ErrorBarChannel,
+  type ErrorBarChannelMap,
+  errorBarChannelKey,
+  errorBarFormula,
+} from "./workbook.ts";
+import { type XmlElement, el, raw } from "./xml-tree.ts";
 
 /**
  * Writes one native error-bar element.

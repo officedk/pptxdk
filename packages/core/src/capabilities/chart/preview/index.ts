@@ -1,36 +1,50 @@
-import { paintCircular } from "../groups/pie-doughnut/paint.ts";
-import { visitChartGroup, type FamilyHandlers } from "../groups/families.ts";
-import type { GroupPaintContext, PaintedGroup } from "../groups/paint-context.ts";
-import type { PlacedDataLabel } from "./data-labels.ts";
-import type { ParsedChartGroup } from "../chart-model.ts";
 import { parseTextContent } from "#/capabilities/shared/text-service.ts";
 import type { Rect, PaintContext, PaintOutput } from "#/kernel/capability.ts";
 import { chartFillPaint } from "#chart/chart-fill.ts";
 import { textOnlyChartStyle, type ParsedChart } from "#chart/chart-model.ts";
 import type { ChartPlotArea } from "#chart/chart-types.ts";
-import { renderAxesSvg, renderGridlinesSvg } from "./axes-and-grid.ts";
+
+import type { ParsedChartGroup } from "../chart-model.ts";
 import { renderColumnOrBarGroup } from "../groups/bar-column/paint.ts";
+import { visitChartGroup, type FamilyHandlers } from "../groups/families.ts";
+import { renderLineOrAreaGroup } from "../groups/line-area/paint.ts";
+import type {
+  GroupPaintContext,
+  PaintedGroup,
+} from "../groups/paint-context.ts";
+import { paintCircular } from "../groups/pie-doughnut/paint.ts";
+import { renderScatterGroup } from "../groups/scatter/paint.ts";
+import { renderAxesSvg, renderGridlinesSvg } from "./axes-and-grid.ts";
+import type { PlacedDataLabel } from "./data-labels.ts";
 import { renderDataLabelsSvg } from "./data-labels.ts";
 import { renderErrorBarsSvg } from "./error-bars.ts";
 import { computeChartLayout } from "./layout.ts";
 import { renderLegendSvg } from "./legend.ts";
-import { renderLineOrAreaGroup } from "../groups/line-area/paint.ts";
 import { buildAxisScales } from "./scales.ts";
-import { renderScatterGroup } from "../groups/scatter/paint.ts";
 import { createChartFillPainter } from "./style.ts";
 import { resolveChartLineStroke, strokeAttrs } from "./style.ts";
-import { createChartClipAllocator, mergeChartTextStyle, renderChartTextSvg, resolveChartFontSizePixels } from "./text-render.ts";
+import {
+  createChartClipAllocator,
+  mergeChartTextStyle,
+  renderChartTextSvg,
+  resolveChartFontSizePixels,
+} from "./text-render.ts";
 import { renderTrendlinesSvg } from "./trendlines.ts";
 import type { PlottedPointAnchor } from "./types.ts";
 
 /**
  * Renders a static SVG preview for a resolved chart without mutating or leaking into native emit.
  */
-const groupPainters: FamilyHandlers<ParsedChartGroup, GroupPaintContext, PaintedGroup> = {
-  "bar-column": (group, context) => renderColumnOrBarGroup({group, ...context}),
-  "line-area": (group, context) => renderLineOrAreaGroup({group, ...context}),
+const groupPainters: FamilyHandlers<
+  ParsedChartGroup,
+  GroupPaintContext,
+  PaintedGroup
+> = {
+  "bar-column": (group, context) =>
+    renderColumnOrBarGroup({ group, ...context }),
+  "line-area": (group, context) => renderLineOrAreaGroup({ group, ...context }),
   "pie-doughnut": paintCircular,
-  scatter: (group, context) => renderScatterGroup({group, ...context}),
+  scatter: (group, context) => renderScatterGroup({ group, ...context }),
 };
 
 export function drawChartPreview(
@@ -121,11 +135,28 @@ export function drawChartPreview(
   const sliceLabels: PlacedDataLabel[] = [];
   for (const [groupIndex, declared] of parsed.groups.entries()) {
     // Desktop renderers vary Cartesian points only when the whole chart has one series.
-    const group = parsed.series.length > 1 && declared.varyColors && declared.kind !== "pie" && declared.kind !== "doughnut" ? { ...declared, varyColors: false } : declared;
-    const rendered = visitChartGroup(group, {
-      groupIndex, scales, plotRect: layout.plotRect, displayBlanksAs: parsed.displayBlanksAs,
-      baseChartTextStyle, theme: context.theme, slideNumber: context.slideNumber, manualPlot: parsed.plotArea?.layout !== undefined, paintFill,
-    }, groupPainters);
+    const group =
+      parsed.series.length > 1 &&
+      declared.varyColors &&
+      declared.kind !== "pie" &&
+      declared.kind !== "doughnut"
+        ? { ...declared, varyColors: false }
+        : declared;
+    const rendered = visitChartGroup(
+      group,
+      {
+        groupIndex,
+        scales,
+        plotRect: layout.plotRect,
+        displayBlanksAs: parsed.displayBlanksAs,
+        baseChartTextStyle,
+        theme: context.theme,
+        slideNumber: context.slideNumber,
+        manualPlot: parsed.plotArea?.layout !== undefined,
+        paintFill,
+      },
+      groupPainters,
+    );
     if (rendered.svg) plotParts.push(rendered.svg);
     anchors.push(...rendered.anchors);
     if (rendered.sliceLabels) sliceLabels.push(...rendered.sliceLabels);

@@ -1,10 +1,28 @@
-import { resolveChartTopology } from "./chart-topology.ts";
 import type { z } from "zod";
+
 import { motionPropKeySet } from "#/capabilities/shared/motion-schemas.ts";
-import { CapabilityError, colorMapSchema, themeOverrideSchema, readInternalDeclarationProps } from "#/kernel/capability.ts";
-import { defineObjectCodegen, parseCodegenSchemaProp, type CodegenContext, type CodegenExpr } from "#/kernel/codegen.ts";
+import {
+  CapabilityError,
+  colorMapSchema,
+  themeOverrideSchema,
+  readInternalDeclarationProps,
+} from "#/kernel/capability.ts";
+import {
+  defineObjectCodegen,
+  parseCodegenSchemaProp,
+  type CodegenContext,
+  type CodegenExpr,
+} from "#/kernel/codegen.ts";
 import type { CommonNode } from "#/kernel/document.ts";
-import { chartAllowedPropKeys, chartLegendSchema, chartPlotAreaSchema, chartStyleSchema, chartTitleSchema } from "./chart-schemas.ts";
+
+import {
+  chartAllowedPropKeys,
+  chartLegendSchema,
+  chartPlotAreaSchema,
+  chartStyleSchema,
+  chartTitleSchema,
+} from "./chart-schemas.ts";
+import { resolveChartTopology } from "./chart-topology.ts";
 
 const chartAllowedPropKeySet = new Set(chartAllowedPropKeys);
 const objectMotionPropKeys = motionPropKeySet;
@@ -36,7 +54,10 @@ function validateChartStructure(
   } catch (error) {
     if (!(error instanceof CapabilityError)) throw error;
     const field = error.details?.["field"];
-    const path = typeof field === "string" ? field.replace(/\.(\d+)(?=\.|$)/gu, "[$1]") : "groups";
+    const path =
+      typeof field === "string"
+        ? field.replace(/\.(\d+)(?=\.|$)/gu, "[$1]")
+        : "groups";
     ctx.fail("unexpressible-value", error.message, `@${path}`);
   }
   validatePropWithSchema(chartTitleSchema, props["title"], "title", ctx);

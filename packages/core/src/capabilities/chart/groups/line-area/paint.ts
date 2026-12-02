@@ -1,11 +1,29 @@
-import { renderStyledLineRun, resolvePointSegmentStroke, type Point2D } from "#chart/preview/line-path.ts";
 import type { Rect, ThemeContext } from "#/kernel/capability.ts";
 import { solidChartColor } from "#chart/chart-fill.ts";
 import type { ParsedAreaGroup, ParsedLineGroup } from "#chart/chart-model.ts";
 import type { ChartDisplayBlanksAs } from "#chart/chart-types.ts";
-import { renderMarkerSvg, resolveEffectiveMarker, type ResolvedMarker } from "#chart/preview/markers.ts";
-import { chartAccentSlot, type ChartFillPainter, resolveChartLineStroke, resolveSeriesColor, strokeAttrs, type ResolvedStroke } from "#chart/preview/style.ts";
-import type { AxisScale, PlottedCartesianPointAnchor } from "#chart/preview/types.ts";
+import {
+  renderStyledLineRun,
+  resolvePointSegmentStroke,
+  type Point2D,
+} from "#chart/preview/line-path.ts";
+import {
+  renderMarkerSvg,
+  resolveEffectiveMarker,
+  type ResolvedMarker,
+} from "#chart/preview/markers.ts";
+import {
+  chartAccentSlot,
+  type ChartFillPainter,
+  resolveChartLineStroke,
+  resolveSeriesColor,
+  strokeAttrs,
+  type ResolvedStroke,
+} from "#chart/preview/style.ts";
+import type {
+  AxisScale,
+  PlottedCartesianPointAnchor,
+} from "#chart/preview/types.ts";
 
 type LinePlottedNode = Point2D & {
   readonly pointIndex: number;

@@ -1,5 +1,5 @@
-import { type XmlElement, el } from "./xml-tree.ts";
 import { type ScatterXLabelFormats } from "./workbook.ts";
+import { type XmlElement, el } from "./xml-tree.ts";
 
 export function strRef(formula: string, values: readonly string[]): XmlElement {
   return el(

@@ -42,7 +42,11 @@ export function textOnlyChartStyle(value: unknown): TextStyle | undefined {
   );
 }
 
-export type CategorySeries = (ColumnOrBarChartGroup | LineOrAreaChartGroup | PieChartGroup)["series"][number];
+export type CategorySeries = (
+  | ColumnOrBarChartGroup
+  | LineOrAreaChartGroup
+  | PieChartGroup
+)["series"][number];
 
 export type ParsedChartSeries = CategorySeries & {
   /** Resolved ordered category domain: the shared group domain or this ring's own. */

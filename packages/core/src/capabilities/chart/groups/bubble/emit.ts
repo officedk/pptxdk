@@ -1,13 +1,21 @@
 import type { ThemeContext } from "#/kernel/capability.ts";
 
+import {
+  chartAccentSlot,
+  chartFillXml,
+  solidChartColor,
+  type ChartFill,
+} from "../../chart-fill.ts";
 import type {
   ParsedBubbleGroup,
   ParsedBubbleSeries,
 } from "../../chart-model.ts";
+import type { ChartLine } from "../../chart-types.ts";
 import { errorBarXml, trendlineXml } from "../../native-analysis.ts";
 import { strRef, numRef } from "../../native-data.ts";
 import { type ChartTextStyleXml, dataLabels } from "../../native-labels.ts";
 import { seriesShape } from "../../native-series.ts";
+import { chartLine } from "../../native-style.ts";
 import {
   sheet,
   columnName,
@@ -15,14 +23,36 @@ import {
   rangeFormula,
   type ErrorBarChannelMap,
 } from "../../workbook.ts";
-import { type XmlElement, el } from "../../xml-tree.ts";
+import { type XmlElement, el, raw } from "../../xml-tree.ts";
 import type { GroupEmitContext } from "../emit-context.ts";
+import { needsWhiteBubbleBase } from "./fill.ts";
+
+/** Both desktop editors show the white base. Screen preserves white in slide
+ * shows while keeping the original fill available when the SDK rebuilds a point. */
+function whiteBubbleShape(
+  color: ChartFill,
+  line: ChartLine,
+  theme: ThemeContext,
+) {
+  return el(
+    "c:spPr",
+    null,
+    raw(chartFillXml("#FFFFFF", theme)),
+    chartLine(line, theme),
+    el(
+      "a:effectLst",
+      null,
+      el("a:fillOverlay", { blend: "screen" }, raw(chartFillXml(color, theme))),
+    ),
+  );
+}
 
 export function bubbleChartSeries(
   group: ParsedBubbleGroup,
   series: ParsedBubbleSeries,
   cells: ChartSeriesCells,
   groupIndex: number,
+  varyPointColors: boolean,
   text: ChartTextStyleXml,
   channels: ErrorBarChannelMap,
   theme: ThemeContext,
@@ -33,24 +63,56 @@ export function bubbleChartSeries(
     cells.size === undefined
   )
     throw new Error("Bubble series is missing workbook columns");
-  const points = Object.entries(series.points ?? {}).flatMap(
-    ([index, point]) => {
-      const shape = seriesShape("bubble", point.color, point.line, theme);
-      if (shape === undefined && point.invertIfNegative === undefined)
-        return [];
-      return [
-        el(
-          "c:dPt",
-          null,
-          el("c:idx", { val: Number(index) }),
-          point.invertIfNegative === undefined
-            ? undefined
-            : el("c:invertIfNegative", { val: point.invertIfNegative }),
-          shape,
-        ),
-      ];
-    },
-  );
+  const showNegatives = group.showNegativeBubbles === true;
+  const points = series.size.flatMap((size, index) => {
+    const point = series.points?.[index];
+    const accent = chartAccentSlot(
+      varyPointColors ? index : series.seriesIndex,
+    );
+    const color = point?.color ?? series.color ?? accent;
+    const line = point?.line ?? series.line;
+    const x = series.x[index];
+    const y = series.y[index];
+    const whiteBase =
+      showNegatives &&
+      size !== null &&
+      size < 0 &&
+      group.bubbleScale !== 0 &&
+      x != null &&
+      y != null &&
+      (group.axes.x.spec.logBase === undefined || x > 0) &&
+      (group.axes.y.spec.logBase === undefined || y > 0) &&
+      needsWhiteBubbleBase(color, theme);
+    const styled = point?.color !== undefined || point?.line !== undefined;
+    if (!whiteBase && !styled && point?.invertIfNegative === undefined)
+      return [];
+    // A point shape replaces the complete series shape in desktop editors.
+    const shape = whiteBase
+      ? whiteBubbleShape(
+          color,
+          line ?? { color: solidChartColor(color) ?? accent },
+          theme,
+        )
+      : styled
+        ? seriesShape(
+            "bubble",
+            showNegatives ? color : point?.color,
+            showNegatives ? line : point?.line,
+            theme,
+          )
+        : undefined;
+    return [
+      el(
+        "c:dPt",
+        null,
+        el("c:idx", { val: index }),
+        point?.invertIfNegative === undefined
+          ? undefined
+          : el("c:invertIfNegative", { val: point.invertIfNegative }),
+        shape,
+      ),
+    ];
+  });
   return el(
     "c:ser",
     null,

@@ -77,6 +77,7 @@ function chartGroup(
             series,
             seriesCell(series.seriesIndex),
             groupIndex,
+            group.varyColors === true && cells.series.size === 1,
             textStyles,
             channels,
             theme,

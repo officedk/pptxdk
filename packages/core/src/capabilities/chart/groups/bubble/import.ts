@@ -1,7 +1,19 @@
-import { C_NS, type XmlElementCursor } from "#/kernel/pptx-read/index.ts";
-
-import { readChartFill } from "../../chart-fill.ts";
 import {
+  A_NS,
+  C_NS,
+  XmlElementCursor,
+  type ImportDiagnostic,
+} from "#/kernel/pptx-read/index.ts";
+
+import {
+  chartAccentSlot,
+  readChartFill,
+  solidChartColor,
+} from "../../chart-fill.ts";
+import {
+  consumeSubtree,
+  directElementChild,
+  stableJsonEqual,
   readBoolVal,
   readIntVal,
   readValAttr,
@@ -19,6 +31,95 @@ import {
   normalizeXYSeries,
   xyAxes,
 } from "../../chart-import-xy.ts";
+import { needsWhiteBubbleBase } from "./fill.ts";
+import type { BubbleChartPoint, BubbleChartSeries } from "./types.ts";
+
+/** Inspect the effect on its own cursor so a partial match leaves the original
+ * effect available to the import report, including any unknown sibling effects. */
+function screenOverlay(shape: XmlElementCursor, ctx: ChartImportContext) {
+  const element = directElementChild(shape.element, A_NS, "effectLst");
+  if (
+    element === undefined ||
+    Array.from(shape.element.children).some(
+      (child) =>
+        child.namespaceURI === A_NS &&
+        (child.localName === "effectDag" ||
+          child.localName === "pattFill" ||
+          child.localName === "blipFill"),
+    )
+  )
+    return undefined;
+  const probe = XmlElementCursor.createRoot(element, shape.part);
+  const overlay = probe.child(A_NS, "fillOverlay");
+  if (overlay?.attr("blend") !== "screen") return undefined;
+  const gradient = directElementChild(overlay.element, A_NS, "gradFill");
+  if (gradient !== undefined) {
+    const path = directElementChild(gradient, A_NS, "path");
+    const tile = directElementChild(gradient, A_NS, "tileRect");
+    const edges = ["l", "t", "r", "b"];
+    if (path !== undefined) {
+      const center = directElementChild(path, A_NS, "fillToRect");
+      if (
+        path.getAttribute("path") !== "circle" ||
+        edges.some((edge) => center?.getAttribute(edge) !== "50000")
+      )
+        return undefined;
+    }
+    if (
+      tile !== undefined &&
+      edges.some((edge) => Number(tile.getAttribute(edge) ?? "0") !== 0)
+    )
+      return undefined;
+  }
+  const diagnostics: ImportDiagnostic[] = [];
+  const fill = readChartFill(overlay, { ...ctx, diagnostics });
+  return !diagnostics.length && !probe.collectUnconsumed().length
+    ? fill
+    : undefined;
+}
+
+function readBubbleStyle(
+  shape: XmlElementCursor,
+  ctx: ChartImportContext,
+  showNegatives: boolean,
+  parent?: BubbleChartPoint,
+  accent?: ReturnType<typeof chartAccentSlot>,
+): BubbleChartPoint {
+  const base = readChartFill(shape, ctx);
+  const point = showNegatives && parent !== undefined;
+  const solid = directElementChild(shape.element, A_NS, "solidFill");
+  const white = solid && directElementChild(solid, A_NS, "srgbClr");
+  const overlay =
+    point &&
+    base === "#FFFFFF" &&
+    white?.getAttribute("val")?.toUpperCase() === "FFFFFF" &&
+    white.children.length === 0
+      ? screenOverlay(shape, ctx)
+      : undefined;
+  const composed = overlay !== undefined && needsWhiteBubbleBase(overlay);
+  if (composed) consumeSubtree(shape.child(A_NS, "effectLst")!);
+  const fill = composed ? overlay : base;
+  const stroke = readLineFromSpPr(shape).line;
+  consumeBenignChartSpPr(shape);
+  // Desktop point shapes must repeat inherited fields. Normalize those copies
+  // so that editing the series later still updates its points.
+  const defaultStroke = composed
+    ? { color: solidChartColor(overlay) ?? accent, width: 1 }
+    : undefined;
+  const inheritColor =
+    point &&
+    (composed || stroke !== undefined) &&
+    fill !== "#FFFFFF" &&
+    stableJsonEqual(fill, parent.color ?? accent);
+  const inheritLine =
+    point &&
+    fill !== undefined &&
+    stableJsonEqual(stroke, parent.line ?? defaultStroke);
+  return {
+    ...(fill === undefined || inheritColor ? {} : { color: fill }),
+    ...(stroke === undefined || inheritLine ? {} : { line: stroke }),
+  };
+}
 
 function readHighlight(host: XmlElementCursor, ctx: ChartImportContext) {
   const node = host.child(C_NS, "bubble3D");
@@ -38,25 +139,46 @@ export function readBubbleGroup(
   ctx: ChartImportContext,
 ) {
   readHighlight(host, ctx);
-  const data = readXYGroup(
+  const showNegativeBubbles = readBoolVal(
+    host.child(C_NS, "showNegBubbles"),
+    true,
+  );
+  const varyColors = readBoolVal(host.child(C_NS, "varyColors"), true);
+  const varyPointColors =
+    varyColors === true &&
+    host.element.ownerDocument?.getElementsByTagNameNS(C_NS, "ser").length ===
+      1;
+  const data = readXYGroup<
+    BubbleChartPoint,
+    Pick<BubbleChartSeries, "x" | "y" | "size">
+  >(
     host,
     "bubble",
     style,
     ctx,
-    (cursor) => {
+    (cursor, parent) => {
       readHighlight(cursor, ctx);
       const shape = readChartSpPr(cursor, ctx, true);
-      const color = shape === undefined ? undefined : readChartFill(shape, ctx);
-      const line =
-        shape === undefined ? undefined : readLineFromSpPr(shape).line;
-      if (shape !== undefined) consumeBenignChartSpPr(shape);
+      const appearance =
+        shape === undefined
+          ? {}
+          : readBubbleStyle(
+              shape,
+              ctx,
+              showNegativeBubbles === true,
+              parent?.style,
+              parent === undefined
+                ? undefined
+                : chartAccentSlot(
+                    varyPointColors ? parent.pointIndex : parent.seriesIndex,
+                  ),
+            );
       const invertIfNegative = readBoolVal(
         cursor.child(C_NS, "invertIfNegative"),
         true,
       );
       return {
-        ...(color === undefined ? {} : { color }),
-        ...(line === undefined ? {} : { line }),
+        ...appearance,
         ...(invertIfNegative === undefined ? {} : { invertIfNegative }),
       };
     },
@@ -74,10 +196,6 @@ export function readBubbleGroup(
   );
   const scale = readIntVal(host.child(C_NS, "bubbleScale"));
   const sizeRepresents = readValAttr(host.child(C_NS, "sizeRepresents"));
-  const showNegativeBubbles = readBoolVal(
-    host.child(C_NS, "showNegBubbles"),
-    true,
-  );
   return {
     ...data,
     kind: "bubble" as const,

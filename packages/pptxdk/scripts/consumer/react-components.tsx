@@ -462,6 +462,42 @@ function checkChartAxes(forwarded: ChartProps) {
     axes: { category: "period", value: "amount" },
   } as const;
   chart({ axes, groups: [line] });
+  const calendarAxes = {
+    period: { kind: "date" },
+    amount: { kind: "value" },
+  } as const;
+  const dated = {
+    ...line,
+    data: { kind: "date-categories", dates: ["2024-02-29"] },
+  } as const;
+  chart({ axes: calendarAxes, groups: [dated] });
+  <Chart axes={calendarAxes} groups={[dated]} />;
+  // @ts-expect-error Dates require a named date domain.
+  chart({ axes, groups: [dated] });
+  // @ts-expect-error Plain category names cannot bind to a date axis.
+  <Chart axes={calendarAxes} groups={[line]} />;
+  const defaultDate = {
+    kind: "line",
+    data: dated.data,
+    series: line.series,
+  } as const;
+  // @ts-expect-error Default category axes only accept ordinary category labels.
+  chart({ groups: [defaultDate] });
+  const dynamicDates: (typeof defaultDate)[] = [defaultDate];
+  // @ts-expect-error Dynamically sized date groups also need explicit date axes.
+  chart({ groups: dynamicDates });
+  const defaultDates = {
+    axes: { category: { kind: "date" }, value: { kind: "value" } },
+    groups: [defaultDate],
+  } as const;
+  // @ts-expect-error Dates require explicit references even with conventionally named axes.
+  <Chart {...defaultDates} />;
+  const invalidIso = {
+    ...dated,
+    data: { kind: "date-categories", dates: ["March"] },
+  } as const;
+  // @ts-expect-error Date strings use an ISO calendar date template.
+  chart({ axes: calendarAxes, groups: [invalidIso] });
   const pie = { ...line, kind: "pie" } as const;
   const doughnut = { ...line, kind: "doughnut" } as const;
   // @ts-expect-error A circular group cannot carry axis references.

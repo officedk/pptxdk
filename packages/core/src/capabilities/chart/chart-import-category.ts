@@ -42,6 +42,7 @@ import {
   type ChartPoint,
   type ChartTrendline,
 } from "./chart-schema-fields.ts";
+import { isoFromSerial, type IsoDateString } from "./date-axis.ts";
 
 const GroupingSchema = z.object({
   val: z.enum(["clustered", "stacked", "percentStacked", "standard"]),
@@ -51,6 +52,7 @@ export type ImportedCategorySeriesDraft = {
   readonly order: number;
   readonly name: string;
   readonly categories: readonly string[];
+  readonly nativeCategories: readonly string[];
   readonly categoryFormula?: string;
   readonly values: readonly (number | null)[];
   readonly color?: ChartFill;
@@ -305,6 +307,7 @@ function readCategorySeries(
     order,
     name,
     categories,
+    nativeCategories: catData.values,
     ...(catData.formula === undefined
       ? {}
       : { categoryFormula: catData.formula }),
@@ -418,6 +421,29 @@ export function normalizeCategoryData(
     group.series.find((s) => s.categories.length > 0)?.categories ??
     [];
 
+  const dateAxis =
+    catAxisId !== undefined && context.dateAxisIds.has(catAxisId);
+  const dates: IsoDateString[] = [];
+  const keptIndices: number[] = [];
+  if (dateAxis) {
+    for (const [i, raw] of domain.entries()) {
+      const serial = raw.trim() === "" ? NaN : Number(raw) + context.dateOffset;
+      const day = isoFromSerial(serial);
+      if (day !== undefined) {
+        dates.push(day);
+        keptIndices.push(i);
+      }
+      if (day === undefined || serial !== Math.floor(serial))
+        diagnostics.push({
+          code: "invalid-xml-value",
+          category: "corrupt-input",
+          disposition: "recovered",
+          location: { ...chartLocation, xpath: group.xpath },
+          attributeOrElement: "c:cat",
+          rawValue: raw,
+        });
+    }
+  }
   const normalizedSeries = (
     group.kind === "pie" ? group.series.slice(0, 1) : group.series
   ).map((item) => {
@@ -439,15 +465,38 @@ export function normalizeCategoryData(
     );
     const trimmedTrendlines = filterValidTrendlines(
       item.trendlines,
-      domain.length,
+      dateAxis ? dates.length : domain.length,
     );
     const alignedErrorBars = alignCustomErrorBars(
       item.errorBars,
       domain.length,
     );
+    const points =
+      dateAxis && trimmedPoints !== undefined
+        ? Object.fromEntries(
+            keptIndices.flatMap((oldIndex, index) => {
+              const point = trimmedPoints[oldIndex];
+              return point === undefined ? [] : [[index, point]];
+            }),
+          )
+        : trimmedPoints;
+    const bars =
+      dateAxis && alignedErrorBars?.type === "custom"
+        ? {
+            ...alignedErrorBars,
+            ...(alignedErrorBars.plus && {
+              plus: keptIndices.map((i) => alignedErrorBars.plus![i] ?? null),
+            }),
+            ...(alignedErrorBars.minus && {
+              minus: keptIndices.map((i) => alignedErrorBars.minus![i] ?? null),
+            }),
+          }
+        : alignedErrorBars;
     return {
       name: item.name,
-      values: safeValues,
+      values: dateAxis
+        ? keptIndices.map((i) => safeValues[i] ?? null)
+        : safeValues,
       ...(item.invertIfNegative === undefined
         ? {}
         : { invertIfNegative: item.invertIfNegative }),
@@ -457,16 +506,20 @@ export function normalizeCategoryData(
       ...(item.dataLabels === undefined ? {} : { dataLabels: item.dataLabels }),
       ...(item.marker === undefined ? {} : { marker: item.marker }),
       ...(item.smooth === undefined ? {} : { smooth: item.smooth }),
-      ...(trimmedPoints === undefined ? {} : { points: trimmedPoints }),
+      ...(points === undefined ? {} : { points }),
       ...(trimmedTrendlines === undefined
         ? {}
         : { trendlines: trimmedTrendlines }),
-      ...(alignedErrorBars === undefined
-        ? {}
-        : { errorBars: alignedErrorBars }),
+      ...(bars === undefined ? {} : { errorBars: bars }),
     };
   });
-  return { domain, normalizedSeries };
+  return {
+    domain,
+    data: dateAxis
+      ? { kind: "date-categories" as const, dates }
+      : { kind: "shared-categories" as const, categories: domain },
+    normalizedSeries,
+  };
 }
 
 export function categoryAxes(

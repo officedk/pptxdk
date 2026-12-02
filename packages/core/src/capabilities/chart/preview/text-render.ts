@@ -1,3 +1,4 @@
+import { chartTextBody } from "#/capabilities/shared/text-service.ts";
 import {
   measureParagraphs,
   parseTextContent,
@@ -60,12 +61,15 @@ export type MeasuredChartText = {
   readonly width: number;
   readonly height: number;
   readonly layout: MeasuredTextLayout;
+  readonly rotation?: number | undefined;
 };
 
 /** Measures text using the shared text-service without mutating or inventing glyphs. */
 export function measureChartText(options: {
   readonly text: string;
-  readonly style: TextStyle | undefined;
+  readonly style:
+    | (TextStyle & { readonly rotation?: number | undefined })
+    | undefined;
   readonly theme: ThemeContext;
   readonly slideNumber: number;
   readonly labelPath: string;
@@ -73,7 +77,7 @@ export function measureChartText(options: {
 }): MeasuredChartText {
   const { paragraphs, style: resolvedStyle } = parseTextContent(
     [{ type: "#text", text: options.text }],
-    options.style,
+    chartTextBody(options.style).textStyle,
     options.theme,
     { slideNumber: options.slideNumber },
     options.labelPath,
@@ -82,23 +86,28 @@ export function measureChartText(options: {
     {
       paragraphs,
       resolvedStyle,
+      rotation: options.style?.rotation,
     },
     options.availableWidth,
   );
 }
 
 export function reflowChartText(
-  text: Pick<MeasuredChartText, "paragraphs" | "resolvedStyle">,
+  text: Pick<MeasuredChartText, "paragraphs" | "resolvedStyle" | "rotation">,
   width?: number,
 ): MeasuredChartText {
   const layout = withPreviewFontBoundary(() =>
     measureParagraphs(text.paragraphs, width),
   );
+  const radians = ((text.rotation ?? 0) * Math.PI) / 180;
+  const x = Math.abs(Math.cos(radians)),
+    y = Math.abs(Math.sin(radians));
   return {
+    rotation: text.rotation,
     paragraphs: text.paragraphs,
     resolvedStyle: text.resolvedStyle,
-    width: layout.width,
-    height: layout.height,
+    width: layout.width * x + layout.height * y,
+    height: layout.width * y + layout.height * x,
     layout,
   };
 }
@@ -110,7 +119,9 @@ export function reflowChartText(
 export function renderChartTextSvg(options: {
   readonly text: string;
   readonly box: Rect;
-  readonly style: TextStyle | undefined;
+  readonly style:
+    | (TextStyle & { readonly rotation?: number | undefined })
+    | undefined;
   readonly theme: ThemeContext;
   readonly slideNumber: number;
   readonly labelPath: string;
@@ -127,11 +138,12 @@ export function renderChartTextSvg(options: {
   const align = options.align ?? options.style?.align ?? "center";
   const verticalAlign =
     options.verticalAlign ?? options.style?.verticalAlign ?? "middle";
+  const rotation = options.style?.rotation ?? options.rotationDegrees ?? 0;
   const rawWidth = Math.max(1, options.box.width);
   const rawHeight = Math.max(1, options.box.height);
 
   let layoutBox: Rect;
-  if (options.rotationDegrees !== undefined) {
+  if (Math.abs(rotation) === 90) {
     const cx = options.box.x + options.box.width / 2;
     const cy = options.box.y + options.box.height / 2;
     layoutBox = {
@@ -163,8 +175,8 @@ export function renderChartTextSvg(options: {
   }));
   let effectiveLayoutBox = layoutBox;
 
-  if (!allowWrap && measured.width > layoutBox.width) {
-    const neededWidth = measured.width + 1;
+  if (!allowWrap && layout.width > layoutBox.width) {
+    const neededWidth = layout.width + 1;
     const delta = neededWidth - layoutBox.width;
     const shiftedX =
       align === "right"
@@ -193,19 +205,19 @@ export function renderChartTextSvg(options: {
       verticalAlign,
       theme: options.theme,
       idPrefix,
-      rotate: options.rotationDegrees ?? 0,
+      rotate: rotation,
     }),
   );
   if (content === "") return "";
-  if (options.rotationDegrees !== undefined) {
+  if (rotation !== 0) {
     const cx = options.box.x + options.box.width / 2;
     const cy = options.box.y + options.box.height / 2;
-    content = `<g transform="rotate(${options.rotationDegrees} ${cx} ${cy})">${content}</g>`;
+    content = `<g transform="rotate(${rotation} ${cx} ${cy})">${content}</g>`;
   }
 
   const clipTarget = options.clipBox ?? options.box;
   const overflowsBounds =
-    options.rotationDegrees === undefined
+    Math.abs(rotation) !== 90
       ? layout.width > clipTarget.width + 0.5 ||
         layout.height > clipTarget.height + 0.5
       : layout.width > clipTarget.height + 0.5 ||

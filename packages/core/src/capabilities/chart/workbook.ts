@@ -9,6 +9,7 @@ import type {
   ParsedChartSeries,
 } from "./chart-model.ts";
 import type { ChartDataLabelSettings, ChartErrorBars } from "./chart-types.ts";
+import { excelDateSerial, defaultDateFormat } from "./date-axis.ts";
 import { type XmlElement, el, serialize } from "./xml-tree.ts";
 
 export const sheet = "Sheet1";
@@ -369,18 +370,26 @@ export function chartWorkbook(parsed: ParsedChart): Uint8Array {
   const officeRelationships = namespaces.r;
   const cells = chartCells(parsed);
   const channels = [...errorBarChannels(parsed, cells.nextColumn + 1).values()];
-  const xNumberFormats = [
-    ...new Set(
-      [...cells.series.values()].flatMap(
+  const dateFormats = new Map<number, string>();
+  for (const axis of parsed.axes) {
+    if (axis.spec.kind !== "date") continue;
+    const column = cells.categoryColumns.get(axis.name)?.column;
+    if (column !== undefined)
+      dateFormats.set(column, axis.spec.numberFormat ?? defaultDateFormat);
+  }
+  const numberFormats = [
+    ...new Set([
+      ...dateFormats.values(),
+      ...[...cells.series.values()].flatMap(
         (item) => item.x?.labelFormats.pointFormatCodes ?? [],
       ),
-    ),
+    ]),
   ].filter((formatCode) => formatCode !== "General");
   const numberFormatIds = new Map(
-    xNumberFormats.map((formatCode, index) => [formatCode, 164 + index]),
+    numberFormats.map((formatCode, index) => [formatCode, 164 + index]),
   );
   const numberFormatStyleIndices = new Map(
-    xNumberFormats.map((formatCode, index) => [formatCode, index + 1]),
+    numberFormats.map((formatCode, index) => [formatCode, index + 1]),
   );
   const independent =
     parsed.groups.length === 1 &&
@@ -486,7 +495,18 @@ export function chartWorkbook(parsed: ParsedChart): Uint8Array {
     for (const { column, categories } of categoryRanges) {
       for (const [index, category] of categories.entries()) {
         const row = index + 2;
-        addCell(row, inlineString(`${columnName(column)}${row}`, category));
+        const reference = `${columnName(column)}${row}`;
+        const format = dateFormats.get(column);
+        addCell(
+          row,
+          format === undefined
+            ? inlineString(reference, category)
+            : el(
+                "c",
+                { r: reference, s: numberFormatStyleIndices.get(format) },
+                el("v", null, String(excelDateSerial(category))),
+              ),
+        );
       }
     }
     for (const group of parsed.groups) {
@@ -650,12 +670,12 @@ export function chartWorkbook(parsed: ParsedChart): Uint8Array {
     "xl/styles.xml": el(
       "styleSheet",
       { xmlns: spreadsheet },
-      xNumberFormats.length === 0
+      numberFormats.length === 0
         ? undefined
         : el(
             "numFmts",
-            { count: xNumberFormats.length },
-            xNumberFormats.map((formatCode) =>
+            { count: numberFormats.length },
+            numberFormats.map((formatCode) =>
               el("numFmt", {
                 numFmtId: numberFormatIds.get(formatCode),
                 formatCode,
@@ -693,9 +713,9 @@ export function chartWorkbook(parsed: ParsedChart): Uint8Array {
       ),
       el(
         "cellXfs",
-        { count: xNumberFormats.length + 1 },
+        { count: numberFormats.length + 1 },
         el("xf", { numFmtId: 0, fontId: 0, fillId: 0, borderId: 0, xfId: 0 }),
-        xNumberFormats.map((formatCode) =>
+        numberFormats.map((formatCode) =>
           el("xf", {
             numFmtId: numberFormatIds.get(formatCode),
             fontId: 0,

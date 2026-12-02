@@ -7,7 +7,7 @@ import type {
   ChartTrendline,
   ChartDataLabels,
   ChartPoint,
-  SharedCategoryData,
+  ChartGroupData,
   ChartCategoryAxisReferences,
 } from "../../chart-schema-fields.ts";
 
@@ -58,7 +58,7 @@ export type StackedAreaChartSeries = Omit<AreaChartSeries, "trendlines"> & {
 export type LineChartGroup = {
   readonly varyColors?: boolean | undefined;
   readonly kind: "line";
-  readonly data: SharedCategoryData;
+  readonly data: ChartGroupData;
   readonly axes?: ChartCategoryAxisReferences | undefined;
   readonly dataLabels?:
     | false
@@ -78,7 +78,7 @@ export type LineChartGroup = {
 export type AreaChartGroup = {
   readonly varyColors?: boolean | undefined;
   readonly kind: "area";
-  readonly data: SharedCategoryData;
+  readonly data: ChartGroupData;
   readonly axes?: ChartCategoryAxisReferences | undefined;
   readonly dataLabels?:
     | false

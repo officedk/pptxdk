@@ -34,9 +34,11 @@ export function categorySeries(
     const categories =
       group.data.kind === "shared-categories"
         ? group.data.categories
-        : "categories" in item
-          ? item.categories
-          : undefined;
+        : group.data.kind === "date-categories"
+          ? group.data.dates
+          : "categories" in item
+            ? item.categories
+            : undefined;
     if (categories === undefined)
       throw new Error("Independent ring has no category domain");
     return {

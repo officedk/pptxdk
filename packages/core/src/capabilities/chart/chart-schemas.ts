@@ -42,6 +42,9 @@ import {
   type ChartDisplayBlanksAs,
   rawChartDisplayBlanksAsSchema,
   chartDisplayBlanksAsSchema,
+  type DateCategoryData,
+  type SharedCategoryData,
+  chartDateAxisSchema,
   chartCategoryAxisSchema,
   rawChartValueAxisSchema,
   chartValueAxisSchema,
@@ -278,13 +281,15 @@ type DefaultCategoryReferences = {
 };
 type DefaultXYReferences = { readonly x: "x"; readonly y: "y" };
 
-type CategoryReferences<Axes extends ChartAxes | undefined> =
-  Axes extends ChartAxes
-    ? {
-        readonly category: AxisNames<Axes, "category">;
-        readonly value: AxisNames<Axes, "value">;
-      }
-    : DefaultCategoryReferences;
+type CategoryReferences<
+  Axes extends ChartAxes | undefined,
+  Role extends "category" | "date" = "category",
+> = Axes extends ChartAxes
+  ? {
+      readonly category: AxisNames<Axes, Role>;
+      readonly value: AxisNames<Axes, "value">;
+    }
+  : DefaultCategoryReferences;
 
 type DistinctXYReferences<Names extends string> = {
   [X in Names]: { readonly x: X; readonly y: Exclude<Names, X> };
@@ -308,15 +313,28 @@ type GroupReferences<Axes, References, Defaults> = Axes extends ChartAxes
       : { readonly axes: References }
   : { readonly axes?: References | undefined };
 
-type CartesianGroup<Axes extends ChartAxes | undefined> =
-  | ((ColumnOrBarChartGroup | LineOrAreaChartGroup) &
-      GroupReferences<
-        Axes,
-        CategoryReferences<Axes>,
-        DefaultCategoryReferences
-      >)
-  | ((ScatterChartGroup | BubbleChartGroup) &
-      GroupReferences<Axes, XYReferences<Axes>, DefaultXYReferences>);
+type CartesianGroup<Axes extends ChartAxes | undefined> = ChartAxes extends Axes
+  ?
+      | ColumnOrBarChartGroup
+      | LineOrAreaChartGroup
+      | ScatterChartGroup
+      | BubbleChartGroup
+  :
+      | ((ColumnOrBarChartGroup | LineOrAreaChartGroup) & {
+          readonly data: SharedCategoryData;
+        } & GroupReferences<
+            Axes,
+            CategoryReferences<Axes>,
+            DefaultCategoryReferences
+          >)
+      | (Axes extends ChartAxes
+          ? (ColumnOrBarChartGroup | LineOrAreaChartGroup) & {
+              readonly data: DateCategoryData;
+              readonly axes: CategoryReferences<Axes, "date">;
+            }
+          : never)
+      | ((ScatterChartGroup | BubbleChartGroup) &
+          GroupReferences<Axes, XYReferences<Axes>, DefaultXYReferences>);
 
 type AxislessGroup = PieChartGroup | DoughnutChartGroup;
 type ChartCoordinates<Axes extends ChartAxes | undefined> =
@@ -375,7 +393,13 @@ type ForwardedChart<Props extends ChartProps> =
   number extends Props["groups"]["length"]
     ? (Props extends { axes: infer Axes extends ChartAxes }
         ? { readonly groups: readonly CartesianGroup<Axes>[] }
-        : unknown) &
+        : "axes" extends keyof Props
+          ? unknown
+          : [
+                Extract<Props["groups"][number], { data: DateCategoryData }>,
+              ] extends [never]
+            ? unknown
+            : never) &
         (Props extends { displayBlanksAs: "span" }
           ? BlankOptions<Props["groups"]>
           : unknown)
@@ -601,7 +625,7 @@ function throwChartZodError(
 export function parseChartAxisBySchema(
   value: unknown,
   label: string,
-  expected: "category" | "value",
+  expected: ChartAxis["kind"],
 ): ChartAxis {
   if (!isPlainRecord(value)) {
     throw new CapabilityError(
@@ -620,7 +644,11 @@ export function parseChartAxisBySchema(
     );
   }
   const schema =
-    expected === "category" ? chartCategoryAxisSchema : chartValueAxisSchema;
+    expected === "category"
+      ? chartCategoryAxisSchema
+      : expected === "date"
+        ? chartDateAxisSchema
+        : chartValueAxisSchema;
   const parsed = schema.safeParse(value);
   if (!parsed.success) {
     const first = parsed.error.issues[0];

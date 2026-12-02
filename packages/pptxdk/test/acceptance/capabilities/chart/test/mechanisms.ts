@@ -970,7 +970,80 @@ const bubbleScenario: CapabilityScenario = {
   },
 };
 
+const calendarProps = {
+  style: { width: 600, height: 320, fontFamily: jostFont },
+  legend: false,
+  axes: {
+    date: {
+      kind: "date",
+      baseUnit: "days",
+      min: "2024-01-01",
+      max: "2024-04-01",
+      majorUnit: 1,
+      majorTimeUnit: "months",
+      minorUnit: 7,
+      minorTimeUnit: "days",
+      numberFormat: "mmm yy",
+      style: { rotation: 30 },
+    },
+    value: {
+      kind: "value",
+      crossBetween: "midCategory",
+      displayUnits: { unit: "thousands", title: "Thousands sold" },
+    },
+  },
+  groups: [
+    {
+      kind: "line",
+      axes: { category: "date", value: "value" },
+      data: {
+        kind: "date-categories",
+        dates: ["2024-01-01", "2024-02-01", "2024-02-02"],
+      },
+      series: [
+        {
+          name: "Sales",
+          values: [1000, 2000, 3000],
+          marker: { symbol: "circle" },
+        },
+      ],
+    },
+  ],
+} as const;
+
+const calendarScenario: CapabilityScenario = {
+  id: "mechanism-chart-date-axis-roundtrip",
+  emitOptions: { embedFonts: "subset" },
+  capability: "chart",
+  description:
+    "Native calendar axis with monthly ticks and unequal observation intervals.",
+  visualCheckpoints: [
+    "January and February observations preserve their 31:1 spacing and rotated tick labels.",
+  ],
+  nativeCheckpoints: [
+    "The native date axis, numeric categories, display unit label and month/day intervals survive reopening.",
+  ],
+  jsx: () =>
+    createElement(
+      Deck,
+      { width: 640, height: 360 },
+      createElement(
+        Slide,
+        { id: "calendar" },
+        createElement(Chart, calendarProps),
+      ),
+    ),
+  document: () =>
+    deck({ width: 640, height: 360 }).append(
+      slide({ id: "calendar" }).append(chart(calendarProps)),
+    ),
+  assert({ validation }) {
+    assert.deepEqual(validation.errors, []);
+  },
+};
+
 export type ChartMechanismKey =
+  | "chart-date-axis"
   | "chart-bubble"
   | "chart-column"
   | "chart-bar"
@@ -1031,6 +1104,39 @@ export const chartMechanismVerifications: Pick<
         assert.match(svg, /<circle[^>]*fill="#208954"/iu);
         for (const color of ["#643090", "#219094", "#348E22"])
           assert.ok(svg.includes(color), color);
+      }
+    },
+  },
+  "chart-date-axis": {
+    scenario: calendarScenario,
+    assertNative({ pptx, validation }) {
+      assert.deepEqual(validation.errors, []);
+      const xml = strFromU8(unzipSync(pptx)["ppt/charts/chart1.xml"]!);
+      for (const fragment of [
+        "<c:dateAx>",
+        '<c:majorTimeUnit val="months"',
+        '<c:minorTimeUnit val="days"',
+        'rot="1800000"',
+        "<c:cat><c:numRef>",
+        "Thousands sold",
+      ])
+        assert.ok(xml.includes(fragment), fragment);
+    },
+    assertPaint({ initial, roundtrip }) {
+      for (const paint of [initial, roundtrip]) {
+        const svg = paint.pages[0]?.svg ?? "";
+        const xs = [...svg.matchAll(/<circle cx="([^"]+)"/gu)].map((m) =>
+          Number(m[1]),
+        );
+        assert.deepEqual(paint.pages[0]?.errors, []);
+        assert.equal(
+          xs.length,
+          3,
+          paint === initial ? "authored date markers" : "imported date markers",
+        );
+        assert.ok(Math.abs((xs[1]! - xs[0]!) / (xs[2]! - xs[1]!) - 31) < 0.001);
+        assert.match(svg, /rotate\(30 /u);
+        assert.ok(paint.pages[0]?.png instanceof Uint8Array);
       }
     },
   },

@@ -767,7 +767,7 @@ const commonGroupShape = {
   series: true,
   axes: true,
   dataLabels: true,
-} satisfies Record<keyof ChartGroup | "data" | "axes", boolean>;
+} satisfies Partial<Record<keyof ChartGroup | "data" | "axes", boolean>>;
 
 /** Validates and parses one chart group entry via its kind-specific local Zod schema. */
 export function parseChartGroupBySchema(
@@ -985,3 +985,9 @@ export type {
   BubbleChartSeries,
   BubbleChartPoint,
 } from "./groups/bubble/types.ts";
+
+export type {
+  ChartAnalysisLine,
+  ChartUpDownBarStyle,
+  ChartUpDownBars,
+} from "./analysis-lines.ts";

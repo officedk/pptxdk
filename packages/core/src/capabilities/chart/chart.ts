@@ -96,6 +96,7 @@ import type {
   ChartTitle,
 } from "./chart-types.ts";
 import { chartFrameXml, chartPartXml } from "./chart-xml.ts";
+import { dataTableRows } from "./data-table.ts";
 import {
   chartUsesCategoryLabelRange,
   type ChartTextStyleXml,
@@ -266,6 +267,11 @@ export const chartPlaceholderMechanism = defineCanvasMechanism({
   import: chartPlaceholderImportHandler,
 });
 
+export const chartDataTableMechanism =
+  defineChartCanvasMechanism("chart-data-table");
+export const chartAnalysisLinesMechanism = defineChartCanvasMechanism(
+  "chart-analysis-lines",
+);
 export const chartDateAxisMechanism =
   defineChartCanvasMechanism("chart-date-axis");
 export const chartDataLabelsMechanism =
@@ -304,6 +310,8 @@ export const chartCapability: ObjectCapabilityModule<
     SealedCanvasMechanism<"chart-bubble">,
     SealedCanvasMechanism<"chart-scatter">,
     SealedCanvasMechanism<"chart-placeholder">,
+    SealedCanvasMechanism<"chart-data-table">,
+    SealedCanvasMechanism<"chart-analysis-lines">,
     SealedCanvasMechanism<"chart-date-axis">,
     SealedCanvasMechanism<"chart-data-labels">,
     SealedCanvasMechanism<"chart-trendline">,
@@ -324,6 +332,8 @@ export const chartCapability: ObjectCapabilityModule<
     chartBubbleMechanism,
     chartScatterMechanism,
     chartPlaceholderMechanism,
+    chartDataTableMechanism,
+    chartAnalysisLinesMechanism,
     chartDateAxisMechanism,
     chartDataLabelsMechanism,
     chartTrendlineMechanism,
@@ -1043,7 +1053,21 @@ function validateChartColors(parsed: ParsedChart, theme: ThemeContext): void {
     checkLine(spec.gridlines);
     checkLine(spec.minorGridlines);
   }
+  checkLine(parsed.dataTable?.line);
   for (const group of parsed.groups) {
+    if (group.kind === "column" || group.kind === "bar")
+      checkLine(group.seriesLines);
+    if (group.kind === "line" || group.kind === "area")
+      checkLine(group.dropLines);
+    if (group.kind === "line") {
+      checkLine(group.hiLowLines);
+      if (typeof group.upDownBars === "object") {
+        for (const bar of [group.upDownBars.up, group.upDownBars.down]) {
+          checkFill(bar?.fill);
+          if (bar?.border !== "none") checkLine(bar?.border);
+        }
+      }
+    }
     checkLabels(group.dataLabels);
     if (group.kind === "scatter" || group.kind === "bubble") {
       for (const series of group.series) {
@@ -1178,15 +1202,11 @@ function* chartResourceClaims(
     return output.xml;
   }
   if (parsed.dataTable !== undefined) {
-    const texts = parsed.series.flatMap((s) =>
-      "categories" in s
-        ? [
-            s.name,
-            ...s.categories,
-            ...s.values.map((v) => (v === null ? "" : String(v))),
-          ]
-        : [],
-    );
+    const texts = dataTableRows(parsed).flatMap(({ series, headers }) => [
+      series.name,
+      ...headers,
+      ...series.values.map((v) => (v === null ? "" : String(v))),
+    ]);
     textStyles.dataTable = yield* textProperties(
       { ...chartStyle, ...parsed.dataTable.style },
       texts,
@@ -1483,6 +1503,9 @@ export {
   type ChartLegendEntryConfig,
   type ChartLegendPosition,
   type ChartManualRect,
+  type ChartAnalysisLine,
+  type ChartUpDownBarStyle,
+  type ChartUpDownBars,
   type ChartDataTable,
   type ChartPlotArea,
   type ChartTitle,

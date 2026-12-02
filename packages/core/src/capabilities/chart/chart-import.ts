@@ -37,7 +37,6 @@ import {
 
 import { supportsBlankValues } from "./blank-values.ts";
 import { createChartNode } from "./chart-declaration.ts";
-import { readChartFill } from "./chart-fill.ts";
 import {
   C14_NS,
   WPS_ET_NS,
@@ -48,6 +47,7 @@ import {
   readBoolVal,
   readIntVal,
   readFloatVal,
+  readFrameShape,
   readChartSpPr,
   consumeBenignChartSpPr,
   readLineFromSpPr,
@@ -138,22 +138,6 @@ export function isChartGraphicFrame(cursor: XmlElementCursor): boolean {
   const graphicData = directElementChild(graphic, A_NS, "graphicData");
   if (graphicData === undefined) return false;
   return graphicData.getAttribute("uri") === C_NS;
-}
-
-function readFrameShape(host: XmlElementCursor, ctx: ChartImportContext) {
-  const spPr = readChartSpPr(host, ctx, true);
-  if (spPr === undefined) return {};
-  const fill = readChartFill(spPr, ctx);
-  const { line, noLine } = readLineFromSpPr(spPr);
-  consumeBenignChartSpPr(spPr);
-  return {
-    ...(fill === undefined ? {} : { fill }),
-    ...(noLine
-      ? { border: "none" as const }
-      : line === undefined
-        ? {}
-        : { border: line }),
-  };
 }
 
 function normalizeRootChartStyle(
@@ -1762,7 +1746,10 @@ export function readChartGraphicFrame(
         : createChartNode({
             ...appearance,
             groups: groups.filter(
-              (group) => group.kind !== "pie" && group.kind !== "doughnut" && group.kind !== "radar",
+              (group) =>
+                group.kind !== "pie" &&
+                group.kind !== "doughnut" &&
+                group.kind !== "radar",
             ),
             ...(axes === undefined ? {} : { axes }),
             ...(displayBlanksAs === undefined ? {} : { displayBlanksAs }),

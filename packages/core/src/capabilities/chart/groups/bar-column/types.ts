@@ -1,4 +1,8 @@
 import type {
+  ChartAnalysisLine,
+  NoAnalysisLines,
+} from "../../analysis-lines.ts";
+import type {
   CategorySeriesBase,
   ChartErrorBars,
   ChartTrendline,
@@ -26,32 +30,38 @@ export type StackedBarColumnChartSeries = Omit<
   "trendlines"
 > & { readonly trendlines?: never };
 
-export type ColumnOrBarChartGroup =
-  | {
-      readonly varyColors?: boolean | undefined;
-      readonly kind: "column" | "bar";
-      readonly data: ChartGroupData;
-      readonly series: readonly BarColumnChartSeries[];
-      readonly axes?: ChartCategoryAxisReferences | undefined;
-      readonly gapWidth?: number | undefined;
-      readonly overlap?: number | undefined;
-      readonly stacking?: undefined;
-      readonly dataLabels?:
-        | false
-        | ChartDataLabels<"center" | "insideEnd" | "insideBase" | "outsideEnd">
-        | undefined;
-    }
-  | {
-      readonly varyColors?: boolean | undefined;
-      readonly kind: "column" | "bar";
-      readonly data: ChartGroupData;
-      readonly series: readonly StackedBarColumnChartSeries[];
-      readonly axes?: ChartCategoryAxisReferences | undefined;
-      readonly gapWidth?: number | undefined;
-      readonly overlap?: number | undefined;
-      readonly stacking: "stacked" | "percent";
-      readonly dataLabels?:
-        | false
-        | ChartDataLabels<"center" | "insideEnd" | "insideBase">
-        | undefined;
-    };
+export type ColumnOrBarChartGroup = Omit<NoAnalysisLines, "seriesLines"> &
+  (
+    | {
+        readonly varyColors?: boolean | undefined;
+        readonly kind: "column" | "bar";
+        readonly data: ChartGroupData;
+        readonly series: readonly BarColumnChartSeries[];
+        readonly axes?: ChartCategoryAxisReferences | undefined;
+        readonly gapWidth?: number | undefined;
+        readonly overlap?: number | undefined;
+        readonly seriesLines?: never;
+        readonly stacking?: undefined;
+        readonly dataLabels?:
+          | false
+          | ChartDataLabels<
+              "center" | "insideEnd" | "insideBase" | "outsideEnd"
+            >
+          | undefined;
+      }
+    | {
+        readonly varyColors?: boolean | undefined;
+        readonly kind: "column" | "bar";
+        readonly data: ChartGroupData;
+        readonly series: readonly StackedBarColumnChartSeries[];
+        readonly axes?: ChartCategoryAxisReferences | undefined;
+        readonly gapWidth?: number | undefined;
+        readonly overlap?: number | undefined;
+        readonly seriesLines?: ChartAnalysisLine | undefined;
+        readonly stacking: "stacked" | "percent";
+        readonly dataLabels?:
+          | false
+          | ChartDataLabels<"center" | "insideEnd" | "insideBase">
+          | undefined;
+      }
+  );

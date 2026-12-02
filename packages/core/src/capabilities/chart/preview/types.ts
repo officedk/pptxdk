@@ -137,6 +137,7 @@ export type ChartLegendEntry = {
 };
 
 export type ChartLayoutResult = {
+  readonly dataTableBox?: Rect;
   readonly plotRect: Rect;
   readonly titleBox?: Rect;
   readonly legendBox?: Rect;

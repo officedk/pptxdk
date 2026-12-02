@@ -137,6 +137,125 @@ it("writes and recovers a styled native data table for a column chart", async ()
   );
 });
 
+it("paints table borders and styled cells below a date chart", async () => {
+  const resolution = await resolveDocument(
+    deck({ width: 640, height: 360 }).append(
+      slide({ id: "calendar" }).append(
+        chart({
+          style: { width: 600, height: 320, fontFamily: jostFont },
+          legend: false,
+          dataTable: {
+            showKeys: true,
+            line: { color: "#8153A2" },
+            style: { color: "#1C735A" },
+          },
+          axes: { day: { kind: "date" }, value: { kind: "value" } },
+          groups: [
+            {
+              kind: "line",
+              axes: { category: "day", value: "value" },
+              data: {
+                kind: "date-categories",
+                dates: ["2024-01-01", "2024-01-03", "2024-01-09"],
+              },
+              series: [{ name: "Revenue", values: [2, null, 13] }],
+            },
+          ],
+        }),
+      ),
+    ),
+  );
+  const page = (await paint(resolution)).pages[0]!;
+  assert.deepEqual(page.errors, []);
+  assert.match(page.svg ?? "", /stroke="#8153A2"/iu);
+  assert.match(page.svg ?? "", /fill="#1C735A"/iu);
+});
+
+it("preserves native group analysis lines and independent up/down paints", async () => {
+  const data = {
+    kind: "shared-categories",
+    categories: ["A", "B", "C"],
+  } as const;
+  const axes = { category: "period", value: "measure" } as const;
+  const groups = [
+    {
+      kind: "line",
+      axes,
+      data,
+      series: [
+        { name: "Start", values: [2, 4, null] },
+        { name: "Middle", values: [8, 2, 1] },
+        { name: "End", values: [5, 1, 3] },
+      ],
+      dropLines: { color: "#21A070" },
+      hiLowLines: { color: "#7812B4" },
+      upDownBars: {
+        gapWidth: 219,
+        up: { fill: "#AA7121", border: "none" },
+        down: { fill: "#184FBA", border: { color: "#7812B4" } },
+      },
+    },
+    {
+      kind: "area",
+      axes,
+      data,
+      series: [{ name: "Fill", values: [1, 2, 3] }],
+      dropLines: true,
+    },
+    {
+      kind: "column",
+      axes,
+      stacking: "stacked",
+      data,
+      series: [
+        { name: "One", values: [2, 3, 1] },
+        { name: "Two", values: [3, 2, 1] },
+      ],
+      seriesLines: { color: "#7122A1" },
+    },
+  ] as const;
+  const parts = unzipSync(
+    await buildChartDeck({
+      style: { width: 600, height: 320 },
+      axes: { period: { kind: "category" }, measure: { kind: "value" } },
+      groups,
+    }),
+  );
+  const doc = deck({ width: 640, height: 360 }).append(
+    slide({ id: "group-lines" }).append(
+      chart({
+        style: { width: 600, height: 320, fontFamily: jostFont },
+        axes: { period: { kind: "category" }, measure: { kind: "value" } },
+        groups,
+      }),
+    ),
+  );
+  const svg = (await paint(await resolveDocument(doc))).pages[0]?.svg ?? "";
+  for (const hex of ["#21A070", "#7812B4", "#AA7121", "#184FBA", "#7122A1"])
+    assert.ok(svg.includes(hex), hex);
+  const xml = strFromU8(parts["ppt/charts/chart1.xml"]!);
+  assert.match(
+    xml,
+    /<c:lineChart>.*?<c:dropLines>.*?<c:hiLowLines>.*?<c:upDownBars><c:gapWidth val="219".*?<c:upBars>.*?<c:downBars>.*?<c:marker/su,
+  );
+  assert.match(xml, /<c:areaChart>.*?<c:dropLines\/>.*?<c:axId/su);
+  assert.match(xml, /<c:barChart>.*?<c:serLines>.*?<c:axId/su);
+  const restored = await importPptx(zipSync(parts));
+  const result = chartAt(restored.document, 0).props.groups;
+  const line = result[0];
+  assert.ok(line?.kind === "line" && typeof line.upDownBars === "object");
+  assert.equal(line.upDownBars.gapWidth, 219);
+  assert.equal(line.upDownBars.up?.border, "none");
+  assert.equal(line.upDownBars.down?.fill, "#184FBA");
+  const columns = result[2];
+  assert.ok(
+    columns?.kind === "column" &&
+      columns.stacking === "stacked" &&
+      typeof columns.seriesLines === "object",
+  );
+  assert.equal(columns.seriesLines.color, "#7122A1");
+});
+
 it("writes editable Excel serial dates in the category cache and workbook", async () => {
   const pptx = await buildChartDeck({
     style: { width: 600, height: 320 },

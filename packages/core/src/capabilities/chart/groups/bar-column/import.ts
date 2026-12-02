@@ -15,6 +15,7 @@ import {
   narrowGroupDataLabels,
   type GroupImportAxes,
 } from "../../chart-import-fields.ts";
+import { readAnalysisLine } from "../../native-analysis-lines.ts";
 
 const BarDirSchema = z.object({ val: z.enum(["col", "bar"]) });
 export function readBarColumnGroup(
@@ -42,7 +43,16 @@ export function readBarColumnGroup(
   if (gw !== undefined && gw >= 0 && gw <= 500) gapWidth = gw;
   const ov = readIntVal(groupCursor.child(C_NS, "overlap"));
   if (ov !== undefined && ov >= -100 && ov <= 100) overlap = ov;
-  return { ...data, stacking, gapWidth, overlap };
+  return {
+    ...data,
+    stacking,
+    gapWidth,
+    overlap,
+    seriesLines:
+      stacking === undefined
+        ? undefined
+        : readAnalysisLine(groupCursor, "serLines", ctx),
+  };
 }
 
 export function buildBarColumnGroup(
@@ -69,6 +79,7 @@ export function buildBarColumnGroup(
     return {
       ...commonColBar,
       stacking: group.stacking,
+      seriesLines: group.seriesLines,
       ...(stackedLabels === undefined ? {} : { dataLabels: stackedLabels }),
     };
   }

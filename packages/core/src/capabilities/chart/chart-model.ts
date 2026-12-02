@@ -124,6 +124,7 @@ type ParsedGroupBase = {
 };
 
 export type ParsedColumnOrBarGroup = ParsedGroupBase & {
+  readonly seriesLines?: ColumnOrBarChartGroup["seriesLines"];
   readonly kind: "column" | "bar";
   readonly data: SharedCategoryData;
   readonly series: readonly ParsedChartSeries[];
@@ -133,21 +134,26 @@ export type ParsedColumnOrBarGroup = ParsedGroupBase & {
   readonly overlap?: number;
 };
 
-export type ParsedLineGroup = ParsedGroupBase & {
-  readonly kind: "line";
-  readonly data: SharedCategoryData;
-  readonly series: readonly ParsedChartSeries[];
-  readonly axes: ResolvedCartesianAxes;
-  readonly stacking: "standard" | "stacked" | "percent";
-};
+export type ParsedLineGroup = ParsedGroupBase &
+  Pick<
+    Extract<LineOrAreaChartGroup, { kind: "line" }>,
+    "dropLines" | "hiLowLines" | "upDownBars"
+  > & {
+    readonly kind: "line";
+    readonly data: SharedCategoryData;
+    readonly series: readonly ParsedChartSeries[];
+    readonly axes: ResolvedCartesianAxes;
+    readonly stacking: "standard" | "stacked" | "percent";
+  };
 
-export type ParsedAreaGroup = ParsedGroupBase & {
-  readonly kind: "area";
-  readonly data: SharedCategoryData;
-  readonly series: readonly ParsedChartSeries[];
-  readonly axes: ResolvedCartesianAxes;
-  readonly stacking: "standard" | "stacked" | "percent";
-};
+export type ParsedAreaGroup = ParsedGroupBase &
+  Pick<LineOrAreaChartGroup, "dropLines"> & {
+    readonly kind: "area";
+    readonly data: SharedCategoryData;
+    readonly series: readonly ParsedChartSeries[];
+    readonly axes: ResolvedCartesianAxes;
+    readonly stacking: "standard" | "stacked" | "percent";
+  };
 
 export type ParsedPieGroup = ParsedGroupBase & {
   readonly kind: "pie";

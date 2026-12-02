@@ -103,7 +103,7 @@ function chartGroup(
               theme,
             ),
           );
-  return visitChartGroup(group, { items, groupLabels }, groupWriters);
+  return visitChartGroup(group, { items, groupLabels, theme }, groupWriters);
 }
 
 function legendEntries(

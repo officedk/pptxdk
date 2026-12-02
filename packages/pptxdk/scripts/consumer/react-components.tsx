@@ -535,6 +535,21 @@ function checkChartAxes(forwarded: ChartProps) {
     data: { kind: "xy" },
     series: [{ name: "Samples", x: [1], y: [2] }],
   } as const;
+  const stacked = {
+    ...category,
+    stacking: "stacked",
+    seriesLines: true,
+  } as const;
+  chart({ groups: [stacked] });
+  const clustered = { ...category, seriesLines: true } as const;
+  // @ts-expect-error Only stacked bars have series connectors.
+  <Chart groups={[clustered]} />;
+  const area = { ...line, kind: "area", upDownBars: true } as const;
+  // @ts-expect-error Areas have drop lines only.
+  chart({ axes, groups: [area] });
+  const invalidConnector = { ...scatter, dropLines: true } as const;
+  // @ts-expect-error Drop lines require a category series.
+  chart({ groups: [invalidConnector] });
   const valueAxes = { depth: axes.amount, height: axes.amount };
   const bubble = {
     ...scatter,

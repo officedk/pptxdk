@@ -440,6 +440,7 @@ export async function runProductionMechanismVerifications(
       "mechanism-print-header-footer",
       "mechanism-master-layout-ownership",
       "mechanism-motion-roundtrip",
+      "mechanism-chart-data-table-and-analysis",
       "mechanism-chart-combo-roundtrip",
       "mechanism-chart-date-axis-roundtrip",
       "mechanism-chart-bubble-roundtrip",

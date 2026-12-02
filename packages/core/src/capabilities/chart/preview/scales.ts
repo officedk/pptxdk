@@ -349,7 +349,7 @@ export function buildCategoryAxisScale(
       const stride = step * Math.max(1, Math.ceil(approxCount / 2048));
       for (let i = 0; ; i++) {
         const day = stepCalendarDay(start, i * stride, unit);
-        if (!Number.isFinite(day) || day > end) break;
+        if (!Number.isFinite(day) || day > end || day === values.at(-1)) break;
         values.push(day);
       }
       return values;

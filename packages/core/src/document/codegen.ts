@@ -56,5 +56,10 @@ const officialCodegen = {
     readonly containerSlots?: ContainerSlots;
   }
 >;
-/** Generate a self-contained source project synchronously, including its locally referenced assets. */
+/**
+ * Synchronously generate a self-contained vanilla TypeScript or React TSX source project from an
+ * in-memory editable document (`DeckContainer`). When embedded binary assets exist, emits raw asset
+ * bytes alongside a sidecar `assets.ts` manifest whose loaders target `runtime` (`"node"` by default,
+ * or `"web"` for top-level `await fetch`).
+ */
 export const codegen = createCodegenFromModules(Object.values(officialCodegen));

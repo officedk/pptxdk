@@ -97,6 +97,7 @@ export {
   createSealedFontFace,
   formatPanoseHex,
   hasFontFaceBytes,
+  inspectFontCandidateBytes,
   isImmutableBytes,
   isSealedFont,
   markImmutableBytes,
@@ -104,8 +105,10 @@ export {
   peekFontFaceClassification,
   peekFontFaceResource,
   resolveFontClassification,
+  type FontCandidateInspector,
   type FontClassification,
   type FontFaceResourceView,
+  type InspectedFontCandidate,
 } from "#/kernel/font-seal.ts";
 export {
   applyFormatColorTransforms,

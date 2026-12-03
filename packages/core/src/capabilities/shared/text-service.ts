@@ -17,6 +17,7 @@ import {
   declaredFontBold,
   declaredFontCoverage,
   hasVariableFontFace,
+  inspectFontCandidate,
   isTrueTypeFontEmbeddable,
   openMeasureFontFace,
   matchingDeclaredFontResources,
@@ -818,7 +819,11 @@ function* prepareNamedFace(
 ): ResolveWork<void> {
   const prepare = namedFacePreparation(theme, style.fontFamily);
   if (prepare) {
-    yield* prepare(weightValue(style.fontWeight), style.fontStyle ?? "normal");
+    yield* prepare(
+      weightValue(style.fontWeight),
+      style.fontStyle ?? "normal",
+      inspectFontCandidate,
+    );
   }
 }
 

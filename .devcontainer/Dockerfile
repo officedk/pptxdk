@@ -43,5 +43,5 @@ RUN install -m 0755 -d /etc/apt/keyrings \
 ARG PLAYWRIGHT_CLI_PACKAGE
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 RUN npx --yes --package "${PLAYWRIGHT_CLI_PACKAGE}" playwright install --with-deps chromium \
-    && chmod -R a+rx /ms-playwright \
+    && chmod -R a+rwX /ms-playwright \
     && rm -rf /var/lib/apt/lists/*

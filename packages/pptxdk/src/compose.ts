@@ -2,21 +2,20 @@ import {
   CommonNode,
   captureDeclaration,
   isCapturedDeclaration,
-  validateResolveOptions,
   type BuildOptions as CoreBuildOptions,
   type BuildResult,
   type DeclarationContainer,
   type Resolution,
 } from "@pptxdk/core/kernel";
-import {
-  createResolver,
-  emit,
-  emittedBuildQuery,
-  validateOptions,
-} from "@pptxdk/core/stages";
+import { createResolver, emit, emittedBuildQuery } from "@pptxdk/core/stages";
 import type { ReactNode } from "react";
 
-import { type BuildOptions, type ResolveOptions } from "./options.ts";
+import {
+  parseCoreBuildOptions,
+  parseCoreResolveOptions,
+  type BuildOptions,
+  type ResolveOptions,
+} from "./options.ts";
 import {
   officialCapabilityNames,
   selectCapabilities,
@@ -33,10 +32,8 @@ export async function resolveDocumentInput(
   input: ReactNode | CommonNode | DeclarationContainer,
   options: ResolveOptions = {},
 ): Promise<Resolution> {
-  if (options === null || typeof options !== "object" || Array.isArray(options))
-    validateResolveOptions(options);
-  const { capabilities = officialCapabilityNames, ...coreOptions } = options;
-  validateResolveOptions(coreOptions);
+  const { capabilities = officialCapabilityNames, ...coreOptions } =
+    parseCoreResolveOptions(options);
   coreOptions.signal?.throwIfAborted();
   const captured = prepareDocumentInput(input);
   const modules = await selectCapabilities(capabilities, {
@@ -85,10 +82,7 @@ export async function build(
   input: ReactNode | CommonNode,
   options: BuildOptions = {},
 ): Promise<BuildResult> {
-  if (options === null || typeof options !== "object" || Array.isArray(options))
-    validateOptions(options);
-  const { capabilities, ...coreOptions } = options;
-  validateOptions(coreOptions);
+  const { capabilities, ...coreOptions } = parseCoreBuildOptions(options);
   const { referenceDate, fonts, signal } = coreOptions;
   const resolution = await resolve(input, {
     ...(capabilities === undefined ? {} : { capabilities }),

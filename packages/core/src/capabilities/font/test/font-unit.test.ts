@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-import { strFromU8, unzipSync } from "fflate";
+import { strFromU8, unzipSync, zlibSync } from "fflate";
 import { describe, it } from "vitest";
 
 import { chartCapability } from "#/capabilities/chart/entry.ts";
@@ -58,6 +58,14 @@ const jostItalic = new Uint8Array(
     ),
   ),
 );
+const jostBoldItalic = new Uint8Array(
+  readFileSync(
+    new URL(
+      "../../../../test/assets/fonts/Jost-700-BoldItalic.ttf",
+      import.meta.url,
+    ),
+  ),
+);
 const notoSansScWoff2 = new Uint8Array(
   readFileSync(
     new URL(
@@ -75,6 +83,59 @@ const notoHebrewVariable = new Uint8Array(
   ),
 );
 const notoHebrewStatic = stripVariableFontTables(notoHebrewVariable);
+
+function packWoff1(sfnt: Uint8Array): Uint8Array {
+  const view = new DataView(sfnt.buffer, sfnt.byteOffset, sfnt.byteLength);
+  const flavor = view.getUint32(0);
+  const numTables = view.getUint16(4);
+  const tables: {
+    readonly tag: Uint8Array;
+    readonly checksum: number;
+    readonly origLength: number;
+    readonly stored: Uint8Array;
+    offset: number;
+  }[] = [];
+  for (let index = 0; index < numTables; index += 1) {
+    const rec = 12 + index * 16;
+    const tag = sfnt.subarray(rec, rec + 4);
+    const checksum = view.getUint32(rec + 4);
+    const offset = view.getUint32(rec + 8);
+    const origLength = view.getUint32(rec + 12);
+    const raw = sfnt.subarray(offset, offset + origLength);
+    const compressed = zlibSync(raw);
+    const stored = compressed.byteLength < raw.byteLength ? compressed : raw;
+    tables.push({ tag, checksum, origLength, stored, offset: 0 });
+  }
+  const headerSize = 44;
+  const dirSize = numTables * 20;
+  let totalSfntSize = 12 + numTables * 16;
+  let cursor = headerSize + dirSize;
+  for (const entry of tables) {
+    totalSfntSize += Math.ceil(entry.origLength / 4) * 4;
+    entry.offset = cursor;
+    cursor += Math.ceil(entry.stored.byteLength / 4) * 4;
+  }
+  const out = new Uint8Array(cursor);
+  const outView = new DataView(out.buffer);
+  out.set([0x77, 0x4f, 0x46, 0x46], 0);
+  outView.setUint32(4, flavor);
+  outView.setUint32(8, cursor);
+  outView.setUint16(12, numTables);
+  outView.setUint16(14, 0);
+  outView.setUint32(16, totalSfntSize);
+  outView.setUint16(20, 1);
+  outView.setUint16(22, 0);
+  for (const [index, entry] of tables.entries()) {
+    const rec = headerSize + index * 20;
+    out.set(entry.tag, rec);
+    outView.setUint32(rec + 4, entry.offset);
+    outView.setUint32(rec + 8, entry.stored.byteLength);
+    outView.setUint32(rec + 12, entry.origLength);
+    outView.setUint32(rec + 16, entry.checksum);
+    out.set(entry.stored, entry.offset);
+  }
+  return out;
+}
 
 const resolveText = createResolver([slideBackgroundCapability, textCapability]);
 
@@ -518,6 +579,40 @@ describe("unified FontProvider font environment", () => {
             d.font.family === face.family,
         ),
     );
+
+    const malformedReturns: readonly unknown[] = [
+      [{ data: "bad" }],
+      [[]],
+      [{ url: "https://example.com/jost.ttf" }],
+      [{ weight: 400 }],
+      [{ data: new Uint8Array(0) }],
+      [{ weight: 0, data: jostBook }],
+      [{ data: jostBook, extra: true }],
+      [jostBook, { url: "https://example.com/extra.ttf" }],
+      { family: "Jost*", faces: [{ data: "bad" }] },
+      { family: "   " },
+      { family: "Jost*", faces: "bad" },
+      { family: "Jost*", url: "https://example.com/font.ttf" },
+      null,
+      42,
+      "Jost.ttf",
+    ];
+    for (const badResult of malformedReturns) {
+      await assert.rejects(
+        createResolver([textCapability])(doc, {
+          fonts: [async () => badResult as FontProviderResult],
+        }),
+        (err: unknown) =>
+          err instanceof BuildError &&
+          err.diagnostics.some(
+            (d) =>
+              d.code === "font-unavailable" &&
+              d.font.family === face.family &&
+              d.reason === "system-query-failed" &&
+              d.path.endsWith("text[t]"),
+          ),
+      );
+    }
   });
 
   it("resolves Font and FontProvider items in priority order, caches misses, and skips unused faces", async () => {
@@ -715,5 +810,247 @@ describe("unified FontProvider font environment", () => {
       }),
       (error: unknown) => error === cancelReason,
     );
+  });
+
+  it("inspects WOFF/WOFF2 candidate weights, styles, variable axes, and preserves panose/pitchFamily across options.fonts", async () => {
+    const jost400Woff = packWoff1(jostBook);
+    const jost700Woff = packWoff1(jostBold);
+    const jost700ItalicWoff = packWoff1(jostBoldItalic);
+    const hebrewVarWoff = packWoff1(notoHebrewVariable);
+    const hebrewStaticWoff = packWoff1(notoHebrewStatic);
+    const syntheticCffWoff = packWoff1(
+      createMinimalCffOtf({ familyName: "Synthetic WOFF Sans" }),
+    );
+
+    // 1. Multi-weight WOFF array from FontProvider and unsealed Font in options.fonts must match by weight without conflict.
+    const multiWeightDoc = deck().append(
+      slide({ id: "s1" }).append(
+        text("Regular", {
+          id: "t400",
+          style: { fontFamily: "Jost*", fontWeight: 400, width: 200 },
+        }),
+        text("Bold", {
+          id: "t700",
+          style: { fontFamily: "Jost*", fontWeight: 700, width: 200 },
+        }),
+      ),
+    );
+    const fromProviderMulti = await resolveText(multiWeightDoc, {
+      fonts: [() => [jost400Woff, jost700Woff]],
+    });
+    assert.equal(
+      fromProviderMulti.slide("s1").get("t400").textMetrics?.status,
+      "measured",
+    );
+    assert.equal(
+      fromProviderMulti.slide("s1").get("t700").textMetrics?.status,
+      "measured",
+    );
+    const fromUnsealedMulti = await resolveText(multiWeightDoc, {
+      fonts: [
+        {
+          family: "Jost*",
+          faces: [{ data: jost400Woff }, { data: jost700Woff }],
+        },
+      ],
+    });
+    assert.deepEqual(
+      fromUnsealedMulti.report.fonts.map((f) => [
+        f.weight,
+        f.style,
+        f.hasResource,
+      ]),
+      [
+        [400, "normal", true],
+        [700, "normal", true],
+      ],
+    );
+
+    // 2. Leading 400 normal WOFF2 must NOT match a 700 italic request and must fall through to subsequent options.fonts entries.
+    const boldItalicDoc = deck().append(
+      slide({ id: "s1" }).append(
+        text("Bold Italic", {
+          id: "bi",
+          style: {
+            fontFamily: "Noto Sans CJK SC",
+            fontWeight: 700,
+            fontStyle: "italic",
+            width: 200,
+          },
+        }),
+      ),
+    );
+    await assert.rejects(
+      resolveText(boldItalicDoc, { fonts: [() => [notoSansScWoff2]] }),
+      (error: unknown) =>
+        error instanceof BuildError &&
+        error.diagnostics.some(
+          (d) =>
+            d.code === "font-unavailable" && d.reason === "missing-resource",
+        ),
+    );
+    const fallbackRes = await resolveText(boldItalicDoc, {
+      fonts: [
+        () => [notoSansScWoff2],
+        font("Noto Sans CJK SC", [{ data: jost700ItalicWoff }], {
+          substitute: true,
+        }),
+      ],
+    });
+    assert.equal(
+      fallbackRes.slide("s1").get("bi").textMetrics?.status,
+      "measured",
+    );
+    assert.equal(fallbackRes.report.fonts[0]?.weight, 700);
+    assert.equal(fallbackRes.report.fonts[0]?.style, "italic");
+    assert.equal(fallbackRes.report.fonts[0]?.substitute, true);
+
+    // 3. Variable WOFF alongside a static font must prefer the static face without conflict.
+    const hebrewDoc = deck().append(
+      slide({ id: "s1" }).append(
+        text("שלום", {
+          id: "heb",
+          style: {
+            fontFamily: "Noto Sans Hebrew Thin",
+            fontWeight: 100,
+            width: 140,
+          },
+        }),
+      ),
+    );
+    const varPlusStaticTtf = await resolveText(hebrewDoc, {
+      fonts: [() => [hebrewVarWoff, notoHebrewStatic]],
+    });
+    const staticTtfOnly = await resolveText(hebrewDoc, {
+      fonts: [font("Noto Sans Hebrew Thin", [{ data: notoHebrewStatic }])],
+    });
+    assert.deepEqual(
+      unzipSync((await emit(varPlusStaticTtf, { embedFonts: "full" })).pptx)[
+        "ppt/fonts/font1.fntdata"
+      ],
+      unzipSync((await emit(staticTtfOnly, { embedFonts: "full" })).pptx)[
+        "ppt/fonts/font1.fntdata"
+      ],
+    );
+    const varPlusStaticWoff = await resolveText(hebrewDoc, {
+      fonts: [() => [hebrewVarWoff, hebrewStaticWoff]],
+    });
+    assert.equal(
+      varPlusStaticWoff.slide("s1").get("heb").textMetrics?.status,
+      "measured",
+    );
+
+    const varWoff500Doc = deck().append(
+      slide({ id: "s1" }).append(
+        text("שלום", {
+          id: "heb500",
+          style: {
+            fontFamily: "Noto Sans Hebrew Thin",
+            fontWeight: 500,
+            width: 140,
+          },
+        }),
+      ),
+    );
+    const varWoff500Res = await resolveText(varWoff500Doc, {
+      fonts: [() => [hebrewVarWoff]],
+    });
+    assert.equal(
+      varWoff500Res.slide("s1").get("heb500").textMetrics?.status,
+      "measured",
+    );
+    const varWoff950Doc = deck().append(
+      slide({ id: "s1" }).append(
+        text("שלום", {
+          id: "heb950",
+          style: {
+            fontFamily: "Noto Sans Hebrew Thin",
+            fontWeight: 950,
+            width: 140,
+          },
+        }),
+      ),
+    );
+    await assert.rejects(
+      resolveText(varWoff950Doc, { fonts: [() => [hebrewVarWoff]] }),
+      (error: unknown) =>
+        error instanceof BuildError &&
+        error.diagnostics.some(
+          (d) =>
+            d.code === "font-unavailable" && d.reason === "missing-resource",
+        ),
+    );
+
+    // 4. Sealed, unsealed, and FontProvider WOFF/WOFF2 passed via options.fonts preserve panose & pitchFamily in emitted XML.
+    const sealedWoff2 = font("Noto Sans CJK SC", [{ data: notoSansScWoff2 }], {
+      substitute: true,
+    });
+    const sealedWoff1 = font("Alias WOFF Sans", [{ data: syntheticCffWoff }], {
+      substitute: true,
+    });
+    const clsDoc = deck().append(
+      slide({ id: "s1" }).append(
+        text("中文", {
+          id: "zh",
+          style: {
+            position: "absolute",
+            left: 20,
+            top: 20,
+            width: 200,
+            height: 40,
+            fontFamily: "Noto Sans CJK SC",
+          },
+        }),
+        text("ABC", {
+          id: "en",
+          style: {
+            position: "absolute",
+            left: 20,
+            top: 80,
+            width: 200,
+            height: 40,
+            fontFamily: "Alias WOFF Sans",
+          },
+        }),
+      ),
+    );
+    for (const fonts of [
+      [sealedWoff2, sealedWoff1],
+      [
+        {
+          family: "Noto Sans CJK SC",
+          faces: [{ data: notoSansScWoff2 }],
+          substitute: true,
+        },
+        {
+          family: "Alias WOFF Sans",
+          faces: [{ data: syntheticCffWoff }],
+          substitute: true,
+        },
+      ],
+      [
+        (descriptor: FontStyleDescriptor) =>
+          descriptor.family === "Noto Sans CJK SC"
+            ? notoSansScWoff2
+            : syntheticCffWoff,
+      ],
+    ] as const) {
+      const clsEmitted = await emit(await resolveText(clsDoc, { fonts }));
+      const clsSlideXml = strFromU8(
+        unzipSync(clsEmitted.pptx)["ppt/slides/slide1.xml"]!,
+      );
+      assert.match(
+        clsSlideXml,
+        /<a:latin typeface="Noto Sans CJK SC" panose="020B0500000000000000" pitchFamily="34"\/>/u,
+      );
+      assert.match(
+        clsSlideXml,
+        /<a:ea typeface="Noto Sans CJK SC" panose="020B0500000000000000" pitchFamily="34"\/>/u,
+      );
+      assert.match(
+        clsSlideXml,
+        /<a:latin typeface="Alias WOFF Sans" panose="020B0000000000000000" pitchFamily="34"\/>/u,
+      );
+    }
   });
 });

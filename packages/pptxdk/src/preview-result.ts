@@ -1,4 +1,9 @@
-import type { DeclarationContainer, CommonNode } from "@pptxdk/core/kernel";
+import {
+  invalidPaintOptionsError,
+  invalidResolveOptionsError,
+  type CommonNode,
+  type DeclarationContainer,
+} from "@pptxdk/core/kernel";
 import {
   paint,
   validatePaintOptions,
@@ -7,32 +12,48 @@ import {
 import type { ReactNode } from "react";
 
 import { resolveDocumentInput } from "./compose.ts";
-import type { PreviewOptions } from "./options.ts";
+import {
+  isOptionRecord,
+  previewOptionsSchema,
+  type PreviewOptions,
+} from "./options.ts";
+import { validateCapabilityNames } from "./select-capabilities.ts";
+
+function parsePreviewOptions(options: PreviewOptions): PreviewOptions {
+  if (!isOptionRecord(options)) {
+    validatePaintOptions(options);
+  }
+  const parsed = previewOptionsSchema.safeParse(options);
+  if (!parsed.success) {
+    const field = parsed.error.issues[0]?.path[0];
+    if (field === "pages" || field === "signal") {
+      throw invalidPaintOptionsError(parsed.error);
+    }
+    if (field === "capabilities") {
+      validateCapabilityNames(options["capabilities"]);
+    }
+    throw invalidResolveOptionsError(parsed.error);
+  }
+  return parsed.data;
+}
 
 export async function runPreview(
   input: ReactNode | CommonNode | DeclarationContainer,
   options: PreviewOptions = {},
 ): Promise<PreviewResult> {
-  if (
-    typeof options !== "object" ||
-    options === null ||
-    Array.isArray(options)
-  ) {
-    validatePaintOptions(options);
-  }
-  const { capabilities, referenceDate, fonts, ...paintOptions } = options;
-  const validatedOptions = validatePaintOptions(paintOptions);
-  if (validatedOptions.signal?.aborted) throw validatedOptions.signal.reason;
+  const { capabilities, referenceDate, fonts, ...paintOptions } =
+    parsePreviewOptions(options);
+  if (paintOptions.signal?.aborted) throw paintOptions.signal.reason;
 
   const resolution = await resolveDocumentInput(input, {
     ...(capabilities === undefined ? {} : { capabilities }),
     ...(fonts === undefined ? {} : { fonts }),
     ...(referenceDate === undefined ? {} : { referenceDate }),
-    ...(validatedOptions.signal === undefined
+    ...(paintOptions.signal === undefined
       ? {}
-      : { signal: validatedOptions.signal }),
+      : { signal: paintOptions.signal }),
   });
-  const { pages } = await paint(resolution, validatedOptions);
+  const { pages } = await paint(resolution, paintOptions);
   return Object.freeze({
     report: resolution.report,
     pages,

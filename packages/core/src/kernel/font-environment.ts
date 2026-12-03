@@ -112,6 +112,19 @@ function providerResultError(
   });
 }
 
+function nonEmptyProviderBytesCandidate(
+  bytes: Uint8Array,
+  descriptor: FontStyleDescriptor,
+): NormalizedCandidate {
+  if (bytes.byteLength === 0) {
+    throw providerResultError(
+      descriptor,
+      `Font provider returned empty font bytes for ${descriptor.family}`,
+    );
+  }
+  return { bytes, sha256: bytesSha256(bytes) };
+}
+
 function collectProviderCandidates(
   result: FontProviderResult,
   requestedKey: string,
@@ -119,13 +132,13 @@ function collectProviderCandidates(
 ): NormalizedCandidate[] {
   if (result === undefined) return [];
   if (result instanceof Uint8Array) {
-    return [{ bytes: result, sha256: bytesSha256(result) }];
+    return [nonEmptyProviderBytesCandidate(result, descriptor)];
   }
   if (Array.isArray(result)) {
     const candidates: NormalizedCandidate[] = [];
     for (const item of result) {
       if (item instanceof Uint8Array) {
-        candidates.push({ bytes: item, sha256: bytesSha256(item) });
+        candidates.push(nonEmptyProviderBytesCandidate(item, descriptor));
         continue;
       }
       const sealed = peekSealedFontFaceResource(item);

@@ -874,11 +874,7 @@ export const inspectFontCandidate: FontCandidateInspector = (
     pitchFamily: parsed.pitchFamily,
   };
   if (parsed.hasFvar) {
-    if (
-      !parsed.hasGlyf ||
-      parsed.hasColorOrBitmapTable ||
-      parsed.axes.size === 0
-    ) {
+    if (!isSupportedVariableFont(parsed)) {
       return { kind: "unsupported" };
     }
     const wght = parsed.axes.get("wght");

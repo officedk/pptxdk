@@ -16,9 +16,8 @@ import {
   type PreviewResult,
 } from "@pptxdk/preview";
 import type { ReactNode } from "react";
-import { z } from "zod";
 
-import { resolveOptionsShape, type PreviewOptions } from "./options.ts";
+import type { PreviewOptions } from "./options.ts";
 import { runPreview } from "./preview-result.ts";
 
 /** Resolves an editable document or JSX and renders selected pages. */
@@ -57,11 +56,4 @@ export type {
   ScreenPoint,
 } from "@pptxdk/preview";
 
-export type { PreviewOptions } from "./options.ts";
-
-export const previewOptionsSchema: z.ZodType<PreviewOptions> = z
-  .strictObject({
-    ...resolveOptionsShape,
-    pages: previewPagesSchema.optional(),
-  })
-  .readonly();
+export { previewOptionsSchema, type PreviewOptions } from "./options.ts";

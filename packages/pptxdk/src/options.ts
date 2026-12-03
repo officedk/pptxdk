@@ -2,6 +2,7 @@ import {
   BuildError,
   buildOptionsShape as coreBuildOptionsShape,
   invalidResolveOptionsError,
+  previewPagesSchema,
   toBuildDiagnostic,
   resolveOptionsShape as coreResolveOptionsShape,
   type BuildOptions as CoreBuildOptions,
@@ -32,11 +33,18 @@ export const buildOptionsShape = {
   ...coreBuildOptionsShape,
   capabilities: resolveOptionsShape.capabilities,
 };
+export const previewOptionsShape = {
+  ...resolveOptionsShape,
+  pages: previewPagesSchema.optional(),
+};
 export const resolveOptionsSchema: z.ZodType<ResolveOptions> = z
   .strictObject(resolveOptionsShape)
   .readonly();
 export const buildOptionsSchema: z.ZodType<BuildOptions> = z
   .strictObject(buildOptionsShape)
+  .readonly();
+export const previewOptionsSchema: z.ZodType<PreviewOptions> = z
+  .strictObject(previewOptionsShape)
   .readonly();
 
 export function isOptionRecord(

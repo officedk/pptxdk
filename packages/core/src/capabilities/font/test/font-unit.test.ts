@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { brotliCompressSync } from "node:zlib";
 
 import { strFromU8, unzipSync, zlibSync } from "fflate";
 import { describe, it } from "vitest";
@@ -134,6 +135,69 @@ function packWoff1(sfnt: Uint8Array): Uint8Array {
     outView.setUint32(rec + 16, entry.checksum);
     out.set(entry.stored, entry.offset);
   }
+  return out;
+}
+
+function encodeWoff2Base128(value: number): number[] {
+  const bytes: number[] = [];
+  for (let shift = 28; shift >= 0; shift -= 7) {
+    if (value >= 1 << shift || shift === 0) {
+      let byte = (value >>> shift) & 0x7f;
+      if (shift > 0) byte |= 0x80;
+      bytes.push(byte);
+    }
+  }
+  return bytes;
+}
+
+function packWoff2(sfnt: Uint8Array): Uint8Array {
+  const view = new DataView(sfnt.buffer, sfnt.byteOffset, sfnt.byteLength);
+  const flavor = view.getUint32(0);
+  const numTables = view.getUint16(4);
+  const dirEntries: number[] = [];
+  const tableChunks: Uint8Array[] = [];
+  for (let index = 0; index < numTables; index += 1) {
+    const rec = 12 + index * 16;
+    const tag = String.fromCharCode(...sfnt.subarray(rec, rec + 4));
+    const offset = view.getUint32(rec + 8);
+    const length = view.getUint32(rec + 12);
+    tableChunks.push(sfnt.subarray(offset, offset + length));
+    // WOFF2 transformVersion 3 keeps glyf/loca untransformed; 0 keeps other tables untransformed.
+    const transformVersion = tag === "glyf" || tag === "loca" ? 3 : 0;
+    dirEntries.push(
+      (transformVersion << 6) | 0x3f,
+      sfnt[rec]!,
+      sfnt[rec + 1]!,
+      sfnt[rec + 2]!,
+      sfnt[rec + 3]!,
+      ...encodeWoff2Base128(length),
+    );
+  }
+  const uncompressed = new Uint8Array(
+    tableChunks.reduce((sum, chunk) => sum + chunk.byteLength, 0),
+  );
+  let cursor = 0;
+  for (const chunk of tableChunks) {
+    uncompressed.set(chunk, cursor);
+    cursor += chunk.byteLength;
+  }
+  const compressed = new Uint8Array(brotliCompressSync(uncompressed));
+  const headerSize = 48;
+  const totalSize =
+    Math.ceil((headerSize + dirEntries.length + compressed.byteLength) / 4) * 4;
+  const out = new Uint8Array(totalSize);
+  const outView = new DataView(out.buffer);
+  out.set([0x77, 0x4f, 0x46, 0x32], 0);
+  outView.setUint32(4, flavor);
+  outView.setUint32(8, totalSize);
+  outView.setUint16(12, numTables);
+  outView.setUint16(14, 0);
+  outView.setUint32(16, sfnt.byteLength);
+  outView.setUint32(20, compressed.byteLength);
+  outView.setUint16(24, 1);
+  outView.setUint16(26, 0);
+  out.set(dirEntries, headerSize);
+  out.set(compressed, headerSize + dirEntries.length);
   return out;
 }
 
@@ -581,6 +645,8 @@ describe("unified FontProvider font environment", () => {
     );
 
     const malformedReturns: readonly unknown[] = [
+      new Uint8Array(0),
+      [new Uint8Array(0), jostBook],
       [{ data: "bad" }],
       [[]],
       [{ url: "https://example.com/jost.ttf" }],
@@ -980,6 +1046,48 @@ describe("unified FontProvider font environment", () => {
             d.code === "font-unavailable" && d.reason === "missing-resource",
         ),
     );
+
+    // Variable WOFF2 is unsupported regardless of requested coordinates and must not fall through or misreport missing-resource.
+    const hebrewVarWoff2 = packWoff2(notoHebrewVariable);
+    for (const targetDoc of [varWoff500Doc, varWoff950Doc]) {
+      let fallbackCalled = false;
+      await assert.rejects(
+        resolveText(targetDoc, {
+          fonts: [
+            () => [hebrewVarWoff2],
+            () => {
+              fallbackCalled = true;
+              return [notoHebrewStatic];
+            },
+          ],
+        }),
+        (error: unknown) =>
+          error instanceof BuildError &&
+          error.diagnostics.some(
+            (d) =>
+              d.code === "font-unavailable" &&
+              d.reason === "unsupported-format",
+          ),
+      );
+      assert.equal(fallbackCalled, false);
+      await assert.rejects(
+        resolveText(targetDoc, {
+          fonts: [
+            {
+              family: "Noto Sans Hebrew Thin",
+              faces: [{ data: hebrewVarWoff2 }],
+            },
+          ],
+        }),
+        (error: unknown) =>
+          error instanceof BuildError &&
+          error.diagnostics.some(
+            (d) =>
+              d.code === "font-unavailable" &&
+              d.reason === "unsupported-format",
+          ),
+      );
+    }
 
     // 4. Sealed, unsealed, and FontProvider WOFF/WOFF2 passed via options.fonts preserve panose & pitchFamily in emitted XML.
     const sealedWoff2 = font("Noto Sans CJK SC", [{ data: notoSansScWoff2 }], {

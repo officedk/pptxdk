@@ -4,7 +4,8 @@
     "customConditions": [],
     "outDir": "dist/.declarations",
     "rootDir": "src",
-    "emitDeclarationOnly": true
+    "emitDeclarationOnly": true,
+    "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.build.tsbuildinfo"
   },
   "include": ["src/**/*.ts", "src/**/*.tsx"],
   "exclude": ["src/cli.ts", "src/cli-commands.ts"]

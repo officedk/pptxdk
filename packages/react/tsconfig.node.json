@@ -2,7 +2,8 @@
   "extends": "@pptxdk/tooling-config/react.json",
   "compilerOptions": {
     "types": ["node"],
-    "declarationMap": false
+    "declarationMap": false,
+    "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.node.tsbuildinfo"
   },
   "include": [
     "src/**/*.ts",

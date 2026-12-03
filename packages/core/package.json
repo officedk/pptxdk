@@ -70,7 +70,7 @@
     "format:write": "oxfmt --write .",
     "lint": "oxlint --type-aware --quiet --format=unix --no-error-on-unmatched-pattern *.config.ts src scripts test",
     "lint:fix": "oxlint --type-aware --format=unix . --fix",
-    "typecheck": "tsc -p tsconfig.node.json --noEmit --pretty false",
+    "typecheck": "tsc --build tsconfig.json --noEmit --pretty false",
     "build": "rm -rf dist && tsc -p tsconfig.build.json --pretty false",
     "test": "NODE_OPTIONS=--conditions=source vitest run",
     "test:acceptance": "NODE_OPTIONS=--conditions=source vitest run --config vitest.acceptance.config.ts"
@@ -87,7 +87,6 @@
   "devDependencies": {
     "@pptxdk/tooling-config": "workspace:*",
     "@pptxdk/validation": "workspace:*",
-    "@types/fontkit": "catalog:",
     "@types/node": "catalog:",
     "oxfmt": "catalog:",
     "oxlint": "catalog:",

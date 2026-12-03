@@ -1,0 +1,22 @@
+{
+  "extends": "@pptxdk/tooling-config/web-react.json",
+  "compilerOptions": {
+    "declarationMap": false,
+    "paths": {
+      "jpeg-js": ["./types/jpeg-js.d.ts"]
+    },
+    "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.web.tsbuildinfo"
+  },
+  "include": ["src/**/*.ts", "src/**/*.tsx"],
+  "exclude": [
+    "src/node.ts",
+    "src/cli.ts",
+    "src/cli-commands.ts",
+    "src/bundled-fonts.ts",
+    "src/system-fonts.ts",
+    "src/system-fonts/**",
+    "src/source-placement.ts",
+    "src/**/test/**",
+    "src/**/fixtures/**"
+  ]
+}

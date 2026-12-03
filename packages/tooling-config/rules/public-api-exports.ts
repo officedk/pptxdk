@@ -28,20 +28,20 @@ import {
 } from "typescript-7/unstable/sync";
 
 import { location, withCompilerProject } from "./compiler-project.ts";
+import { runtimePackage } from "./package-name.ts";
 
 const packageDirectory = "packages/pptxdk";
-// Consumers may use the public React, Node and Zod types directly.
-const publicDependencies = new Set(["react", "node", "zod"]);
+// Cross-platform entries may only expose React and Zod types; ./node also allows Node types.
+const crossPlatformDependencies = new Set(["react", "zod"]);
+const nodeEntryDependencies = new Set(["react", "node", "zod"]);
 const expandedZod =
   /^(?:Zod(?:Object|Union|DiscriminatedUnion|Readonly)|\$Zod(?!TypeInternals$).+)$/u;
 const zodSchemaName = /^\$?Zod/u;
 
-function runtimePackage(name: string): string {
-  // DefinitelyTyped encodes a scoped dependency as @types/scope__package.
-  return name.startsWith("@types/")
-    ? name.slice(7).replace(/^([^/]+?)__/u, "@$1/")
-    : name;
-}
+type PublicEntry = {
+  readonly subpath: string;
+  readonly file: string;
+};
 
 function packageOf(symbol: CompilerSymbol | undefined): string | undefined {
   const file = symbol?.declarations[0]?.path;
@@ -57,11 +57,15 @@ function isTypeScriptStdlib(symbol: CompilerSymbol, pkg: string): boolean {
   return file !== undefined && file.includes("/typescript/lib/lib.");
 }
 
-/** Inspect declaration signatures reached through the compiler's actual export table, including star exports and overloads. */
-function inspectExports(ctx: RuleContext, project: Project, entries: string[]) {
+/** Inspect declaration signatures reached through one entry's compiler export table, isolated per subpath. */
+function inspectEntry(ctx: RuleContext, project: Project, entry: PublicEntry) {
   const checker = project.checker;
   const visited = new Set<number>();
   const inferred = new Set<number>();
+  const allowedDependencies =
+    entry.subpath === "./node"
+      ? nodeEntryDependencies
+      : crossPlatformDependencies;
 
   function gap(node: Node) {
     ctx.recordGaps([
@@ -102,12 +106,12 @@ function inspectExports(ctx: RuleContext, project: Project, entries: string[]) {
     if (pkg) {
       if (
         !isTypeScriptStdlib(target, pkg) &&
-        (!publicDependencies.has(pkg) ||
+        (!allowedDependencies.has(pkg) ||
           (pkg === "zod" && expandedZod.test(target.name)))
       ) {
         ctx.report({
           at: location(site),
-          message: `Public signatures cannot expose ${pkg}.${target.name}.`,
+          message: `Public signatures of ${entry.subpath} cannot expose ${pkg}.${target.name}.`,
         });
       }
       return;
@@ -253,21 +257,19 @@ function inspectExports(ctx: RuleContext, project: Project, entries: string[]) {
     node.forEachChild(visit);
   }
 
-  for (const entry of entries) {
-    const file = project.program.getSourceFile(entry);
-    const module = file && checker.getSymbolAtLocation(file);
-    if (!file || !module) {
-      ctx.recordGaps([
-        {
-          kind: "unresolved-public-entry",
-          message: `No module symbol for ${entry}.`,
-        },
-      ]);
-      continue;
-    }
-    for (const exported of checker.getExportsOfModule(module))
-      inspectExport(exported, file);
+  const file = project.program.getSourceFile(entry.file);
+  const module = file && checker.getSymbolAtLocation(file);
+  if (!file || !module) {
+    ctx.recordGaps([
+      {
+        kind: "unresolved-public-entry",
+        message: `No module symbol for ${entry.file}.`,
+      },
+    ]);
+    return;
   }
+  for (const exported of checker.getExportsOfModule(module))
+    inspectExport(exported, file);
 }
 
 export const publicApiExports = defineRule({
@@ -275,8 +277,10 @@ export const publicApiExports = defineRule({
   description:
     "Keep all published SDK entry signatures flat and independent of implementation libraries.",
   run(ctx) {
+    const configBase = path.posix.basename(ctx.project.configFile);
     if (
       path.posix.dirname(ctx.project.configFile) !== packageDirectory ||
+      (configBase !== "tsconfig.json" && configBase !== "tsconfig.node.json") ||
       !ctx.project.sourceFiles.length
     )
       return;
@@ -285,11 +289,14 @@ export const publicApiExports = defineRule({
     ) as {
       exports: Record<string, string | { source?: string }>;
     };
-    const entries: string[] = [];
+    const entries: PublicEntry[] = [];
     for (const [name, value] of Object.entries(manifest.exports)) {
       const source = typeof value === "string" ? value : value.source;
       if (source && !source.includes("*"))
-        entries.push(path.resolve(packageDirectory, source));
+        entries.push({
+          subpath: name,
+          file: path.resolve(packageDirectory, source),
+        });
       else
         ctx.recordGaps([
           {
@@ -298,8 +305,8 @@ export const publicApiExports = defineRule({
           },
         ]);
     }
-    withCompilerProject(ctx, (project) =>
-      inspectExports(ctx, project, entries),
-    );
+    withCompilerProject(ctx, (project) => {
+      for (const entry of entries) inspectEntry(ctx, project, entry);
+    });
   },
 });

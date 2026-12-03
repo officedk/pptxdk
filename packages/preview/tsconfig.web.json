@@ -1,0 +1,12 @@
+{
+  "extends": "@pptxdk/tooling-config/web.json",
+  "compilerOptions": {
+    "declarationMap": false,
+    "paths": {
+      "jpeg-js": ["./src/jpeg-js.d.ts"]
+    },
+    "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.web.tsbuildinfo"
+  },
+  "include": ["src/**/*.ts"],
+  "exclude": ["src/**/test/**", "src/**/fixtures/**"]
+}

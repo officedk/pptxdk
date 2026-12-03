@@ -13,6 +13,7 @@ const publicEntries = Object.fromEntries(
 );
 const dependencies = [manifest.name, ...Object.keys(manifest.dependencies)];
 const external = (id: string) =>
+  id.startsWith("node:") ||
   dependencies.some((name) => id === name || id.startsWith(name + "/"));
 
 export default defineConfig([
@@ -22,7 +23,7 @@ export default defineConfig([
       cli: "src/cli.ts",
     },
     logLevel: "warn",
-    platform: "node",
+    platform: "neutral",
     external,
     output: {
       dir: "dist",
@@ -39,7 +40,7 @@ export default defineConfig([
       ]),
     ),
     logLevel: "warn",
-    platform: "node",
+    platform: "neutral",
     external,
     plugins: [
       dts({ dtsOnly: true, generator: "oxc", tsconfig: "tsconfig.build.json" }),

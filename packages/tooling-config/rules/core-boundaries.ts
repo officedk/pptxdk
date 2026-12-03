@@ -1,4 +1,4 @@
-import { createRequire } from "node:module";
+import { createRequire, isBuiltin } from "node:module";
 import path from "node:path";
 
 import {
@@ -8,6 +8,8 @@ import {
   type RuleContext,
   type SyntaxRef,
 } from "@boringparts/verule";
+
+import { runtimePackage } from "./package-name.ts";
 
 const coreSource = "packages/core/src/";
 const validation = {
@@ -20,6 +22,27 @@ const adapters = [
   { name: "@officedk/pptxdk", directory: "packages/pptxdk" },
   { name: "react" },
 ];
+const webPackageDirectories = new Set([
+  "packages/core",
+  "packages/react",
+  "packages/preview",
+]);
+const pptxdkDirectory = "packages/pptxdk";
+const defaultCrossPlatformEntries = [
+  "packages/pptxdk/src/index.ts",
+  "packages/pptxdk/src/react.ts",
+  "packages/pptxdk/src/vanilla.ts",
+  "packages/pptxdk/src/capabilities.ts",
+  "packages/pptxdk/src/preview.ts",
+];
+const forbiddenHostPackages = new Set([
+  "@resvg/resvg-js",
+  "esbuild",
+  "@boringparts/cli-contract",
+  "@officedk/pptxdk/node",
+]);
+const forbiddenHostModule =
+  /^packages\/pptxdk\/(?:src|dist)\/(?:(?:node|cli|cli-commands|bundled-fonts|system-fonts|source-placement)(?:\.(?:d\.[cm]?ts|[cm]?[jt]sx?))?|system-fonts\/.*)$/u;
 
 function coreLayer(file: string): string {
   const [layer = "", capability] = file.slice(coreSource.length).split("/");
@@ -84,9 +107,131 @@ function isProduction(file: string, directory: string): boolean {
     );
   }
   return (
-    file.startsWith(`${directory}/src/`) &&
-    !(directory === "packages/core" && /\/(?:fixtures|test)\//u.test(file))
+    file.startsWith(`${directory}/src/`) && !/\/(?:fixtures|test)\//u.test(file)
   );
+}
+
+function matchesPackage(candidate: string | null, target: string): boolean {
+  return (
+    candidate === target ||
+    (candidate !== null && candidate.startsWith(`${target}/`))
+  );
+}
+
+/** Check whether a module dependency crosses from pure Web code into a Node-host module or package. */
+function hostBoundaryViolation(
+  dependency: ModuleDependency,
+): string | undefined {
+  const targetFile =
+    dependency.status === "resolved" ? dependency.targetFile : null;
+  if (targetFile !== null && forbiddenHostModule.test(targetFile)) {
+    return `Cross-platform Web code cannot depend on Node host module ${targetFile}.`;
+  }
+  const spec = dependency.specifier;
+  if (spec !== null && (spec.startsWith("./") || spec.startsWith("../"))) {
+    const resolvedRelative = path.posix.normalize(
+      path.posix.join(path.posix.dirname(dependency.file), spec),
+    );
+    if (forbiddenHostModule.test(resolvedRelative)) {
+      return `Cross-platform Web code cannot depend on Node host module ${resolvedRelative}.`;
+    }
+  }
+  const packageName =
+    dependency.status === "inconclusive" || dependency.packageName === null
+      ? null
+      : runtimePackage(dependency.packageName);
+  if (spec !== null && (spec.startsWith("node:") || isBuiltin(spec))) {
+    return `Cross-platform Web code cannot depend on Node built-in module ${spec}.`;
+  }
+  if (packageName === "node") {
+    return "Cross-platform Web code cannot depend on @types/node.";
+  }
+  if (packageName?.startsWith("@babel/") || spec?.startsWith("@babel/")) {
+    return `Cross-platform Web code cannot depend on ${spec ?? packageName}.`;
+  }
+  for (const pkg of forbiddenHostPackages) {
+    if (matchesPackage(packageName, pkg) || matchesPackage(spec, pkg)) {
+      return `Cross-platform Web code cannot depend on ${pkg}.`;
+    }
+  }
+  return undefined;
+}
+
+/** Collect cross-platform entry files from packages/pptxdk/package.json (excluding ./node). */
+function resolveCrossPlatformEntries(
+  ctx: RuleContext,
+  productionFiles: ReadonlySet<string>,
+): readonly string[] {
+  try {
+    const manifest = JSON.parse(
+      ctx.readAdditionalInput(`${pptxdkDirectory}/package.json`),
+    ) as {
+      exports?: Record<string, string | { source?: string }>;
+    };
+    const entries: string[] = [];
+    for (const [subpath, value] of Object.entries(manifest.exports ?? {})) {
+      if (subpath === "./node") continue;
+      const source = typeof value === "string" ? value : value.source;
+      if (!source || source.includes("*")) continue;
+      const normalized = path.posix.normalize(
+        path.posix.join(pptxdkDirectory, source),
+      );
+      if (productionFiles.has(normalized)) {
+        entries.push(normalized);
+      }
+    }
+    if (entries.length > 0) return entries;
+  } catch {
+    // Minimal fixture projects can omit package.json and still define canonical entrypoints.
+  }
+  return defaultCrossPlatformEntries.filter((entry) =>
+    productionFiles.has(entry),
+  );
+}
+
+/** Walk the dependency closure from cross-platform pptxdk entries without traversing into Node-host modules. */
+function checkPptxdkCrossPlatformBoundaries(
+  ctx: RuleContext,
+  files: readonly string[],
+  dependencies: readonly ModuleDependency[],
+): void {
+  const productionFiles = new Set(files);
+  const depsByFile = new Map<string, ModuleDependency[]>();
+  for (const dependency of dependencies) {
+    const bucket = depsByFile.get(dependency.file);
+    if (bucket !== undefined) {
+      bucket.push(dependency);
+    } else {
+      depsByFile.set(dependency.file, [dependency]);
+    }
+  }
+  const queue = [...resolveCrossPlatformEntries(ctx, productionFiles)];
+  const visited = new Set<string>(queue);
+  for (let index = 0; index < queue.length; index += 1) {
+    const current = queue[index]!;
+    for (const dependency of depsByFile.get(current) ?? []) {
+      const violation = hostBoundaryViolation(dependency);
+      if (violation !== undefined) {
+        ctx.report({
+          at: dependency.location,
+          message: violation,
+          basis: [dependency],
+        });
+        continue;
+      }
+      if (dependency.status === "inconclusive") {
+        ctx.recordGaps(dependency.gaps);
+        continue;
+      }
+      if (dependency.status === "resolved") {
+        const next = dependency.targetFile;
+        if (productionFiles.has(next) && !visited.has(next)) {
+          visited.add(next);
+          queue.push(next);
+        }
+      }
+    }
+  }
 }
 
 /** Find the source module that supplied a Node resolver's import.meta.url. */
@@ -273,5 +418,27 @@ export const coreBoundaries = defineRule({
         ctx.report({ at: dependency.location, message, basis: [dependency] });
     }
     await checkRequireResolvers(ctx, directory, files, dependencies);
+    if (webPackageDirectories.has(directory)) {
+      for (const dependency of dependencies) {
+        const violation = hostBoundaryViolation(dependency);
+        if (violation !== undefined) {
+          ctx.report({
+            at: dependency.location,
+            message: violation,
+            basis: [dependency],
+          });
+        } else if (dependency.status === "inconclusive") {
+          ctx.recordGaps(dependency.gaps);
+        }
+      }
+    } else if (directory === pptxdkDirectory) {
+      const configBase = path.posix.basename(ctx.project.configFile);
+      if (
+        configBase === "tsconfig.json" ||
+        configBase === "tsconfig.node.json"
+      ) {
+        checkPptxdkCrossPlatformBoundaries(ctx, files, dependencies);
+      }
+    }
   },
 });

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 
+import { paintPng } from "@officedk/pptxdk/node";
 import { path, preset } from "@pptxdk/core/capabilities/shape";
 import { deck, image, shape, slide } from "@pptxdk/core/document";
 import { decodePng, encodePng, type DecodedPng } from "@pptxdk/preview/png";
@@ -377,7 +378,7 @@ export const imagePositiveScenario: CapabilityScenario = {
       ),
     );
   },
-  assert({ author, pptx, preview, resolution, validation }) {
+  async assert({ author, pptx, preview, resolution, validation }) {
     assert.equal(preview.pages.length, 3, author);
     assert.equal(validation.slides.length, 3, author);
 
@@ -400,6 +401,7 @@ export const imagePositiveScenario: CapabilityScenario = {
       author,
     );
 
+    const pngResult = await paintPng(resolution);
     const p1 = preview.pages[0]!;
     assert.deepEqual(p1.errors, [], author);
     const containLocator = resolution.slide("png-placement").get("contain");
@@ -408,7 +410,7 @@ export const imagePositiveScenario: CapabilityScenario = {
       { x: 30, y: 120, width: 160, height: 80 },
       author,
     );
-    const p1Pixels = decodePng(p1.png!);
+    const p1Pixels = decodePng(pngResult.pages[0]!.png!);
     // Letterbox top above contain (110, 80) matches slide background #E8EDF2.
     const letterboxOffset = (80 * p1Pixels.width + 110) * 4;
     assert.deepEqual(
@@ -444,7 +446,7 @@ export const imagePositiveScenario: CapabilityScenario = {
       120 * Math.sin(rad) + 60 * Math.cos(rad),
       1,
     );
-    const p2Pixels = decodePng(p2.png!);
+    const p2Pixels = decodePng(pngResult.pages[1]!.png!);
     // Flipped (flipH + flipV) image at (30..170, 190..260): top-left (50, 205) must be gold!
     const flippedTopLeft = (205 * p2Pixels.width + 50) * 4;
     assert.ok((p2Pixels.data[flippedTopLeft] ?? 0) > 220, author);
@@ -460,7 +462,7 @@ export const imagePositiveScenario: CapabilityScenario = {
 
     const p3 = preview.pages[2]!;
     assert.deepEqual(p3.errors, [], author);
-    const p3Pixels = decodePng(p3.png!);
+    const p3Pixels = decodePng(pngResult.pages[2]!.png!);
     // Top-cropped shared-top-cropped at (340..520, 110..200): right side (480, 130) must be gold (not blue).
     const sharedRightTop = (130 * p3Pixels.width + 480) * 4;
     assert.ok((p3Pixels.data[sharedRightTop] ?? 0) > 220, author);
@@ -748,15 +750,16 @@ export const imageMasksAndEffectsScenario: CapabilityScenario = {
       ),
     );
   },
-  assert({ author, pptx, preview, validation }) {
+  async assert({ author, pptx, preview, resolution, validation }) {
     assert.equal(preview.pages.length, 2, author);
     assert.equal(validation.slides.length, 2, author);
 
+    const pngResult = await paintPng(resolution);
     const p1 = preview.pages[0]!;
     assert.deepEqual(p1.errors, [], author);
     expect(p1.svg).toContain("<clipPath");
     expect(p1.svg).toContain("stroke-dasharray=");
-    const p1Pixels = decodePng(p1.png!);
+    const p1Pixels = decodePng(pngResult.pages[0]!.png!);
     // Top-left corner (26, 32) outside ellipse mask stays #F8FAFC background.
     const outsideEllipse = (32 * p1Pixels.width + 26) * 4;
     assert.deepEqual(
@@ -928,12 +931,11 @@ export const imageRejectionScenario: CapabilityScenario = {
       ),
     );
   },
-  assert({ author, preview, validation }) {
+  async assert({ author, preview, resolution, validation }) {
     assert.equal(validation.slides[0]?.objects.length, 3, author);
 
     const p1 = preview.pages[0]!;
     assert.equal(p1.svg, undefined, author);
-    assert.equal(p1.png, undefined, author);
     assert.equal(p1.errors.length, 3, author);
     for (const id of [
       "corrupt-gif-img",
@@ -952,8 +954,11 @@ export const imageRejectionScenario: CapabilityScenario = {
 
     const p2 = preview.pages[1]!;
     assert.deepEqual(p2.errors, [], author);
-    assert.ok(p2.png !== undefined, author);
-    const p2Pixels = decodePng(p2.png);
+    assert.ok(p2.svg?.includes("<svg"), author);
+    const pngResult = await paintPng(resolution);
+    assert.equal(pngResult.pages[0]?.png, undefined, author);
+    assert.ok(pngResult.pages[1]?.png !== undefined, author);
+    const p2Pixels = decodePng(pngResult.pages[1].png);
     const redLeft = (135 * p2Pixels.width + 185) * 4;
     assert.ok((p2Pixels.data[redLeft] ?? 0) > 200, author);
     assert.ok((p2Pixels.data[redLeft + 2] ?? 255) < 60, author);
@@ -1062,7 +1067,7 @@ export const imageSizingSoftBorderAndLinkScenario: CapabilityScenario = {
   assert({ author, preview, resolution, validation }) {
     const page = preview.pages[0]!;
     assert.deepEqual(page.errors, [], author);
-    assert.ok(page.png !== undefined, author);
+    assert.ok(page.svg?.includes("<svg"), author);
     const widthOnly = resolution.slide("sizing-and-links").get("width-only");
     const heightOnly = resolution.slide("sizing-and-links").get("height-only");
     // samplePngBytes is 120x60 (2:1 aspect ratio)

@@ -155,7 +155,6 @@ describe("tableCapability resolved contract", () => {
     const painted = await paint(resolution);
     assert.equal(painted.pages.length, 1);
     assert.deepEqual(painted.pages[0]?.errors, []);
-    assert.ok(painted.pages[0]?.png !== undefined);
     assert.ok(painted.pages[0]?.svg?.includes("<path"));
     assert.ok(painted.pages[0]?.svg?.includes("#1E293B"));
     assert.ok(painted.pages[0]?.svg?.includes("#2563EB"));
@@ -395,12 +394,10 @@ describe("tableCapability resolved contract", () => {
     assert.equal(overflowMetrics.fits, false);
     const paintedErrors = await paint(paintErrorsResolution);
     assert.deepEqual(paintedErrors.pages[0]?.errors, []);
-    assert.ok(paintedErrors.pages[0]?.png !== undefined);
     assert.ok(paintedErrors.pages[0]?.svg?.includes("<clipPath"));
     assert.deepEqual(paintedErrors.pages[1]?.errors, []);
-    assert.ok(paintedErrors.pages[1]?.png !== undefined);
     assert.ok(paintedErrors.pages[1]?.svg?.includes('stroke-dasharray="8 6"'));
-    assert.equal(paintedErrors.pages[2]?.png, undefined);
+    assert.equal(paintedErrors.pages[2]?.svg, undefined);
     assert.equal(
       paintedErrors.pages[2]?.errors[0]?.code,
       "preview-missing-glyph",
@@ -452,7 +449,7 @@ describe("tableCapability resolved contract", () => {
       "Snapshot cell",
     );
     const painted = await paint(resolution);
-    assert.ok(painted.pages[0]?.png !== undefined);
+    assert.ok(painted.pages[0]?.svg?.includes("<svg"));
     const emitted = await emit(resolution);
     const validation = await validatePptx(emitted.pptx);
     assert.deepEqual(validation.errors, []);
@@ -559,7 +556,6 @@ describe("tableCapability resolved contract", () => {
     const resolution = await resolve(doc);
     const painted = await paint(resolution);
     assert.deepEqual(painted.pages[0]?.errors, []);
-    assert.ok(painted.pages[0]?.png instanceof Uint8Array);
     const svg = painted.pages[0]?.svg ?? "";
     assert.ok(svg.includes("#0F172A"));
     assert.ok(svg.includes("#DC2626"));

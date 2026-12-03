@@ -161,7 +161,7 @@ describe("Line capability acceptance", () => {
 
     const painted = await paint(resolution);
     assert.deepEqual(painted.pages[0]?.errors, []);
-    assert.ok((painted.pages[0]?.png?.byteLength ?? 0) > 0);
+    assert.ok(painted.pages[0]?.svg?.includes("<svg"));
 
     const imported = await importDeck(emitted.pptx);
     assert.deepEqual(imported.report.diagnostics, []);

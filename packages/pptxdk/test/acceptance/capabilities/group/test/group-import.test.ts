@@ -466,7 +466,6 @@ describe("Group OOXML import", () => {
 
     assert.deepEqual(editedValidation.errors, []);
     assert.deepEqual(editedPaint.pages[0]?.errors, []);
-    assert.ok(editedPaint.pages[0]?.png instanceof Uint8Array);
     assert.ok(editedPaint.pages[0]?.svg?.includes('fill="#DC2626"'));
     assert.ok(editedPaint.pages[0]?.svg?.includes('fill="#0EA5E9"'));
 

@@ -145,8 +145,8 @@ export const commentRoundtripScenario: CapabilityScenario = {
   assert({ resolution, preview }) {
     const [first, empty, last] = preview.pages;
     assert.deepEqual(first?.nodes, []);
-    assert.deepEqual(first?.png, empty?.png);
-    assert.deepEqual(last?.png, empty?.png);
+    assert.equal(first?.svg, empty?.svg);
+    assert.equal(last?.svg, empty?.svg);
     assert.equal(resolution.slide("first").get("review").text, firstReview);
     assert.deepEqual(resolution.report.slides[0]?.comments?.[1]?.position, {
       x: 48,

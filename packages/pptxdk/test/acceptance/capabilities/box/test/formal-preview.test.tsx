@@ -97,7 +97,6 @@ describe("Box static preview positive and negative behaviors", () => {
     const first = await previewDoc(doc);
     const page = first.pages[0]!;
     assert.deepEqual(page.errors, []);
-    assert.ok(page.png !== undefined);
     assert.ok(page.svg !== undefined);
     // Transparent outer box does not emit a native shape object; only visible boxes and child shapes become objects.
     assert.equal(page.nodes.length, 4);
@@ -116,17 +115,14 @@ describe("Box static preview positive and negative behaviors", () => {
     expect(rotatedCard.bounds?.width).toBeCloseTo(80);
     expect(rotatedCard.bounds?.height).toBeCloseTo(140);
 
-    // Mutate after preview and rebuild: prior PNG, SVG, and PPTX remain untouched.
+    // Mutate after preview and rebuild: prior SVG and PPTX remain untouched.
     const firstSvg = page.svg;
-    const firstPng = page.png.slice();
     const firstPptx = first.pptx.slice();
     mutableCard.style({ background: "#059669" });
     const second = await previewDoc(doc);
     assert.equal(first.pages[0]?.svg, firstSvg);
-    assert.deepEqual(first.pages[0]?.png, firstPng);
     assert.deepEqual(first.pptx, firstPptx);
     expect(second.pages[0]?.svg).toContain('fill="#059669"');
-    assert.notDeepEqual(second.pages[0]?.png, firstPng);
 
     // JSX entry renders transparent and visible Box identically.
     const jsxDoc = await expandDocument(
@@ -165,7 +161,7 @@ describe("Box static preview positive and negative behaviors", () => {
     );
     const jsxResult = await previewDoc(jsxDoc);
     assert.deepEqual(jsxResult.pages[0]?.errors, []);
-    assert.ok(jsxResult.pages[0]?.png !== undefined);
+    assert.ok(jsxResult.pages[0]?.svg?.includes("<svg"));
     expect(jsxResult.pages[0]?.svg).toContain('fill="#E2E8F0"');
   });
 
@@ -263,7 +259,6 @@ describe("Box static preview positive and negative behaviors", () => {
     assert.deepEqual((await validatePptx(result.pptx)).errors, []);
     const page = result.pages[0]!;
     assert.deepEqual(page.errors, []);
-    assert.ok(page.png !== undefined);
     assert.ok(page.svg !== undefined);
     expect(page.svg).toContain("<linearGradient");
     expect(page.svg).toContain("<radialGradient");
@@ -329,7 +324,6 @@ describe("Box static preview positive and negative behaviors", () => {
         ),
       );
       assert.deepEqual((await validatePptx(result.pptx)).errors, [], label);
-      assert.equal(result.pages[0]?.png, undefined, label);
       assert.equal(result.pages[0]?.svg, undefined, label);
       assert.equal(
         result.pages[0]?.errors[0]?.code,
@@ -337,7 +331,7 @@ describe("Box static preview positive and negative behaviors", () => {
         label,
       );
       assert.match(result.pages[0]?.errors[0]?.path ?? "", /box\[bad\]/, label);
-      assert.ok(result.pages[1]?.png !== undefined, label);
+      assert.ok(result.pages[1]?.svg?.includes("<svg"), label);
       assert.deepEqual(result.pages[1]?.errors, [], label);
     }
   });
@@ -373,7 +367,7 @@ describe("Box static preview positive and negative behaviors", () => {
     expect(slide1Xml).toContain('<a:gd name="adj" fmla="val 50000"/>');
     const painted = await paint(resolution);
     assert.deepEqual(painted.pages[0]?.errors, []);
-    assert.ok(painted.pages[0]?.png !== undefined);
+    assert.ok(painted.pages[0]?.svg?.includes("<svg"));
     expect(painted.pages[0]?.svg).toContain("M20 40 ");
     expect(painted.pages[0]?.svg).toContain(" L100 20 ");
   });

@@ -123,10 +123,10 @@ describe("@pptxdk/preview pure unit contract (without rasterizer)", () => {
       (error: unknown) => error === reason,
     );
 
-    // Unsupported capability short-circuits before calling Resvg rasterization.
+    // Unsupported capability short-circuits without emitting svg or png.
     const errored = await paint(resolution);
     assert.equal(errored.pages.length, 1);
-    assert.equal(errored.pages[0]?.png, undefined);
+    assert.equal("png" in errored.pages[0]!, false);
     assert.equal(errored.pages[0]?.svg, undefined);
     assert.equal(
       errored.pages[0]?.errors[0]?.code,
@@ -341,6 +341,56 @@ describe("@pptxdk/preview pure unit contract (without rasterizer)", () => {
       Object.keys(req.cache).some((id) => id.includes("resvg")),
       false,
       "@pptxdk/preview unit tests must not load @resvg/resvg-js",
+    );
+  });
+
+  it("paints healthy pages into self-contained svg without png field or loading resvg", async () => {
+    const paintedWidgetCapability: ObjectCapabilityModule = {
+      ...unsupportedWidgetCapability,
+      bind(input, context) {
+        const widget = unsupportedWidgetCapability.bind(input, context);
+        return {
+          ...widget,
+          resolve(ctx) {
+            return {
+              ...widget.resolve(ctx),
+              paint: () => ({
+                svg: '<rect x="10" y="20" width="100" height="40" fill="#2563EB"/>',
+              }),
+            };
+          },
+        };
+      },
+    };
+    const resolve = createResolver([paintedWidgetCapability]);
+    const doc = createDeckNode({ width: 480, height: 270 }).append(
+      createSlideNode({ id: "s1" }).append(
+        new CommonNode("custom-widget", "custom-widget", {
+          id: "w1",
+          style: {
+            position: "absolute",
+            left: 10,
+            top: 20,
+            width: 100,
+            height: 40,
+          },
+        }),
+      ),
+    );
+    const resolution = await resolve(doc);
+    const painted = await paint(resolution);
+    assert.equal(painted.pages.length, 1);
+    const page = painted.pages[0]!;
+    assert.deepEqual(page.errors, []);
+    assert.equal("png" in page, false);
+    assert.ok(page.svg?.startsWith('<svg xmlns="http://www.w3.org/2000/svg"'));
+    assert.ok(page.svg?.includes('fill="#2563EB"'));
+
+    const req = createRequire(import.meta.url);
+    assert.equal(
+      Object.keys(req.cache).some((id) => id.includes("resvg")),
+      false,
+      "@pptxdk/preview paint must not load @resvg/resvg-js",
     );
   });
 

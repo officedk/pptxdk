@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 
+import { paintPng } from "@officedk/pptxdk/node";
 import { documentCapabilities } from "@pptxdk/core";
 import { slideBackgroundCapability } from "@pptxdk/core";
 import { motionCapability } from "@pptxdk/core/capabilities/motion";
@@ -30,6 +31,7 @@ function runDocPreview(modules: readonly CapabilityModule[]) {
   return async (document: CommonNode) => {
     const resolution = await resolveWith(document);
     return {
+      resolution,
       ...(await emit(resolution)),
       ...(await paint(resolution)),
     };
@@ -104,12 +106,14 @@ describe("Slice 1: core bound slide preview & slideBackgroundCapability", () => 
       const validation = await validatePptx(result.pptx);
       assert.deepEqual(validation.errors, [], label);
 
+      const pngResult = await paintPng(result.resolution);
+
       const blankPage = result.pages[0]!;
       assert.equal(blankPage.id, "blank");
       assert.equal(blankPage.page, 1);
       assert.deepEqual(blankPage.errors, []);
-      assert.ok(blankPage.png !== undefined);
-      const blankPng = decodePng(blankPage.png);
+      assert.ok(blankPage.svg?.includes("<svg"));
+      const blankPng = decodePng(pngResult.pages[0]!.png!);
       assert.equal(blankPng.width, 320);
       assert.equal(blankPng.height, 180);
       assert.deepEqual([...blankPng.data.subarray(0, 4)], [255, 255, 255, 255]);
@@ -118,8 +122,8 @@ describe("Slice 1: core bound slide preview & slideBackgroundCapability", () => 
       assert.equal(solidPage.id, "solid");
       assert.equal(solidPage.page, 2);
       assert.deepEqual(solidPage.errors, []);
-      assert.ok(solidPage.png !== undefined);
-      const solidPng = decodePng(solidPage.png);
+      assert.ok(solidPage.svg?.includes("#123456"));
+      const solidPng = decodePng(pngResult.pages[1]!.png!);
       assert.deepEqual(
         [...solidPng.data.subarray(0, 4)],
         [0x12, 0x34, 0x56, 255],
@@ -148,16 +152,15 @@ describe("Slice 1: core bound slide preview & slideBackgroundCapability", () => 
     const validation = await validatePptx(result.pptx);
     assert.deepEqual(validation.errors, []);
     assert.deepEqual(result.pages[0]?.errors, []);
-    assert.ok(result.pages[0]?.png !== undefined);
     assert.match(result.pages[0]?.svg ?? "", /<linearGradient/u);
 
-    assert.equal(result.pages[1]?.png, undefined);
+    assert.equal(result.pages[1]?.svg, undefined);
     assert.equal(result.pages[1]?.errors.length, 1);
     assert.equal(result.pages[1]?.errors[0]?.code, "preview-corrupt-image");
     assert.equal(
       result.pages[1]?.errors[0]?.path,
       "deck/slide[corrupt]/background",
     );
-    assert.ok(result.pages[2]?.png !== undefined);
+    assert.ok(result.pages[2]?.svg?.includes("#ABCDEF"));
   });
 });

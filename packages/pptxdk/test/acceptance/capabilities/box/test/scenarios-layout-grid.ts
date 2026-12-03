@@ -1018,7 +1018,7 @@ export const layoutGridPositiveScenario: CapabilityScenario = {
     // Page 1: px/auto/fr columns & rows, span placement, text wrapping driving auto row height, and percentage sizing.
     const page1 = preview.pages[0]!;
     assert.deepEqual(page1.errors, [], author);
-    assert.ok(page1.png !== undefined, author);
+    assert.ok(page1.svg?.includes("<svg"), author);
 
     const s1 = resolution.slide("grid-tracks-span-wrap");
     const headerBox = s1.get("grid-header").box!;
@@ -1074,7 +1074,7 @@ export const layoutGridPositiveScenario: CapabilityScenario = {
     // Page 2: Nested Grid <-> Flex Box, gridAutoRows cycling, and scheme color / container style isolation.
     const page2 = preview.pages[1]!;
     assert.deepEqual(page2.errors, [], author);
-    assert.ok(page2.png !== undefined, author);
+    assert.ok(page2.svg?.includes("<svg"), author);
 
     const s2 = resolution.slide("grid-nested-flex-and-theme");
     const nestedGridBox = s2.get("outer-grid").get("nested-grid").box!;
@@ -1103,7 +1103,7 @@ export const layoutGridPositiveScenario: CapabilityScenario = {
     // Page 3: Deterministic resolved box, bounds, and gridArea for overflowing tracks and items with retained PNG & PPTX.
     const page3 = preview.pages[2]!;
     assert.deepEqual(page3.errors, [], author);
-    assert.ok(page3.png !== undefined, author);
+    assert.ok(page3.svg?.includes("<svg"), author);
 
     const s3 = resolution.slide("grid-overflow-warnings");
     const containerGrid = s3.get("container-overflow-grid");
@@ -1157,7 +1157,7 @@ export const layoutGridPositiveScenario: CapabilityScenario = {
     // Page 4: Definite-height auto row default stretch & alignContent: "space-between".
     const page4 = preview.pages[3]!;
     assert.deepEqual(page4.errors, [], author);
-    assert.ok(page4.png !== undefined, author);
+    assert.ok(page4.svg?.includes("<svg"), author);
 
     const s4 = resolution.slide("grid-auto-stretch-and-align-content");
     const stretchCard1 = s4

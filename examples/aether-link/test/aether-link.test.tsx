@@ -7,6 +7,7 @@ import {
   type ResolvedObject,
   type TextMetrics,
 } from "@officedk/pptxdk";
+import { paintPng } from "@officedk/pptxdk/node";
 import { paint } from "@officedk/pptxdk/preview";
 import {
   Box,
@@ -154,9 +155,28 @@ describe("@pptxdk/aether-link full deck acceptance", () => {
     const result = await emit(resolution, { embedFonts: "full" });
     assert.equal(result.report.slides.length, 10);
 
-    const painted = await paint(resolution);
+    const paintedSvg = await paint(resolution);
+    const painted = await paintPng(resolution);
+    assert.equal(paintedSvg.pages.length, 10);
     assert.equal(painted.pages.length, 10);
-    for (const page of painted.pages) {
+    for (let i = 0; i < painted.pages.length; i += 1) {
+      const svgPage = paintedSvg.pages[i]!;
+      const page = painted.pages[i]!;
+      assert.deepEqual(
+        svgPage.errors,
+        [],
+        `preview page ${svgPage.page} errors`,
+      );
+      assert.equal(
+        "png" in svgPage,
+        false,
+        `preview page ${svgPage.page} omits png`,
+      );
+      assert.equal(
+        page.svg,
+        svgPage.svg,
+        `preview page ${page.page} svg parity`,
+      );
       assert.deepEqual(page.errors, [], `preview page ${page.page} errors`);
       assert.deepEqual(
         page.placeholders,

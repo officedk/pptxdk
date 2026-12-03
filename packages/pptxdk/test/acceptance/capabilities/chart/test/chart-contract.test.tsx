@@ -106,7 +106,6 @@ describe("chartCapability resolved contract", () => {
     const painted = await paint(resolution);
     assert.equal(painted.pages.length, 1);
     const page = painted.pages[0]!;
-    assert.ok(page.png !== undefined);
     assert.ok(page.svg?.includes("<path"));
     assert.deepEqual(page.errors, []);
 
@@ -348,7 +347,7 @@ describe("chartCapability resolved contract", () => {
     // Paint reports unsupported preview diagnostic for doughnut without failing resolve or emit.
     const painted = await paint(resolution);
     assert.equal(painted.pages.length, 1);
-    assert.equal(painted.pages[0]?.png, undefined);
+    assert.equal(painted.pages[0]?.svg, undefined);
     assert.ok(
       painted.pages[0]?.errors.some(
         (diag) =>
@@ -431,7 +430,7 @@ describe("chartCapability resolved contract", () => {
     );
 
     const painted = await paint(validResolution);
-    assert.ok(painted.pages[0]?.png !== undefined);
+    assert.ok(painted.pages[0]?.svg?.includes("<svg"));
 
     // Missing glyph warns in resolve, paints cleanly, and fails in emit when font embedding is enabled.
     const missingDoc = impDeck({ width: 640, height: 360 }).append(
@@ -468,7 +467,7 @@ describe("chartCapability resolved contract", () => {
       ),
     );
     const missingPaint = await paint(missingResolution);
-    assert.equal(missingPaint.pages[0]?.png, undefined);
+    assert.equal(missingPaint.pages[0]?.svg, undefined);
     assert.ok((missingPaint.pages[0]?.errors.length ?? 0) > 0);
     const missingPlainEmit = await emit(missingResolution);
     assert.deepEqual((await validatePptx(missingPlainEmit.pptx)).errors, []);
@@ -563,8 +562,8 @@ describe("chartCapability resolved contract", () => {
 
     const painted = await paint(resolution);
     assert.equal(painted.pages.length, 2);
-    assert.ok(painted.pages[0]?.png !== undefined);
-    assert.ok(painted.pages[1]?.png !== undefined);
+    assert.ok(painted.pages[0]?.svg?.includes("<svg"));
+    assert.ok(painted.pages[1]?.svg?.includes("<svg"));
 
     const emitted = await emit(resolution);
     const validation = await validatePptx(emitted.pptx);

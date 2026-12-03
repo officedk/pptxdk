@@ -232,7 +232,9 @@ it("rebuilds date-axis volume, OHLC and indicator series from both source target
     assertStockFile(run.pptx);
     assertStockPaint(run.preview.pages[0]!.svg!, run.preview.pages[1]!.svg!);
     assert.ok(
-      run.preview.pages.every((page) => page.png instanceof Uint8Array),
+      run.preview.pages.every(
+        (page) => typeof page.svg === "string" && page.svg.includes("<svg"),
+      ),
     );
   }
   const codegen = createCodegen(documentCapabilities);
@@ -317,7 +319,6 @@ it("supports stock chart group, slot, and point dataLabels across resolve, emit,
   const preview = await paint(resolution);
   const page = preview.pages[0]!;
   assert.deepEqual(page.errors, []);
-  assert.ok(page.png instanceof Uint8Array && page.png.byteLength > 0);
   const svg = page.svg ?? "";
   // "CLOSE_PEAK" has 10 non-whitespace glyphs in Jost.
   assert.equal(svg.match(/<path d="[^"]*" fill="#196345"/gu)?.length, 10);

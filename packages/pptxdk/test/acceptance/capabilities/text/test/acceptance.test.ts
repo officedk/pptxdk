@@ -108,7 +108,6 @@ describe("Text capability acceptance", () => {
     const first = await previewDocument(expanded);
     assert.deepEqual(first.pages[0]?.errors, []);
     assert.deepEqual((await validatePptx(first.pptx)).errors, []);
-    const firstPng = first.pages[0].png!.slice();
     const firstSvg = first.pages[0].svg!;
     const firstPptx = first.pptx.slice();
     const firstReportSnapshot = JSON.stringify(first.report);
@@ -135,11 +134,10 @@ describe("Text capability acceptance", () => {
       .box!.height;
     assert.ok(secondHeight > firstHeight);
     expect(second.pages[0]?.svg).toContain('fill="#059669"');
-    assert.notDeepEqual(second.pages[0]?.png, firstPng);
+    assert.notEqual(second.pages[0]?.svg, firstSvg);
 
     // Prior BuildResult and PreviewResult remain unchanged.
     assert.equal(first.pages[0]?.svg, firstSvg);
-    assert.deepEqual(first.pages[0]?.png, firstPng);
     assert.deepEqual(first.pptx, firstPptx);
     assert.equal(JSON.stringify(first.report), firstReportSnapshot);
     assert.equal(

@@ -228,6 +228,5 @@ describe("Line geometry, strokes, and arrows", () => {
     assert.deepEqual(page.errors, []);
     assert.ok(page.svg !== undefined && page.svg.includes('stroke="#A8823A"'));
     assert.ok(page.svg.includes('stroke="#1F3B33"'));
-    assert.ok(page.png !== undefined && page.png.byteLength > 0);
   });
 });

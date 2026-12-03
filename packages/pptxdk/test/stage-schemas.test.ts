@@ -32,9 +32,11 @@ import {
   bundledFonts,
   exportNameSchema,
   nodeBuildOptionsSchema,
+  nodePreviewOptionsSchema,
   nodeResolveOptionsSchema,
   previewFromSource,
   previewFromSourceOptionsSchema,
+  previewPng,
   resolve as nodeResolve,
   build as nodeBuild,
   resolveFromSource,
@@ -371,7 +373,7 @@ describe("stage option schemas (core + emit)", () => {
   });
 });
 
-describe("preview schemas and lazy resvg loading", () => {
+describe("preview schemas", () => {
   it("exposes preview schemas across @pptxdk/preview and @officedk/pptxdk/preview", async () => {
     assert.equal(previewPageNumberSchema, pkgPreviewPageNumberSchema);
     assert.equal(previewPagesSchema, pkgPreviewPagesSchema);
@@ -690,6 +692,23 @@ describe("@officedk/pptxdk and @officedk/pptxdk/node schemas", () => {
       false,
     );
     assert.equal(
+      nodePreviewOptionsSchema.safeParse({
+        pages: [1, 2],
+        fonts: [bundledFonts],
+        useSystemFonts: true,
+        capabilities: ["shape"],
+      }).success,
+      true,
+    );
+    assert.equal(
+      nodePreviewOptionsSchema.safeParse({ exportName: "DeckA" }).success,
+      false,
+    );
+    assert.equal(
+      nodePreviewOptionsSchema.safeParse({ pages: [0] }).success,
+      false,
+    );
+    assert.equal(
       resolveFromSourceOptionsSchema.safeParse({ exportName: "DeckA" }).success,
       true,
     );
@@ -735,6 +754,27 @@ describe("@officedk/pptxdk and @officedk/pptxdk/node schemas", () => {
     await assert.rejects(
       () =>
         previewFromSource("/non-existent/deck.ts", {
+          pages: [0],
+        }),
+      RangeError,
+    );
+    await assert.rejects(
+      () =>
+        previewPng(doc, {
+          useSystemFonts: "yes",
+        } as never),
+      (error: unknown) =>
+        error instanceof BuildError &&
+        error.diagnostics.some(
+          (d) =>
+            d.code === "invalid-options" &&
+            d.field === "useSystemFonts" &&
+            d.expected === "boolean",
+        ),
+    );
+    await assert.rejects(
+      () =>
+        previewPng(doc, {
           pages: [0],
         }),
       RangeError,
@@ -816,6 +856,10 @@ it("rejects invalid referenceDate options uniformly across root, ./preview, and 
     checkDiagnostic,
   );
   const dummyEntry = new URL("./stage-schemas.test.ts", import.meta.url);
+  await assert.rejects(
+    previewPng(document, { referenceDate: "2026-02-30" }),
+    checkDiagnostic,
+  );
   await assert.rejects(
     previewFromSource(dummyEntry, { referenceDate: "2026-02-30" }),
     checkDiagnostic,

@@ -4,6 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { paintPng } from "@officedk/pptxdk/node";
 import { documentCapabilities } from "@pptxdk/core";
 import { shapeCapability } from "@pptxdk/core/capabilities/shape";
 import { deck, font, shape, slide } from "@pptxdk/core/document";
@@ -261,8 +262,9 @@ describe("Shape capability acceptance & bound extension contracts", () => {
     const result = await previewCustom(doc);
     // Page 1: renders cleanly with zero errors and draws the red circle.
     assert.deepEqual(result.pages[0]?.errors, []);
-    assert.ok(result.pages[0]?.png !== undefined);
-    const pixels = decodePng(result.pages[0].png);
+    assert.ok(result.pages[0]?.svg?.includes("<svg"));
+    const pngResult = await paintPng(result.resolution);
+    const pixels = decodePng(pngResult.pages[0]!.png!);
     const center = (60 * pixels.width + 100) * 4;
     assert.deepEqual(
       [...pixels.data.subarray(center, center + 4)],
@@ -273,8 +275,8 @@ describe("Shape capability acceptance & bound extension contracts", () => {
       80,
     );
 
-    // Page 2: missing preview handler records PreviewError and omits PNG.
-    assert.equal(result.pages[1]?.png, undefined);
+    // Page 2: missing preview handler records PreviewError and omits SVG.
+    assert.equal(result.pages[1]?.svg, undefined);
     expect(result.pages[1]?.errors).toEqual([
       {
         code: "preview-unsupported-capability",
@@ -293,7 +295,7 @@ describe("Shape capability acceptance & bound extension contracts", () => {
         createElement(Slide, { id: "trimmed" }),
       ),
     );
-    assert.ok(trimmedOk.pages[0]?.png !== undefined);
+    assert.ok(trimmedOk.pages[0]?.svg?.includes("<svg"));
 
     await assert.rejects(
       () =>
@@ -438,7 +440,7 @@ describe("Shape capability acceptance & bound extension contracts", () => {
     assert.ok(emitted.pptx.byteLength > 0);
     const painted = await paint(resolution);
     assert.deepEqual(painted.pages[0]?.errors, []);
-    assert.ok(painted.pages[0]?.png !== undefined);
+    assert.ok(painted.pages[0]?.svg?.includes("<svg"));
   });
 
   it("executes shapeAndGroupRoundtripScenario with single pure-file roundtrip counters and isolated editable instances", async () => {

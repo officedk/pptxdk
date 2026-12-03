@@ -560,7 +560,7 @@ export const tableMechanismVerifications = {
         assert.equal(preview.pages.length, 2);
         for (const page of preview.pages) {
           assert.deepEqual(page.errors, []);
-          assert.ok(page.png instanceof Uint8Array);
+          assert.ok(page.svg?.includes("<svg"));
         }
         const p1Svg = preview.pages[0]!.svg!;
         assert.ok(p1Svg.includes("#1E293B"));
@@ -589,7 +589,7 @@ export const tableMechanismVerifications = {
       for (const preview of [initial, roundtrip]) {
         assert.equal(preview.pages.length, 1);
         assert.deepEqual(preview.pages[0]?.errors, []);
-        assert.ok(preview.pages[0]?.png instanceof Uint8Array);
+        assert.ok(preview.pages[0]?.svg?.includes("<svg"));
       }
     },
   } satisfies MechanismVerificationEntry<typeof tablePlaceholderMechanism>,

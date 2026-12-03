@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
+import { paintPng } from "@officedk/pptxdk/node";
 import {
   deck,
   font,
@@ -226,13 +227,15 @@ export const notesPositiveScenario: CapabilityScenario = {
       ),
     );
   },
-  assert({ author, resolution, pptx, preview, validation }) {
+  async assert({ author, resolution, pptx, preview, validation }) {
     const expectedText =
       "Speaker cue: introduce the architecture.\nKey takeaway: keep notes off the visible canvas.\nSlide index 1";
 
     assert.equal(preview.pages.length, 2, author);
     assert.deepEqual(preview.pages[0]?.errors, [], author);
     assert.deepEqual(preview.pages[1]?.errors, [], author);
+    assert.ok(preview.pages[0]?.svg?.includes("<svg"), author);
+    assert.ok(preview.pages[1]?.svg?.includes("<svg"), author);
 
     // Report observations: only visible canvas shapes are listed under objects; notes stay page-affiliated.
     const reportSlide1 = resolution.report.slides[0]!;
@@ -303,13 +306,14 @@ export const notesPositiveScenario: CapabilityScenario = {
     );
 
     // Canvas pixel checks: shapes drawn accurately and empty lower canvas stays pure background.
-    const png1 = preview.pages[0].png!;
+    const pngResult = await paintPng(resolution);
+    const png1 = pngResult.pages[0]!.png!;
     assert.deepEqual(pixelAt(png1, 10, 10), [0xf8, 0xfa, 0xfc, 255], author);
     assert.deepEqual(pixelAt(png1, 160, 100), [0x1e, 0x3a, 0x8a, 255], author);
     assert.deepEqual(pixelAt(png1, 450, 100), [0xd9, 0x77, 0x06, 255], author);
     assert.deepEqual(pixelAt(png1, 320, 260), [0xf8, 0xfa, 0xfc, 255], author);
 
-    const png2 = preview.pages[1].png!;
+    const png2 = pngResult.pages[1]!.png!;
     assert.deepEqual(pixelAt(png2, 10, 10), [0xee, 0xf2, 0xff, 255], author);
     assert.deepEqual(pixelAt(png2, 320, 180), [0x43, 0x38, 0xca, 255], author);
   },
@@ -412,7 +416,7 @@ export const notesPreviewIsolationScenario: CapabilityScenario = {
       ),
     );
   },
-  assert({ author, preview, validation }) {
+  async assert({ author, resolution, preview, validation }) {
     assert.equal(validation.slides.length, 2, author);
     assert.equal(
       validation.slides[0]?.notes?.text.text,
@@ -426,7 +430,7 @@ export const notesPreviewIsolationScenario: CapabilityScenario = {
     );
     assert.equal(validation.slides[1]?.objects.length, 1, author);
 
-    assert.equal(preview.pages[0]?.png, undefined, author);
+    assert.equal(preview.pages[0]?.svg, undefined, author);
     assert.equal(
       preview.pages[0]?.errors[0]?.code,
       "preview-missing-glyph",
@@ -438,10 +442,13 @@ export const notesPreviewIsolationScenario: CapabilityScenario = {
       author,
     );
 
-    assert.ok(preview.pages[1]?.png !== undefined, author);
+    assert.ok(preview.pages[1]?.svg?.includes("<svg"), author);
     assert.deepEqual(preview.pages[1]?.errors, [], author);
+    const pngResult = await paintPng(resolution);
+    assert.equal(pngResult.pages[0]?.png, undefined, author);
+    assert.ok(pngResult.pages[1]?.png !== undefined, author);
     assert.deepEqual(
-      pixelAt(preview.pages[1].png, 240, 135),
+      pixelAt(pngResult.pages[1].png, 240, 135),
       [0x05, 0x96, 0x69, 255],
       author,
     );

@@ -7,7 +7,7 @@ import {
   type ResolvedObject,
   type TextMetrics,
 } from "@officedk/pptxdk";
-import { resolve } from "@officedk/pptxdk/node";
+import { paintPng, resolve } from "@officedk/pptxdk/node";
 import { paint } from "@officedk/pptxdk/preview";
 import { expandDocument } from "@officedk/pptxdk/react";
 import { deck, slide } from "@officedk/pptxdk/vanilla";
@@ -172,9 +172,20 @@ it("full deck preserves 15 slides, zero-error static preview, native charts and 
   assert.equal(resolution.slides.length, 15);
   assert.equal(result.report.slides.length, 15);
 
-  const painted = await paint(resolution);
+  const paintedSvg = await paint(resolution);
+  const painted = await paintPng(resolution);
+  assert.equal(paintedSvg.pages.length, 15);
   assert.equal(painted.pages.length, 15);
-  for (const page of painted.pages) {
+  for (let i = 0; i < painted.pages.length; i += 1) {
+    const svgPage = paintedSvg.pages[i]!;
+    const page = painted.pages[i]!;
+    assert.deepEqual(svgPage.errors, [], `preview page ${svgPage.page} errors`);
+    assert.equal(
+      "png" in svgPage,
+      false,
+      `preview page ${svgPage.page} omits png`,
+    );
+    assert.equal(page.svg, svgPage.svg, `preview page ${page.page} svg parity`);
     assert.deepEqual(page.errors, [], `preview page ${page.page} errors`);
     assert.deepEqual(
       page.placeholders,

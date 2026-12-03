@@ -138,7 +138,7 @@ describe("Transition capability acceptance & bound slide contract", () => {
     assert.equal(painted.pages.length, 2);
     assert.deepEqual(painted.pages[0]?.errors, []);
     assert.deepEqual(painted.pages[1]?.errors, []);
-    assert.ok(painted.pages[1]?.png !== undefined);
+    assert.ok(painted.pages[1]?.svg?.includes("<svg"));
 
     await assert.rejects(
       async () => emit(resolution, { target: targets.baselineOnly }),

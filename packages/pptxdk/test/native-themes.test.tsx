@@ -12,6 +12,7 @@ import {
   isTheme,
   type Theme,
 } from "@officedk/pptxdk";
+import { previewPng } from "@officedk/pptxdk/node";
 import { preview } from "@officedk/pptxdk/preview";
 import {
   Deck,
@@ -418,9 +419,13 @@ describe("Slice 2: multi-master theme identity, clrMap, clrMapOvr, and themeOver
     assert.equal(sm1.theme, sm2?.theme);
 
     sm1.theme.set({ colors: { accent1: "#BE123C" } });
-    const sharedPreview = await preview(importedShared.document);
+    const sharedSvgPreview = await preview(importedShared.document);
+    const sharedPreview = await previewPng(importedShared.document);
+    assert.equal(sharedSvgPreview.pages.length, 2);
     assert.equal(sharedPreview.pages.length, 2);
-    for (const page of sharedPreview.pages) {
+    for (const [i, page] of sharedPreview.pages.entries()) {
+      assert.equal("png" in sharedSvgPreview.pages[i]!, false);
+      assert.equal(page.svg, sharedSvgPreview.pages[i]!.svg);
       assert.ok(page.png instanceof Uint8Array);
       const png = decodePng(page.png);
       const idx = (10 * png.width + 10) * 4;
@@ -493,7 +498,12 @@ describe("Slice 2: multi-master theme identity, clrMap, clrMapOvr, and themeOver
     assert.notEqual(im1.theme, im2.theme);
 
     (im2.theme as Theme).set({ colors: { accent1: "#0D9488" } });
-    const indPreview = await preview(importedInd.document);
+    const indSvgPreview = await preview(importedInd.document);
+    const indPreview = await previewPng(importedInd.document);
+    assert.equal("png" in indSvgPreview.pages[0]!, false);
+    assert.equal("png" in indSvgPreview.pages[1]!, false);
+    assert.equal(indPreview.pages[0]?.svg, indSvgPreview.pages[0]?.svg);
+    assert.equal(indPreview.pages[1]?.svg, indSvgPreview.pages[1]?.svg);
     assert.ok(indPreview.pages[0]?.png instanceof Uint8Array);
     assert.ok(indPreview.pages[1]?.png instanceof Uint8Array);
     const p1 = decodePng(indPreview.pages[0].png);

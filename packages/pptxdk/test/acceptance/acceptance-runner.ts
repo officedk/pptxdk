@@ -12,7 +12,6 @@ import {
   type ImportReport,
   type ImportResult,
 } from "@pptxdk/core/stages";
-import { decodePng } from "@pptxdk/preview/png";
 import {
   validatePptx,
   type FileObject,
@@ -112,7 +111,7 @@ export type CollectedScenarioArtifact = {
   readonly author: AuthorKind;
   readonly page: number;
   readonly slideId: string;
-  readonly pngPath?: string;
+  readonly svgPath?: string;
   readonly pptxPath: string;
 };
 
@@ -365,6 +364,43 @@ export async function runScenarioRoundtrip(
   };
 }
 
+function parseSvgRootDimensions(
+  svg: string,
+  label: string,
+): { readonly width: number; readonly height: number } {
+  const openTag = /^<svg\b([^>]*)>/u.exec(svg.trimStart());
+  assert.ok(openTag !== null, `${label} expected root <svg> element`);
+  const attrs = openTag[1]!;
+  const widthAttr = /\bwidth="([^"]+)"/u.exec(attrs);
+  const heightAttr = /\bheight="([^"]+)"/u.exec(attrs);
+  const viewBoxAttr = /\bviewBox="0 0 ([^\s"]+) ([^\s"]+)"/u.exec(attrs);
+  assert.ok(widthAttr !== null, `${label} root <svg> missing width`);
+  assert.ok(heightAttr !== null, `${label} root <svg> missing height`);
+  assert.ok(viewBoxAttr !== null, `${label} root <svg> missing viewBox`);
+  const width = Number(widthAttr[1]);
+  const height = Number(heightAttr[1]);
+  const viewBoxWidth = Number(viewBoxAttr[1]);
+  const viewBoxHeight = Number(viewBoxAttr[2]);
+  assert.ok(
+    Number.isFinite(width) &&
+      width > 0 &&
+      Number.isFinite(height) &&
+      height > 0,
+    `${label} SVG dimensions must be positive numbers`,
+  );
+  assert.equal(
+    viewBoxWidth,
+    width,
+    `${label} SVG viewBox width must match width`,
+  );
+  assert.equal(
+    viewBoxHeight,
+    height,
+    `${label} SVG viewBox height must match height`,
+  );
+  return { width, height };
+}
+
 function assertPageOutput(
   page: PreviewPageResult,
   scenario: CapabilityScenario,
@@ -374,8 +410,13 @@ function assertPageOutput(
   const isRejection = scenario.kind === "rejection";
   const hasError = page.errors.length > 0;
 
+  assert.equal(
+    "png" in page,
+    false,
+    `${label} cross-platform preview must omit png field`,
+  );
+
   if (isRejection && hasError) {
-    assert.equal(page.png, undefined, `${label} failed page must omit png`);
     assert.equal(page.svg, undefined, `${label} failed page must omit svg`);
     for (const previewError of page.errors) {
       assert.notEqual(previewError.path.trim(), "", `${label} error path`);
@@ -396,23 +437,21 @@ function assertPageOutput(
     );
   }
 
-  assert.ok(page.png instanceof Uint8Array, `${label} expected png`);
   assert.ok(
     typeof page.svg === "string" && page.svg.trim().length > 0,
     `${label} expected non-empty svg`,
   );
-  const decoded = decodePng(page.png);
-  assert.ok(decoded.width > 0 && decoded.height > 0, `${label} PNG dimensions`);
+  const dimensions = parseSvgRootDimensions(page.svg, label);
   if (expectedSize.width !== undefined && expectedSize.height !== undefined) {
     assert.equal(
-      decoded.width,
+      Math.round(dimensions.width),
       expectedSize.width,
-      `${label} PNG width must match slide width`,
+      `${label} SVG width must match slide width`,
     );
     assert.equal(
-      decoded.height,
+      Math.round(dimensions.height),
       expectedSize.height,
-      `${label} PNG height must match slide height`,
+      `${label} SVG height must match slide height`,
     );
   }
 }
@@ -457,16 +496,6 @@ function assertDualAuthorEquivalence(
     assert.deepEqual(jsxPage.nodes, docPage.nodes, `${pageLabel} nodes`);
     assert.deepEqual(jsxPage.layouts, docPage.layouts, `${pageLabel} layouts`);
     assert.equal(jsxPage.svg, docPage.svg, `${pageLabel} svg`);
-    if (jsxPage.png !== undefined) {
-      assert.ok(docPage.png !== undefined, `${pageLabel} doc png`);
-      assert.equal(
-        Buffer.compare(jsxPage.png, docPage.png),
-        0,
-        `${pageLabel} png bytes must match between jsx and document`,
-      );
-    } else {
-      assert.equal(docPage.png, undefined, `${pageLabel} doc png omitted`);
-    }
   }
 }
 
@@ -516,9 +545,9 @@ function assertPositiveRoundtripPageOutput(
     );
   }
   assert.equal(
-    page.png,
-    undefined,
-    `${label} unembedded-font page must omit png`,
+    "png" in page,
+    false,
+    `${label} unembedded-font page must omit png field`,
   );
   assert.equal(
     page.svg,
@@ -596,17 +625,17 @@ export async function runCapabilityScenario(
       const pptxPath = join(baseDir, "deck.pptx");
       await writeFile(pptxPath, pptx);
       for (const page of preview.pages) {
-        let pngPath: string | undefined;
-        if (page.png !== undefined) {
-          pngPath = join(baseDir, `page-${page.page}-${page.id}.png`);
-          await writeFile(pngPath, page.png);
+        let svgPath: string | undefined;
+        if (page.svg !== undefined) {
+          svgPath = join(baseDir, `page-${page.page}-${page.id}.svg`);
+          await writeFile(svgPath, page.svg);
         }
         artifacts.push({
           scenarioId: scenario.id,
           author,
           page: page.page,
           slideId: page.id,
-          ...(pngPath === undefined ? {} : { pngPath }),
+          ...(svgPath === undefined ? {} : { svgPath }),
           pptxPath,
         });
       }
@@ -623,7 +652,7 @@ export async function runCapabilityScenario(
             pages: preview.pages.map((page) => ({
               page: page.page,
               id: page.id,
-              hasPng: page.png !== undefined,
+              hasSvg: page.svg !== undefined,
               errors: page.errors,
               placeholders: page.placeholders,
               nodes: page.nodes.map((node) => ({

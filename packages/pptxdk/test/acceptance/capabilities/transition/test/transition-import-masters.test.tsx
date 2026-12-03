@@ -277,7 +277,7 @@ describe("Transition Zod schemas", () => {
     const jsxPainted = await paint(jsxResolution);
     for (const page of jsxPainted.pages) {
       assert.deepEqual(page.errors, []);
-      assert.ok(page.png instanceof Uint8Array);
+      assert.ok(page.svg?.includes("<svg"));
     }
 
     // Static paint matches an identical deck without any transitions.
@@ -334,10 +334,7 @@ describe("Transition Zod schemas", () => {
     );
     const staticPainted = await paint(await resolve(staticDoc));
     for (let i = 0; i < 3; i += 1) {
-      assert.equal(
-        Buffer.compare(jsxPainted.pages[i]!.png!, staticPainted.pages[i]!.png!),
-        0,
-      );
+      assert.equal(jsxPainted.pages[i]?.svg, staticPainted.pages[i]?.svg);
     }
 
     const validated = await validatePptx(impEmitted.pptx, {

@@ -193,8 +193,7 @@ describe("Speaker notes, slide order, hidden slides, and sections roundtrip", ()
     assert.equal(painted.pages.length, 3);
     for (const page of painted.pages) {
       assert.deepEqual(page.errors, []);
-      assert.ok(page.png instanceof Uint8Array);
-      assert.ok(typeof page.svg === "string");
+      assert.ok(typeof page.svg === "string" && page.svg.includes("<svg"));
       assert.equal(page.svg.includes("Edited first slide cue"), false);
       assert.equal(page.svg.includes("Hidden slide notes"), false);
     }

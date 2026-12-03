@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 import { build, codegen, font, importPptx } from "@officedk/pptxdk";
+import { previewPng } from "@officedk/pptxdk/node";
 import { preview } from "@officedk/pptxdk/preview";
 import { deck, slide, text } from "@officedk/pptxdk/vanilla";
 import { decodePng } from "@pptxdk/preview/png";
@@ -81,7 +82,11 @@ it("renders and rebuilds full and subset PowerPoint MTX fonts and uncompressed s
     assert.deepEqual(imported.report.diagnostics, []);
     const page = (await preview(imported.document)).pages[0]!;
     assert.deepEqual(page.errors, []);
-    const pixels = decodePng(page.png!).data;
+    assert.equal("png" in page, false);
+    assert.ok(page.svg?.includes("<path"));
+    const pngPage = (await previewPng(imported.document)).pages[0]!;
+    assert.equal(pngPage.svg, page.svg);
+    const pixels = decodePng(pngPage.png!).data;
     assert.ok(pixels.some((value, index) => index % 4 === 0 && value < 100));
     const source = codegen(imported.document, { target: "vanilla" });
     assert.ok(Object.keys(source.files).some((name) => name.endsWith(".ttf")));

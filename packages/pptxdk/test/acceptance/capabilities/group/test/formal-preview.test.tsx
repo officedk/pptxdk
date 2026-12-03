@@ -115,7 +115,6 @@ describe("Group static preview, bounds, and member failure propagation", () => {
     const first = await previewDoc(doc);
     const page = first.pages[0]!;
     assert.deepEqual(page.errors, []);
-    assert.ok(page.png !== undefined);
     assert.ok(page.svg !== undefined);
     expect(page.svg).toContain('transform="rotate(90 ');
     expect(page.svg).toContain('transform="rotate(-90 ');
@@ -143,15 +142,12 @@ describe("Group static preview, bounds, and member failure propagation", () => {
 
     // Mutate after preview: prior outputs remain unchanged.
     const firstSvg = page.svg;
-    const firstPng = page.png.slice();
     const firstPptx = first.pptx.slice();
     mutableShape.style({ background: "#DC2626" });
     const second = await previewDoc(doc);
     assert.equal(first.pages[0]?.svg, firstSvg);
-    assert.deepEqual(first.pages[0]?.png, firstPng);
     assert.deepEqual(first.pptx, firstPptx);
     expect(second.pages[0]?.svg).toContain('fill="#DC2626"');
-    assert.notDeepEqual(second.pages[0]?.png, firstPng);
 
     // JSX entry renders equivalent rotated Group.
     const jsxDoc = await expandDocument(
@@ -181,7 +177,7 @@ describe("Group static preview, bounds, and member failure propagation", () => {
     );
     const jsxResult = await previewDoc(jsxDoc);
     assert.deepEqual(jsxResult.pages[0]?.errors, []);
-    assert.ok(jsxResult.pages[0]?.png !== undefined);
+    assert.ok(jsxResult.pages[0]?.svg?.includes("<svg"));
     const jsxGroupNode = jsxResult.pages[0]?.nodes.find(
       (n) => n.authorId === "jg",
     );
@@ -246,7 +242,6 @@ describe("Group static preview, bounds, and member failure propagation", () => {
 
     assert.deepEqual((await validatePptx(result.pptx)).errors, []);
     const badPage = result.pages[0]!;
-    assert.equal(badPage.png, undefined);
     assert.equal(badPage.svg, undefined);
     assert.ok(
       badPage.errors.some(
@@ -263,7 +258,7 @@ describe("Group static preview, bounds, and member failure propagation", () => {
 
     const goodPage = result.pages[1]!;
     assert.deepEqual(goodPage.errors, []);
-    assert.ok(goodPage.png !== undefined);
+    assert.ok(goodPage.svg?.includes("<svg"));
 
     // Non-finite rotation on Group fails formal build validation.
     await assert.rejects(
@@ -375,7 +370,6 @@ describe("Group static preview, bounds, and member failure propagation", () => {
 
     const p1 = result.pages[0]!;
     assert.deepEqual(p1.errors, []);
-    assert.ok(p1.png !== undefined);
     assert.ok(p1.svg !== undefined);
     expect(p1.svg).toContain("scale(-1 1)");
 
@@ -398,7 +392,6 @@ describe("Group static preview, bounds, and member failure propagation", () => {
     );
 
     const p2 = result.pages[1]!;
-    assert.equal(p2.png, undefined);
     assert.equal(p2.svg, undefined);
     assert.ok(
       p2.errors.some(

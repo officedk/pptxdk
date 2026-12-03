@@ -23,6 +23,7 @@ import {
   officialCapabilityNames,
   selectCapabilities,
 } from "@officedk/pptxdk/capabilities";
+import { paintPng } from "@officedk/pptxdk/node";
 import { paint } from "@officedk/pptxdk/preview";
 import {
   Deck,
@@ -167,8 +168,11 @@ describe("@officedk/pptxdk capability selection", () => {
     assert.equal(painted.pages.length, 1);
     assert.deepEqual(painted.pages[0]?.errors, []);
     assert.deepEqual(painted.pages[0]?.placeholders, []);
-    const png = decodePng(painted.pages[0].png!);
-    assert.ok(png.width > 0 && png.height > 0);
+    assert.ok(
+      typeof painted.pages[0]?.svg === "string" &&
+        painted.pages[0].svg.includes("<svg"),
+    );
+    assert.equal("png" in painted.pages[0], false);
 
     const fullResult = await buildDefault(
       <Deck width={320} height={180}>
@@ -467,15 +471,17 @@ describe("@officedk/pptxdk capability selection", () => {
       { capabilities: ["masters"] },
     );
 
-    const painted = await paint(resolution);
-    assert.equal(painted.pages.length, 1);
-    assert.deepEqual(painted.pages[0]?.errors, []);
-    assert.deepEqual(painted.pages[0]?.placeholders, []);
+    const paintedSvg = await paint(resolution);
+    assert.equal(paintedSvg.pages.length, 1);
+    assert.deepEqual(paintedSvg.pages[0]?.errors, []);
+    assert.deepEqual(paintedSvg.pages[0]?.placeholders, []);
     assert.match(
-      painted.pages[0]?.svg ?? "",
+      paintedSvg.pages[0]?.svg ?? "",
       /<rect width="100%" height="100%" fill="#1E293B"\/>/u,
     );
-    const png = decodePng(painted.pages[0].png!);
+    assert.equal("png" in paintedSvg.pages[0], false);
+    const painted = await paintPng(resolution);
+    const png = decodePng(painted.pages[0]!.png!);
     const idx = (10 * png.width + 10) * 4;
     assert.deepEqual(
       [png.data[idx], png.data[idx + 1], png.data[idx + 2]],
@@ -532,7 +538,9 @@ describe("@officedk/pptxdk capability selection", () => {
       { capabilities: ["masters"] },
     );
 
-    const painted = await paint(resolution);
+    const paintedSvg = await paint(resolution);
+    assert.equal(paintedSvg.pages.length, 3);
+    const painted = await paintPng(resolution);
     assert.equal(painted.pages.length, 3);
     const expected = [
       { hex: "#EFF6FF", rgb: [0xef, 0xf6, 0xff] },
@@ -540,12 +548,18 @@ describe("@officedk/pptxdk capability selection", () => {
       { hex: "#FEF2F2", rgb: [0xfe, 0xf2, 0xf2] },
     ] as const;
     for (const [pageIndex, spec] of expected.entries()) {
+      const svgPage = paintedSvg.pages[pageIndex];
       const page = painted.pages[pageIndex];
+      assert.ok(svgPage);
       assert.ok(page);
+      assert.deepEqual(svgPage.errors, []);
+      assert.deepEqual(svgPage.placeholders, []);
+      assert.equal("png" in svgPage, false);
       assert.deepEqual(page.errors, []);
       assert.deepEqual(page.placeholders, []);
+      assert.equal(page.svg, svgPage.svg);
       assert.match(
-        page.svg ?? "",
+        svgPage.svg ?? "",
         new RegExp(
           `<rect width="100%" height="100%" fill="${spec.hex}"/>`,
           "u",

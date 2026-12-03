@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { BuildError, emit } from "@officedk/pptxdk";
-import { resolve } from "@officedk/pptxdk/node";
+import { paintPng, resolve } from "@officedk/pptxdk/node";
 import { paint } from "@officedk/pptxdk/preview";
 import {
   deck,
@@ -61,10 +61,14 @@ for (const [family, content, filename, weight, italic] of [
   const metrics = local.report.slides[0]!.objects[0]!.textMetrics;
   assert.equal(metrics?.status, "measured");
   assert.deepEqual(metrics, provided.report.slides[0]!.objects[0]!.textMetrics);
-  const page = (await paint(local)).pages[0]!;
+  const svgPage = (await paint(local)).pages[0]!;
+  assert.deepEqual(svgPage.errors, []);
+  assert(svgPage.svg?.includes("<svg"));
+  assert.equal(svgPage.svg, (await paint(provided)).pages[0]!.svg);
+  const page = (await paintPng(local)).pages[0]!;
   assert.deepEqual(page.errors, []);
   assert(page.png?.byteLength);
-  assert.deepEqual(page.png, (await paint(provided)).pages[0]!.png);
+  assert.deepEqual(page.png, (await paintPng(provided)).pages[0]!.png);
 
   for (const embedFonts of ["full", "subset"] as const) {
     const files = unzipSync((await emit(local, { embedFonts })).pptx);

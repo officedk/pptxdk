@@ -282,7 +282,6 @@ describe("Seam 1 & Seam 3: public resolve / emit / paint & createResolver", () =
     const jsxPaint = await paint(jsxResolution);
     const docPaint = await paint(docResolution);
     assert.equal(jsxPaint.pages[0]?.svg, docPaint.pages[0]?.svg);
-    assert.deepEqual(jsxPaint.pages[0]?.png, docPaint.pages[0]?.png);
   });
 
   it("exports preview and PreviewPageRangeError from root with ./preview parity, 1-based page validation, and full-deck validation", async () => {
@@ -324,8 +323,8 @@ describe("Seam 1 & Seam 3: public resolve / emit / paint & createResolver", () =
     assert.equal(fromRoot.pages.length, 1);
     assert.equal(rootPage?.id, "p2");
     assert.equal(fromRoot.report.slides.length, 2);
-    assert.deepEqual(rootPage?.png, fromSubpath.pages[0]?.png);
     assert.equal(rootPage?.svg, fromSubpath.pages[0]?.svg);
+    assert.ok(rootPage?.svg?.includes("<svg"));
 
     const noneSelected = await preview(doc, { pages: [] });
     assert.equal(noneSelected.pages.length, 0);
@@ -489,7 +488,7 @@ describe("Seam 1 & Seam 3: public resolve / emit / paint & createResolver", () =
 
     const painted = await paint(resolution);
     assert.equal(painted.pages[0]?.svg, undefined);
-    assert.equal(painted.pages[0]?.png, undefined);
+    assert.equal("png" in painted.pages[0]!, false);
     assert.deepEqual(
       painted.pages[0]?.errors.map((err) => ({
         code: err.code,
@@ -512,7 +511,8 @@ describe("Seam 1 & Seam 3: public resolve / emit / paint & createResolver", () =
         },
       ],
     );
-    assert.ok(painted.pages[1]?.png !== undefined);
+    assert.ok(painted.pages[1]?.svg?.includes("<svg"));
+    assert.equal("png" in painted.pages[1]!, false);
     assert.deepEqual(painted.pages[1]?.errors, []);
     assert.deepEqual(painted.pages[1]?.placeholders, []);
   });
@@ -667,7 +667,7 @@ describe("Seam 1 & Seam 3: public resolve / emit / paint & createResolver", () =
       assert.deepEqual(page.errors, []);
       assert.deepEqual(page.placeholders, []);
       assert.ok(typeof page.svg === "string" && page.svg.length > 0);
-      assert.ok(page.png instanceof Uint8Array && page.png.byteLength > 0);
+      assert.equal("png" in page, false);
     }
 
     const previewResult = await preview(doc);
@@ -680,7 +680,8 @@ describe("Seam 1 & Seam 3: public resolve / emit / paint & createResolver", () =
     for (const page of previewResult.pages) {
       assert.deepEqual(page.errors, []);
       assert.deepEqual(page.placeholders, []);
-      assert.ok(page.png instanceof Uint8Array && page.png.byteLength > 0);
+      assert.ok(typeof page.svg === "string" && page.svg.includes("<svg"));
+      assert.equal("png" in page, false);
     }
 
     await assert.rejects(
@@ -911,19 +912,14 @@ describe("Seam 1 & Seam 3: public resolve / emit / paint & createResolver", () =
     assert.deepEqual(painted.pages[0]?.errors, []);
     assert.deepEqual(painted.pages[0]?.placeholders, []);
     assert.ok(painted.pages[0]?.svg?.includes("<path"));
-    assert.ok(
-      painted.pages[0]?.png instanceof Uint8Array &&
-        painted.pages[0].png.byteLength > 0,
-    );
+    assert.equal("png" in painted.pages[0], false);
 
     const previewed = await preview(restrictedDoc);
     assert.equal(previewed.pages.length, 1);
     assert.deepEqual(previewed.pages[0]?.errors, []);
     assert.deepEqual(previewed.pages[0]?.placeholders, []);
-    assert.ok(
-      previewed.pages[0]?.png instanceof Uint8Array &&
-        previewed.pages[0].png.byteLength > 0,
-    );
+    assert.ok(previewed.pages[0]?.svg?.includes("<path"));
+    assert.equal("png" in previewed.pages[0], false);
 
     const unembedded = await emit(resolution);
     const unembeddedValidation = await validatePptx(unembedded.pptx);
@@ -1022,8 +1018,8 @@ it("resolves mixed-script text and auto table cells from the same installed face
       assert(snapshot.report.fonts.every((face) => face.hasResource));
     const actualPage = (await paint(actual)).pages[0]!;
     assert.deepEqual(actualPage.errors, []);
-    assert(actualPage.png);
-    assert.deepEqual(actualPage.png, (await paint(expected)).pages[0]!.png);
+    assert.ok(actualPage.svg?.includes("<svg"));
+    assert.equal(actualPage.svg, (await paint(expected)).pages[0]!.svg);
     const actualParts = unzipSync(
       (await emit(actual, { embedFonts: "subset" })).pptx,
     );

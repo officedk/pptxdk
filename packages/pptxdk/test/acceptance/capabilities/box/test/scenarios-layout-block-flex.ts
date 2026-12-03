@@ -844,7 +844,7 @@ export const layoutBlockFlexPositiveScenario: CapabilityScenario = {
     // Page 1: Flex row/column, percentage badge, automatic minimum, and minWidth: 0 wrapping.
     const page1 = preview.pages[0]!;
     assert.deepEqual(page1.errors, [], author);
-    assert.ok(page1.png !== undefined, author);
+    assert.ok(page1.svg?.includes("<svg"), author);
     const headerRow = resolution
       .slide("block-flex-flow-and-auto-min")
       .get("header-row");
@@ -875,7 +875,7 @@ export const layoutBlockFlexPositiveScenario: CapabilityScenario = {
     // Page 2: Flex wrap across rows, baseline alignment, and relative containing-block escape.
     const page2 = preview.pages[1]!;
     assert.deepEqual(page2.errors, [], author);
-    assert.ok(page2.png !== undefined, author);
+    assert.ok(page2.svg?.includes("<svg"), author);
     const chip1 = resolution
       .slide("flex-wrap-and-baseline")
       .get("wrap-panel")
@@ -928,7 +928,7 @@ export const layoutBlockFlexPositiveScenario: CapabilityScenario = {
     // Page 3: Static ancestor escape to Slide canvas + overflowing Box retained at declared coordinates.
     const page3 = preview.pages[2]!;
     assert.deepEqual(page3.errors, [], author);
-    assert.ok(page3.png !== undefined, author);
+    assert.ok(page3.svg?.includes("<svg"), author);
     const escapedSlide = resolution
       .slide("canvas-overflow-and-escape")
       .get("static-outer-box")

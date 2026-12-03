@@ -13,7 +13,7 @@ import {
   type Rect,
   type TextMetrics,
 } from "@officedk/pptxdk";
-import { bundledFonts } from "@officedk/pptxdk/node";
+import { bundledFonts, previewPng } from "@officedk/pptxdk/node";
 import { preview } from "@officedk/pptxdk/preview";
 import {
   Box,
@@ -536,11 +536,19 @@ describe("Ticket 01 Slice 1: Rect, tri-state TextMetrics & warning-free table ce
 
     assert.ok(p0.svg?.includes("<clipPath"));
     assert.equal(p1.svg?.includes("<clipPath"), false);
-    assert.ok(p0.png !== undefined);
-    assert.ok(p1.png !== undefined);
+    assert.equal("png" in p0, false);
+    assert.equal("png" in p1, false);
 
-    const overflowSha = createHash("sha256").update(p0.png).digest("hex");
-    const controlSha = createHash("sha256").update(p1.png).digest("hex");
+    const pngResult = await previewPng(doc);
+    const png0 = pngResult.pages[0]!;
+    const png1 = pngResult.pages[1]!;
+    assert.equal(png0.svg, p0.svg);
+    assert.equal(png1.svg, p1.svg);
+    assert.ok(png0.png !== undefined);
+    assert.ok(png1.png !== undefined);
+
+    const overflowSha = createHash("sha256").update(png0.png).digest("hex");
+    const controlSha = createHash("sha256").update(png1.png).digest("hex");
     assert.equal(overflowSha, EXPECTED_OVERFLOW_PNG_SHA256);
     assert.equal(controlSha, EXPECTED_CONTROL_PNG_SHA256);
 

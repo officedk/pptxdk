@@ -199,7 +199,7 @@ export const audioMechanismVerifications = {
       }
     },
     assertPaint({ initial, roundtrip }) {
-      assert.deepEqual(initial.pages[0]?.png, roundtrip.pages[0]?.png);
+      assert.equal(initial.pages[0]?.svg, roundtrip.pages[0]?.svg);
     },
   },
 } satisfies Pick<ExhaustiveMechanismVerificationMap, "audio">;

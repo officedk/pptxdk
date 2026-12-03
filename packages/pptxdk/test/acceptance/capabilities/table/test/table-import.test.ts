@@ -190,7 +190,7 @@ describe("native table import and editing roundtrip", () => {
     const reemitted = await emit(reemittedResolution, { embedFonts: "full" });
     const painted = await paint(reemittedResolution);
     assert.deepEqual(painted.pages[0]?.errors, []);
-    assert.ok(painted.pages[0]?.png instanceof Uint8Array);
+    assert.ok(painted.pages[0]?.svg?.includes("<svg"));
 
     const roundtripValid = await validatePptx(reemitted.pptx);
     assert.deepEqual(roundtripValid.errors, []);
@@ -344,7 +344,7 @@ describe("native table import and editing roundtrip", () => {
     const editedEmitted = await emit(editedResolution);
     const editedPainted = await paint(editedResolution, { pages: [1] });
     assert.deepEqual(editedPainted.pages[0]?.errors, []);
-    assert.ok(editedPainted.pages[0]?.png instanceof Uint8Array);
+    assert.ok(editedPainted.pages[0]?.svg?.includes("<svg"));
 
     const editedValid = await validatePptx(editedEmitted.pptx);
     assert.deepEqual(editedValid.errors, []);

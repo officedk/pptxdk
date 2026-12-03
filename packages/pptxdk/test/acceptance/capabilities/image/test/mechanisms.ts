@@ -309,8 +309,8 @@ export const imageMechanismVerifications = {
       assert.equal(roundtrip.pages.length, 2);
       assert.deepEqual(initial.pages[0]?.errors, []);
       assert.deepEqual(roundtrip.pages[0]?.errors, []);
-      assert.ok(roundtrip.pages[0]?.png instanceof Uint8Array);
-      assert.ok(roundtrip.pages[1]?.png instanceof Uint8Array);
+      assert.ok(roundtrip.pages[0]?.svg?.includes("<svg"));
+      assert.ok(roundtrip.pages[1]?.svg?.includes("<svg"));
     },
   } satisfies MechanismVerificationEntry<
     Extract<
@@ -342,7 +342,7 @@ export const imageMechanismVerifications = {
       for (const preview of [initial, roundtrip]) {
         assert.equal(preview.pages.length, 1);
         assert.deepEqual(preview.pages[0]?.errors, []);
-        assert.ok(preview.pages[0]?.png instanceof Uint8Array);
+        assert.ok(preview.pages[0]?.svg?.includes("<svg"));
       }
     },
   } satisfies MechanismVerificationEntry<

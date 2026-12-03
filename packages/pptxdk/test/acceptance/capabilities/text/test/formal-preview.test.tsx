@@ -239,8 +239,7 @@ describe("Slice 3: Text static preview & shared text-service outlines", () => {
 
     assert.deepEqual(jsxPreview.pages[0]?.errors, []);
     assert.deepEqual(impPreview.pages[0]?.errors, []);
-    assert.ok(jsxPreview.pages[0]?.png !== undefined);
-    assert.deepEqual(jsxPreview.pages[0]?.png, impPreview.pages[0]?.png);
+    assert.equal(jsxPreview.pages[0]?.svg, impPreview.pages[0]?.svg);
     expect(jsxPreview.pages[0]?.svg).toContain("<path");
     expect(jsxPreview.pages[0]?.svg).toContain('fill="#EEF2FF"');
     expect(jsxPreview.pages[0]?.svg).toContain("rotate(90");
@@ -279,7 +278,6 @@ describe("Slice 3: Text static preview & shared text-service outlines", () => {
     const styledPreview = await previewDoc(styledTextDoc);
     assert.deepEqual((await validatePptx(styledPreview.pptx)).errors, []);
     assert.deepEqual(styledPreview.pages[0]?.errors, []);
-    assert.ok(styledPreview.pages[0]?.png !== undefined);
     expect(styledPreview.pages[0]?.svg).toContain("<feDropShadow");
     expect(styledPreview.pages[0]?.svg).toContain("stroke-dasharray");
   });
@@ -439,7 +437,6 @@ describe("Slice 3: Text static preview & shared text-service outlines", () => {
         [],
         item.label,
       );
-      assert.equal(result.pages[0]?.png, undefined, item.label);
       assert.equal(result.pages[0]?.svg, undefined, item.label);
       assert.equal(
         result.pages[0]?.errors[0]?.code,
@@ -452,7 +449,7 @@ describe("Slice 3: Text static preview & shared text-service outlines", () => {
         item.label,
       );
       assert.deepEqual(result.pages[1]?.errors, [], item.label);
-      assert.ok(result.pages[1]?.png !== undefined, item.label);
+      assert.ok(result.pages[1]?.svg?.includes("<svg"), item.label);
     }
   });
 
@@ -714,7 +711,6 @@ describe("Slice 3: Text static preview & shared text-service outlines", () => {
     assert.deepEqual((await validatePptx(result.pptx)).errors, []);
     const page = result.pages[0]!;
     assert.deepEqual(page.errors, []);
-    assert.ok(page.png !== undefined);
 
     const slideXml = strFromU8(
       unzipSync(result.pptx)["ppt/slides/slide1.xml"]!,
@@ -842,7 +838,6 @@ describe("Slice 3: Text static preview & shared text-service outlines", () => {
     assert.deepEqual((await validatePptx(result.pptx)).errors, []);
     const page = result.pages[0]!;
     assert.deepEqual(page.errors, []);
-    assert.ok(page.png !== undefined);
 
     const svg = page.svg!;
     const bluePos = svg.indexOf('fill="#2563EB"');
@@ -932,7 +927,6 @@ describe("Slice 3: Text static preview & shared text-service outlines", () => {
     assert.deepEqual((await validatePptx(result.pptx)).errors, []);
     const page = result.pages[0]!;
     assert.deepEqual(page.errors, []);
-    assert.ok(page.png !== undefined);
 
     const svg = page.svg!;
     // First line of latin-justify starts at x=30 (20+10) and innerWidth=150 (right edge 180).
@@ -1047,7 +1041,6 @@ describe("Slice 3: Text static preview & shared text-service outlines", () => {
     assert.deepEqual((await validatePptx(result.pptx)).errors, []);
     const page = result.pages[0]!;
     assert.deepEqual(page.errors, []);
-    assert.ok(page.png !== undefined);
 
     const svg = page.svg!;
     // Bullet item has hanging indent: bullet glyph at x~28, text line 1 and line 2 start further right (>= 48).
@@ -1169,7 +1162,7 @@ describe("Slice 3: Text static preview & shared text-service outlines", () => {
     assert.deepEqual((await validatePptx(pptx)).errors, []);
     const page = (await paint(resolution)).pages[0]!;
     assert.deepEqual(page.errors, []);
-    assert.ok(page.png !== undefined);
+    assert.ok(page.svg?.includes("<path"));
 
     const trackingSlide = resolution.slide("tracking-wrap");
     const singleBox = trackingSlide.get("single-char").box!;
@@ -1316,7 +1309,6 @@ describe("Slice 3: Text static preview & shared text-service outlines", () => {
     assert.deepEqual((await validatePptx(result.pptx)).errors, []);
     const page = result.pages[0]!;
     assert.deepEqual(page.errors, []);
-    assert.ok(page.png !== undefined);
 
     const slideRes = result.resolution.slide("t03-paint");
     const box100 = slideRes.get("lh-100").box!;

@@ -745,7 +745,7 @@ export const embeddedFontRoundtripScenario: CapabilityScenario = {
   assert({ validation, preview }) {
     assert.equal(validation.slides.length, 1);
     assert.deepEqual(preview.pages[0]?.errors, []);
-    assert.ok(preview.pages[0]?.png instanceof Uint8Array);
+    assert.ok(preview.pages[0]?.svg?.includes("<svg"));
   },
 };
 
@@ -962,7 +962,6 @@ export const textMechanismVerifications = {
         assert.equal(preview.pages.length, 2);
         const page = preview.pages[1]!;
         assert.deepEqual(page.errors, []);
-        assert.ok(page.png instanceof Uint8Array);
         assert.ok(page.svg !== undefined);
         assert.match(
           page.svg,
@@ -1009,7 +1008,7 @@ export const textMechanismVerifications = {
         assert.equal(preview.pages.length, 2);
         for (const page of preview.pages) {
           assert.deepEqual(page.errors, []);
-          assert.ok(page.png instanceof Uint8Array);
+          assert.ok(page.svg?.includes("<svg"));
         }
       }
     },
@@ -1029,9 +1028,9 @@ export const textMechanismVerifications = {
     },
     assertPaint({ initial, roundtrip }) {
       assert.deepEqual(initial.pages[0]?.errors, []);
-      assert.ok(initial.pages[0]?.png instanceof Uint8Array);
+      assert.ok(initial.pages[0]?.svg?.includes("<svg"));
       assert.deepEqual(roundtrip.pages[0]?.errors, []);
-      assert.deepEqual(roundtrip.pages[0]?.png, initial.pages[0]?.png);
+      assert.equal(roundtrip.pages[0]?.svg, initial.pages[0]?.svg);
     },
   } satisfies MechanismVerificationEntry<typeof textFieldDateTimeMechanism>,
   "embedded-font": {
@@ -1087,7 +1086,7 @@ export const textMechanismVerifications = {
         assert.equal(preview.pages.length, 2);
         for (const page of preview.pages) {
           assert.deepEqual(page.errors, []);
-          assert.ok(page.png instanceof Uint8Array);
+          assert.ok(page.svg?.includes("<svg"));
         }
       }
     },

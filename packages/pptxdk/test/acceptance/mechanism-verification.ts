@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 
 import { documentCapabilities } from "@pptxdk/core";
-import type { NativeMechanismDefinition } from "@pptxdk/core/kernel";
+import type {
+  NativeMechanismDefinition,
+  Resolution,
+} from "@pptxdk/core/kernel";
 import {
   CommonNode,
   SlideLayoutContainer,
@@ -62,6 +65,8 @@ export type MechanismVerificationEntry<M extends NativeMechanismDefinition> =
         assertPaint(ctx: {
           readonly initial: PreviewResult;
           readonly roundtrip: PreviewResult;
+          readonly initialResolution: Resolution;
+          readonly roundtripResolution: Resolution;
         }): void | Promise<void>;
       }
     : M extends { readonly role: "show" }
@@ -416,6 +421,8 @@ export async function runProductionMechanismVerifications(
       await entry.assertPaint({
         initial: execution.primary.preview,
         roundtrip: execution.roundtrip.preview,
+        initialResolution: execution.primary.resolution,
+        roundtripResolution: execution.roundtrip.resolution,
       });
     }
 

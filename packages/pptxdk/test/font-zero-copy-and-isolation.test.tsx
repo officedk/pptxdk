@@ -130,7 +130,8 @@ describe("sealed font zero-copy sharing and digest memoization", () => {
 
     const painted = await paint(resolution);
     assert.deepEqual(painted.pages[0]?.errors, []);
-    assert.ok(painted.pages[0]?.png instanceof Uint8Array);
+    assert.ok(painted.pages[0]?.svg?.includes("<svg"));
+    assert.equal("png" in painted.pages[0], false);
 
     const vanilla = codegen(buildDoc(), { target: "vanilla" });
     const react = codegen(buildDoc(), { target: "react" });
@@ -674,7 +675,7 @@ describe("sealed font zero-copy sharing and digest memoization", () => {
     assert.deepEqual((await validatePptx(secondEmitted.pptx)).errors, []);
     const secondPaint = await paint(secondResolution);
     assert.deepEqual(secondPaint.pages[0]?.errors, []);
-    assert.deepEqual(secondPaint.pages[0]?.png, firstPaint.pages[0]?.png);
+    assert.equal(secondPaint.pages[0]?.svg, firstPaint.pages[0]?.svg);
 
     for (const target of ["vanilla", "react"] as const) {
       const generated = codegen(secondDoc, { target });

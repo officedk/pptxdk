@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
+import { paintPng } from "@officedk/pptxdk/node";
 import { documentCapabilities } from "@pptxdk/core";
 import {
   deck,
@@ -286,9 +287,9 @@ describe("Masters capability acceptance, external fixtures, inheritance & isolat
     );
     for (const page of themeExec.roundtrip.preview.pages) {
       assert.equal(
-        page.png,
+        page.svg,
         undefined,
-        `Pure-file roundtrip page ${page.page} without embedded font must omit png`,
+        `Pure-file roundtrip page ${page.page} without embedded font must omit svg`,
       );
       assert.ok(
         page.errors.some((err) => err.code === "preview-missing-font"),
@@ -311,13 +312,15 @@ describe("Masters capability acceptance, external fixtures, inheritance & isolat
       }
     }
     const extraFontResolution = await resolveDocument(editableTheme.document);
-    const extraFontPaint = await paint(extraFontResolution);
+    const extraFontSvg = await paint(extraFontResolution);
+    const extraFontPaint = await paintPng(extraFontResolution);
     assert.equal(
-      extraFontPaint.pages.length,
+      extraFontSvg.pages.length,
       3,
       "Extra font environment observation (explicit Jost* TTF attached on editable instance): expected 3 pages",
     );
-    for (const page of extraFontPaint.pages) {
+    for (const [i, page] of extraFontPaint.pages.entries()) {
+      assert.deepEqual(extraFontSvg.pages[i]?.errors, []);
       assert.deepEqual(
         page.errors,
         [],
@@ -354,7 +357,7 @@ describe("Masters capability acceptance, external fixtures, inheritance & isolat
         [],
         `Embedded-font pure-file roundtrip page ${page.page} must paint without extra font environment`,
       );
-      assert.ok(page.png instanceof Uint8Array);
+      assert.ok(page.svg?.includes("<svg"));
     }
   });
 
@@ -466,14 +469,6 @@ describe("Masters capability acceptance, external fixtures, inheritance & isolat
       execution.roundtrip.preview.pages[1]?.svg,
       "Explicit equal-value override Slide 2 SVG must stay identical at 32pt",
     );
-    assert.equal(
-      Buffer.compare(
-        editedPaint.pages[1].png!,
-        execution.roundtrip.preview.pages[1]!.png!,
-      ),
-      0,
-      "Explicit equal-value override Slide 2 PNG must stay identical at 32pt",
-    );
 
     // 3. Shared read-only execution.roundtrip must remain untouched at 32pt.
     assert.match(
@@ -559,7 +554,7 @@ describe("Masters capability acceptance, external fixtures, inheritance & isolat
       [],
       "Extra font environment observation (explicit Jost* TTF on added slide)",
     );
-    assert.ok(painted.pages[0]?.png instanceof Uint8Array);
+    assert.ok(painted.pages[0]?.svg?.includes("<svg"));
   });
 
   it("imports external WithMaster.pptx preserving non-flattened shared objects, bgRef, footer, and independent edit propagation", async () => {
@@ -622,7 +617,7 @@ describe("Masters capability acceptance, external fixtures, inheritance & isolat
     const purePaint = await paint(pureResolution);
     assert.equal(purePaint.pages.length, 2);
     for (const page of purePaint.pages) {
-      assert.equal(page.png, undefined);
+      assert.equal(page.svg, undefined);
       assert.ok(
         page.errors.some((err) => err.code === "preview-missing-font"),
         "Pure-file WithMaster.pptx paint without embedded font must report preview-missing-font",
@@ -676,7 +671,7 @@ describe("Masters capability acceptance, external fixtures, inheritance & isolat
         [],
         `Extra font environment observation (WithMaster.pptx + Jost* TTF) page ${page.page}`,
       );
-      assert.ok(page.png instanceof Uint8Array);
+      assert.ok(page.svg?.includes("<svg"));
     }
   });
 
@@ -793,7 +788,7 @@ describe("Masters capability acceptance, external fixtures, inheritance & isolat
 
     // Pure-file paint reports unembedded font error; separate editable instance with Jost* TTF paints cleanly.
     const plcPurePaint = await paint(plcResolution);
-    assert.equal(plcPurePaint.pages[0]?.png, undefined);
+    assert.equal(plcPurePaint.pages[0]?.svg, undefined);
     assert.ok(
       plcPurePaint.pages[0]?.errors.some(
         (err) => err.code === "preview-missing-font",
@@ -820,7 +815,7 @@ describe("Masters capability acceptance, external fixtures, inheritance & isolat
       [],
       "Extra font environment observation (placeholder-layout-color.pptx + Jost* TTF)",
     );
-    assert.ok(plcExtraPaint.pages[0]?.png instanceof Uint8Array);
+    assert.ok(plcExtraPaint.pages[0]?.svg?.includes("<svg"));
   });
 
   it("isolates a corrupt slide shape with exact fault type, location, and disposition while preserving all healthy slides, objects, and masters", async () => {
@@ -918,7 +913,11 @@ describe("Masters capability acceptance, external fixtures, inheritance & isolat
       "Healthy Slide 2 Shape",
     );
 
-    const recoveredPaint = await paint(recoveredResolution);
+    const recoveredSvg = await paint(recoveredResolution);
+    expect(recoveredSvg.pages).toHaveLength(2);
+    expect(recoveredSvg.pages[0]?.errors).toEqual([]);
+    expect(recoveredSvg.pages[1]?.errors).toEqual([]);
+    const recoveredPaint = await paintPng(recoveredResolution);
     expect(recoveredPaint.pages).toHaveLength(2);
     expect(recoveredPaint.pages[0]?.errors).toEqual([]);
     expect(recoveredPaint.pages[1]?.errors).toEqual([]);
@@ -1443,9 +1442,6 @@ describe("Masters capability acceptance, external fixtures, inheritance & isolat
     const importedResolved = await resolveDocument(importedDeck);
     const importedPainted = await paint(importedResolved);
     assert.deepEqual(importedPainted.pages[0]?.errors, []);
-    assert.ok(
-      importedPainted.pages[0]?.png !== undefined &&
-        importedPainted.pages[0].png.byteLength > 0,
-    );
+    assert.ok(importedPainted.pages[0]?.svg?.includes("<svg"));
   });
 });

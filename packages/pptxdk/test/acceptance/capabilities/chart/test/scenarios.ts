@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
+import { paintPng } from "@officedk/pptxdk/node";
 import type {
   LineChartPoint,
   ChartProps,
@@ -180,16 +181,17 @@ export const chartPositiveScenario: CapabilityScenario = {
       ),
     );
   },
-  assert({ pptx, preview, validation }) {
+  async assert({ pptx, preview, resolution, validation }) {
     assert.deepEqual(validation.errors, []);
     assert.equal(preview.pages.length, 2);
 
     const page1 = preview.pages[0]!;
-    assert.ok(page1.png !== undefined);
+    assert.ok(page1.svg?.includes("<svg"));
     assert.deepEqual(page1.errors, []);
 
     // Verify rendered PNG actually contains accent1 (#2563EB) and accent2 (#F59E0B) bar pixels.
-    const png1 = decodePng(page1.png);
+    const pngResult = await paintPng(resolution);
+    const png1 = decodePng(pngResult.pages[0]!.png!);
     let blueCount = 0;
     let amberCount = 0;
     for (let i = 0; i < png1.data.length; i += 4) {
@@ -206,7 +208,7 @@ export const chartPositiveScenario: CapabilityScenario = {
     );
 
     const page2 = preview.pages[1]!;
-    assert.ok(page2.png !== undefined);
+    assert.ok(page2.svg?.includes("<svg"));
     assert.deepEqual(page2.errors, []);
 
     const files = unzipSync(pptx);
@@ -440,7 +442,6 @@ export const chartRejectionScenario: CapabilityScenario = {
     assert.equal(preview.pages.length, 3);
 
     const page1 = preview.pages[0]!;
-    assert.equal(page1.png, undefined);
     assert.equal(page1.svg, undefined);
     expect(page1.errors).toEqual([
       expect.objectContaining({
@@ -450,7 +451,6 @@ export const chartRejectionScenario: CapabilityScenario = {
     ]);
 
     const page2 = preview.pages[1]!;
-    assert.equal(page2.png, undefined);
     assert.equal(page2.svg, undefined);
     expect(page2.errors).toEqual([
       expect.objectContaining({
@@ -460,7 +460,7 @@ export const chartRejectionScenario: CapabilityScenario = {
     ]);
 
     const page3 = preview.pages[2]!;
-    assert.ok(page3.png !== undefined);
+    assert.ok(page3.svg?.includes("<svg"));
     assert.deepEqual(page3.errors, []);
 
     const files = unzipSync(pptx);
@@ -899,12 +899,11 @@ export const chartAxesAndCompactScenario: CapabilityScenario = {
       ),
     );
   },
-  assert({ pptx, preview, validation }) {
+  async assert({ pptx, preview, resolution, validation }) {
     assert.deepEqual(validation.errors, []);
     assert.equal(preview.pages.length, 3);
     for (const page of preview.pages) {
       assert.deepEqual(page.errors, []);
-      assert.ok(page.png !== undefined);
       assert.ok(page.svg !== undefined);
     }
 
@@ -926,7 +925,8 @@ export const chartAxesAndCompactScenario: CapabilityScenario = {
     expect(chart2Xml).toContain('formatCode="$#,##0"');
 
     // Verify topRight legend renders in upper-right quadrant of Page 1.
-    const png1 = decodePng(preview.pages[0]!.png!);
+    const pngResult = await paintPng(resolution);
+    const png1 = decodePng(pngResult.pages[0]!.png!);
     let topRightLegendPixels = 0;
     for (let y = 40; y < 120; y += 1) {
       for (let x = 500; x < 620; x += 1) {
@@ -1297,17 +1297,17 @@ export const chartBarColumnVariantsScenario: CapabilityScenario = {
       ),
     );
   },
-  assert({ pptx, preview, validation }) {
+  async assert({ pptx, preview, resolution, validation }) {
     assert.deepEqual(validation.errors, []);
     assert.equal(preview.pages.length, 3);
     for (const page of preview.pages) {
       assert.deepEqual(page.errors, []);
-      assert.ok(page.png !== undefined);
       assert.ok(page.svg !== undefined);
     }
 
     // Check Page 1 contains green (#10B981) and red override (#EF4444) pixels.
-    const png1 = decodePng(preview.pages[0]!.png!);
+    const pngResult = await paintPng(resolution);
+    const png1 = decodePng(pngResult.pages[0]!.png!);
     let greenPixels = 0;
     let redPixels = 0;
     for (let i = 0; i < png1.data.length; i += 4) {
@@ -1324,7 +1324,7 @@ export const chartBarColumnVariantsScenario: CapabilityScenario = {
     );
 
     // Check Page 2 contains pink point override (#EC4899) pixels.
-    const png2 = decodePng(preview.pages[1]!.png!);
+    const png2 = decodePng(pngResult.pages[1]!.png!);
     let pinkPixels = 0;
     for (let i = 0; i < png2.data.length; i += 4) {
       if (
@@ -1681,16 +1681,16 @@ export const chartLineAreaParityScenario: CapabilityScenario = {
       }).append(...lineAreaPage2Charts.map((props) => chart(props))),
     );
   },
-  assert({ pptx, preview, validation }) {
+  async assert({ pptx, preview, resolution, validation }) {
     assert.deepEqual(validation.errors, []);
     assert.equal(preview.pages.length, 2);
     for (const page of preview.pages) {
       assert.deepEqual(page.errors, []);
-      assert.ok(page.png !== undefined);
       assert.ok(page.svg !== undefined);
     }
 
-    const png1 = decodePng(preview.pages[0]!.png!);
+    const pngResult = await paintPng(resolution);
+    const png1 = decodePng(pngResult.pages[0]!.png!);
     let blueCount = 0;
     let pinkCount = 0;
     for (let i = 0; i < png1.data.length; i += 4) {
@@ -1709,7 +1709,7 @@ export const chartLineAreaParityScenario: CapabilityScenario = {
       `Expected #EC4899 marker pixels, got ${pinkCount}`,
     );
 
-    const png2 = decodePng(preview.pages[1]!.png!);
+    const png2 = decodePng(pngResult.pages[1]!.png!);
     let greenCount = 0;
     for (let i = 0; i < png2.data.length; i += 4) {
       if (
@@ -2038,16 +2038,16 @@ export const chartScatterParityScenario: CapabilityScenario = {
       ),
     );
   },
-  assert({ pptx, preview, validation }) {
+  async assert({ pptx, preview, resolution, validation }) {
     assert.deepEqual(validation.errors, []);
     assert.equal(preview.pages.length, 2);
     for (const page of preview.pages) {
       assert.deepEqual(page.errors, []);
-      assert.ok(page.png !== undefined);
       assert.ok(page.svg !== undefined);
     }
 
-    const png1 = decodePng(preview.pages[0]!.png!);
+    const pngResult = await paintPng(resolution);
+    const png1 = decodePng(pngResult.pages[0]!.png!);
     let blueCount = 0;
     let amberCount = 0;
     for (let i = 0; i < png1.data.length; i += 4) {
@@ -2278,16 +2278,16 @@ export const chartComboDualAxesScenario: CapabilityScenario = {
       ),
     );
   },
-  assert({ pptx, preview, validation }) {
+  async assert({ pptx, preview, resolution, validation }) {
     assert.deepEqual(validation.errors, []);
     assert.equal(preview.pages.length, 2);
     for (const page of preview.pages) {
       assert.deepEqual(page.errors, []);
-      assert.ok(page.png !== undefined);
       assert.ok(page.svg !== undefined);
     }
 
-    const png1 = decodePng(preview.pages[0]!.png!);
+    const pngResult = await paintPng(resolution);
+    const png1 = decodePng(pngResult.pages[0]!.png!);
     let blueCount = 0;
     let amberCount = 0;
     for (let i = 0; i < png1.data.length; i += 4) {
@@ -2306,7 +2306,7 @@ export const chartComboDualAxesScenario: CapabilityScenario = {
       `Expected #F59E0B line/marker pixels, got ${amberCount}`,
     );
 
-    const png2 = decodePng(preview.pages[1]!.png!);
+    const png2 = decodePng(pngResult.pages[1]!.png!);
     let greenCount = 0;
     let redCount = 0;
     for (let i = 0; i < png2.data.length; i += 4) {
@@ -2601,17 +2601,17 @@ export const chartPieDoughnutAndLabelsParityScenario: CapabilityScenario = {
       }).append(...pieDoughnutPage2Charts.map((props) => chart(props))),
     );
   },
-  assert({ pptx, preview, validation }) {
+  async assert({ pptx, preview, resolution, validation }) {
     assert.deepEqual(validation.errors, []);
     assert.equal(preview.pages.length, 2);
     for (const page of preview.pages) {
       assert.deepEqual(page.errors, []);
-      assert.ok(page.png !== undefined);
       assert.ok(page.svg !== undefined);
     }
 
     expect(preview.pages[0]!.svg).toContain("<polyline");
-    const png1 = decodePng(preview.pages[0]!.png!);
+    const pngResult = await paintPng(resolution);
+    const png1 = decodePng(pngResult.pages[0]!.png!);
     let blueCount = 0;
     let greenCount = 0;
     for (let i = 0; i < png1.data.length; i += 4) {
@@ -2627,7 +2627,7 @@ export const chartPieDoughnutAndLabelsParityScenario: CapabilityScenario = {
       `Expected #10B981 pie pixels, got ${greenCount}`,
     );
 
-    const png2 = decodePng(preview.pages[1]!.png!);
+    const png2 = decodePng(pngResult.pages[1]!.png!);
     let pinkCount = 0;
     let purpleCount = 0;
     for (let i = 0; i < png2.data.length; i += 4) {
@@ -2978,16 +2978,16 @@ export const chartTrendlinesAndErrorBarsParityScenario: CapabilityScenario = {
       }).append(...annotationsPage2Charts.map((props) => chart(props))),
     );
   },
-  assert({ pptx, preview, validation }) {
+  async assert({ pptx, preview, resolution, validation }) {
     assert.deepEqual(validation.errors, []);
     assert.equal(preview.pages.length, 2);
     for (const page of preview.pages) {
       assert.deepEqual(page.errors, []);
-      assert.ok(page.png !== undefined);
       assert.ok(page.svg !== undefined);
     }
 
-    const png1 = decodePng(preview.pages[0]!.png!);
+    const pngResult = await paintPng(resolution);
+    const png1 = decodePng(pngResult.pages[0]!.png!);
     let redCount = 0;
     let greenCount = 0;
     for (let i = 0; i < png1.data.length; i += 4) {
@@ -3006,7 +3006,7 @@ export const chartTrendlinesAndErrorBarsParityScenario: CapabilityScenario = {
       `Expected #10B981 movingAverage pixels, got ${greenCount}`,
     );
 
-    const png2 = decodePng(preview.pages[1]!.png!);
+    const png2 = decodePng(pngResult.pages[1]!.png!);
     let errGreenCount = 0;
     let errPinkCount = 0;
     for (let i = 0; i < png2.data.length; i += 4) {
@@ -3444,7 +3444,7 @@ export const chartDiscreteParityEdgeCasesScenario: CapabilityScenario = {
     assert.equal(preview.pages.length, 2, author);
     for (const page of preview.pages) {
       assert.deepEqual(page.errors, [], author);
-      assert.ok(page.png !== undefined, author);
+      assert.ok(page.svg?.includes("<svg"), author);
     }
     const p1Svg = preview.pages[0]!.svg ?? "";
     expect(p1Svg).toContain("<feDropShadow");

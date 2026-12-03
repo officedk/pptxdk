@@ -124,7 +124,7 @@ describe("Native content placeholders fixtures", () => {
     expect(preview.pages).toHaveLength(5);
     for (const page of preview.pages) {
       expect(page.errors).toEqual([]);
-      expect(page.png).toBeInstanceOf(Uint8Array);
+      expect(page.svg).toContain("<svg");
     }
 
     // Re-importing the emitted PPTX preserves all 9 slides and placeholder bindings without errors.
@@ -152,7 +152,7 @@ describe("Native content placeholders fixtures", () => {
     expect(fontBackedPreview.pages).toHaveLength(4);
     for (const page of fontBackedPreview.pages) {
       expect(page.errors).toEqual([]);
-      expect(page.png).toBeInstanceOf(Uint8Array);
+      expect(page.svg).toContain("<svg");
     }
   });
 
@@ -206,7 +206,7 @@ describe("Native content placeholders fixtures", () => {
     expect(preview.pages).toHaveLength(6);
     for (const page of preview.pages) {
       expect(page.errors).toEqual([]);
-      expect(page.png).toBeInstanceOf(Uint8Array);
+      expect(page.svg).toContain("<svg");
       // Static preview omits interactive empty placeholder prompts; only slide background rect is drawn.
       expect(page.svg).not.toMatch(/<path\b/u);
     }

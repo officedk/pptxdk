@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
+import { paintPng } from "@officedk/pptxdk/node";
 import { documentCapabilities } from "@pptxdk/core";
 import {
   after,
@@ -530,54 +531,60 @@ export const motionPositiveScenario: CapabilityScenario = {
       ),
     );
   },
-  assert({ author, resolution, pptx, preview, validation }) {
+  async assert({ author, resolution, pptx, preview, validation }) {
     assert.deepEqual(validation.extensions, [], author);
     const p1 = preview.pages[0]!;
     const p2 = preview.pages[1]!;
     assert.deepEqual(p1.errors, [], author);
     assert.deepEqual(p2.errors, [], author);
-    assert.ok(p1.png !== undefined, author);
-    assert.ok(p2.png !== undefined, author);
+    assert.ok(p1.svg?.includes("<svg"), author);
+    assert.ok(p2.svg?.includes("<svg"), author);
+
+    const pngResult = await paintPng(resolution);
+    const png1 = pngResult.pages[0]!;
+    const png2 = pngResult.pages[1]!;
+    assert.ok(png1.png !== undefined, author);
+    assert.ok(png2.png !== undefined, author);
 
     // Static edit canvas keeps enter-animated objects visibly rendered.
     assert.deepEqual(
-      pixelRgba(p1.png, 92, 70),
+      pixelRgba(png1.png, 92, 70),
       [0x25, 0x63, 0xeb, 255],
       author,
     );
     assert.deepEqual(
-      pixelRgba(p1.png, 510, 70),
+      pixelRgba(png1.png, 510, 70),
       [0x10, 0xb9, 0x81, 255],
       author,
     );
     assert.deepEqual(
-      pixelRgba(p1.png, 97, 174),
+      pixelRgba(png1.png, 97, 174),
       [0xf5, 0x9e, 0x0b, 255],
       author,
     );
     assert.deepEqual(
-      pixelRgba(p1.png, 243, 174),
+      pixelRgba(png1.png, 243, 174),
       [0x8b, 0x5c, 0xf6, 255],
       author,
     );
     assert.deepEqual(
-      pixelRgba(p1.png, 559, 174),
+      pixelRgba(png1.png, 559, 174),
       [0x64, 0x74, 0x8b, 255],
       author,
     );
 
     assert.deepEqual(
-      pixelRgba(p2.png, 111, 84),
+      pixelRgba(png2.png, 111, 84),
       [0x0e, 0xa5, 0xe9, 255],
       author,
     );
     assert.deepEqual(
-      pixelRgba(p2.png, 281, 84),
+      pixelRgba(png2.png, 281, 84),
       [0x14, 0xb8, 0xa6, 255],
       author,
     );
     assert.deepEqual(
-      pixelRgba(p2.png, 156, 200),
+      pixelRgba(png2.png, 156, 200),
       [0x16, 0x4e, 0x3d, 255],
       author,
     );

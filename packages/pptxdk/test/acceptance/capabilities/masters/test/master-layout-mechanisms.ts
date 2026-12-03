@@ -201,7 +201,7 @@ export const masterOwnershipVerifications: Pick<
     assertNative: assertMasterLayoutNative,
     assertPaint({ initial, roundtrip }) {
       assert.deepEqual(initial.pages[0]?.errors, []);
-      assert.ok(initial.pages[0]?.png instanceof Uint8Array);
+      assert.ok(initial.pages[0]?.svg?.includes("<svg"));
       assert.equal(roundtrip.pages.length, 1);
       // Pure-file roundtrip uses unembedded Jost*; static preview reports preview-missing-font.
       assert.ok(
@@ -217,7 +217,7 @@ export const masterOwnershipVerifications: Pick<
     assertNative: assertMasterLayoutNative,
     assertPaint({ initial, roundtrip }) {
       assert.deepEqual(initial.pages[0]?.errors, []);
-      assert.ok(initial.pages[0]?.png instanceof Uint8Array);
+      assert.ok(initial.pages[0]?.svg?.includes("<svg"));
       assert.equal(roundtrip.pages.length, 1);
       assert.ok(
         roundtrip.pages[0]?.errors.some(

@@ -228,7 +228,7 @@ export const placeholderMechanismVerifications = {
       assert.equal(preview.pages.length, 6);
       for (const page of preview.pages) {
         assert.deepEqual(page.errors, []);
-        assert.ok(page.png instanceof Uint8Array);
+        assert.ok(page.svg?.includes("<svg"));
         assert.equal(page.svg?.includes("<path "), false);
       }
     },
@@ -237,7 +237,7 @@ export const placeholderMechanismVerifications = {
         assert.equal(preview.pages.length, 2);
         for (const page of preview.pages) {
           assert.deepEqual(page.errors, []);
-          assert.ok(page.png instanceof Uint8Array);
+          assert.ok(page.svg?.includes("<svg"));
           assert.equal(page.svg?.includes("<path "), false);
         }
       }

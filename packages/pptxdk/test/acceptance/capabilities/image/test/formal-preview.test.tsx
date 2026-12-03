@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 
+import { paintPng } from "@officedk/pptxdk/node";
 import { documentCapabilities } from "@pptxdk/core";
 import { preset } from "@pptxdk/core/capabilities/shape";
 import { deck, image, shape, slide } from "@pptxdk/core/document";
@@ -108,13 +109,13 @@ describe("Image static preview positive behaviors", () => {
       const first = await previewDoc(doc);
       const page = first.pages[0]!;
       assert.deepEqual(page.errors, [], format);
-      assert.ok(page.png !== undefined, format);
       assert.ok(page.svg !== undefined, format);
       expect(page.svg).toContain("<clipPath");
       expect(page.svg).toContain("<image");
 
       // Explicit crop: left: 0.5 removes red half, center of (10..50, 10..50) = (30, 30) must be blue.
-      const rendered = decodePng(page.png);
+      const firstPng = await paintPng(first.resolution);
+      const rendered = decodePng(firstPng.pages[0]!.png!);
       const cropCenter = (30 * rendered.width + 30) * 4;
       assert.ok((rendered.data[cropCenter] ?? 255) < 15, format);
       assert.ok((rendered.data[cropCenter + 2] ?? 0) > 240, format);
@@ -134,16 +135,15 @@ describe("Image static preview positive behaviors", () => {
       expect(containedLocator.bounds?.height).toBeCloseTo(80, 1);
 
       // Mutate image after preview and verify earlier build & preview remain untouched.
-      const prevPng = page.png.slice();
       const prevSvg = page.svg;
       const prevPptx = first.pptx.slice();
       mutable.set({ crop: { right: 0.5 } });
       const second = await previewDoc(doc);
-      assert.deepEqual(first.pages[0]?.png, prevPng);
       assert.equal(first.pages[0]?.svg, prevSvg);
       assert.deepEqual(first.pptx, prevPptx);
       assert.notEqual(second.pages[0]?.svg, prevSvg);
-      const updatedRendered = decodePng(second.pages[0]!.png!);
+      const secondPng = await paintPng(second.resolution);
+      const updatedRendered = decodePng(secondPng.pages[0]!.png!);
       assert.ok((updatedRendered.data[cropCenter] ?? 0) > 240, format);
       assert.ok((updatedRendered.data[cropCenter + 2] ?? 255) < 15, format);
     }
@@ -444,8 +444,9 @@ describe("Image static preview positive behaviors", () => {
     assert.deepEqual((await validatePptx(result.pptx)).errors, []);
     const page = result.pages[0]!;
     assert.deepEqual(page.errors, []);
-    assert.ok(page.png !== undefined);
-    const rendered = decodePng(page.png);
+    assert.ok(page.svg?.includes("<svg"));
+    const pngResult = await paintPng(result.resolution);
+    const rendered = decodePng(pngResult.pages[0]!.png!);
     const px = (x: number, y: number) => [
       ...rendered.data.subarray(
         (y * rendered.width + x) * 4,
@@ -596,14 +597,14 @@ describe("Image static preview positive behaviors", () => {
     assert.deepEqual((await validatePptx(result.pptx)).errors, []);
     const page = result.pages[0]!;
     assert.deepEqual(page.errors, []);
-    assert.ok(page.png !== undefined);
     assert.ok(page.svg !== undefined);
     expect(page.svg).toContain("<clipPath");
     expect(page.svg).toContain("stroke-dasharray=");
     expect(page.svg).toContain("<feDropShadow");
     expect(page.svg).toContain("<mask");
 
-    const rendered = decodePng(page.png);
+    const pngResult = await paintPng(result.resolution);
+    const rendered = decodePng(pngResult.pages[0]!.png!);
     const px = (x: number, y: number) => [
       ...rendered.data.subarray(
         (y * rendered.width + x) * 4,
@@ -750,7 +751,6 @@ describe("Image static preview positive behaviors", () => {
       const validation = await validatePptx(result.pptx);
       assert.deepEqual(validation.errors, [], item.label);
       assert.equal(result.pages[0]?.svg, undefined, item.label);
-      assert.equal(result.pages[0]?.png, undefined, item.label);
       assert.equal(result.pages[0]?.page, 1, item.label);
       assert.equal(
         result.pages[0]?.errors[0]?.code,
@@ -765,7 +765,7 @@ describe("Image static preview positive behaviors", () => {
       const diag = result.pages[0]?.errors[0];
       assert.ok(diag?.code === "preview-corrupt-image");
       assert.equal(diag.format, item.format, item.label);
-      assert.ok(result.pages[1]?.png !== undefined, item.label);
+      assert.ok(result.pages[1]?.svg?.includes("<svg"), item.label);
       assert.deepEqual(result.pages[1]?.errors, [], item.label);
     }
   });
@@ -809,7 +809,7 @@ describe("Image static preview positive behaviors", () => {
         url: "https://cdn.example.com/hero.png",
       },
     });
-    assert.ok(page.png instanceof Uint8Array && page.png.length > 0);
+    assert.ok(typeof page.svg === "string" && page.svg.includes("<svg"));
   });
 
   it("rasterizes extreme parallax image/shape coordinates and degenerate SVG clips/gradients safely without native SIGABRT", async () => {
@@ -898,8 +898,13 @@ describe("Image static preview positive behaviors", () => {
     const painted = await paint(resolution);
     const page = painted.pages[0]!;
     assert.deepEqual(page.errors, []);
-    assert.ok(page.png instanceof Uint8Array && page.png.length > 0);
-    const rendered = decodePng(page.png);
+    assert.ok(page.svg?.includes("<svg"));
+    const pngPainted = await paintPng(resolution);
+    assert.ok(
+      pngPainted.pages[0]?.png instanceof Uint8Array &&
+        pngPainted.pages[0].png.length > 0,
+    );
+    const rendered = decodePng(pngPainted.pages[0].png);
     assert.equal(rendered.width, 320);
     assert.equal(rendered.height, 180);
     // Degenerate zero-length gradient fallback (#16A34A) painted cleanly inside (40, 40).
@@ -967,7 +972,9 @@ describe("Image static preview positive behaviors", () => {
         }),
       ),
     );
-    const realPainted = await paint(await resolveReal(twoSlideDoc));
+    const realResolution = await resolveReal(twoSlideDoc);
+    const realPainted = await paint(realResolution);
+    const realPngPainted = await paintPng(realResolution);
     const singlePage = realPainted.pages[0]!;
     const sharedPage = realPainted.pages[1]!;
 
@@ -978,11 +985,14 @@ describe("Image static preview positive behaviors", () => {
     assert.equal((singlePage.svg.match(/<image\b/gu) ?? []).length, 1);
 
     assert.deepEqual(sharedPage.errors, []);
-    assert.ok(sharedPage.svg !== undefined && sharedPage.png !== undefined);
+    assert.ok(
+      sharedPage.svg !== undefined &&
+        realPngPainted.pages[1]?.png !== undefined,
+    );
     assert.equal(sharedPage.svg.includes('id="shared-img-s2-1"'), true);
     assert.equal((sharedPage.svg.match(/<image\b/gu) ?? []).length, 1);
     assert.equal((sharedPage.svg.match(/<use\b/gu) ?? []).length, 2);
-    const sharedPng = decodePng(sharedPage.png);
+    const sharedPng = decodePng(realPngPainted.pages[1].png);
     const firstCenter = (52 * sharedPng.width + 52) * 4;
     const secondCenter = (52 * sharedPng.width + 168) * 4;
     assert.ok((sharedPng.data[firstCenter] ?? 0) > 200);
@@ -1054,9 +1064,13 @@ describe("Image static preview positive behaviors", () => {
     const rendered = await paint(resolution);
     const page = rendered.pages[0]!;
     assert.deepEqual(page.errors, []);
-    assert.ok(page.png !== undefined && page.png.byteLength > 0);
     assert.ok(page.svg !== undefined && page.svg.length < 6_000_000);
-    const decoded = decodePng(page.png);
+    const pngRendered = await paintPng(resolution);
+    assert.ok(
+      pngRendered.pages[0]?.png !== undefined &&
+        pngRendered.pages[0].png.byteLength > 0,
+    );
+    const decoded = decodePng(pngRendered.pages[0].png);
     assert.equal(decoded.width, 320);
     assert.equal(decoded.height, 180);
   });

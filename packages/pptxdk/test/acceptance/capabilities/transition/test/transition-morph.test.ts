@@ -134,17 +134,11 @@ describe("transitionCapability bound slide migration & generic continuity collab
     const transitionPreview = await paint(transitionResolution);
     const transitionEmit = await emit(transitionResolution);
 
-    // Static edit canvas pixels are identical whether transition/advanceAfter are declared or not.
+    // Static edit canvas is identical whether transition/advanceAfter are declared or not.
     assert.deepEqual(transitionPreview.pages[0]?.errors, []);
     assert.deepEqual(transitionPreview.pages[1]?.errors, []);
-    assert.deepEqual(
-      Buffer.from(transitionPreview.pages[0].png!),
-      Buffer.from(staticPreview.pages[0]!.png!),
-    );
-    assert.deepEqual(
-      Buffer.from(transitionPreview.pages[1].png!),
-      Buffer.from(staticPreview.pages[1]!.png!),
-    );
+    assert.equal(transitionPreview.pages[0]?.svg, staticPreview.pages[0]?.svg);
+    assert.equal(transitionPreview.pages[1]?.svg, staticPreview.pages[1]?.svg);
 
     // Transition and advanceAfter observations live on transition capability observation.
     assert.deepEqual(

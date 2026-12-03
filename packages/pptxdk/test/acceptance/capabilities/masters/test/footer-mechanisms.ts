@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
+import { paintPng } from "@officedk/pptxdk/node";
 import type { footerPlaceholderMechanism } from "@pptxdk/core/capabilities/footer-placeholder";
 import {
   deck,
@@ -325,33 +326,42 @@ export const footerPlaceholderMechanismVerifications: {
       );
       assert.equal(s3Ph.find((p) => p.kind === "sldNum")?.text, "3");
     },
-    assertPaint({ initial, roundtrip }) {
+    async assertPaint({
+      initial,
+      roundtrip,
+      initialResolution,
+      roundtripResolution,
+    }) {
       assert.equal(initial.pages.length, 3);
       assert.equal(roundtrip.pages.length, 3);
       for (const page of [...initial.pages, ...roundtrip.pages]) {
         assert.deepEqual(page.errors, []);
-        assert.ok(page.png && page.png.byteLength > 0);
+        assert.ok(page.svg?.includes("<svg"));
       }
+      assert.notEqual(initial.pages[1]?.svg, initial.pages[2]?.svg);
+      assert.notEqual(roundtrip.pages[1]?.svg, roundtrip.pages[2]?.svg);
+
+      const initPng = await paintPng(initialResolution);
+      const rtPng = await paintPng(roundtripResolution);
       // Title layout suppresses dt/ftr/sldNum; footer band (y >= 310) stays blank white.
       assert.equal(
-        countNonWhitePixelsInBand(initial.pages[0]!.png!, 20, 620, 312, 344),
+        countNonWhitePixelsInBand(initPng.pages[0]!.png!, 20, 620, 312, 344),
         0,
       );
       assert.equal(
-        countNonWhitePixelsInBand(roundtrip.pages[0]!.png!, 20, 620, 312, 344),
+        countNonWhitePixelsInBand(rtPng.pages[0]!.png!, 20, 620, 312, 344),
         0,
       );
       // Pages 2 and 3 draw date/footer/slideNumber glyphs in footer band, and differ visually.
       assert.ok(
-        countNonWhitePixelsInBand(initial.pages[1]!.png!, 20, 620, 312, 344) >
+        countNonWhitePixelsInBand(initPng.pages[1]!.png!, 20, 620, 312, 344) >
           20,
       );
       assert.ok(
-        countNonWhitePixelsInBand(roundtrip.pages[2]!.png!, 20, 620, 312, 344) >
-          20,
+        countNonWhitePixelsInBand(rtPng.pages[2]!.png!, 20, 620, 312, 344) > 20,
       );
-      assert.notDeepEqual(initial.pages[1]?.png, initial.pages[2]?.png);
-      assert.notDeepEqual(roundtrip.pages[1]?.png, roundtrip.pages[2]?.png);
+      assert.notDeepEqual(initPng.pages[1]?.png, initPng.pages[2]?.png);
+      assert.notDeepEqual(rtPng.pages[1]?.png, rtPng.pages[2]?.png);
     },
   },
 };

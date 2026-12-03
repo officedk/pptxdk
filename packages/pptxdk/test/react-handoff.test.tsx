@@ -15,6 +15,7 @@ import {
   RichTextContainer,
   wipe,
 } from "@officedk/pptxdk";
+import { paintPng } from "@officedk/pptxdk/node";
 import { paint } from "@officedk/pptxdk/preview";
 import {
   Box,
@@ -1127,17 +1128,29 @@ describe("public React handoff", () => {
     const editedEmitted = await emit(editedResolution, { embedFonts: "full" });
     assert.deepEqual(editedEmitted.report, directEmitted.report);
 
-    const directPreview = await paint(directResolution);
-    const editedPreview = await paint(editedResolution);
+    const directSvgPreview = await paint(directResolution);
+    const editedSvgPreview = await paint(editedResolution);
+    const directPreview = await paintPng(directResolution);
+    const editedPreview = await paintPng(editedResolution);
+    assert.equal(directSvgPreview.pages.length, 3);
+    assert.equal(editedSvgPreview.pages.length, 3);
     assert.equal(directPreview.pages.length, 3);
     assert.equal(editedPreview.pages.length, 3);
     for (let i = 0; i < 3; i += 1) {
+      const directSvgPage = directSvgPreview.pages[i]!;
+      const editedSvgPage = editedSvgPreview.pages[i]!;
       const directPage = directPreview.pages[i]!;
       const editedPage = editedPreview.pages[i]!;
+      assert.deepEqual(directSvgPage.errors, []);
+      assert.deepEqual(editedSvgPage.errors, []);
+      assert.equal("png" in directSvgPage, false);
+      assert.equal("png" in editedSvgPage, false);
+      assert.equal(editedSvgPage.svg, directSvgPage.svg);
       assert.deepEqual(directPage.errors, []);
       assert.deepEqual(editedPage.errors, []);
       assert.deepEqual(directPage.placeholders, []);
       assert.deepEqual(editedPage.placeholders, []);
+      assert.equal(directPage.svg, directSvgPage.svg);
       assert.ok(directPage.png !== undefined);
       assert.ok(editedPage.png !== undefined);
       assertValidPng960x540(directPage.png, `direct page ${i + 1}`);

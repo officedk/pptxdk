@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 
+import { paintPng } from "@officedk/pptxdk/node";
 import {
   deck,
   defineSlideLayout,
@@ -201,12 +202,23 @@ export const slideBackgroundMechanismVerifications: Pick<
       assert.equal(layout2Bg?.color, "#0F766E");
       assert.equal(validation.slides[1]?.background, undefined);
     },
-    assertPaint({ initial, roundtrip }) {
+    async assertPaint({
+      initial,
+      roundtrip,
+      initialResolution,
+      roundtripResolution,
+    }) {
       for (const result of [initial, roundtrip]) {
         const page = result.pages[1]!;
         assert.deepEqual(page.errors, []);
-        assert.ok(page.png instanceof Uint8Array);
-        assert.equal(readPngPixelHex(page.png, 100, 100), "#0F766E");
+        assert.ok(page.svg?.includes("<svg"));
+      }
+      for (const res of [initialResolution, roundtripResolution]) {
+        const pngResult = await paintPng(res);
+        assert.equal(
+          readPngPixelHex(pngResult.pages[1]!.png!, 100, 100),
+          "#0F766E",
+        );
       }
     },
   },
@@ -218,14 +230,22 @@ export const slideBackgroundMechanismVerifications: Pick<
       assert.equal(bg?.type, "gradient");
       assert.equal(bg?.kind, "linear");
     },
-    assertPaint({ initial, roundtrip }) {
+    async assertPaint({
+      initial,
+      roundtrip,
+      initialResolution,
+      roundtripResolution,
+    }) {
       for (const result of [initial, roundtrip]) {
         const page = result.pages[2]!;
         assert.deepEqual(page.errors, []);
-        assert.ok(page.png instanceof Uint8Array);
         assert.ok(page.svg?.includes("<linearGradient"));
-        const left = decodePng(page.png).data[(135 * 480 + 2) * 4 + 2]!;
-        const right = decodePng(page.png).data[(135 * 480 + 477) * 4 + 2]!;
+      }
+      for (const res of [initialResolution, roundtripResolution]) {
+        const pngResult = await paintPng(res);
+        const png = pngResult.pages[2]!.png!;
+        const left = decodePng(png).data[(135 * 480 + 2) * 4 + 2]!;
+        const right = decodePng(png).data[(135 * 480 + 477) * 4 + 2]!;
         assert.ok(left < 100 && right > 200);
       }
     },
@@ -244,12 +264,23 @@ export const slideBackgroundMechanismVerifications: Pick<
       const slide1Xml = strFromU8(files["ppt/slides/slide1.xml"]!);
       assert.equal(slide1Xml.includes("<p:bg"), false);
     },
-    assertPaint({ initial, roundtrip }) {
+    async assertPaint({
+      initial,
+      roundtrip,
+      initialResolution,
+      roundtripResolution,
+    }) {
       for (const result of [initial, roundtrip]) {
         const page = result.pages[0]!;
         assert.deepEqual(page.errors, []);
-        assert.ok(page.png instanceof Uint8Array);
-        assert.equal(readPngPixelHex(page.png, 100, 100), "#1E40AF");
+        assert.ok(page.svg?.includes("<svg"));
+      }
+      for (const res of [initialResolution, roundtripResolution]) {
+        const pngResult = await paintPng(res);
+        assert.equal(
+          readPngPixelHex(pngResult.pages[0]!.png!, 100, 100),
+          "#1E40AF",
+        );
       }
     },
   },
@@ -264,14 +295,25 @@ export const slideBackgroundMechanismVerifications: Pick<
       assert.equal(bg5?.type, "ref");
       assert.equal(bg5?.index, 1003);
     },
-    assertPaint({ initial, roundtrip }) {
+    async assertPaint({
+      initial,
+      roundtrip,
+      initialResolution,
+      roundtripResolution,
+    }) {
       for (const result of [initial, roundtrip]) {
         assert.deepEqual(result.pages[3]?.errors, []);
         assert.ok(result.pages[3]?.svg?.includes("<linearGradient"));
         const page5 = result.pages[4]!;
         assert.deepEqual(page5.errors, []);
-        assert.ok(page5.png instanceof Uint8Array);
-        assert.equal(readPngPixelHex(page5.png, 100, 100), "#034B35");
+        assert.ok(page5.svg?.includes("<svg"));
+      }
+      for (const res of [initialResolution, roundtripResolution]) {
+        const pngResult = await paintPng(res);
+        assert.equal(
+          readPngPixelHex(pngResult.pages[4]!.png!, 100, 100),
+          "#034B35",
+        );
       }
     },
   },

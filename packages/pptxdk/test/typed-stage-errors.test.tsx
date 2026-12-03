@@ -451,7 +451,7 @@ describe("typed stage errors & schemas — PreviewError, PreviewPlaceholder, and
 
       // Page 1: preview-missing-font (carries family, weight, style)
       expect(p1?.svg).toBeUndefined();
-      expect(p1?.png).toBeUndefined();
+      expect("png" in (p1 ?? {})).toBe(false);
       expect(p1?.errors).toHaveLength(1);
       const err1: PreviewError | undefined = p1?.errors[0];
       expect(previewErrorSchema.parse(err1)).toEqual(err1);
@@ -469,7 +469,7 @@ describe("typed stage errors & schemas — PreviewError, PreviewPlaceholder, and
 
       // Page 2: preview-unsupported-font
       expect(p2?.svg).toBeUndefined();
-      expect(p2?.png).toBeUndefined();
+      expect("png" in (p2 ?? {})).toBe(false);
       expect(p2?.errors).toHaveLength(1);
       const err2 = p2?.errors[0];
       expect(previewErrorSchema.parse(err2)).toEqual(err2);
@@ -486,7 +486,7 @@ describe("typed stage errors & schemas — PreviewError, PreviewPlaceholder, and
 
       // Page 3: preview-missing-glyph
       expect(p3?.svg).toBeUndefined();
-      expect(p3?.png).toBeUndefined();
+      expect("png" in (p3 ?? {})).toBe(false);
       expect(p3?.errors).toHaveLength(1);
       const err3 = p3?.errors[0];
       expect(previewErrorSchema.parse(err3)).toEqual(err3);
@@ -504,7 +504,7 @@ describe("typed stage errors & schemas — PreviewError, PreviewPlaceholder, and
 
       // Page 4: preview-corrupt-image
       expect(p4?.svg).toBeUndefined();
-      expect(p4?.png).toBeUndefined();
+      expect("png" in (p4 ?? {})).toBe(false);
       expect(p4?.errors).toHaveLength(1);
       const err4 = p4?.errors[0];
       expect(previewErrorSchema.parse(err4)).toEqual(err4);
@@ -517,12 +517,12 @@ describe("typed stage errors & schemas — PreviewError, PreviewPlaceholder, and
         expect.unreachable(`Expected preview-corrupt-image, got ${err4?.code}`);
       }
 
-      // Page 5: healthy sibling renders SVG & PNG normally with zero errors
+      // Page 5: healthy sibling renders SVG normally with zero errors and no png field
       expect(p5?.errors).toEqual([]);
       expect(p5?.placeholders).toEqual([]);
       expect(typeof p5?.svg).toBe("string");
-      expect(p5?.png).toBeInstanceOf(Uint8Array);
-      expect(p5?.png?.byteLength).toBeGreaterThan(0);
+      expect(p5?.svg).toContain("<svg");
+      expect("png" in (p5 ?? {})).toBe(false);
     }
   });
 
@@ -590,7 +590,7 @@ describe("typed stage errors & schemas — PreviewError, PreviewPlaceholder, and
     expect(painted.pages).toHaveLength(2);
     const [failedPage, okPage] = painted.pages;
     expect(failedPage?.svg).toBeUndefined();
-    expect(failedPage?.png).toBeUndefined();
+    expect("png" in (failedPage ?? {})).toBe(false);
     expect(failedPage?.errors).toHaveLength(1);
     const capErr = failedPage?.errors[0];
     expect(previewErrorSchema.parse(capErr)).toEqual(capErr);
@@ -606,7 +606,8 @@ describe("typed stage errors & schemas — PreviewError, PreviewPlaceholder, and
     }
 
     expect(okPage?.errors).toEqual([]);
-    expect(okPage?.png).toBeInstanceOf(Uint8Array);
+    expect(okPage?.svg).toContain("<svg");
+    expect("png" in (okPage ?? {})).toBe(false);
   });
 
   it("renders external images offline as deterministic placeholders with PreviewPageResult.placeholders and ResolvedObject.image without errors or warnings", async () => {
@@ -680,8 +681,9 @@ describe("typed stage errors & schemas — PreviewError, PreviewPlaceholder, and
     const page = previewed.pages[0]!;
     expect(page.errors).toEqual([]);
     expect(typeof page.svg).toBe("string");
-    expect(page.png).toBeInstanceOf(Uint8Array);
-    expect(page.png!.byteLength).toBeGreaterThan(0);
+    expect(page.svg).toContain("<svg");
+    expect(page.svg).toContain("<image");
+    expect("png" in page).toBe(false);
 
     expect(page.placeholders).toEqual([
       {
@@ -835,7 +837,7 @@ describe("typed stage errors & schemas — PreviewError, PreviewPlaceholder, and
     expect(paintedPage1.pages[0]?.errors).toEqual([]);
     expect("diagnostics" in (paintedPage1.pages[0] ?? {})).toBe(false);
     expect(paintedPage1.pages[0]?.svg).toContain("<clipPath");
-    expect(paintedPage1.pages[0]?.png).toBeInstanceOf(Uint8Array);
+    expect("png" in (paintedPage1.pages[0] ?? {})).toBe(false);
   });
 });
 

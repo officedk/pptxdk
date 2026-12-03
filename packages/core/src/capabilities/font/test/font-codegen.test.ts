@@ -29,7 +29,7 @@ const jostItalic = new Uint8Array(
 );
 
 describe("font codegen", () => {
-  it("emits relative URL + new Uint8Array(readFileSync(...)) for TTF/OTF faces, preserves substitute/embeddable options, and deduplicates shared fonts", () => {
+  it("emits assets.ts font loaders for TTF/OTF faces across node and web runtimes, preserves substitute/embeddable options, and deduplicates shared fonts", () => {
     const jostPrimary = font("Jost", [
       { weight: 400, style: "normal", data: jostRegular },
       { weight: 700, style: "normal", data: jostBold },
@@ -118,10 +118,26 @@ describe("font codegen", () => {
       const ttfAssets = fontAssets.filter((path) => path.endsWith(".ttf"));
       assert.equal(ttfAssets.length, 3, `${target} TTF count`);
 
-      assert.match(source, /import \{ readFileSync \} from "node:fs";/u);
+      const assetsSource = result.files["assets.ts"];
+      assert.ok(
+        typeof assetsSource === "string",
+        `${target} emits assets.ts sidecar`,
+      );
+      assert.doesNotMatch(source, /node:fs/u);
+      assert.match(source, /from "\.\/assets\.ts";/u);
+      assert.match(assetsSource, /import \{ readFileSync \} from "node:fs";/u);
       assert.match(
-        source,
+        assetsSource,
         /new Uint8Array\(\s*readFileSync\(new URL\("\.\/assets\/font-[^"]+\.(?:ttf|otf)", import\.meta\.url\)\),\s*\)/u,
+      );
+
+      const webResult = generate(doc, { target, runtime: "web" });
+      assert.equal(webResult.files[result.entry], source);
+      const webAssets = webResult.files["assets.ts"] as string;
+      assert.doesNotMatch(webAssets, /node:fs/u);
+      assert.match(
+        webAssets,
+        /new Uint8Array\(\s*await \(await fetch\(new URL\("\.\/assets\/font-[^"]+\.(?:ttf|otf)", import\.meta\.url\)\)\)\.arrayBuffer\(\),\s*\)/u,
       );
       // Only one font("Jost", ...) declaration despite jostPrimary + jostDuplicate.
       const jostDeclMatches = source.match(/font\("Jost",/gu) ?? [];

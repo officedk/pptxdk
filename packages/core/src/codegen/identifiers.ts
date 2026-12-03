@@ -61,6 +61,8 @@ const reservedIdentifiers = new Set([
   "Set",
   "URL",
   "Uint8Array",
+  "ArrayBuffer",
+  "fetch",
   "Math",
   "Number",
   "String",

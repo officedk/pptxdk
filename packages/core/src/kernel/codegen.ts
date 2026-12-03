@@ -22,6 +22,19 @@ export const codegenTargetSchema: z.ZodType<CodegenTarget> =
       : never
   >;
 
+export type CodegenRuntime = "node" | "web";
+const rawCodegenRuntimeSchema = z.enum(["node", "web"]);
+/** Target runtime controlling how `codegen` emits asset loaders in `assets.ts`. */
+export const codegenRuntimeSchema: z.ZodType<CodegenRuntime> =
+  rawCodegenRuntimeSchema satisfies z.ZodType<
+    AssertExact<
+      CodegenRuntime,
+      z.infer<typeof rawCodegenRuntimeSchema>
+    > extends true
+      ? CodegenRuntime
+      : never
+  >;
+
 export const codegenEntryNames = {
   vanilla: "deck.ts",
   react: "deck.tsx",
@@ -32,14 +45,25 @@ export type CodegenEntryName<T extends CodegenTarget = CodegenTarget> =
 
 export type CodegenOptions<T extends CodegenTarget = CodegenTarget> = {
   readonly target: T;
+  readonly runtime?: CodegenRuntime | undefined;
 };
 
-/** Options controlling `codegen` target syntax output. */
-export const codegenOptionsSchema: z.ZodType<CodegenOptions> = z
-  .object({
+const rawCodegenOptionsSchema = z
+  .strictObject({
     target: rawCodegenTargetSchema,
+    runtime: rawCodegenRuntimeSchema.optional(),
   })
   .readonly();
+/** Options controlling `codegen` target syntax and asset runtime output. */
+export const codegenOptionsSchema: z.ZodType<CodegenOptions> =
+  rawCodegenOptionsSchema satisfies z.ZodType<
+    AssertExact<
+      CodegenOptions,
+      z.infer<typeof rawCodegenOptionsSchema>
+    > extends true
+      ? CodegenOptions
+      : never
+  >;
 
 export type CodegenFileContent = string | Uint8Array;
 
@@ -198,9 +222,9 @@ export type MediaAssetExtension = "mp4" | "mp3" | "wav" | "m4a";
 export type CodegenContext = {
   readonly target: CodegenTarget;
   readonly path: string;
-  useImport(symbol: string, from?: "sdk" | "node:fs"): string;
+  useImport(symbol: string): string;
   registerImageAsset(bytes: Uint8Array, ext: string): string;
-  /** Registers embedded media bytes and returns the binding for its relative file URL. */
+  /** Registers embedded media bytes and returns the binding for its `Uint8Array` asset constant. */
   registerMediaAsset(bytes: Uint8Array, ext: MediaAssetExtension): string;
   registerFontAsset(
     bytes: Uint8Array,

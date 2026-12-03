@@ -173,13 +173,11 @@ import {
 import type { OfficialNodeKind } from "./node-placement.ts";
 
 /**
- * External addresses such as link URLs are stored as address values at authoring time. Content
- * referenced by an address (including resource paths accepted by a capability) is read during each
- * formal build; creating an authoring node does not snapshot external file content.
+ * External resource descriptors (`{ externalUrl }`) and link URLs are stored as address values at
+ * authoring time without fetching remote content.
  *
- * Image byte sources are isolated when accepted by `image()` or `set()`, so later changes to the
- * caller's buffer do not alter the document. Path and URL sources keep their address value instead
- * and are loaded again by every formal build.
+ * Embedded image and media `Uint8Array` sources are isolated when accepted by declarations, so
+ * later mutations to the caller's buffer do not alter the document.
  */
 
 type AssertExact<A, B> =

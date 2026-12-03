@@ -57,7 +57,6 @@ import {
   resolvedColorXml,
   xmlEscape,
 } from "#/kernel/pptx-write/xml.ts";
-import { finishResolveWork, type ResolveWork } from "#/kernel/resolve-work.ts";
 
 import {
   evaluateGeometry,
@@ -636,29 +635,13 @@ function rotationUnits(style: VisualStyleRecord): {
   return { degrees, units };
 }
 
-function* resolveImageFillSource(
+function resolveImageFillSource(
   source: ResourceSource,
-): ResolveWork<ResolvedImageFillSource> {
-  if (
-    typeof source === "object" &&
-    "externalUrl" in source &&
-    typeof source.externalUrl === "string"
-  ) {
-    return { kind: "external", externalUrl: source.externalUrl };
+): ResolvedImageFillSource {
+  if (source instanceof Uint8Array) {
+    return { kind: "embedded", ...readImage(source) };
   }
-  if (
-    source instanceof URL &&
-    (source.protocol === "http:" || source.protocol === "https:")
-  ) {
-    return { kind: "external", externalUrl: source.toString() };
-  }
-  if (
-    typeof source === "string" &&
-    (source.startsWith("http://") || source.startsWith("https://"))
-  ) {
-    return { kind: "external", externalUrl: source };
-  }
-  return { kind: "embedded", ...(yield* readImage(source)) };
+  return { kind: "external", externalUrl: source.externalUrl };
 }
 
 function resolvePositionCoordinate(
@@ -706,10 +689,10 @@ export function resolveImageBackgroundPosition(
 }
 
 /** Validates and resolves `{ image, fit?, position?, opacity? }` background declarations. */
-export function* resolveImageBackgroundSpec(
+export function resolveImageBackgroundSpec(
   spec: unknown,
   opacity: number | undefined,
-): ResolveWork<ResolvedImageFill> {
+): ResolvedImageFill {
   const parsed = imageBackgroundSchema.safeParse(spec);
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
@@ -724,7 +707,7 @@ export function* resolveImageBackgroundSpec(
       issue?.message ?? "Invalid image background declaration",
     );
   }
-  const source = yield* resolveImageFillSource(parsed.data.image);
+  const source = resolveImageFillSource(parsed.data.image);
   const combinedOpacity = (parsed.data.opacity ?? 1) * (opacity ?? 1);
   return {
     kind: "image",
@@ -736,16 +719,16 @@ export function* resolveImageBackgroundSpec(
 }
 
 /** Resolves a unified `BackgroundValue` (`"none"`, color, gradient, or `{ image, fit?, position?, opacity? }`). */
-export function* resolveBackgroundValue(
+export function resolveBackgroundValue(
   theme: ThemeContext,
   value: unknown,
   opacity: number | undefined,
-): ResolveWork<ResolvedFill> {
+): ResolvedFill {
   if (value === undefined || value === "none") {
     return { kind: "none" };
   }
   if (isRecord(value) && Object.hasOwn(value, "image")) {
-    return yield* resolveImageBackgroundSpec(value, opacity);
+    return resolveImageBackgroundSpec(value, opacity);
   }
   if (
     isRecord(value) &&
@@ -759,13 +742,13 @@ export function* resolveBackgroundValue(
   };
 }
 
-function* resolveVisualFill(
+function resolveVisualFill(
   theme: ThemeContext,
   style: VisualStyleRecord,
   opacity: number | undefined,
-): ResolveWork<ResolvedFill> {
+): ResolvedFill {
   try {
-    return yield* resolveBackgroundValue(theme, style["background"], opacity);
+    return resolveBackgroundValue(theme, style["background"], opacity);
   } catch (error) {
     if (
       error instanceof CapabilityError &&
@@ -910,18 +893,16 @@ export function resolveVisualModel(
   options: ShapePropertiesOptions,
   boundFill: ResolvedFill,
 ): ResolvedVisualModel {
-  return finishResolveWork(
-    bindVisualModel(
-      options,
-      boundFill.kind === "image" ? boundFill : undefined,
-    ),
+  return bindVisualModel(
+    options,
+    boundFill.kind === "image" ? boundFill : undefined,
   );
 }
 
-export function* bindVisualModel(
+export function bindVisualModel(
   options: ShapePropertiesOptions,
   imageFill?: ResolvedImageFill,
-): ResolveWork<ResolvedVisualModel> {
+): ResolvedVisualModel {
   const { theme, style, box } = options;
 
   for (const [name, value] of [
@@ -959,7 +940,7 @@ export function* bindVisualModel(
     );
   }
 
-  const fill = imageFill ?? (yield* resolveVisualFill(theme, style, opacity));
+  const fill = imageFill ?? resolveVisualFill(theme, style, opacity);
   const border =
     options.borderOverride !== undefined
       ? (options.borderOverride ?? undefined)

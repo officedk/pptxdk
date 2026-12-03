@@ -5,7 +5,6 @@ import {
   resourceSourceSchema,
 } from "#/kernel/capability.ts";
 import type { MediaAssetExtension } from "#/kernel/codegen.ts";
-import type { ResolveWork } from "#/kernel/resolve-work.ts";
 
 export type MediaFormat = {
   readonly extension: MediaAssetExtension;
@@ -21,35 +20,24 @@ export type LoadedMedia =
     }
   | { readonly kind: "external"; readonly externalUrl: string };
 
-export function* readMediaSource(
+export function readMediaSource(
   source: unknown,
   detectMedia: DetectMedia,
-): ResolveWork<LoadedMedia> {
+): LoadedMedia {
   const parsed = resourceSourceSchema.safeParse(source);
   if (!parsed.success) {
     throw new CapabilityError(
       "invalid-resource",
-      "Media.src must be a file path, file URL, media bytes, or externalUrl descriptor",
+      "Media.src must be Uint8Array media bytes or an externalUrl descriptor",
       undefined,
       { field: "src", resourceKind: "media" },
     );
   }
   const data = parsed.data;
-  if (typeof data === "object" && "externalUrl" in data) {
+  if (!(data instanceof Uint8Array)) {
     return { kind: "external", externalUrl: data.externalUrl };
   }
-  let bytes: Uint8Array;
-  try {
-    bytes = data instanceof Uint8Array ? data : yield data;
-  } catch {
-    throw new CapabilityError(
-      "invalid-resource",
-      "Failed to read media resource",
-      undefined,
-      { field: "src", resourceKind: "media" },
-    );
-  }
-  const format = detectMedia(bytes);
+  const format = detectMedia(data);
   if (format === undefined) {
     throw new CapabilityError(
       "invalid-resource",
@@ -60,9 +48,9 @@ export function* readMediaSource(
   }
   return {
     kind: "embedded",
-    bytes: isImmutableBytes(bytes)
-      ? bytes
-      : markImmutableBytes(new Uint8Array(bytes)),
+    bytes: isImmutableBytes(data)
+      ? data
+      : markImmutableBytes(new Uint8Array(data)),
     format,
   };
 }

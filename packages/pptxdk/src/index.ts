@@ -5,6 +5,7 @@ import {
   codegenDiagnosticCodeSchema,
   codegenDiagnosticSchema,
   codegenOptionsSchema,
+  codegenRuntimeSchema,
   codegenTargetSchema,
   type CodegenDiagnostic,
   type CodegenDiagnosticCode,
@@ -12,6 +13,7 @@ import {
   type CodegenFileContent,
   type CodegenOptions,
   type CodegenResult,
+  type CodegenRuntime,
   type CodegenTarget,
 } from "@pptxdk/core/stages";
 import {
@@ -49,6 +51,7 @@ export {
   codegenDiagnosticCodeSchema,
   codegenDiagnosticSchema,
   codegenOptionsSchema,
+  codegenRuntimeSchema,
   codegenTargetSchema,
 };
 export type {
@@ -58,6 +61,7 @@ export type {
   CodegenFileContent,
   CodegenOptions,
   CodegenResult,
+  CodegenRuntime,
   CodegenTarget,
 };
 

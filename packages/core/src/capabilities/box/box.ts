@@ -35,7 +35,6 @@ import {
   type ObjectResolution,
 } from "#/kernel/capability.ts";
 import { xmlEscape } from "#/kernel/pptx-write/xml.ts";
-import type { ResolveWork } from "#/kernel/resolve-work.ts";
 
 import { boxCodegen } from "./box-codegen.ts";
 import { boxDeclarationPropsKeys, boxStyleKeys } from "./box-declaration.ts";
@@ -74,10 +73,10 @@ export const boxCapability: ObjectCapabilityModule = {
   declaration: "box",
   codegen: boxCodegen,
 
-  *bind(
+  bind(
     input: CapabilityInput,
     context: CapabilityParseContext,
-  ): ResolveWork<BoundObjectCapability> {
+  ): BoundObjectCapability {
     const unknown = Object.keys(input.props).find(
       (key) => !boxAllowedParameters.includes(key),
     );
@@ -110,7 +109,7 @@ export const boxCapability: ObjectCapabilityModule = {
 
     const theme = context.theme.with(textStyleFrom(style));
 
-    const initialVisual = yield* bindVisualModel({
+    const initialVisual = bindVisualModel({
       theme,
       style,
       box: { x: 0, y: 0, width: 100, height: 100 },

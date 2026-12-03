@@ -94,8 +94,8 @@ export const imageCropInputSchema: z.ZodType<ImageCropInput> =
 /**
  * Image source accepted by `Image` / `image()`.
  *
- * Supports raster bitmap formats (**PNG, JPEG, GIF**) passed as a local file path, `file:` `URL`,
- * or `Uint8Array` bytes, or `{ externalUrl }` for linked external images. `.svg` files are not
+ * Supports raster bitmap formats (**PNG, JPEG, GIF**) passed as `Uint8Array` bytes,
+ * or `{ externalUrl }` for linked external images. `.svg` files are not
  * supported; use `Shape` with `path()` custom geometry (`geometry={path(...)}`) for native
  * editable vector graphics.
  */
@@ -174,7 +174,7 @@ export type ImageDeclarationProps = MotionProps & {
   readonly morphKey?: MorphKey | undefined;
   readonly link?: LinkTarget | undefined;
   /**
-   * Image source (PNG, JPEG, or GIF local path, `file:` `URL`, or `Uint8Array` bytes; or `{ externalUrl }`).
+   * Image source (PNG, JPEG, or GIF `Uint8Array` bytes, or `{ externalUrl }`).
    *
    * `.svg` files are not supported; for native editable vector graphics, use `Shape` with `path()`
    * custom geometry (`geometry={path(...)}`).

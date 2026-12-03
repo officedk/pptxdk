@@ -459,7 +459,7 @@ export const shapeCapability: Omit<
     );
 
     // Validate geometry and visual properties during bind before layout runs.
-    const initialVisual = yield* bindVisualModel({
+    const initialVisual = bindVisualModel({
       theme: context.theme,
       style: visualStyle,
       box: { x: 0, y: 0, width: 100, height: 100 },

@@ -6,14 +6,13 @@ import {
   mkdtemp,
   rename,
   rm,
-  symlink,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import type { CodegenResult } from "@pptxdk/core/stages";
+import type { CodegenResult, CodegenRuntime } from "@pptxdk/core/stages";
 import { validatePptx, type ValidationResult } from "@pptxdk/validation";
 
 import { prepareConsumerNodeModules } from "./adapters.ts";
@@ -24,6 +23,7 @@ const tscBin = join(packageRoot, "node_modules/.bin/tsc");
 export type BatchCodegenCase = {
   readonly scenarioId: string;
   readonly originLabel: "direct" | "roundtrip-imported";
+  readonly runtime?: CodegenRuntime | undefined;
   readonly result: CodegenResult;
   readonly assertRebuilt?:
     | ((validation: ValidationResult, pptx: Uint8Array) => void | Promise<void>)
@@ -41,9 +41,91 @@ async function writeCodegenFiles(
   }
 }
 
+async function typecheckBatchPartition(
+  partitionDir: string,
+  runtime: CodegenRuntime,
+  cases: readonly BatchCodegenCase[],
+): Promise<
+  {
+    readonly item: BatchCodegenCase;
+    readonly caseDir: string;
+  }[]
+> {
+  await mkdir(partitionDir, { recursive: true });
+  await writeFile(
+    join(partitionDir, "package.json"),
+    JSON.stringify({ type: "module" }),
+  );
+  await prepareConsumerNodeModules(join(partitionDir, "node_modules"), {
+    includeNodeTypes: runtime === "node",
+  });
+
+  const manifest: string[] = [];
+  const writtenDirs: {
+    readonly item: BatchCodegenCase;
+    readonly caseDir: string;
+  }[] = [];
+
+  for (const [index, item] of cases.entries()) {
+    const caseDir = join(partitionDir, "cases", `case-${index}`);
+    await writeCodegenFiles(caseDir, item.result.files);
+    manifest.push(
+      `case-${index}: ${item.scenarioId} (${item.originLabel}:${item.result.target}:${runtime})`,
+    );
+    writtenDirs.push({ item, caseDir });
+  }
+
+  const runtimeOptions =
+    runtime === "web"
+      ? {
+          lib: ["es2024", "dom"],
+          types: [] as string[],
+          module: "esnext",
+          moduleResolution: "bundler",
+        }
+      : {
+          module: "nodenext",
+          moduleResolution: "nodenext",
+          types: ["node"],
+        };
+
+  await writeFile(
+    join(partitionDir, "tsconfig.json"),
+    JSON.stringify({
+      compilerOptions: {
+        target: "es2024",
+        ...runtimeOptions,
+        allowImportingTsExtensions: true,
+        jsx: "react-jsx",
+        jsxImportSource: "react",
+        strict: true,
+        exactOptionalPropertyTypes: true,
+        noUncheckedIndexedAccess: true,
+        verbatimModuleSyntax: true,
+        noEmit: true,
+        skipLibCheck: false,
+      },
+      include: ["cases/**/*.ts", "cases/**/*.tsx"],
+    }),
+  );
+
+  const tscResult = spawnSync(
+    tscBin,
+    ["-p", "tsconfig.json", "--pretty", "false"],
+    { cwd: partitionDir, encoding: "utf8" },
+  );
+  assert.equal(
+    tscResult.status,
+    0,
+    `Batch strict tsc (${runtime}) failed across ${cases.length} generated cases:\n${manifest.join("\n")}\n\n${tscResult.stdout}\n${tscResult.stderr}`,
+  );
+
+  return writtenDirs;
+}
+
 /**
- * Batch-typechecks all generated `vanilla` and `react` sources in one temporary isolated project
- * via a single strict `tsc --noEmit` invocation, and verifies representative relocated rebuilds.
+ * Batch-typechecks all generated `vanilla` and `react` sources in isolated Node and Web
+ * projects via strict `tsc --noEmit`, and verifies representative relocated rebuilds.
  */
 export async function verifyBatchGeneratedSourcesAndRelocatedRebuilds(
   cases: readonly BatchCodegenCase[],
@@ -57,58 +139,22 @@ export async function verifyBatchGeneratedSourcesAndRelocatedRebuilds(
 
   const tempRoot = await mkdtemp(join(tmpdir(), "pptxdk-cap-codegen-batch-"));
   try {
-    await writeFile(
-      join(tempRoot, "package.json"),
-      JSON.stringify({ type: "module" }),
+    const nodeCases = cases.filter(
+      (item) => (item.runtime ?? "node") === "node",
     );
-    await prepareConsumerNodeModules(join(tempRoot, "node_modules"));
-
-    const manifest: string[] = [];
-    const writtenDirs: {
-      readonly item: BatchCodegenCase;
-      readonly caseDir: string;
-    }[] = [];
-
-    for (const [index, item] of cases.entries()) {
-      const caseDir = join(tempRoot, "cases", `case-${index}`);
-      await writeCodegenFiles(caseDir, item.result.files);
-      manifest.push(
-        `case-${index}: ${item.scenarioId} (${item.originLabel}:${item.result.target})`,
-      );
-      writtenDirs.push({ item, caseDir });
-    }
-
-    await writeFile(
-      join(tempRoot, "tsconfig.json"),
-      JSON.stringify({
-        compilerOptions: {
-          target: "es2024",
-          module: "nodenext",
-          moduleResolution: "nodenext",
-          jsx: "react-jsx",
-          jsxImportSource: "react",
-          strict: true,
-          exactOptionalPropertyTypes: true,
-          noUncheckedIndexedAccess: true,
-          verbatimModuleSyntax: true,
-          noEmit: true,
-          skipLibCheck: false,
-          types: ["node"],
-        },
-        include: ["cases/**/*.ts", "cases/**/*.tsx"],
-      }),
-    );
-
-    const tscResult = spawnSync(
-      tscBin,
-      ["-p", "tsconfig.json", "--pretty", "false"],
-      { cwd: tempRoot, encoding: "utf8" },
-    );
-    assert.equal(
-      tscResult.status,
-      0,
-      `Batch strict tsc failed across ${cases.length} generated cases:\n${manifest.join("\n")}\n\n${tscResult.stdout}\n${tscResult.stderr}`,
-    );
+    const webCases = cases.filter((item) => item.runtime === "web");
+    const writtenDirs = [
+      ...(nodeCases.length > 0
+        ? await typecheckBatchPartition(
+            join(tempRoot, "node"),
+            "node",
+            nodeCases,
+          )
+        : []),
+      ...(webCases.length > 0
+        ? await typecheckBatchPartition(join(tempRoot, "web"), "web", webCases)
+        : []),
+    ];
 
     const representativeIds = new Set(representativeRelocateScenarioIds);
     const relocateRoot = join(tempRoot, "relocated-consumer");
@@ -117,11 +163,9 @@ export async function verifyBatchGeneratedSourcesAndRelocatedRebuilds(
       join(relocateRoot, "package.json"),
       JSON.stringify({ type: "module" }),
     );
-    await symlink(
-      join(tempRoot, "node_modules"),
-      join(relocateRoot, "node_modules"),
-      "dir",
-    );
+    await prepareConsumerNodeModules(join(relocateRoot, "node_modules"), {
+      includeNodeTypes: false,
+    });
 
     const selectedRelocate = writtenDirs.filter(
       ({ item }) =>
@@ -149,17 +193,41 @@ export async function verifyBatchGeneratedSourcesAndRelocatedRebuilds(
     const manifestEntries = relocatedTargets.map(({ item, dir }) => ({
       scenarioId: item.scenarioId,
       target: item.result.target,
+      runtime: item.runtime ?? "node",
       output: join(dir, "rebuilt.pptx"),
+      dirUrl: pathToFileURL(dir).href,
       entryUrl: pathToFileURL(join(dir, item.result.entry)).href,
     }));
 
-    const runnerScript = `import { writeFile } from "node:fs/promises";
+    const runnerScript = `import { readFile, writeFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
 import { buildFromSource } from "@officedk/pptxdk/node";
 
 const targets = ${JSON.stringify(manifestEntries)};
+const originalFetch = globalThis.fetch;
+
+async function withLocalFetch(dirUrl, run) {
+  const allowedPrefix = dirUrl.endsWith("/") ? dirUrl : \`\${dirUrl}/\`;
+  globalThis.fetch = async (input, init) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    if (url.startsWith("file://")) {
+      if (!url.startsWith(allowedPrefix)) {
+        throw new Error(\`Unexpected file fetch outside project directory: \${url}\`);
+      }
+      return new Response(await readFile(fileURLToPath(url)));
+    }
+    return originalFetch(input, init);
+  };
+  try {
+    return await run();
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+}
 
 for (const entry of targets) {
-  const emitted = await buildFromSource(new URL(entry.entryUrl));
+  const run = () => buildFromSource(new URL(entry.entryUrl));
+  const emitted = entry.runtime === "web" ? await withLocalFetch(entry.dirUrl, run) : await run();
   await writeFile(entry.output, emitted.pptx);
 }
 `;

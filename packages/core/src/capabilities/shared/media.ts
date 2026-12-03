@@ -11,7 +11,6 @@ import {
 import type { MediaKind } from "#/kernel/pptx-read/media.ts";
 import { P14_NS, REL_MEDIA, R_NS } from "#/kernel/pptx-read/namespaces.ts";
 import { xmlEscape } from "#/kernel/pptx-write/xml.ts";
-import type { ResolveWork } from "#/kernel/resolve-work.ts";
 
 import type { LoadedImage } from "./image-decode.ts";
 import {
@@ -78,7 +77,7 @@ export function mediaResourceObservation(
 }
 
 /** Binds a video or audio surface using common poster layout and standalone playback rules. */
-export function* bindMediaPicture(
+export function bindMediaPicture(
   input: CapabilityInput,
   context: CapabilityParseContext,
   options: MediaPictureOptions & {
@@ -87,7 +86,7 @@ export function* bindMediaPicture(
       picture: ObjectResolution,
     ): ObjectResolution;
   },
-): ResolveWork<BoundObjectCapability> {
+): BoundObjectCapability {
   const isVideo = options.kind === "video";
   const label = isVideo ? "Video" : "Audio";
   const unknown = Object.keys(input.props).find(
@@ -153,7 +152,7 @@ export function* bindMediaPicture(
     );
   }
   const hideDuringShow = !isVideo && (parsedHide.data ?? autoPlay);
-  const media = yield* readMediaSource(input.props["src"], options.detectMedia);
+  const media = readMediaSource(input.props["src"], options.detectMedia);
   const duration =
     media.kind === "embedded" ? media.format.duration : undefined;
   const trimIssue = validateMediaTrimBounds(trim, duration, loop);
@@ -174,15 +173,15 @@ export function* bindMediaPicture(
     ...(trim === undefined ? {} : { trim: Object.freeze(trim) }),
   });
   const poster = options.defaultPoster();
-  return yield* bindPicture(input, context, {
+  return bindPicture(input, context, {
     label,
     layoutOnlyStyle: !isVideo,
     externalSize: { width: poster.width, height: poster.height },
-    *readSource() {
+    readSource() {
       const source = input.props["poster"];
       return source === undefined
         ? { kind: "embedded", ...poster }
-        : yield* readImageSource(source);
+        : readImageSource(source);
     },
     resolve(picture, resolution) {
       return options.resolve(

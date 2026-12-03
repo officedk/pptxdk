@@ -30,7 +30,6 @@ import {
   type ThemeContext,
 } from "#/kernel/capability.ts";
 import { defineCanvasMechanism } from "#/kernel/pptx-read/index.ts";
-import { finishResolveWork, type ResolveWork } from "#/kernel/resolve-work.ts";
 
 import { slideBackgroundCodegen } from "./slide-background-codegen.ts";
 import { readSlideBackgroundSlot } from "./slide-background-import.ts";
@@ -118,11 +117,11 @@ function resolveBgRefFill(
   return { kind: "radial-gradient", stops };
 }
 
-function* resolveSlideBackground(
+function resolveSlideBackground(
   theme: ThemeContext,
   background: unknown,
   field: string,
-): ResolveWork<ResolvedSlideBackground> {
+): ResolvedSlideBackground {
   if (background === undefined) {
     return { kind: "default" };
   }
@@ -155,7 +154,7 @@ function* resolveSlideBackground(
         Object.keys(candidate).length === 1 &&
         Object.hasOwn(candidate, "image")
       ) {
-        yield* readImage(candidate["image"]);
+        readImage(candidate["image"]);
       }
       if ("color" in candidate && !("ref" in candidate)) {
         return {
@@ -179,7 +178,7 @@ function* resolveSlideBackground(
   }
   if (typeof value === "object" && value !== null) {
     if ("image" in value) {
-      return yield* resolveImageBackgroundSpec(value, undefined);
+      return resolveImageBackgroundSpec(value, undefined);
     }
     if ("ref" in value) {
       const refColor = theme.resolveColor(value.color ?? "bg1");
@@ -402,7 +401,7 @@ export const slideBackgroundCapability: SlideCapabilityModule<
     slideBackgroundImageMechanism,
     slideBackgroundRefMechanism,
   ] as const,
-  *bindSlide(input: CapabilityInput, context) {
+  bindSlide(input: CapabilityInput, context) {
     const rawStyle = input.props["style"];
     const styleBackground =
       typeof rawStyle === "object" &&
@@ -416,7 +415,7 @@ export const slideBackgroundCapability: SlideCapabilityModule<
     let initial: ResolvedSlideBackground;
     try {
       // Validate background declaration eagerly at bind time so invalid tokens/resources surface early.
-      initial = yield* resolveSlideBackground(
+      initial = resolveSlideBackground(
         context.theme,
         background,
         backgroundField,
@@ -441,12 +440,10 @@ export const slideBackgroundCapability: SlideCapabilityModule<
         const resolved =
           initial.kind === "image"
             ? initial
-            : finishResolveWork(
-                resolveSlideBackground(
-                  resolveContext.theme,
-                  background,
-                  backgroundField,
-                ),
+            : resolveSlideBackground(
+                resolveContext.theme,
+                background,
+                backgroundField,
               );
         return {
           extensions: [],

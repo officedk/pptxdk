@@ -7,6 +7,7 @@ import {
   codegenDiagnosticCodeSchema,
   codegenDiagnosticSchema,
   codegenOptionsSchema,
+  codegenRuntimeSchema,
   codegenTargetSchema,
   createCodegen,
   defineObjectCodegen,
@@ -36,11 +37,26 @@ describe("Codegen core contract", () => {
     assert.equal(codegenTargetSchema.parse("vanilla"), "vanilla");
     assert.equal(codegenTargetSchema.parse("react"), "react");
     assert.equal(codegenTargetSchema.safeParse("other").success, false);
+    assert.equal(codegenRuntimeSchema.parse("node"), "node");
+    assert.equal(codegenRuntimeSchema.parse("web"), "web");
+    assert.equal(codegenRuntimeSchema.safeParse("deno").success, false);
     assert.deepEqual(codegenOptionsSchema.parse({ target: "react" }), {
       target: "react",
     });
+    assert.deepEqual(
+      codegenOptionsSchema.parse({ target: "vanilla", runtime: "web" }),
+      {
+        target: "vanilla",
+        runtime: "web",
+      },
+    );
     assert.equal(
       codegenOptionsSchema.safeParse({ target: "other" }).success,
+      false,
+    );
+    assert.equal(
+      codegenOptionsSchema.safeParse({ target: "react", runtime: "deno" })
+        .success,
       false,
     );
     assert.equal(
@@ -79,6 +95,14 @@ describe("Codegen core contract", () => {
     assert.equal(react.entry, "deck.tsx");
     expectTypeOf(react.entry).toEqualTypeOf<"deck.tsx">();
     assert.deepEqual(Object.keys(react.files), ["deck.tsx"]);
+    assert.equal(
+      generate(doc, { target: "vanilla", runtime: "node" }).files["deck.ts"],
+      generate(doc, { target: "vanilla", runtime: "web" }).files["deck.ts"],
+    );
+    assert.equal(
+      generate(doc, { target: "react", runtime: "node" }).files["deck.tsx"],
+      generate(doc, { target: "react", runtime: "web" }).files["deck.tsx"],
+    );
     assert.match(
       react.files["deck.tsx"] as string,
       /export default function GeneratedDeck\(\)/u,
@@ -440,8 +464,29 @@ describe("Codegen core contract", () => {
       key.startsWith("assets/"),
     );
     assert.equal(assetKeys.length, 1);
+    assert.equal(typeof react.files["assets.ts"], "string");
 
     const source = react.files["deck.tsx"] as string;
+    assert.match(source, /import \{ imageAsset \} from "\.\/assets\.ts";/u);
+    assert.doesNotMatch(source, /node:fs/u);
+    assert.match(
+      react.files["assets.ts"] as string,
+      /import \{ readFileSync \} from "node:fs";/u,
+    );
+    assert.match(
+      react.files["assets.ts"] as string,
+      /export const imageAsset = new Uint8Array\(\s*readFileSync\(new URL\("\.\/assets\/image-[^"]+\.png", import\.meta\.url\)\),\s*\);/u,
+    );
+
+    const webReact = generate(doc, { target: "react", runtime: "web" });
+    assert.equal(webReact.files["deck.tsx"], source);
+    const webAssets = webReact.files["assets.ts"] as string;
+    assert.doesNotMatch(webAssets, /node:fs/u);
+    assert.doesNotMatch(webAssets, /^\s*import\s/mu);
+    assert.match(
+      webAssets,
+      /export const imageAsset = new Uint8Array\(\s*await \(await fetch\(new URL\("\.\/assets\/image-[^"]+\.png", import\.meta\.url\)\)\)\.arrayBuffer\(\),\s*\);/u,
+    );
     // Section ordering: shared theme + morphScopes before masters/layouts, before slides, before GeneratedDeck
     const themeIdx = source.indexOf("defineTheme(");
     const morphIdx = source.indexOf("createMorphScope()");

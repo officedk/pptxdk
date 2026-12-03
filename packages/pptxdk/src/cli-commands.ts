@@ -30,6 +30,7 @@ import {
   buildDiagnosticSchema,
   codegen,
   codegenDiagnosticSchema,
+  codegenRuntimeSchema,
   codegenTargetSchema,
   fatalImportIssueSchema,
   fontEmbeddingModeSchema,
@@ -174,6 +175,7 @@ export type PreviewInput = z.infer<typeof previewInputSchema>;
 export const codegenInputSchema = z.object({
   entry: z.string().min(1),
   target: codegenTargetSchema,
+  runtime: codegenRuntimeSchema.optional(),
   outDir: z.string().min(1).optional(),
   outZip: z.string().min(1).optional(),
 });
@@ -1079,6 +1081,11 @@ const codegenCommand = define.command("codegen")({
       shortAlias: "-t",
       description: "Author source syntax target",
     },
+    runtime: {
+      kind: "valueOption",
+      longOption: "--runtime",
+      description: "Target runtime for generated assets module",
+    },
     outDir: {
       kind: "valueOption",
       longOption: "--out-dir",
@@ -1202,7 +1209,10 @@ const codegenCommand = define.command("codegen")({
         const runCodegen = dependencies.codegen ?? codegen;
         let generated: ReturnType<typeof codegen>;
         try {
-          generated = runCodegen(imported.document, { target: input.target });
+          generated = runCodegen(imported.document, {
+            target: input.target,
+            ...(input.runtime !== undefined && { runtime: input.runtime }),
+          });
         } catch (error) {
           if (isCancelledError(error, dependencies.signal)) {
             return outcome.failure.cancelled({});

@@ -1,8 +1,4 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { pathToFileURL } from "node:url";
 import { crc32, deflateSync } from "node:zlib";
 
 import { describe, it } from "vitest";
@@ -70,116 +66,115 @@ describe("slide-background capability codegen", () => {
     const linkedImage = resourceSourceSchema.parse({
       externalUrl: "https://example.com/background.png",
     });
-    const tempDir = mkdtempSync(join(tmpdir(), "pptxdk-bg-codegen-"));
-    try {
-      const bgFilePath = join(tempDir, "bg.png");
-      writeFileSync(bgFilePath, bgPng);
 
-      const brandTheme = defineTheme({
-        name: "Brand",
-        colors: { accent1: "#2563EB", accent2: "#7C3AED" },
-      });
+    const brandTheme = defineTheme({
+      name: "Brand",
+      colors: { accent1: "#2563EB", accent2: "#7C3AED" },
+    });
 
-      const gradLayout = defineSlideLayout({
-        id: "grad-layout",
-        name: "Gradient Layout",
-        type: "blank",
-        background: radialGradient(
-          { color: "#FEF3C7", position: 0 },
-          { color: darker("accent2", 0.25), position: 1 },
+    const gradLayout = defineSlideLayout({
+      id: "grad-layout",
+      name: "Gradient Layout",
+      type: "blank",
+      background: radialGradient(
+        { color: "#FEF3C7", position: 0 },
+        { color: darker("accent2", 0.25), position: 1 },
+      ),
+    });
+
+    const doc = deck({ width: 960, height: 540, theme: brandTheme }).append(
+      slideMaster({
+        id: "master-1",
+        theme: brandTheme,
+        background: lighter("accent1", 0.4),
+      }).append(slideLayout(gradLayout)),
+      slide({
+        id: "s-linear",
+        layout: gradLayout,
+        background: linearGradient(
+          90,
+          { color: lighter("accent1", 0.3), position: 0 },
+          { color: { color: "#38BDF8", alpha: 0.85 }, position: 1 },
         ),
-      });
-
-      const doc = deck({ width: 960, height: 540, theme: brandTheme }).append(
-        slideMaster({
-          id: "master-1",
-          theme: brandTheme,
-          background: lighter("accent1", 0.4),
-        }).append(slideLayout(gradLayout)),
-        slide({
-          id: "s-linear",
-          layout: gradLayout,
-          background: linearGradient(
-            90,
-            { color: lighter("accent1", 0.3), position: 0 },
-            { color: { color: "#38BDF8", alpha: 0.85 }, position: 1 },
-          ),
-        }).append(
-          text("Gradient card", {
-            id: "grad-text",
-            style: {
-              position: "absolute",
-              left: 40,
-              top: 40,
-              width: 320,
-              height: 80,
-              background: linearGradient(45, "#0F172A", "#1D4ED8"),
-            },
-          }),
-        ),
-        slide({
-          id: "s-ref",
-          layout: gradLayout,
-          background: { ref: 1001, color: "bg1" },
-        }),
-        slide({
-          id: "s-img-bytes",
-          layout: gradLayout,
-          background: { image: bgPng },
-        }),
-        slide({
-          id: "s-img-url",
-          layout: gradLayout,
-          background: { image: pathToFileURL(bgFilePath) },
-        }),
-        slide({
-          id: "s-img-linked",
-          layout: gradLayout,
-          background: {
-            image: linkedImage,
-            fit: "contain",
-            position: "center",
-            opacity: 0.75,
+      }).append(
+        text("Gradient card", {
+          id: "grad-text",
+          style: {
+            position: "absolute",
+            left: 40,
+            top: 40,
+            width: 320,
+            height: 80,
+            background: linearGradient(45, "#0F172A", "#1D4ED8"),
           },
-        }).append(image({ src: linkedImage })),
+        }),
+      ),
+      slide({
+        id: "s-ref",
+        layout: gradLayout,
+        background: { ref: 1001, color: "bg1" },
+      }),
+      slide({
+        id: "s-img-bytes",
+        layout: gradLayout,
+        background: { image: bgPng },
+      }),
+      slide({
+        id: "s-img-dup",
+        layout: gradLayout,
+        background: { image: new Uint8Array(bgPng) },
+      }),
+      slide({
+        id: "s-img-linked",
+        layout: gradLayout,
+        background: {
+          image: linkedImage,
+          fit: "contain",
+          position: "center",
+          opacity: 0.75,
+        },
+      }).append(image({ src: linkedImage })),
+    );
+
+    const generate = createCodegen(documentCapabilities);
+    for (const target of ["vanilla", "react"] as const) {
+      const res = generate(doc, { target });
+      const source = res.files[res.entry] as string;
+      const assetKeys = Object.keys(res.files).filter((k) =>
+        k.startsWith("assets/"),
+      );
+      // bgPng and its Uint8Array clone share identical bytes -> deduplicated into 1 asset.
+      assert.equal(assetKeys.length, 1, `${target} image background asset`);
+      const assetKey = assetKeys[0]!;
+      assert.deepEqual(res.files[assetKey], bgPng);
+      const assetsSource = res.files["assets.ts"];
+      assert.ok(
+        typeof assetsSource === "string",
+        `${target} emits assets.ts sidecar`,
+      );
+      assert.doesNotMatch(source, /node:fs/u);
+      assert.match(source, /from "\.\/assets\.ts";/u);
+      assert.ok(
+        assetsSource.includes(`new URL("./${assetKey}", import.meta.url)`),
+        `${target} asset URL in assets.ts`,
       );
 
-      const generate = createCodegen(documentCapabilities);
-      for (const target of ["vanilla", "react"] as const) {
-        const res = generate(doc, { target });
-        const source = res.files[res.entry] as string;
-        const assetKeys = Object.keys(res.files).filter((k) =>
-          k.startsWith("assets/"),
-        );
-        // bgPng and bgFilePath share identical bytes -> deduplicated into 1 asset.
-        assert.equal(assetKeys.length, 1, `${target} image background asset`);
-        const assetKey = assetKeys[0]!;
-        assert.deepEqual(res.files[assetKey], bgPng);
-        assert.ok(
-          source.includes(`new URL("./${assetKey}", import.meta.url)`),
-          `${target} asset URL`,
-        );
-
-        assert.match(source, /lighter\("accent1", 0\.4\)/u);
-        assert.match(source, /darker\("accent2", 0\.25\)/u);
-        assert.match(source, /lighter\("accent1", 0\.3\)/u);
-        assert.match(source, /linearGradient\(/u);
-        assert.match(source, /radialGradient\(/u);
-        assert.match(source, /ref:\s*1001/u);
-        assert.match(source, /image:\s*imageAsset/u);
-        assert.equal(
-          source.match(
-            /externalUrl: "https:\/\/example\.com\/background\.png"/gu,
-          )?.length,
-          2,
-        );
-        assert.match(
-          source,
-          /fit: "contain",\s+position: "center",\s+opacity: 0\.75/u,
-        );
-      }
-    } finally {
-      rmSync(tempDir, { recursive: true, force: true });
+      assert.match(source, /lighter\("accent1", 0\.4\)/u);
+      assert.match(source, /darker\("accent2", 0\.25\)/u);
+      assert.match(source, /lighter\("accent1", 0\.3\)/u);
+      assert.match(source, /linearGradient\(/u);
+      assert.match(source, /radialGradient\(/u);
+      assert.match(source, /ref:\s*1001/u);
+      assert.match(source, /image:\s*imageAsset/u);
+      assert.equal(
+        source.match(/externalUrl: "https:\/\/example\.com\/background\.png"/gu)
+          ?.length,
+        2,
+      );
+      assert.match(
+        source,
+        /fit: "contain",\s+position: "center",\s+opacity: 0\.75/u,
+      );
     }
   });
 
@@ -189,7 +184,7 @@ describe("slide-background capability codegen", () => {
     const missingBgDoc = deck({ width: 960, height: 540 }).append(
       slide({
         id: "s-missing-bg",
-        background: { image: "/nonexistent/pptxdk-missing-bg.png" },
+        background: { image: "/nonexistent/pptxdk-missing-bg.png" as never },
       }),
     );
     assert.throws(

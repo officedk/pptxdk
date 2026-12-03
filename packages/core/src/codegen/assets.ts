@@ -54,14 +54,18 @@ export class AssetRegistry {
   }
 
   registerImage(bytes: Uint8Array, ext: string): string {
-    return this.#registerUrlAsset("image", bytes, normalizeImageExtension(ext));
+    return this.#registerBinaryAsset(
+      "image",
+      bytes,
+      normalizeImageExtension(ext),
+    );
   }
 
   registerMedia(bytes: Uint8Array, ext: MediaAssetExtension): string {
-    return this.#registerUrlAsset("media", bytes, ext);
+    return this.#registerBinaryAsset("media", bytes, ext);
   }
 
-  #registerUrlAsset(
+  #registerBinaryAsset(
     kind: "image" | "media",
     bytes: Uint8Array,
     ext: string,

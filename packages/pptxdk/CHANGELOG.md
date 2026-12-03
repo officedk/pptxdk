@@ -1,5 +1,19 @@
 # @officedk/pptxdk
 
+## 0.3.1
+
+### Highlights
+
+- **Full 2D ECMA-376 classic chart coverage**: Add `bubble`, `radar` (standard, markers, and filled polar overlays), `stock` (HLC and OHLC with named `{ open?, high, low, close }` slots and volume/moving-average combos), and composite `pieOfPie` / `barOfPie` charts (`split`, `secondPlotSize`, `gapWidth`, `seriesLines`, and `summarySlice`) with full resolve, emit, static preview, import, and vanilla/React codegen parity.
+- **Native date axes, data tables, analysis overlays & chart gradients**: Add native `date` axes (`"YYYY-MM-DD"` `date-categories`, `baseUnit`, calendar intervals, and Excel 1900 serial conversion with workbook fallback), single-slot `dataTable`, group-level `upDownBars`, `hiLowLines`, `dropLines`, and `seriesLines`, `displayUnits` and `crossBetween`, text `rotation`, and `ChartFill` linear/radial gradients across frames, series, points, and up-down bars.
+- **Compile-time chart constraints & single-slot frame consolidation**: Split `ChartProps` into axisless circular, polar radar, and Cartesian coordinate unions with inferred `Axes` generic validation across `<Chart>` and `chart(...)`; consolidate `legend`, `plotArea`, and `title` into orthogonal single-slot configs (with optional-size and edge-mode `manualLayout` import); isolate out-of-scope 3D, `surfaceChart`, `bubble3D`, `cx:chartSpace`, `c14:invertSolidFillFmt`, and multi-level category mechanisms into structured import diagnostics.
+- **Variable TrueType fonts, MicroType Express EOT & archive import**: Instance variable TrueType faces into static fonts for layout, preview, and embedding with cross-platform system variable font matching; restore MicroType Express embedded fonts and localized EOT output; switch PPTX archive import to synchronous handling for large decks; preserve Morph labels and public property documentation.
+- **Release reliability & README showcase**: Wait for npm registry propagation during publish and poll registry metadata and provenance after release; refresh repository and package READMEs with the expanded 2D chart montage and package badges.
+
+### API Changes
+
+- Removed top-level `legendStyle`, bare-rectangle `plotArea`, and the broad shared `ChartSeries` type in favor of single-slot `legend`, `plotArea: { layout?, fill?, border? }`, and kind-specific series and point types.
+
 ## 0.3.0
 
 ### Highlights

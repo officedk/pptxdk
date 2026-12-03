@@ -47,7 +47,7 @@ function posixDirname(pathValue: string): string {
   if (slash === 0) return "/";
   let dirEnd = slash;
   while (dirEnd > 0 && pathValue.charCodeAt(dirEnd - 1) === 47) dirEnd -= 1;
-  return dirEnd === 0 ? "/" : pathValue.slice(0, slash);
+  return dirEnd === 0 ? "/" : pathValue.slice(0, dirEnd);
 }
 
 function posixBasename(pathValue: string): string {

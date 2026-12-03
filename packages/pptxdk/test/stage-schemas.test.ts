@@ -638,6 +638,20 @@ describe("@officedk/pptxdk and @officedk/pptxdk/node schemas", () => {
         error.diagnostics[0]?.path === "build.embedFonts" &&
         error.diagnostics[0]?.code === "target-violation",
     );
+    await assert.rejects(
+      () => resolve(doc, Object.create({ extra: 1 }) as never),
+      (error: unknown) =>
+        error instanceof BuildError &&
+        error.diagnostics[0]?.path === "resolve" &&
+        error.diagnostics[0]?.code === "unknown-prop",
+    );
+    await assert.rejects(
+      () => build(doc, Object.create({ extra: 1 }) as never),
+      (error: unknown) =>
+        error instanceof BuildError &&
+        error.diagnostics[0]?.path === "build" &&
+        error.diagnostics[0]?.code === "unknown-prop",
+    );
   });
 
   it("exposes and validates node entry option schemas without loading preview on import", async () => {
@@ -778,6 +792,82 @@ describe("@officedk/pptxdk and @officedk/pptxdk/node schemas", () => {
           pages: [0],
         }),
       RangeError,
+    );
+
+    const inheritedExtra = Object.create({ extra: 1 }) as never;
+    const inheritedExportName = Object.create({ exportName: "x" }) as never;
+    const inheritedBadSignal = Object.create({ signal: "bad" }) as never;
+    for (const [label, invoke] of [
+      ["nodeResolve", (opts: never) => nodeResolve(doc, opts)],
+      ["nodeBuild", (opts: never) => nodeBuild(doc, opts)],
+      ["previewPng", (opts: never) => previewPng(doc, opts)],
+    ] as const) {
+      for (const badUnknown of [
+        { exportName: "x" } as never,
+        inheritedExportName,
+        { capabilities: ["shape"], exportName: "x" } as never,
+      ]) {
+        await assert.rejects(
+          () => invoke(badUnknown),
+          (error: unknown) =>
+            error instanceof BuildError &&
+            error.diagnostics[0]?.code === "unknown-prop" &&
+            error.diagnostics[0]?.prop === "exportName",
+          `${label} must throw BuildError(unknown-prop) for exportName`,
+        );
+      }
+      await assert.rejects(
+        () => invoke(inheritedExtra),
+        (error: unknown) =>
+          error instanceof BuildError &&
+          error.diagnostics[0]?.code === "unknown-prop" &&
+          error.diagnostics[0]?.prop === "extra",
+        `${label} must throw BuildError(unknown-prop) for inherited extra key`,
+      );
+      for (const invalidVal of [
+        null as never,
+        [] as never,
+        { signal: "bad" } as never,
+        inheritedBadSignal,
+      ]) {
+        await assert.rejects(
+          () => invoke(invalidVal),
+          (error: unknown) =>
+            error instanceof BuildError &&
+            error.diagnostics[0]?.code === "invalid-options",
+          `${label} must throw BuildError(invalid-options)`,
+        );
+      }
+    }
+
+    await assert.rejects(
+      () => nodeBuild(doc, Object.create({ embedFonts: "partial" }) as never),
+      (error: unknown) =>
+        error instanceof BuildError &&
+        error.diagnostics[0]?.code === "target-violation" &&
+        error.diagnostics[0]?.path === "build.embedFonts",
+    );
+    await assert.rejects(
+      () =>
+        buildFromSource(
+          "/non-existent/deck.ts",
+          Object.create({ extra: 1 }) as never,
+        ),
+      (error: unknown) =>
+        error instanceof BuildError &&
+        error.diagnostics[0]?.code === "unknown-prop" &&
+        error.diagnostics[0]?.prop === "extra",
+    );
+    await assert.rejects(
+      () =>
+        previewFromSource(
+          "/non-existent/deck.ts",
+          Object.create({ extra: 1 }) as never,
+        ),
+      (error: unknown) =>
+        error instanceof BuildError &&
+        error.diagnostics[0]?.code === "unknown-prop" &&
+        error.diagnostics[0]?.prop === "extra",
     );
   });
 });

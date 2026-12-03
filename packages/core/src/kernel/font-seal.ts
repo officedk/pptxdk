@@ -1,4 +1,4 @@
-import type { Font, FontFace, FontFaceStyle } from "#/kernel/theme.ts";
+import type { Font, FontFace, FontFaceStyle } from "#/kernel/font-schemas.ts";
 
 const sha256Initial = Uint32Array.of(
   0x6a09e667,
@@ -204,9 +204,10 @@ export type FontFaceResourceView = {
 export type InspectedFontCandidate =
   | {
       readonly kind: "static";
-      readonly format: "sfnt" | "woff";
-      readonly weightClass?: number | undefined;
-      readonly style?: FontFaceStyle | undefined;
+      readonly weightClass: number;
+      readonly style: FontFaceStyle;
+      readonly panose?: string | undefined;
+      readonly pitchFamily?: number | undefined;
     }
   | {
       readonly kind: "variable";
@@ -217,10 +218,18 @@ export type InspectedFontCandidate =
         | undefined;
       readonly hasItal: boolean;
       readonly hasSlntNegative: boolean;
+      readonly panose?: string | undefined;
+      readonly pitchFamily?: number | undefined;
     }
   | {
       readonly kind: "unsupported";
     };
+
+/** Callback inspecting a raw font binary's static weight/style or variable axes and classification. */
+export type FontCandidateInspector = (
+  bytes: Uint8Array,
+  knownIdentity?: string,
+) => InspectedFontCandidate;
 
 const immutableBytes = new WeakSet<Uint8Array>();
 const sha256ByBytes = new WeakMap<Uint8Array, string>();
@@ -378,7 +387,7 @@ function inspectFontCandidateUncached(
     bytes[3]!,
   );
   if (signature === "wOFF" || signature === "wOF2") {
-    return { kind: "static", format: "woff" };
+    return { kind: "unsupported" };
   }
   if (
     signature !== "\0\x01\0\0" &&
@@ -427,6 +436,22 @@ function inspectFontCandidateUncached(
     os2Oblique = (fsSelection & 0x0200) !== 0;
   }
   const post = tables.get("post");
+  const isFixedPitch =
+    post !== undefined && post.length >= 16
+      ? view.getUint32(post.offset + 12)
+      : 0;
+  const classification =
+    os2 !== undefined && os2.length >= 42
+      ? {
+          panose: formatPanoseHex(
+            bytes.subarray(os2.offset + 32, os2.offset + 42),
+          ),
+          pitchFamily: computePitchFamilyFromPanose(
+            bytes.subarray(os2.offset + 32, os2.offset + 42),
+            isFixedPitch,
+          ),
+        }
+      : undefined;
   const italicAngleNonZero =
     post !== undefined &&
     post.length >= 8 &&
@@ -438,7 +463,12 @@ function inspectFontCandidateUncached(
   if (fvar === undefined) {
     return weightClass === undefined
       ? { kind: "unsupported" }
-      : { kind: "static", format: "sfnt", weightClass, style };
+      : {
+          kind: "static",
+          weightClass,
+          style,
+          ...(classification === undefined ? {} : classification),
+        };
   }
 
   const hasGlyf =
@@ -496,6 +526,7 @@ function inspectFontCandidateUncached(
     ...(wght === undefined ? {} : { wght: { min: wght.min, max: wght.max } }),
     hasItal: ital !== undefined && ital.max >= 1 && ital.min <= 0,
     hasSlntNegative: slnt !== undefined && slnt.min < 0 && slnt.max >= 0,
+    ...(classification === undefined ? {} : classification),
   };
 }
 
@@ -624,6 +655,17 @@ export function hasFontFaceBytes(face: FontFace): boolean {
     return true;
   }
   return face.data !== undefined;
+}
+
+/**
+ * Returns the internal bytes and metadata for a sealed `FontFace`, or `undefined` if unsealed.
+ */
+export function peekSealedFontFaceResource(
+  face: unknown,
+): FontFaceResourceView | undefined {
+  return typeof face === "object" && face !== null
+    ? sealedFaceResources.get(face as FontFace)
+    : undefined;
 }
 
 /**

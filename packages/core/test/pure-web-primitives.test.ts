@@ -193,6 +193,7 @@ describe("Pure Web primitives across kernel, import, audio, and font internals",
       "ppt/slides/_rels/slide1.xml.rels",
     );
     assert.equal(relsPathFor("ppt/slides/"), "ppt/_rels/slides.rels");
+    assert.equal(relsPathFor("ppt//slide1.xml"), "ppt/_rels/slide1.xml.rels");
 
     assert.equal(
       resolvePartPath("", "ppt/presentation.xml"),

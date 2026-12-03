@@ -18,7 +18,6 @@ import {
   type ResolvedLayout,
   type SlideLocator,
 } from "@pptxdk/core/kernel";
-import { validateOptions } from "@pptxdk/core/stages";
 import { transformSync, type Loader } from "esbuild";
 import type { ComponentType, ReactNode } from "react";
 import { z } from "zod";
@@ -51,7 +50,13 @@ import {
   type Resolution,
   type ResolveOptions,
 } from "./index.ts";
-import { buildOptionsShape, resolveOptionsShape } from "./options.ts";
+import {
+  buildOptionsShape,
+  isOptionRecord,
+  parseCoreBuildOptions,
+  resolveOptionsShape,
+  throwBuildOptionsError,
+} from "./options.ts";
 import type {
   PaintOptions,
   PreviewNode,
@@ -538,13 +543,6 @@ async function loadDeck(
   );
 }
 
-/**
- * Run a formal build from a Node.js local ESM source entry. TS, TSX, MTS, and JSX are loaded by this entry;
- * the entry and its source dependencies are resolved according to Node file locations, with local relative
- * `NodeNext` extension fallback (`.js` -> `.ts`/`.tsx`, `.jsx` -> `.tsx`, `.mjs` -> `.mts`) outside `node_modules`.
- * Cancellation signals also cover source import, async deck promises, and expansion, preserving the original
- * cancellation reason. The return value is identical to `build`.
- */
 function invalidUseSystemFontsError(path: string): BuildError {
   return new BuildError([
     toBuildDiagnostic(
@@ -571,15 +569,50 @@ function resolveNodeFonts(options: {
   ];
 }
 
+function throwSharedNodeOptionErrors(
+  stage: "resolve" | "build",
+  options: Record<string, unknown>,
+  error: z.ZodError,
+  includeExportName: boolean,
+  exportNameAsTypeError = false,
+): void {
+  const field = error.issues[0]?.path[0];
+  if (field === "useSystemFonts") {
+    throw invalidUseSystemFontsError(`${stage}.useSystemFonts`);
+  }
+  if (field === "capabilities") {
+    validateCapabilityNames(options["capabilities"]);
+  }
+  if (includeExportName && field === "exportName") {
+    if (exportNameAsTypeError) {
+      throw new TypeError(
+        "Preview options exportName must be a non-empty string",
+      );
+    }
+    throw new BuildError([
+      toBuildDiagnostic(
+        `${stage}.exportName`,
+        "invalid-options",
+        "exportName must be a non-empty string",
+        { field: "exportName" },
+      ),
+    ]);
+  }
+}
+
+function parseNodeResolveOptions(
+  options: NodeResolveOptions,
+  includeExportName: false,
+): NodeResolveOptions;
+function parseNodeResolveOptions(
+  options: ResolveFromSourceOptions,
+  includeExportName: true,
+): ResolveFromSourceOptions;
 function parseNodeResolveOptions(
   options: NodeResolveOptions | ResolveFromSourceOptions,
   includeExportName: boolean,
 ): ResolveFromSourceOptions {
-  if (
-    options === null ||
-    typeof options !== "object" ||
-    Array.isArray(options)
-  ) {
+  if (!isOptionRecord(options)) {
     throw invalidResolveOptionsError(
       resolveOptionsSchema.safeParse(options).error!,
     );
@@ -589,81 +622,46 @@ function parseNodeResolveOptions(
     : nodeResolveOptionsSchema;
   const parsed = schema.safeParse(options);
   if (!parsed.success) {
-    const field = parsed.error.issues[0]?.path[0];
-    if (field === "useSystemFonts") {
-      throw invalidUseSystemFontsError("resolve.useSystemFonts");
-    }
-    if (field === "capabilities") {
-      validateCapabilityNames(
-        (options as Record<string, unknown>)["capabilities"],
-      );
-    }
-    if (!includeExportName || field !== "exportName") {
-      throw invalidResolveOptionsError(parsed.error);
-    }
-    throw new BuildError([
-      toBuildDiagnostic(
-        "resolve.exportName",
-        "invalid-options",
-        "exportName must be a non-empty string",
-        { field: "exportName" },
-      ),
-    ]);
+    throwSharedNodeOptionErrors(
+      "resolve",
+      options,
+      parsed.error,
+      includeExportName,
+    );
+    throw invalidResolveOptionsError(parsed.error);
   }
   return parsed.data;
 }
 
 function parseNodeBuildOptions(
+  options: NodeBuildOptions,
+  includeExportName: false,
+): NodeBuildOptions;
+function parseNodeBuildOptions(
+  options: BuildFromSourceOptions,
+  includeExportName: true,
+): BuildFromSourceOptions;
+function parseNodeBuildOptions(
   options: NodeBuildOptions | BuildFromSourceOptions,
   includeExportName: boolean,
 ): BuildFromSourceOptions {
-  if (
-    typeof options !== "object" ||
-    options === null ||
-    Array.isArray(options)
-  ) {
-    validateOptions(options as BuildOptions);
+  if (!isOptionRecord(options)) {
+    return parseCoreBuildOptions(options as BuildOptions);
   }
   const schema = includeExportName
     ? buildFromSourceOptionsSchema
     : nodeBuildOptionsSchema;
   const parsed = schema.safeParse(options);
   if (!parsed.success) {
-    const field = parsed.error.issues[0]?.path[0];
-    if (field === "useSystemFonts") {
-      throw invalidUseSystemFontsError("build.useSystemFonts");
-    }
-    const rawOptions = options as Record<string, unknown>;
-    const {
-      exportName: _exportName,
-      useSystemFonts: _useSystemFonts,
-      capabilities,
-      ...coreOptions
-    } = rawOptions;
-    // Preserve non-enumerable or inherited invalid properties diagnosed by the schema.
-    if (
-      typeof field === "string" &&
-      field !== "exportName" &&
-      field !== "capabilities" &&
-      !(field in coreOptions)
-    ) {
-      coreOptions[field] = rawOptions[field];
-    }
-    validateOptions(coreOptions);
-    if (capabilities !== undefined) validateCapabilityNames(capabilities);
-    if (includeExportName && field === "exportName") {
-      throw new BuildError([
-        toBuildDiagnostic(
-          "build.exportName",
-          "invalid-options",
-          "exportName must be a non-empty string",
-          { field: "exportName" },
-        ),
-      ]);
-    }
-    validateOptions(coreOptions);
+    throwSharedNodeOptionErrors(
+      "build",
+      options,
+      parsed.error,
+      includeExportName,
+    );
+    throwBuildOptionsError(options, parsed.error);
   }
-  return parsed.data as BuildFromSourceOptions;
+  return parsed.data;
 }
 
 /**
@@ -705,10 +703,11 @@ export async function build(
 }
 
 /**
- * Resolve and emit a PPTX archive from a Node.js local ESM source entry. Uses `esbuild` with relative
- * `NodeNext` extension fallback (`.js` -> `.ts`/`.tsx`, `.jsx` -> `.tsx`, `.mjs` -> `.mts`) outside `node_modules`.
- * Cancellation signals also cover source import, async deck promises, and expansion, preserving the original
- * cancellation reason. The return value is identical to `build`.
+ * Run a formal build from a Node.js local ESM source entry (`TS`, `TSX`, `MTS`, or `JSX`) via `esbuild`
+ * with relative `NodeNext` extension fallback (`.js` -> `.ts`/`.tsx`, `.jsx` -> `.tsx`, `.mjs` -> `.mts`)
+ * outside `node_modules`. Assembles caller `fonts`, bundled `Noto Sans SC`, and optional OS `systemFonts`
+ * (`useSystemFonts: true`), covers source import, async deck promises, and expansion with cancellation
+ * signals, and returns the same `BuildResult` as `build`.
  */
 export async function buildFromSource(
   entry: string | URL,
@@ -744,15 +743,19 @@ function parseNodePreviewOptions(
   includeExportName: true,
 ): PreviewFromSourceOptions;
 function parseNodePreviewOptions(
+  options: NodePreviewOptions,
+  includeExportName: false,
+): NodePreviewOptions;
+function parseNodePreviewOptions(
+  options: PreviewFromSourceOptions,
+  includeExportName: true,
+): PreviewFromSourceOptions;
+function parseNodePreviewOptions(
   options: NodePreviewOptions | PreviewFromSourceOptions,
   includeExportName: boolean,
 ): PreviewFromSourceOptions {
-  if (
-    options === null ||
-    typeof options !== "object" ||
-    Array.isArray(options)
-  ) {
-    throw invalidPaintOptionsError(
+  if (!isOptionRecord(options)) {
+    throw invalidResolveOptionsError(
       rawNodePreviewOptionsSchema.safeParse(options).error!,
     );
   }
@@ -761,24 +764,17 @@ function parseNodePreviewOptions(
     : nodePreviewOptionsSchema;
   const parsed = schema.safeParse(options);
   if (!parsed.success) {
-    const field = parsed.error.issues[0]?.path[0];
-    if (includeExportName && field === "exportName") {
-      throw new TypeError(
-        "Preview options exportName must be a non-empty string",
-      );
+    throwSharedNodeOptionErrors(
+      "resolve",
+      options,
+      parsed.error,
+      includeExportName,
+      true,
+    );
+    if (parsed.error.issues[0]?.path[0] === "pages") {
+      throw invalidPaintOptionsError(parsed.error);
     }
-    if (field === "useSystemFonts") {
-      throw invalidUseSystemFontsError("resolve.useSystemFonts");
-    }
-    if (field === "capabilities") {
-      validateCapabilityNames(
-        (options as Record<string, unknown>)["capabilities"],
-      );
-    }
-    if (field === "referenceDate" || field === "fonts") {
-      throw invalidResolveOptionsError(parsed.error);
-    }
-    throw invalidPaintOptionsError(parsed.error);
+    throw invalidResolveOptionsError(parsed.error);
   }
   return parsed.data;
 }

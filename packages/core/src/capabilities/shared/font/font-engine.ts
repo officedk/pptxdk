@@ -1,5 +1,6 @@
 // oxlint-disable-next-line typescript/triple-slash-reference -- Loads ambient Uint8Array fontkit types across source-condition workspace consumers without @types/node.
 /// <reference path="./fontkit.d.ts" />
+import { unzlibSync } from "fflate";
 import * as fontkit from "fontkit";
 import * as hb from "harfbuzzjs";
 
@@ -8,12 +9,15 @@ import {
   CapabilityError,
   computePitchFamilyFromPanose,
   formatPanoseHex,
+  inspectFontCandidateBytes,
   normalizeFontFamily,
   peekFontFaceResource,
   type Font,
+  type FontCandidateInspector,
   type FontEmbeddingMode,
   type FontFaceStyle,
   type FontFace,
+  type InspectedFontCandidate,
 } from "#/kernel/capability.ts";
 import { packSfnt } from "#/kernel/sfnt.ts";
 
@@ -518,6 +522,68 @@ function readVariationAxes(
   return axes;
 }
 
+function readFontkitVariationAxes(
+  opened: fontkit.Font,
+): ReadonlyMap<string, VariationAxis> {
+  const axes = new Map<string, VariationAxis>();
+  for (const [tag, axis] of Object.entries(opened.variationAxes ?? {})) {
+    if (
+      axis === undefined ||
+      !Number.isFinite(axis.min) ||
+      !Number.isFinite(axis.default) ||
+      !Number.isFinite(axis.max) ||
+      axis.min > axis.default ||
+      axis.default > axis.max
+    ) {
+      return new Map();
+    }
+    axes.set(tag, {
+      min: axis.min,
+      default: axis.default,
+      max: axis.max,
+    });
+  }
+  return axes;
+}
+
+function unpackWoff1ToSfnt(bytes: Uint8Array): Uint8Array {
+  if (bytes.byteLength < 44) {
+    throw new Error("WOFF header is truncated");
+  }
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const flavor = String.fromCharCode(
+    bytes[4]!,
+    bytes[5]!,
+    bytes[6]!,
+    bytes[7]!,
+  );
+  if (flavor !== "\0\x01\0\0" && flavor !== "true" && flavor !== "OTTO") {
+    throw new Error("WOFF does not wrap a single SFNT font");
+  }
+  const numTables = view.getUint16(12);
+  if (44 + numTables * 20 > bytes.byteLength) {
+    throw new Error("WOFF table directory is incomplete");
+  }
+  const tables = new Map<string, Uint8Array>();
+  for (let index = 0; index < numTables; index += 1) {
+    const rec = 44 + index * 20;
+    const tag = String.fromCharCode(...bytes.subarray(rec, rec + 4));
+    const offset = view.getUint32(rec + 4);
+    const compLength = view.getUint32(rec + 8);
+    const origLength = view.getUint32(rec + 12);
+    if (offset > bytes.byteLength || compLength > bytes.byteLength - offset) {
+      throw new Error(`WOFF table ${tag} exceeds file boundaries`);
+    }
+    const compressed = bytes.subarray(offset, offset + compLength);
+    const raw = compLength < origLength ? unzlibSync(compressed) : compressed;
+    if (raw.byteLength !== origLength) {
+      throw new Error(`WOFF table ${tag} length mismatch`);
+    }
+    tables.set(tag, raw);
+  }
+  return packSfnt(flavor, tables);
+}
+
 function parseFontBinaryUncached(
   bytes: Uint8Array,
   identity: string,
@@ -578,8 +644,9 @@ function parseFontBinaryUncached(
     hasTable(tag),
   );
   const hasGlyf =
-    format === "TTF" &&
-    Boolean(sfnt?.tables.has("glyf")) &&
+    (format === "TTF"
+      ? Boolean(sfnt?.tables.has("glyf"))
+      : (format === "WOFF" || format === "WOFF2") && hasTable("glyf")) &&
     !hasTable("CFF ") &&
     !hasTable("CFF2");
 
@@ -626,7 +693,12 @@ function parseFontBinaryUncached(
     names,
     hasGlyf,
     hasFvar,
-    axes: readVariationAxes(safeBytes, sfnt?.tables.get("fvar")),
+    axes:
+      sfnt !== undefined
+        ? readVariationAxes(safeBytes, sfnt.tables.get("fvar"))
+        : hasFvar
+          ? readFontkitVariationAxes(opened)
+          : new Map(),
     hasColorOrBitmapTable,
     hasOs2,
     weightClass,
@@ -775,10 +847,69 @@ export function tryInferStaticFontFaceMetadata(
   };
 }
 
+/**
+ * Inspects font binary candidate metadata, using `fontkit` for WOFF/WOFF2 containers
+ * and delegating uncompressed SFNT buffers to pure-JS `DataView` parsing.
+ */
+export const inspectFontCandidate: FontCandidateInspector = (
+  bytes,
+  knownIdentity,
+): InspectedFontCandidate => {
+  if (bytes.byteLength < 12) return { kind: "unsupported" };
+  const signature = String.fromCharCode(
+    bytes[0]!,
+    bytes[1]!,
+    bytes[2]!,
+    bytes[3]!,
+  );
+  if (signature !== "wOFF" && signature !== "wOF2") {
+    return inspectFontCandidateBytes(bytes);
+  }
+  const parsed = tryGetOrParseFontBinary(bytes, knownIdentity);
+  if (parsed === undefined) {
+    return { kind: "unsupported" };
+  }
+  const classification = {
+    ...(parsed.panose === undefined ? {} : { panose: parsed.panose }),
+    pitchFamily: parsed.pitchFamily,
+  };
+  if (parsed.hasFvar) {
+    if (
+      !parsed.hasGlyf ||
+      parsed.hasColorOrBitmapTable ||
+      parsed.axes.size === 0
+    ) {
+      return { kind: "unsupported" };
+    }
+    const wght = parsed.axes.get("wght");
+    const ital = parsed.axes.get("ital");
+    const slnt = parsed.axes.get("slnt");
+    return {
+      kind: "variable",
+      weightClass: parsed.weightClass,
+      style: parsed.style,
+      ...(wght === undefined ? {} : { wght: { min: wght.min, max: wght.max } }),
+      hasItal: ital !== undefined && ital.max >= 1 && ital.min <= 0,
+      hasSlntNegative: slnt !== undefined && slnt.min < 0 && slnt.max >= 0,
+      ...classification,
+    };
+  }
+  if (parsed.weightClass === undefined) {
+    return { kind: "unsupported" };
+  }
+  return {
+    kind: "static",
+    weightClass: parsed.weightClass,
+    style: parsed.style,
+    ...classification,
+  };
+};
+
 function isSupportedVariableFont(parsed: ParsedFontBinary): boolean {
   return (
     parsed.hasFvar &&
     parsed.hasGlyf &&
+    parsed.format !== "WOFF2" &&
     !parsed.hasColorOrBitmapTable &&
     parsed.axes.size > 0
   );
@@ -1035,7 +1166,16 @@ function staticFontResource(
     );
   }
   try {
-    const pinned = instantiateFont(parsed.bytes, coordinates);
+    const sourceSfntBytes =
+      parsed.sfnt !== undefined
+        ? parsed.bytes
+        : parsed.format === "WOFF"
+          ? unpackWoff1ToSfnt(parsed.bytes)
+          : (() => {
+              throw new Error("Variable font container is not SFNT or WOFF");
+            })();
+    const sourceSfnt = parsed.sfnt ?? readSfntDirectory(sourceSfntBytes);
+    const pinned = instantiateFont(sourceSfntBytes, coordinates);
     const directory = readSfntDirectory(pinned);
     if (
       directory.tables.has("fvar") ||
@@ -1079,11 +1219,11 @@ function staticFontResource(
       : italic
         ? "Italic"
         : "Regular";
-    const originalNames = parsed.sfnt!.tables.get("name")!;
+    const originalNames = sourceSfnt.tables.get("name")!;
     tables.set(
       "name",
       instanceNames(
-        parsed.bytes.subarray(
+        sourceSfntBytes.subarray(
           originalNames.offset,
           originalNames.offset + originalNames.length,
         ),

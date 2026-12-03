@@ -1,14 +1,23 @@
 import { CapabilityError } from "#/kernel/diagnostics.ts";
 import {
+  fontFaceSchema,
+  fontSchema,
+  type Font,
+  type FontFace,
+} from "#/kernel/font-schemas.ts";
+import {
   bytesSha256,
   createSealedFontFace,
   inspectFontCandidateBytes,
   isImmutableBytes,
   markSealedFont,
   peekFontFaceResource,
+  peekSealedFontFaceResource,
+  type FontCandidateInspector,
+  type InspectedFontCandidate,
 } from "#/kernel/font-seal.ts";
 import type { ResolveWork } from "#/kernel/resolve-work.ts";
-import type { Font, FontFace, ThemeContext } from "#/kernel/theme.ts";
+import type { ThemeContext } from "#/kernel/theme.ts";
 import type { FontStyleDescriptor } from "#/kernel/types.ts";
 
 /** Canonical spacing for both host family queries and SFNT name comparisons. */
@@ -32,6 +41,7 @@ export type FontProvider = (
 type PrepareFace = (
   weight: number,
   style: FontStyleDescriptor["style"],
+  inspectCandidate?: FontCandidateInspector,
 ) => ResolveWork<void>;
 export type FontEnvironment = {
   readonly resolve: (family: string, declared?: Font) => Font | undefined;
@@ -59,20 +69,11 @@ type NormalizedCandidate = {
   readonly face?: FontFace | undefined;
   readonly bytes: Uint8Array;
   readonly sha256: string;
+  readonly panose?: string | undefined;
+  readonly pitchFamily?: number | undefined;
   readonly substitute?: boolean | undefined;
   readonly embeddable?: boolean | undefined;
 };
-
-function isFontValue(value: unknown): value is Font {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    !Array.isArray(value) &&
-    !(value instanceof Uint8Array) &&
-    "family" in value &&
-    typeof (value as { readonly family?: unknown }).family === "string"
-  );
-}
 
 function collectFontCandidates(
   fontValue: Font,
@@ -89,6 +90,8 @@ function collectFontCandidates(
       face,
       bytes: resource.bytes,
       sha256: resource.sha256,
+      panose: resource.panose,
+      pitchFamily: resource.pitchFamily,
       substitute: resource.substitute ?? fontValue.substitute,
       embeddable:
         resource.embeddable === false || fontValue.embeddable === false
@@ -97,6 +100,16 @@ function collectFontCandidates(
     });
   }
   return candidates;
+}
+
+function providerResultError(
+  descriptor: FontStyleDescriptor,
+  message: string,
+): CapabilityError {
+  return new CapabilityError("font-unavailable", message, undefined, {
+    font: descriptor,
+    reason: "system-query-failed",
+  });
 }
 
 function collectProviderCandidates(
@@ -115,51 +128,83 @@ function collectProviderCandidates(
         candidates.push({ bytes: item, sha256: bytesSha256(item) });
         continue;
       }
-      if (typeof item === "object" && item !== null) {
-        const face = item as FontFace;
-        const resource = peekFontFaceResource(face);
-        if (resource !== undefined) {
-          candidates.push({
-            face,
-            bytes: resource.bytes,
-            sha256: resource.sha256,
-            substitute: resource.substitute,
-            embeddable: resource.embeddable,
-          });
-        }
+      const sealed = peekSealedFontFaceResource(item);
+      if (
+        sealed !== undefined &&
+        sealed.bytes instanceof Uint8Array &&
+        sealed.bytes.byteLength > 0
+      ) {
+        candidates.push({
+          face: item as FontFace,
+          bytes: sealed.bytes,
+          sha256: sealed.sha256,
+          panose: sealed.panose,
+          pitchFamily: sealed.pitchFamily,
+          substitute: sealed.substitute,
+          embeddable: sealed.embeddable,
+        });
         continue;
       }
-      throw new CapabilityError(
-        "font-unavailable",
+      let parsedFace: ReturnType<typeof fontFaceSchema.safeParse>;
+      try {
+        parsedFace = fontFaceSchema.safeParse(item);
+      } catch {
+        throw providerResultError(
+          descriptor,
+          `Font provider returned an unsupported face entry for ${descriptor.family}`,
+        );
+      }
+      if (parsedFace.success && parsedFace.data.data instanceof Uint8Array) {
+        const rawBytes = parsedFace.data.data;
+        candidates.push({
+          face: parsedFace.data,
+          bytes: rawBytes,
+          sha256: bytesSha256(rawBytes),
+        });
+        continue;
+      }
+      throw providerResultError(
+        descriptor,
         `Font provider returned an unsupported face entry for ${descriptor.family}`,
-        undefined,
-        { font: descriptor, reason: "system-query-failed" },
       );
     }
     return candidates;
   }
-  if (isFontValue(result)) {
-    return collectFontCandidates(result, requestedKey);
+  let parsedFont: ReturnType<typeof fontSchema.safeParse>;
+  try {
+    parsedFont = fontSchema.safeParse(result);
+  } catch {
+    throw providerResultError(
+      descriptor,
+      `Font provider returned an unsupported result for ${descriptor.family}`,
+    );
   }
-  throw new CapabilityError(
-    "font-unavailable",
+  if (parsedFont.success) {
+    return collectFontCandidates(parsedFont.data, requestedKey);
+  }
+  throw providerResultError(
+    descriptor,
     `Font provider returned an unsupported result for ${descriptor.family}`,
-    undefined,
-    { font: descriptor, reason: "system-query-failed" },
   );
 }
+
+type MatchedCandidate = {
+  readonly candidate: NormalizedCandidate;
+  readonly inspected: InspectedFontCandidate;
+};
 
 function matchSlotCandidates(
   candidates: readonly NormalizedCandidate[],
   descriptor: FontStyleDescriptor,
-): readonly NormalizedCandidate[] {
-  const staticMatches: NormalizedCandidate[] = [];
-  const variableMatches: NormalizedCandidate[] = [];
-  const unsupportedMatches: NormalizedCandidate[] = [];
+  inspectCandidate: FontCandidateInspector,
+): readonly MatchedCandidate[] {
+  const staticMatches: MatchedCandidate[] = [];
+  const variableMatches: MatchedCandidate[] = [];
+  const unsupportedMatches: MatchedCandidate[] = [];
 
   for (const candidate of candidates) {
-    const { face, bytes } = candidate;
-    const inspected = inspectFontCandidateBytes(bytes);
+    const { face, bytes, sha256 } = candidate;
+    const inspected = inspectCandidate(bytes, sha256);
     if (inspected.kind === "variable") {
       if (
         (face?.weight !== undefined && face.weight !== descriptor.weight) ||
@@ -177,24 +222,18 @@ function matchSlotCandidates(
           ? true
           : descriptor.style === inspected.style;
       if (supportsWeight && supportsStyle) {
-        variableMatches.push(candidate);
+        variableMatches.push({ candidate, inspected });
       }
       continue;
     }
     if (inspected.kind === "static") {
-      const effectiveWeight =
-        inspected.format === "woff"
-          ? (face?.weight ?? descriptor.weight)
-          : (face?.weight ?? inspected.weightClass);
-      const effectiveStyle =
-        inspected.format === "woff"
-          ? (face?.style ?? descriptor.style)
-          : (face?.style ?? inspected.style);
+      const effectiveWeight = face?.weight ?? inspected.weightClass;
+      const effectiveStyle = face?.style ?? inspected.style;
       if (
         effectiveWeight === descriptor.weight &&
         effectiveStyle === descriptor.style
       ) {
-        staticMatches.push(candidate);
+        staticMatches.push({ candidate, inspected });
       }
       continue;
     }
@@ -202,7 +241,7 @@ function matchSlotCandidates(
       (face?.weight ?? descriptor.weight) === descriptor.weight &&
       (face?.style ?? descriptor.style) === descriptor.style
     ) {
-      unsupportedMatches.push(candidate);
+      unsupportedMatches.push({ candidate, inspected });
     }
   }
 
@@ -227,17 +266,22 @@ export function createFontEnvironment(
     candidates: readonly NormalizedCandidate[],
     descriptor: FontStyleDescriptor,
     key: string,
+    inspectCandidate: FontCandidateInspector,
   ): boolean {
-    const chosen = matchSlotCandidates(candidates, descriptor);
+    const chosen = matchSlotCandidates(
+      candidates,
+      descriptor,
+      inspectCandidate,
+    );
     if (chosen.length === 0) return false;
 
-    const byDigest = new Map<string, NormalizedCandidate[]>();
-    for (const candidate of chosen) {
-      const group = byDigest.get(candidate.sha256);
+    const byDigest = new Map<string, MatchedCandidate[]>();
+    for (const entry of chosen) {
+      const group = byDigest.get(entry.candidate.sha256);
       if (group !== undefined) {
-        group.push(candidate);
+        group.push(entry);
       } else {
-        byDigest.set(candidate.sha256, [candidate]);
+        byDigest.set(entry.candidate.sha256, [entry]);
       }
     }
     if (byDigest.size > 1) {
@@ -251,18 +295,44 @@ export function createFontEnvironment(
 
     const [sha256, group] = [...byDigest.entries()][0]!;
     const representative = group[0]!;
-    const substitute = group.some((candidate) => candidate.substitute === true);
-    const embeddable = group.every(
-      (candidate) => candidate.embeddable !== false,
+    const substitute = group.some(
+      (entry) => entry.candidate.substitute === true,
     );
-    const ownedBytes = isImmutableBytes(representative.bytes)
-      ? representative.bytes
-      : new Uint8Array(representative.bytes);
+    const embeddable = group.every(
+      (entry) => entry.candidate.embeddable !== false,
+    );
+    const ownedBytes = isImmutableBytes(representative.candidate.bytes)
+      ? representative.candidate.bytes
+      : new Uint8Array(representative.candidate.bytes);
+    const panose =
+      group.find((entry) => entry.candidate.panose !== undefined)?.candidate
+        .panose ??
+      (representative.inspected.kind !== "unsupported"
+        ? representative.inspected.panose
+        : undefined);
+    const pitchFamily =
+      group.find((entry) => entry.candidate.pitchFamily !== undefined)
+        ?.candidate.pitchFamily ??
+      (representative.inspected.kind !== "unsupported"
+        ? representative.inspected.pitchFamily
+        : undefined);
+    const effectiveWeight =
+      representative.inspected.kind === "static"
+        ? (representative.candidate.face?.weight ??
+          representative.inspected.weightClass)
+        : (representative.candidate.face?.weight ?? descriptor.weight);
+    const effectiveStyle =
+      representative.inspected.kind === "static"
+        ? (representative.candidate.face?.style ??
+          representative.inspected.style)
+        : (representative.candidate.face?.style ?? descriptor.style);
     const face = createSealedFontFace({
-      weight: descriptor.weight,
-      style: descriptor.style,
+      weight: effectiveWeight,
+      style: effectiveStyle,
       bytes: ownedBytes,
       sha256,
+      ...(panose === undefined ? {} : { panose }),
+      ...(pitchFamily === undefined ? {} : { pitchFamily }),
       ...(substitute ? { substitute: true } : {}),
       ...(embeddable ? {} : { embeddable: false }),
     });
@@ -282,7 +352,7 @@ export function createFontEnvironment(
     ) {
       return declared;
     }
-    const key = family.toLowerCase();
+    const key = normalizeFontFamily(family).toLowerCase();
     const canResolve = fonts.some(
       (entry) =>
         typeof entry === "function" ||
@@ -305,46 +375,57 @@ export function createFontEnvironment(
         return preparedFamilies.get(key) ?? [];
       },
     });
-    preparation.set(binding, function* (weight, style) {
-      const slot = JSON.stringify([key, weight, style]);
-      if (resolvedSlots.has(slot)) return;
-      const descriptor: FontStyleDescriptor = { family, weight, style };
-      yield async (signal) => {
-        signal?.throwIfAborted();
-        for (const [index, entry] of fonts.entries()) {
-          if (typeof entry !== "function") {
-            const candidates = collectFontCandidates(entry, key);
-            if (applyMatchedSlot(candidates, descriptor, key)) {
+    preparation.set(
+      binding,
+      function* (weight, style, inspectCandidate = inspectFontCandidateBytes) {
+        const slot = JSON.stringify([key, weight, style]);
+        if (resolvedSlots.has(slot)) return;
+        const descriptor: FontStyleDescriptor = { family, weight, style };
+        yield async (signal) => {
+          signal?.throwIfAborted();
+          for (const [index, entry] of fonts.entries()) {
+            if (typeof entry !== "function") {
+              const candidates = collectFontCandidates(entry, key);
+              if (
+                applyMatchedSlot(candidates, descriptor, key, inspectCandidate)
+              ) {
+                resolvedSlots.add(slot);
+                return;
+              }
+              continue;
+            }
+            const missKey = `${index}\u0000${slot}`;
+            if (providerMisses.has(missKey)) continue;
+            let result: FontProviderResult;
+            try {
+              result = await entry(descriptor, signal);
+            } catch (error) {
+              signal?.throwIfAborted();
+              throw new CapabilityError(
+                "font-unavailable",
+                `Font provider failed for ${family}: ${error instanceof Error ? error.message : String(error)}`,
+                undefined,
+                { font: descriptor, reason: "system-query-failed" },
+              );
+            }
+            signal?.throwIfAborted();
+            const candidates = collectProviderCandidates(
+              result,
+              key,
+              descriptor,
+            );
+            if (
+              applyMatchedSlot(candidates, descriptor, key, inspectCandidate)
+            ) {
               resolvedSlots.add(slot);
               return;
             }
-            continue;
+            providerMisses.add(missKey);
           }
-          const missKey = `${index}\u0000${slot}`;
-          if (providerMisses.has(missKey)) continue;
-          let result: FontProviderResult;
-          try {
-            result = await entry(descriptor, signal);
-          } catch (error) {
-            signal?.throwIfAborted();
-            throw new CapabilityError(
-              "font-unavailable",
-              `Font provider failed for ${family}: ${error instanceof Error ? error.message : String(error)}`,
-              undefined,
-              { font: descriptor, reason: "system-query-failed" },
-            );
-          }
-          signal?.throwIfAborted();
-          const candidates = collectProviderCandidates(result, key, descriptor);
-          if (applyMatchedSlot(candidates, descriptor, key)) {
-            resolvedSlots.add(slot);
-            return;
-          }
-          providerMisses.add(missKey);
-        }
-        resolvedSlots.add(slot);
-      };
-    });
+          resolvedSlots.add(slot);
+        };
+      },
+    );
     bindings.set(bindingKey, binding);
     return binding;
   }

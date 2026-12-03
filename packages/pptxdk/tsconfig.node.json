@@ -19,5 +19,6 @@
     "*.config.ts",
     "template/**/*.ts",
     "template/**/*.tsx"
-  ]
+  ],
+  "exclude": ["test/browser/**"]
 }

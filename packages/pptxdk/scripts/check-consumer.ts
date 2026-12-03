@@ -3,16 +3,25 @@ import { execFileSync, spawnSync } from "node:child_process";
 import {
   cp,
   copyFile,
+  mkdir,
   mkdtemp,
   readdir,
   readFile,
   rm,
   writeFile,
 } from "node:fs/promises";
+import {
+  createServer,
+  type IncomingMessage,
+  type ServerResponse,
+} from "node:http";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { delimiter, dirname, join } from "node:path";
+import { delimiter, dirname, extname, join, resolve } from "node:path";
 
+import { validatePptx } from "@pptxdk/validation";
+import { unzipSync } from "fflate";
+import { chromium } from "playwright";
 import {
   getTokenAtPosition,
   isObjectLiteralExpression,
@@ -425,6 +434,396 @@ async function checkConsumer(consumer: string, node: string, spec: string) {
   ]);
 }
 
+const staticMimeTypes: Readonly<Record<string, string>> = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "application/javascript; charset=utf-8",
+  ".mjs": "application/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".gif": "image/gif",
+  ".svg": "image/svg+xml",
+  ".ttf": "font/ttf",
+  ".woff2": "font/woff2",
+  ".wasm": "application/wasm",
+};
+
+async function startStaticDistServer(distDir: string): Promise<{
+  readonly url: string;
+  readonly close: () => Promise<void>;
+}> {
+  const root = resolve(distDir);
+  const server = createServer(
+    async (req: IncomingMessage, res: ServerResponse) => {
+      try {
+        const rawPath = new URL(req.url ?? "/", "http://127.0.0.1").pathname;
+        const relPath = decodeURIComponent(rawPath).replace(/^\/+/u, "");
+        const target = resolve(root, relPath === "" ? "index.html" : relPath);
+        if (target !== root && !target.startsWith(`${root}/`)) {
+          res.statusCode = 403;
+          res.end("Forbidden");
+          return;
+        }
+        const bytes = await readFile(target);
+        res.statusCode = 200;
+        res.setHeader(
+          "Content-Type",
+          staticMimeTypes[extname(target)] ?? "application/octet-stream",
+        );
+        res.end(bytes);
+      } catch {
+        res.statusCode = 404;
+        res.end("Not found");
+      }
+    },
+  );
+  await new Promise<void>((resolveListen, rejectListen) => {
+    server.once("error", rejectListen);
+    server.listen(0, "127.0.0.1", () => resolveListen());
+  });
+  const address = server.address();
+  assert(
+    address !== null && typeof address === "object",
+    "Expected local HTTP server address",
+  );
+  return {
+    url: `http://127.0.0.1:${String(address.port)}`,
+    close: () =>
+      new Promise<void>((resolveClose, rejectClose) => {
+        server.close((error) => {
+          if (error) rejectClose(error);
+          else resolveClose();
+        });
+      }),
+  };
+}
+
+type ViteBrowserOutput = {
+  readonly cases: Readonly<
+    Record<
+      "directReact" | "directVanilla" | "generatedReact" | "generatedVanilla",
+      {
+        readonly pptx: readonly number[];
+        readonly svg: string;
+        readonly svgRenderedSize: {
+          readonly width: number;
+          readonly height: number;
+        };
+      }
+    >
+  >;
+  readonly directCodegenFiles: readonly string[];
+};
+
+async function checkViteWebConsumer(
+  viteConsumer: string,
+  node: string,
+  spec: string,
+): Promise<void> {
+  const env = {
+    ...process.env,
+    PATH: [dirname(node), process.env.PATH].join(delimiter),
+  };
+  const run = (bin: string, args: string[]) =>
+    execFileSync(bin, args, { cwd: viteConsumer, env, stdio: "inherit" });
+
+  await mkdir(join(viteConsumer, "src"), { recursive: true });
+  await copyFile(
+    new URL("../test/assets/fonts/Jost-400-Book.ttf", import.meta.url),
+    join(viteConsumer, "src/jost.ttf"),
+  );
+  await writeFile(
+    join(viteConsumer, "package.json"),
+    JSON.stringify({ private: true, type: "module" }),
+  );
+  run("npm", [
+    "install",
+    "--engine-strict",
+    "--no-audit",
+    "--no-fund",
+    "--registry=https://registry.npmjs.org",
+    spec,
+  ]);
+
+  // Generate both react and vanilla web-runtime projects containing an embedded PNG and embedded TTF.
+  const seedScript = `
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { build, codegen, font, importPptx } from "@officedk/pptxdk";
+import { deck, image, slide, text } from "@officedk/pptxdk/vanilla";
+
+const jostBytes = new Uint8Array(readFileSync("src/jost.ttf"));
+const pngBytes = new Uint8Array(
+  Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+    "base64",
+  ),
+);
+const jostFont = font("Jost*", [{ data: jostBytes }]);
+const sourceDoc = deck({
+  width: 640,
+  height: 360,
+  theme: { fonts: { major: jostFont, minor: jostFont } },
+}).append(
+  slide({ id: "web-generated" }).append(
+    text("Generated Web Deck", {
+      id: "title",
+      style: {
+        position: "absolute",
+        left: 32,
+        top: 32,
+        width: 360,
+        height: 48,
+        fontFamily: jostFont,
+        fontSize: 28,
+      },
+    }),
+    image({
+      id: "logo",
+      src: pngBytes,
+      style: { position: "absolute", left: 32, top: 110, width: 96, height: 96 },
+    }),
+  ),
+);
+const built = await build(sourceDoc, { embedFonts: "subset" });
+const { document: imported } = await importPptx(built.pptx);
+for (const [target, dir] of [
+  ["react", "src/generated-react"],
+  ["vanilla", "src/generated-vanilla"],
+]) {
+  const result = codegen(imported, { target, runtime: "web" });
+  for (const [relPath, content] of Object.entries(result.files)) {
+    const outPath = join(dir, relPath);
+    mkdirSync(dirname(outPath), { recursive: true });
+    writeFileSync(outPath, content);
+  }
+}
+`;
+  run(node, ["--input-type=module", "--eval", seedScript]);
+
+  await writeFile(
+    join(viteConsumer, "vite.config.mjs"),
+    `export default {
+  worker: { format: "es" },
+  build: {
+    outDir: "dist",
+    emptyOutDir: true,
+  },
+};
+`,
+  );
+  await writeFile(
+    join(viteConsumer, "index.html"),
+    `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>pptxdk packed vite consumer</title>
+  </head>
+  <body>
+    <div id="status">running</div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
+`,
+  );
+  await writeFile(
+    join(viteConsumer, "src/main.tsx"),
+    `import { build, codegen, importPptx, type FontProvider } from "@officedk/pptxdk";
+import { preview } from "@officedk/pptxdk/preview";
+import { Box, Deck, Image, Slide, Text } from "@officedk/pptxdk/react";
+import { box, deck, image, slide, text } from "@officedk/pptxdk/vanilla";
+import GeneratedReactDeck from "./generated-react/deck.tsx";
+import generatedVanillaDeck from "./generated-vanilla/deck.ts";
+
+const pngBase64 =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+const rawBinary = atob(pngBase64);
+const pngBytes = new Uint8Array(rawBinary.length);
+for (let i = 0; i < rawBinary.length; i += 1) {
+  pngBytes[i] = rawBinary.charCodeAt(i);
+}
+
+const jostUrl = new URL("./jost.ttf", import.meta.url).href;
+const httpFonts: FontProvider = async (descriptor, signal) => {
+  if (descriptor.family !== "Jost*" || descriptor.weight !== 400 || descriptor.style !== "normal") {
+    return undefined;
+  }
+  const response = await fetch(jostUrl, signal === undefined ? undefined : { signal });
+  if (!response.ok) {
+    throw new Error("Font fetch failed: " + String(response.status));
+  }
+  return new Uint8Array(await response.arrayBuffer());
+};
+
+async function measureSvg(svg: string): Promise<{ width: number; height: number }> {
+  const url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
+  try {
+    return await new Promise((resolveSize, rejectSize) => {
+      const img = new globalThis.Image();
+      img.onload = () => resolveSize({ width: img.naturalWidth, height: img.naturalHeight });
+      img.onerror = () => rejectSize(new Error("SVG failed to render in Chromium"));
+      img.src = url;
+    });
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+async function runCase(input: unknown, fonts?: readonly FontProvider[]) {
+  const options = fonts === undefined ? {} : { fonts };
+  const built = await build(input as never, { ...options, embedFonts: "subset" });
+  const previewed = await preview(input as never, options);
+  const page = previewed.pages[0];
+  if (!page || page.errors.length > 0 || typeof page.svg !== "string" || "png" in page) {
+    throw new Error("Unexpected preview failure: " + JSON.stringify(page?.errors ?? []));
+  }
+  return {
+    pptx: Array.from(built.pptx),
+    svg: page.svg,
+    svgRenderedSize: await measureSvg(page.svg),
+  };
+}
+
+async function main() {
+  const directReact = (
+    <Deck width={640} height={360}>
+      <Slide id="direct-react">
+        <Box style={{ position: "absolute", left: 32, top: 32, display: "flex", flexDirection: "column", gap: 12 }}>
+          <Text id="title" style={{ fontFamily: "Jost*", fontSize: 28, width: 320 }}>
+            Vite React Direct
+          </Text>
+          <Image id="badge" src={pngBytes} style={{ width: 80, height: 80 }} />
+        </Box>
+      </Slide>
+    </Deck>
+  );
+  const directVanilla = deck({ width: 640, height: 360 }).append(
+    slide({ id: "direct-vanilla" }).append(
+      box({ style: { position: "absolute", left: 32, top: 32, display: "flex", flexDirection: "column", gap: 12 } }).append(
+        text("Vite Vanilla Direct", { id: "title", style: { fontFamily: "Jost*", fontSize: 28, width: 320 } }),
+        image({ id: "badge", src: pngBytes, style: { width: 80, height: 80 } }),
+      ),
+    ),
+  );
+
+  const directReactOutcome = await runCase(directReact, [httpFonts]);
+  const directVanillaOutcome = await runCase(directVanilla, [httpFonts]);
+  const generatedReactOutcome = await runCase(<GeneratedReactDeck />);
+  const generatedVanillaOutcome = await runCase(generatedVanillaDeck);
+
+  const imported = await importPptx(new Uint8Array(directReactOutcome.pptx));
+  const generatedFromBrowser = codegen(imported.document, {
+    target: "react",
+    runtime: "web",
+  });
+
+  return {
+    cases: {
+      directReact: directReactOutcome,
+      directVanilla: directVanillaOutcome,
+      generatedReact: generatedReactOutcome,
+      generatedVanilla: generatedVanillaOutcome,
+    },
+    directCodegenFiles: Object.keys(generatedFromBrowser.files).toSorted(),
+  };
+}
+
+declare global {
+  interface Window {
+    __pptxdkViteResult?: Promise<unknown>;
+  }
+}
+window.__pptxdkViteResult = main();
+`,
+  );
+
+  const viteBin = join(import.meta.dirname, "../node_modules/vite/bin/vite.js");
+  run(node, [viteBin, "build"]);
+
+  const server = await startStaticDistServer(join(viteConsumer, "dist"));
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    const browserErrors: string[] = [];
+    page.on("pageerror", (error) => {
+      browserErrors.push(`pageerror: ${error.message}`);
+    });
+    page.on("console", (message) => {
+      if (message.type() === "error") {
+        browserErrors.push(`console.error: ${message.text()}`);
+      }
+    });
+    await page.goto(`${server.url}/index.html`, { waitUntil: "networkidle" });
+    const output = (await page.evaluate(async () => {
+      const pending = (window as { __pptxdkViteResult?: Promise<unknown> })
+        .__pptxdkViteResult;
+      if (!pending) {
+        throw new Error(
+          "Vite consumer app did not initialize __pptxdkViteResult",
+        );
+      }
+      return pending;
+    })) as ViteBrowserOutput;
+    assert.deepEqual(
+      browserErrors,
+      [],
+      `Unexpected browser console/page errors:\n${browserErrors.join("\n")}`,
+    );
+
+    assert(output.directCodegenFiles.includes("deck.tsx"));
+    assert(output.directCodegenFiles.includes("assets.ts"));
+
+    for (const [label, expectedTitle] of [
+      ["directReact", "Vite React Direct"],
+      ["directVanilla", "Vite Vanilla Direct"],
+      ["generatedReact", "Generated Web Deck"],
+      ["generatedVanilla", "Generated Web Deck"],
+    ] as const) {
+      const outcome = output.cases[label];
+      assert.deepEqual(outcome.svgRenderedSize, { width: 640, height: 360 });
+      assert(outcome.svg.includes("<svg"), `${label}: missing <svg`);
+      assert(outcome.svg.includes("<path"), `${label}: missing glyph <path`);
+      assert(
+        outcome.svg.includes("data:image/png;base64,"),
+        `${label}: missing inlined bitmap data URI`,
+      );
+
+      const pptxBytes = new Uint8Array(outcome.pptx);
+      const validation = await validatePptx(pptxBytes);
+      assert.deepEqual(
+        validation.errors,
+        [],
+        `${label} OOXML validation failed: ${JSON.stringify(validation.errors)}`,
+      );
+      assert.equal(validation.slides.length, 1, `${label}: slide count`);
+      const objects = validation.slides[0]?.objects ?? [];
+      assert(
+        objects.some((obj) => obj.text?.text === expectedTitle),
+        `${label}: expected text ${JSON.stringify(expectedTitle)}`,
+      );
+      assert(
+        objects.some((obj) => obj.kind === "image"),
+        `${label}: expected image object`,
+      );
+      const zipEntries = Object.keys(unzipSync(pptxBytes));
+      assert(
+        zipEntries.some((entry) => entry.endsWith(".fntdata")),
+        `${label}: expected embedded .fntdata font`,
+      );
+      assert(
+        zipEntries.some((entry) => entry.startsWith("ppt/media/")),
+        `${label}: expected embedded ppt/media image`,
+      );
+    }
+  } finally {
+    await browser.close();
+    await server.close();
+  }
+}
+
 // Install the minimum supported runtime independently of the workspace Node.
 const minimumVersion = "24.11.0";
 const minimumNode = execFileSync(
@@ -449,9 +848,12 @@ for (const [node, expected] of [
   assert.equal(version, expected);
   process.stdout.write(`Checking ${spec} with Node ${version}\n`);
   const consumer = await mkdtemp(join(tmpdir(), "pptxdk-npm-consumer-"));
+  const viteConsumer = await mkdtemp(join(tmpdir(), "pptxdk-vite-consumer-"));
   try {
     await checkConsumer(consumer, node, spec);
+    await checkViteWebConsumer(viteConsumer, node, spec);
   } finally {
     await rm(consumer, { recursive: true, force: true });
+    await rm(viteConsumer, { recursive: true, force: true });
   }
 }

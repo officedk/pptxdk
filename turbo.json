@@ -53,8 +53,12 @@
       "tags": ["quality:light"]
     },
     "//#check:packed": {
-      "dependsOn": ["@officedk/pptxdk#build", "@pptxdk/validation#build"],
-      "passThroughEnv": ["PPTXDK_RELEASE_PACK_DIR"],
+      "dependsOn": [
+        "@officedk/pptxdk#build",
+        "@pptxdk/validation#build",
+        "@officedk/pptxdk#browser:prepare"
+      ],
+      "passThroughEnv": ["PPTXDK_RELEASE_PACK_DIR", "PLAYWRIGHT_BROWSERS_PATH"],
       "cache": false,
       "tags": ["quality:heavy"]
     },

@@ -42,7 +42,16 @@ to address concrete friction across AI PPT workflows and the broader PPTX ecosys
 
 ## Quick Start
 
-Requires Node.js `>= 24.11.0` (`Noto Sans SC` Regular and Bold are bundled out of the box for offline CJK and Latin layout and headless rendering).
+The core entrypoints (`@officedk/pptxdk`, `@officedk/pptxdk/react`, `@officedk/pptxdk/vanilla`, and `@officedk/pptxdk/preview`) are pure in-memory Web-standard modules that run in **modern browsers (main thread and Web Workers) and Node.js `>= 24.11.0`** with zero Node.js built-ins and no bundled fonts:
+
+- Embedded images, audio, video, and fonts accept `Uint8Array` (or `{ externalUrl }` for external media), and `options.fonts` accepts explicit `Font` values or an async `FontProvider` that fetches font bytes on demand.
+- `preview` and `paint` return self-contained vector `svg` strings (`pages[i].svg`, with glyphs converted to `<path>` and bitmaps inlined).
+- `codegen(document, { target, runtime })` supports `runtime: "node"` (default) and `runtime: "web"` (generating a platform-neutral `deck.ts` / `deck.tsx` plus an `assets.ts` sidecar using standard `fetch(new URL(..., import.meta.url))` when binary assets are embedded).
+
+`@officedk/pptxdk/node` and the `pptxdk` CLI provide the **Node.js `>= 24.11.0` host convenience layer**:
+
+- Bundled offline `Noto Sans SC` Regular and Bold (`bundledFonts`, mounted by default in Node convenience functions and CLI) plus optional OS font lookup via `systemFonts` (`useSystemFonts: true` / `--use-system-fonts`).
+- Native PNG rasterization (`previewPng`, `paintPng`, `previewFromSource`) consuming the SVG preview seam, local source transpilation (`resolveFromSource`, `buildFromSource`, `previewFromSource`), and `importPptxFile`.
 
 ```bash
 npm install @officedk/pptxdk
@@ -82,7 +91,47 @@ export default deck({ width: 960, height: 540 }).append(
 );
 ```
 
-Run the `source -> PPTX / PNG -> source -> PPTX` loop via the CLI (`codegen --target` accepts `react` or `vanilla`):
+Run the pure in-memory `build -> SVG preview -> importPptx -> codegen` loop in any modern browser (main thread or Web Worker) or Node.js using an on-demand `FontProvider` over HTTP `fetch`:
+
+```ts
+import {
+  build,
+  codegen,
+  importPptx,
+  type FontProvider,
+} from "@officedk/pptxdk";
+import { preview } from "@officedk/pptxdk/preview";
+
+import briefing from "./deck.ts";
+
+export function createHttpFontProvider(baseUrl: string): FontProvider {
+  return async ({ family, weight }, signal) => {
+    if (family !== "Noto Sans SC") return undefined;
+    const file =
+      weight >= 700 ? "NotoSansSC-Bold.ttf" : "NotoSansSC-Regular.ttf";
+    const response = await fetch(`${baseUrl}/${file}`, { signal });
+    return response.ok
+      ? new Uint8Array(await response.arrayBuffer())
+      : undefined;
+  };
+}
+
+export async function runBriefing(fontBaseUrl: string) {
+  const fonts = [createHttpFontProvider(fontBaseUrl)];
+  const { pptx } = await build(briefing, { fonts });
+  const { pages } = await preview(briefing, { fonts });
+  const svg = pages[0]!.svg!;
+
+  const { document } = await importPptx(pptx);
+  const { entry, files } = codegen(document, {
+    target: "react",
+    runtime: "web",
+  });
+  return { pptx, svg, entry, files };
+}
+```
+
+Or run the `source -> PPTX / PNG -> source -> PPTX` loop in Node.js via the CLI (`codegen --target` accepts `react` or `vanilla`, and `--runtime` accepts `node` or `web`):
 
 ```sh
 npx pptxdk build deck.tsx -o briefing.pptx
@@ -91,7 +140,7 @@ npx pptxdk codegen briefing.pptx --target react --out-dir briefing-source
 npx pptxdk build briefing-source/deck.tsx -o rebuilt.pptx
 ```
 
-Equivalent Node.js programmatic API calls:
+Equivalent `@officedk/pptxdk/node` programmatic API calls:
 
 ```ts
 import { mkdir, writeFile } from "node:fs/promises";

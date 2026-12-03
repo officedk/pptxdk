@@ -42,7 +42,16 @@
 
 ## 快速上手
 
-环境要求：Node.js `>= 24.11.0`（自带 `Noto Sans SC` Regular / Bold 字体，开箱即可排版与无头渲染中英文）。
+核心跨端入口（`@officedk/pptxdk`、`@officedk/pptxdk/react`、`@officedk/pptxdk/vanilla`、`@officedk/pptxdk/preview`）是纯内存、符合标准 Web API 的模块，可在**现代浏览器（主线程与 Web Worker）和 Node.js `>= 24.11.0`** 中运行，不依赖任何 Node 内置模块，也不随附字体文件：
+
+- 图片、音频、视频和字体二进制均接收 `Uint8Array`（外链媒体使用 `{ externalUrl }`）；`options.fonts` 可传入显式 `Font` 值，或传入按需拉取字体字节的异步 `FontProvider`。
+- `preview` 与 `paint` 输出字形已转为 `<path>`、位图已内联的自包含矢量 `svg`（`pages[i].svg`）。
+- `codegen(document, { target, runtime })` 支持 `runtime: "node"`（默认）和 `runtime: "web"`；文稿包含内嵌二进制资产时，`"web"` 模式生成平台中立的 `deck.ts` / `deck.tsx` 与通过标准 `fetch(new URL(..., import.meta.url))` 加载资产的 `assets.ts`。
+
+`@officedk/pptxdk/node` 与 `pptxdk` CLI 作为 **Node.js `>= 24.11.0` 宿主便利层**：
+
+- 自带离线 `Noto Sans SC` Regular / Bold（`bundledFonts`，在 Node 便利函数与 CLI 中默认挂载），并支持通过 `systemFonts`（`useSystemFonts: true` / `--use-system-fonts`）按需查询操作系统字体。
+- 提供基于自包含 SVG 接缝的原生 PNG 光栅化（`previewPng`、`paintPng`、`previewFromSource`）、本地源码加载（`resolveFromSource`、`buildFromSource`、`previewFromSource`）、`importPptxFile` 以及 CLI（`build`、`preview`、`codegen --runtime node|web`）。
 
 ```bash
 npm install @officedk/pptxdk
@@ -82,7 +91,47 @@ export default deck({ width: 960, height: 540 }).append(
 );
 ```
 
-通过 CLI 跑通 `源码 -> PPTX / PNG -> 源码 -> PPTX` 闭环（`codegen --target` 支持 `react` 或 `vanilla`）：
+在现代浏览器（主线程或 Web Worker）或 Node.js 中，搭配按需 `fetch` 字体字节的 `FontProvider` 运行纯内存 `build -> SVG 预览 -> importPptx -> codegen` 闭环：
+
+```ts
+import {
+  build,
+  codegen,
+  importPptx,
+  type FontProvider,
+} from "@officedk/pptxdk";
+import { preview } from "@officedk/pptxdk/preview";
+
+import briefing from "./deck.ts";
+
+export function createHttpFontProvider(baseUrl: string): FontProvider {
+  return async ({ family, weight }, signal) => {
+    if (family !== "Noto Sans SC") return undefined;
+    const file =
+      weight >= 700 ? "NotoSansSC-Bold.ttf" : "NotoSansSC-Regular.ttf";
+    const response = await fetch(`${baseUrl}/${file}`, { signal });
+    return response.ok
+      ? new Uint8Array(await response.arrayBuffer())
+      : undefined;
+  };
+}
+
+export async function runBriefing(fontBaseUrl: string) {
+  const fonts = [createHttpFontProvider(fontBaseUrl)];
+  const { pptx } = await build(briefing, { fonts });
+  const { pages } = await preview(briefing, { fonts });
+  const svg = pages[0]!.svg!;
+
+  const { document } = await importPptx(pptx);
+  const { entry, files } = codegen(document, {
+    target: "react",
+    runtime: "web",
+  });
+  return { pptx, svg, entry, files };
+}
+```
+
+也可以在 Node.js 中通过 CLI 跑通 `源码 -> PPTX / PNG -> 源码 -> PPTX` 闭环（`codegen --target` 支持 `react` 或 `vanilla`，`--runtime` 支持 `node` 或 `web`）：
 
 ```sh
 npx pptxdk build deck.tsx -o briefing.pptx
@@ -91,7 +140,7 @@ npx pptxdk codegen briefing.pptx --target react --out-dir briefing-source
 npx pptxdk build briefing-source/deck.tsx -o rebuilt.pptx
 ```
 
-等价的 Node.js API 调用：
+等价的 `@officedk/pptxdk/node` API 调用：
 
 ```ts
 import { mkdir, writeFile } from "node:fs/promises";

@@ -72,6 +72,29 @@
       "cache": false,
       "tags": ["quality:heavy"]
     },
+    "browser:prepare": {
+      "inputs": [],
+      "outputs": [],
+      "passThroughEnv": ["PLAYWRIGHT_BROWSERS_PATH"],
+      "cache": false,
+      "tags": ["work:preparation"]
+    },
+    "test:browser": {
+      "dependsOn": ["build", "^build", "browser:prepare"],
+      "inputs": [
+        "src/**",
+        "test/browser/**",
+        "test/assets/**",
+        "package.json",
+        "vitest.browser.config.ts",
+        "tsconfig.browser.json",
+        "tsconfig.browser-worker.json"
+      ],
+      "outputs": [],
+      "passThroughEnv": ["PLAYWRIGHT_BROWSERS_PATH"],
+      "cache": false,
+      "tags": ["quality:heavy"]
+    },
     "check:conditional": {
       "dependsOn": ["build", "^build"],
       "passThroughEnv": [

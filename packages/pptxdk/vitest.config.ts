@@ -20,7 +20,12 @@ export default defineConfig({
           ...shared.test,
           ...sdkTest,
           name: "development",
-          exclude: ["**/node_modules/**", "**/dist/**", "test/acceptance/**"],
+          exclude: [
+            "**/node_modules/**",
+            "**/dist/**",
+            "test/acceptance/**",
+            "test/browser/**",
+          ],
         },
       },
       // React adaptation reads private reconciler state; ADR-0018 requires real integration acceptance against the production build users run.

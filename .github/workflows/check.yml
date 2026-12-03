@@ -37,6 +37,8 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Run light check
         run: node --conditions=source scripts/task-gates.ts check
+      - name: Install Chromium for browser checks
+        run: pnpm --filter @officedk/pptxdk exec playwright install --with-deps chromium
       - name: Run heavy check
         id: run-heavy-check
         run: node --conditions=source scripts/task-gates.ts check:heavy

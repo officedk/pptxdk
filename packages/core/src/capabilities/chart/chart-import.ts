@@ -162,6 +162,45 @@ function normalizeRootChartStyle(
   return Object.keys(out).length === 0 ? undefined : out;
 }
 
+// Allow 1e-6 float rounding past 1.0 in ECMA-376 edge mode before clamping to the box edge.
+const EDGE_MODE_BOUND_TOLERANCE = 1e-6;
+
+function resolveFrameExtent(
+  originFraction: number,
+  extentValue: number | undefined,
+  mode: string | undefined,
+  originPx: number,
+  boxPx: number,
+):
+  | { readonly ok: true; readonly value: number | undefined }
+  | { readonly ok: false } {
+  if (mode !== undefined && mode !== "factor" && mode !== "edge") {
+    return { ok: false };
+  }
+  if (extentValue === undefined) {
+    return { ok: true, value: undefined };
+  }
+  if (mode === "edge") {
+    if (
+      extentValue <= originFraction ||
+      extentValue > 1 + EDGE_MODE_BOUND_TOLERANCE
+    ) {
+      return { ok: false };
+    }
+  } else if (extentValue <= 0) {
+    return { ok: false };
+  }
+  const fraction = mode === "edge" ? extentValue - originFraction : extentValue;
+  let extent = Math.min(boxPx - originPx, fraction * boxPx);
+  // Prevent 1-ULP IEEE-754 rounding from making originPx + extent exceed boxPx.
+  if (originPx + extent > boxPx) {
+    extent -= originPx + extent - boxPx;
+  }
+  return extent > 0 && Number.isFinite(extent)
+    ? { ok: true, value: extent }
+    : { ok: false };
+}
+
 function readFrameLayout(
   host: XmlElementCursor,
   box: { width: number; height: number },
@@ -184,29 +223,25 @@ function readFrameLayout(
     (inner && target !== undefined && target !== "inner") ||
     (xMode !== undefined && xMode !== "edge") ||
     (yMode !== undefined && yMode !== "edge") ||
-    (wMode !== undefined && wMode !== "factor") ||
-    (hMode !== undefined && hMode !== "factor") ||
     x === undefined ||
     y === undefined ||
     x < 0 ||
     y < 0 ||
     x >= 1 ||
-    y >= 1 ||
-    (w !== undefined && w <= 0) ||
-    (h !== undefined && h <= 0)
+    y >= 1
   )
     return undefined;
   const left = x * box.width;
   const top = y * box.height;
+  if (left >= box.width || top >= box.height) return undefined;
+  const width = resolveFrameExtent(x, w, wMode, left, box.width);
+  const height = resolveFrameExtent(y, h, hMode, top, box.height);
+  if (!width.ok || !height.ok) return undefined;
   return {
     left,
     top,
-    ...(w === undefined
-      ? {}
-      : { width: Math.min(box.width - left, w * box.width) }),
-    ...(h === undefined
-      ? {}
-      : { height: Math.min(box.height - top, h * box.height) }),
+    ...(width.value === undefined ? {} : { width: width.value }),
+    ...(height.value === undefined ? {} : { height: height.value }),
   };
 }
 function readFloatingFrame(

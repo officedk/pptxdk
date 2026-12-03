@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { documentCapabilities } from "@pptxdk/core";
 import {
   type ChartDataLabelOverride,
+  type ChartFrameLayout,
   type ChartNode,
   type ChartGroup,
   type ChartProps,
@@ -5026,4 +5027,277 @@ it("cascades independent underline and strike declarations through shared and lo
     ["chart-label-decorations"],
     "roundtrip-imported",
   );
+});
+
+it("imports edge-mode manualLayout boxes for title, legend, and plotArea and survives codegen and rebuild", async () => {
+  const baseDeck = deck({ width: 640, height: 360 }).append(
+    slide({ id: "edge-four" }).append(
+      chart({
+        style: { width: 600, height: 320, fontFamily: jostFont },
+        title: { text: "Edge Layout Title" },
+        legend: { position: "right" },
+        groups: [
+          {
+            kind: "column",
+            data: { kind: "shared-categories", categories: ["Q1", "Q2"] },
+            series: [{ name: "Sales", values: [12, 18] }],
+          },
+        ],
+      }),
+    ),
+    slide({ id: "edge-mixed" }).append(
+      chart({
+        style: { width: 600, height: 320, fontFamily: jostFont },
+        title: { text: "Mixed Edge Title" },
+        legend: { position: "right" },
+        groups: [
+          {
+            kind: "column",
+            data: { kind: "shared-categories", categories: ["A", "B"] },
+            series: [{ name: "Volume", values: [5, 9] }],
+          },
+        ],
+      }),
+    ),
+  );
+  const emitted = await emit(await resolveDocument(baseDeck), {
+    embedFonts: "full",
+  });
+  const parts = unzipSync(emitted.pptx);
+
+  const chart1Xml = strFromU8(parts["ppt/charts/chart1.xml"]!)
+    .replace(
+      "<c:title>",
+      '<c:title><c:layout><c:manualLayout><c:xMode val="edge"/><c:yMode val="edge"/><c:wMode val="edge"/><c:hMode val="edge"/><c:x val="0.1"/><c:y val="0.05"/><c:w val="0.9"/><c:h val="0.2"/></c:manualLayout></c:layout>',
+    )
+    .replace(
+      "<c:plotArea><c:layout/>",
+      '<c:plotArea><c:layout><c:manualLayout><c:layoutTarget val="inner"/><c:xMode val="edge"/><c:yMode val="edge"/><c:wMode val="edge"/><c:hMode val="edge"/><c:x val="0.15"/><c:y val="0.25"/><c:w val="0.75"/><c:h val="0.85"/></c:manualLayout></c:layout>',
+    )
+    .replace(
+      "<c:legend>",
+      '<c:legend><c:layout><c:manualLayout><c:xMode val="edge"/><c:yMode val="edge"/><c:wMode val="edge"/><c:hMode val="edge"/><c:x val="0.78"/><c:y val="0.25"/><c:w val="0.98"/><c:h val="0.65"/></c:manualLayout></c:layout>',
+    );
+
+  const chart2Xml = strFromU8(parts["ppt/charts/chart2.xml"]!)
+    .replace(
+      "<c:title>",
+      '<c:title><c:layout><c:manualLayout><c:xMode val="edge"/><c:yMode val="edge"/><c:wMode val="edge"/><c:hMode val="factor"/><c:x val="0.1"/><c:y val="0.05"/><c:w val="0.8"/><c:h val="0.15"/></c:manualLayout></c:layout>',
+    )
+    .replace(
+      "<c:plotArea><c:layout/>",
+      '<c:plotArea><c:layout><c:manualLayout><c:layoutTarget val="inner"/><c:xMode val="edge"/><c:yMode val="edge"/><c:wMode val="edge"/><c:hMode val="edge"/><c:x val="0.1"/><c:y val="0.25"/><c:w val="1.0000005"/><c:h val="0.9"/></c:manualLayout></c:layout>',
+    )
+    .replace(
+      "<c:legend>",
+      '<c:legend><c:layout><c:manualLayout><c:xMode val="edge"/><c:yMode val="edge"/><c:wMode val="edge"/><c:x val="0.75"/><c:y val="0.2"/><c:w val="0.95"/></c:manualLayout></c:layout>',
+    );
+
+  parts["ppt/charts/chart1.xml"] = strToU8(chart1Xml);
+  parts["ppt/charts/chart2.xml"] = strToU8(chart2Xml);
+
+  const imported = await importPptx(zipSync(parts));
+  assert.deepEqual(imported.report.diagnostics, []);
+
+  function assertLayoutClose(
+    actual: ChartFrameLayout | undefined,
+    expected: ChartFrameLayout,
+  ) {
+    assert.ok(actual !== undefined);
+    assert.ok(
+      Math.abs(actual.left - expected.left) < 1e-6,
+      `left ${actual.left} !== ${expected.left}`,
+    );
+    assert.ok(
+      Math.abs(actual.top - expected.top) < 1e-6,
+      `top ${actual.top} !== ${expected.top}`,
+    );
+    if (expected.width === undefined) {
+      assert.equal(actual.width, undefined);
+    } else {
+      assert.ok(
+        actual.width !== undefined &&
+          Math.abs(actual.width - expected.width) < 1e-6,
+        `width ${actual.width} !== ${expected.width}`,
+      );
+    }
+    if (expected.height === undefined) {
+      assert.equal(actual.height, undefined);
+    } else {
+      assert.ok(
+        actual.height !== undefined &&
+          Math.abs(actual.height - expected.height) < 1e-6,
+        `height ${actual.height} !== ${expected.height}`,
+      );
+    }
+  }
+
+  function verifyEdgeLayouts(document: CommonNode) {
+    const first = chartAt(document, 0).props;
+    assert.ok(typeof first.title === "object");
+    assertLayoutClose(first.title.layout, {
+      left: 60,
+      top: 16,
+      width: 480,
+      height: 48,
+    });
+    assertLayoutClose(first.plotArea?.layout, {
+      left: 90,
+      top: 80,
+      width: 360,
+      height: 192,
+    });
+    assert.ok(typeof first.legend === "object");
+    assertLayoutClose(first.legend.layout, {
+      left: 468,
+      top: 80,
+      width: 120,
+      height: 128,
+    });
+
+    const second = chartAt(document, 1).props;
+    assert.ok(typeof second.title === "object");
+    assertLayoutClose(second.title.layout, {
+      left: 60,
+      top: 16,
+      width: 420,
+      height: 48,
+    });
+    assertLayoutClose(second.plotArea?.layout, {
+      left: 60,
+      top: 80,
+      width: 540,
+      height: 208,
+    });
+    assert.ok(typeof second.legend === "object");
+    assertLayoutClose(second.legend.layout, {
+      left: 450,
+      top: 64,
+      width: 120,
+    });
+  }
+
+  verifyEdgeLayouts(imported.document);
+
+  const resolution = await resolveDocument(imported.document);
+  const painted = await paint(resolution);
+  for (const page of painted.pages) {
+    assert.deepEqual(page.errors, []);
+  }
+
+  const rebuilt = await emit(resolution);
+  assert.deepEqual((await validatePptx(rebuilt.pptx)).errors, []);
+  const reimported = await importPptx(rebuilt.pptx);
+  assert.deepEqual(reimported.report.diagnostics, []);
+  verifyEdgeLayouts(reimported.document);
+
+  const generate = createCodegen(documentCapabilities);
+  await verifyBatchGeneratedSourcesAndRelocatedRebuilds(
+    (["vanilla", "react"] as const).map((target) => ({
+      scenarioId: "chart-edge-manual-layout",
+      originLabel: "roundtrip-imported",
+      result: generate(imported.document, { target }),
+      assertRebuilt: async (validation, bytes) => {
+        assert.deepEqual(validation.errors, []);
+        const checked = await importPptx(bytes);
+        assert.deepEqual(checked.report.diagnostics, []);
+        verifyEdgeLayouts(checked.document);
+      },
+    })),
+    ["chart-edge-manual-layout"],
+    "roundtrip-imported",
+  );
+});
+
+it("ignores degenerate or unrecognized edge-mode manualLayout bounds and falls back to automatic layout", async () => {
+  const baseDeck = deck({ width: 640, height: 360 }).append(
+    slide({ id: "degenerate-1" }).append(
+      chart({
+        style: { width: 600, height: 320, fontFamily: jostFont },
+        title: { text: "Fallback Title" },
+        legend: { position: "right" },
+        groups: [
+          {
+            kind: "column",
+            data: { kind: "shared-categories", categories: ["A", "B"] },
+            series: [{ name: "S1", values: [4, 7] }],
+          },
+        ],
+      }),
+    ),
+    slide({ id: "degenerate-2" }).append(
+      chart({
+        style: { width: 600, height: 320, fontFamily: jostFont },
+        title: { text: "Unknown Mode Title" },
+        legend: { position: "bottom" },
+        groups: [
+          {
+            kind: "column",
+            data: { kind: "shared-categories", categories: ["C", "D"] },
+            series: [{ name: "S2", values: [6, 3] }],
+          },
+        ],
+      }),
+    ),
+  );
+  const emitted = await emit(await resolveDocument(baseDeck), {
+    embedFonts: "full",
+  });
+  const parts = unzipSync(emitted.pptx);
+
+  parts["ppt/charts/chart1.xml"] = strToU8(
+    strFromU8(parts["ppt/charts/chart1.xml"]!)
+      .replace(
+        "<c:title>",
+        '<c:title><c:layout><c:manualLayout><c:xMode val="edge"/><c:yMode val="edge"/><c:wMode val="edge"/><c:hMode val="edge"/><c:x val="0.4"/><c:y val="0.1"/><c:w val="0.2"/><c:h val="0.3"/></c:manualLayout></c:layout>',
+      )
+      .replace(
+        "<c:plotArea><c:layout/>",
+        '<c:plotArea><c:layout><c:manualLayout><c:layoutTarget val="inner"/><c:xMode val="edge"/><c:yMode val="edge"/><c:wMode val="edge"/><c:hMode val="edge"/><c:x val="0.1"/><c:y val="0.6"/><c:w val="0.8"/><c:h val="0.6"/></c:manualLayout></c:layout>',
+      )
+      .replace(
+        "<c:legend>",
+        '<c:legend><c:layout><c:manualLayout><c:xMode val="edge"/><c:yMode val="edge"/><c:wMode val="edge"/><c:hMode val="edge"/><c:x val="0.5"/><c:y val="0.2"/><c:w val="1.2"/><c:h val="0.7"/></c:manualLayout></c:layout>',
+      ),
+  );
+
+  parts["ppt/charts/chart2.xml"] = strToU8(
+    strFromU8(parts["ppt/charts/chart2.xml"]!)
+      .replace(
+        "<c:title>",
+        '<c:title><c:layout><c:manualLayout><c:xMode val="edge"/><c:yMode val="edge"/><c:wMode val="unknown"/><c:x val="0.1"/><c:y val="0.1"/><c:w val="0.5"/></c:manualLayout></c:layout>',
+      )
+      .replace(
+        "<c:plotArea><c:layout/>",
+        '<c:plotArea><c:layout><c:manualLayout><c:layoutTarget val="inner"/><c:xMode val="edge"/><c:yMode val="edge"/><c:wMode val="edge"/><c:hMode val="edge"/><c:x val="0.1"/><c:y val="0.5"/><c:w val="0.8"/><c:h val="1.5"/></c:manualLayout></c:layout>',
+      )
+      .replace(
+        "<c:legend>",
+        '<c:legend><c:layout><c:manualLayout><c:xMode val="edge"/><c:yMode val="edge"/><c:hMode val="invalid"/><c:x val="0.2"/><c:y val="0.7"/><c:h val="0.2"/></c:manualLayout></c:layout>',
+      ),
+  );
+
+  const imported = await importPptx(zipSync(parts));
+  assert.deepEqual(imported.report.diagnostics, []);
+
+  for (const slideIndex of [0, 1]) {
+    const props = chartAt(imported.document, slideIndex).props;
+    assert.equal(
+      typeof props.title === "object" ? props.title.layout : undefined,
+      undefined,
+    );
+    assert.equal(
+      typeof props.legend === "object" ? props.legend.layout : undefined,
+      undefined,
+    );
+    assert.equal(props.plotArea?.layout, undefined);
+  }
+
+  const resolution = await resolveDocument(imported.document);
+  const painted = await paint(resolution);
+  for (const page of painted.pages) {
+    assert.deepEqual(page.errors, []);
+  }
+  const rebuilt = await emit(resolution);
+  assert.deepEqual((await validatePptx(rebuilt.pptx)).errors, []);
 });

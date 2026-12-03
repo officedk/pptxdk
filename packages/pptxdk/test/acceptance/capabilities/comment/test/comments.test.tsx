@@ -222,7 +222,6 @@ it("loads the comment capability independently and leaves static paint unchanged
     ),
   );
   assert.deepEqual(withComment.pages[0]?.svg, empty.pages[0]?.svg);
-  assert.deepEqual(withComment.pages[0]?.png, empty.pages[0]?.png);
 });
 
 it("imports legacy comments and reports private modern threads on the same slide", async () => {

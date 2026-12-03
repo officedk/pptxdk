@@ -1017,7 +1017,7 @@ describe("chart import, editing, and native-23-absent roundtrip", () => {
     const { pptx } = await emit(resolution);
     const painted = await paint(resolution);
     assert.deepEqual(painted.pages[0]?.errors, []);
-    assert.ok(painted.pages[0]?.png instanceof Uint8Array);
+    assert.ok(painted.pages[0]?.svg?.includes("<svg"));
 
     const validation = await validatePptx(pptx);
     assert.deepEqual(validation.errors, []);
@@ -1091,7 +1091,7 @@ describe("chart import, editing, and native-23-absent roundtrip", () => {
     assert.deepEqual(imported.report.diagnostics, []);
 
     const { node: chartNode, props } = chartAt(imported.document, 0);
-    const rawGroup = props.groups[0]!;
+    const rawGroup = props.groups[0];
     assert.ok(
       rawGroup.kind === "doughnut" &&
         rawGroup.data.kind === "independent-categories",
@@ -1122,7 +1122,7 @@ describe("chart import, editing, and native-23-absent roundtrip", () => {
     const { pptx } = await emit(resolution);
     const painted = await paint(resolution);
     assert.deepEqual(painted.pages[0]?.errors, []);
-    assert.ok(painted.pages[0]?.png instanceof Uint8Array);
+    assert.ok(painted.pages[0]?.svg?.includes("<svg"));
 
     const validation = await validatePptx(pptx);
     assert.deepEqual(validation.errors, []);
@@ -1217,7 +1217,7 @@ describe("chart import, editing, and native-23-absent roundtrip", () => {
       assert.equal(imported.report.slideCount, 10);
 
       // Slide 1: empty column ([] vs [])
-      const colEmpty = chartAt(imported.document, 0).props.groups[0]!;
+      const colEmpty = chartAt(imported.document, 0).props.groups[0];
       assert.equal(colEmpty.kind, "column");
       if (colEmpty.kind === "column") {
         assert.ok(colEmpty.data.kind === "shared-categories");
@@ -1226,7 +1226,7 @@ describe("chart import, editing, and native-23-absent roundtrip", () => {
       }
 
       // Slide 2: missing values column (["Q1","Q2","Q3"] vs [null, null, null])
-      const colMissing = chartAt(imported.document, 1).props.groups[0]!;
+      const colMissing = chartAt(imported.document, 1).props.groups[0];
       if (colMissing.kind === "column") {
         assert.ok(colMissing.data.kind === "shared-categories");
         assert.deepEqual(colMissing.data.categories, ["Q1", "Q2", "Q3"]);
@@ -1234,7 +1234,7 @@ describe("chart import, editing, and native-23-absent roundtrip", () => {
       }
 
       // Slide 3: zero values column (["Q1","Q2","Q3"] vs [0, 0, 0])
-      const colZero = chartAt(imported.document, 2).props.groups[0]!;
+      const colZero = chartAt(imported.document, 2).props.groups[0];
       if (colZero.kind === "column") {
         assert.ok(colZero.data.kind === "shared-categories");
         assert.deepEqual(colZero.data.categories, ["Q1", "Q2", "Q3"]);
@@ -1248,7 +1248,7 @@ describe("chart import, editing, and native-23-absent roundtrip", () => {
       assert.equal(seriesOf(colMulti[1]).length, 1);
 
       // Slide 5: pie empty
-      const pieEmpty = chartAt(imported.document, 4).props.groups[0]!;
+      const pieEmpty = chartAt(imported.document, 4).props.groups[0];
       assert.equal(pieEmpty.kind, "pie");
       if (pieEmpty.kind === "pie") {
         assert.deepEqual(pieEmpty.data.categories, []);
@@ -1256,11 +1256,11 @@ describe("chart import, editing, and native-23-absent roundtrip", () => {
       }
 
       // Slide 6: doughnut empty
-      const doughnutEmpty = chartAt(imported.document, 5).props.groups[0]!;
+      const doughnutEmpty = chartAt(imported.document, 5).props.groups[0];
       assert.equal(doughnutEmpty.kind, "doughnut");
 
       // Slide 7: scatter empty ([] vs [])
-      const scatterEmpty = chartAt(imported.document, 6).props.groups[0]!;
+      const scatterEmpty = chartAt(imported.document, 6).props.groups[0];
       assert.equal(scatterEmpty.kind, "scatter");
       if (scatterEmpty.kind === "scatter") {
         assert.deepEqual(scatterEmpty.series[0]?.x, []);
@@ -1268,14 +1268,14 @@ describe("chart import, editing, and native-23-absent roundtrip", () => {
       }
 
       // Slide 8: scatter missing ([null, null, null])
-      const scatterMissing = chartAt(imported.document, 7).props.groups[0]!;
+      const scatterMissing = chartAt(imported.document, 7).props.groups[0];
       if (scatterMissing.kind === "scatter") {
         assert.deepEqual(scatterMissing.series[0]?.x, [null, null, null]);
         assert.deepEqual(scatterMissing.series[0]?.y, [null, null, null]);
       }
 
       // Slide 9: scatter zero ([0, 0, 0])
-      const scatterZero = chartAt(imported.document, 8).props.groups[0]!;
+      const scatterZero = chartAt(imported.document, 8).props.groups[0];
       if (scatterZero.kind === "scatter") {
         assert.deepEqual(scatterZero.series[0]?.x, [0, 0, 0]);
         assert.deepEqual(scatterZero.series[0]?.y, [0, 0, 0]);
@@ -1303,7 +1303,7 @@ describe("chart import, editing, and native-23-absent roundtrip", () => {
       const imported = await pendingImported;
       checkEmptyReferences(file, imported.report.diagnostics);
 
-      const s1Col = chartAt(imported.document, 0).props.groups[0]!;
+      const s1Col = chartAt(imported.document, 0).props.groups[0];
       assert.equal(s1Col.kind, "column");
       if (s1Col.kind === "column") {
         assert.ok(s1Col.data.kind === "shared-categories");
@@ -1312,12 +1312,12 @@ describe("chart import, editing, and native-23-absent roundtrip", () => {
       }
 
       if (file === "23-absent-pp-filled-range.pptx") {
-        const s5Pie = chartAt(imported.document, 4).props.groups[0]!;
+        const s5Pie = chartAt(imported.document, 4).props.groups[0];
         if (s5Pie.kind === "pie") {
           assert.deepEqual(s5Pie.data.categories, ["One", "Two"]);
           assert.deepEqual(s5Pie.series[0]?.values, [2, 5]);
         }
-        const s7Scatter = chartAt(imported.document, 6).props.groups[0]!;
+        const s7Scatter = chartAt(imported.document, 6).props.groups[0];
         if (s7Scatter.kind === "scatter") {
           assert.deepEqual(s7Scatter.series[0]?.x, [2, 5]);
           assert.deepEqual(s7Scatter.series[0]?.y, [4, 1]);
@@ -1387,7 +1387,7 @@ describe("chart import, editing, and native-23-absent roundtrip", () => {
       };
 
       const { node: colChart, props: colProps } = chartAt(imported.document, 0);
-      const colGroup = colProps.groups[0]!;
+      const colGroup = colProps.groups[0];
       assert.ok(colGroup.kind === "column");
       assert.equal(colGroup.stacking, undefined);
       colChart
@@ -1407,7 +1407,7 @@ describe("chart import, editing, and native-23-absent roundtrip", () => {
         .style({ ...colProps.style, fontFamily: jostFont });
 
       const { node: pieChart, props: pieProps } = chartAt(imported.document, 4);
-      const pieGroup = pieProps.groups[0]!;
+      const pieGroup = pieProps.groups[0];
       assert.ok(pieGroup.kind === "pie");
       pieChart
         .set({
@@ -1426,7 +1426,7 @@ describe("chart import, editing, and native-23-absent roundtrip", () => {
         imported.document,
         6,
       );
-      const scatterGroup = scatterProps.groups[0]!;
+      const scatterGroup = scatterProps.groups[0];
       assert.ok(scatterGroup.kind === "scatter");
       assert.ok(
         scatterGroup.line === "straight" && scatterGroup.markers !== false,
@@ -1454,7 +1454,7 @@ describe("chart import, editing, and native-23-absent roundtrip", () => {
       const painted = await paint(resolution, { pages: [1, 5, 7] });
       for (const page of painted.pages) {
         assert.deepEqual(page.errors, [], `${untouched} page ${page.page}`);
-        assert.ok(page.png instanceof Uint8Array);
+        assert.ok(page.svg?.includes("<svg"));
       }
 
       const validation = await validatePptx(pptx);
@@ -2104,7 +2104,7 @@ describe("chart import, editing, and native-23-absent roundtrip", () => {
     assert.equal(valAxis.numberFormat, "$#,##0");
     assert.equal(valAxis.minorUnit, 5);
 
-    const colGroup = colLineProps.groups[0]!;
+    const colGroup = colLineProps.groups[0];
     assert.ok(colGroup.kind === "column");
     assert.equal(colGroup.stacking, undefined);
     assert.equal(colGroup.gapWidth, 80);
@@ -2169,7 +2169,7 @@ describe("chart import, editing, and native-23-absent roundtrip", () => {
     // Chart 2 (scatter): verify manualLayout, interior crossesAt & autoZero, trendlines, and XY error bars
     const { props: scatterProps } = chartAt(imported.document, 1);
     assert.ok(scatterProps.plotArea !== undefined);
-    const scatterGroup = scatterProps.groups[0]!;
+    const scatterGroup = scatterProps.groups[0];
     assert.ok(scatterGroup.kind === "scatter");
     assert.equal(scatterGroup.series[0]?.trendlines?.length, 4);
     assert.equal(scatterGroup.series[0]?.errorBars?.x?.type, "custom");
@@ -2180,7 +2180,7 @@ describe("chart import, editing, and native-23-absent roundtrip", () => {
     const painted = await paint(resolution);
     for (const page of painted.pages) {
       assert.deepEqual(page.errors, []);
-      assert.ok(page.png instanceof Uint8Array);
+      assert.ok(page.svg?.includes("<svg"));
     }
 
     const validation = await validatePptx(reemitted.pptx);
@@ -2668,7 +2668,7 @@ it("roundtrips visible custom point text without automatic label flags", async (
   assert.deepEqual((await validatePptx(pptx)).errors, []);
   const imported = await importPptx(pptx);
   assert.deepEqual(imported.report.diagnostics, []);
-  const group = chartAt(imported.document, 0).props.groups[0]!;
+  const group = chartAt(imported.document, 0).props.groups[0];
   assert.equal(group.kind, "pie");
   const label = group.series[0]?.points?.[0]?.dataLabels;
   assert.deepEqual(structuredClone(label), {
@@ -2828,7 +2828,7 @@ it("keeps paragraph and pie label edits independent after rebuilding authored an
     const resolution = await resolveDocument(rebuilt.document);
     const painted = await paint(resolution);
     assert.deepEqual(painted.pages[0]?.errors, []);
-    const svg = painted.pages[0]!.svg!;
+    const svg = painted.pages[0].svg!;
     assert.match(svg, /fill="#135724"[^>]*transform="translate\(65 /u);
     assert.match(svg, /<rect [^>]*fill="#135724"/u);
     assert.doesNotMatch(svg, /<rect [^>]*fill="#246813"/u);
@@ -2916,7 +2916,7 @@ it("preserves explicit point label switches when the series switch changes", asy
   const reemitted = await emit(await resolveDocument(original.document));
   const imported = await importPptx(reemitted.pptx);
   const { node, props } = chartAt(imported.document, 0);
-  const group = props.groups[0]!;
+  const group = props.groups[0];
   assert.equal(group.kind, "pie");
   const series = group.series[0]!;
   assert.deepEqual(structuredClone(series.points), {
@@ -3146,7 +3146,7 @@ it("keeps series leader lines available after all pie point labels are hidden", 
   assert.equal(series.dataLabels && series.dataLabels.leaderLines, true);
   const hidden = await paint(await resolveDocument(imported.document));
   assert.deepEqual(hidden.pages[0]?.errors, []);
-  assert.doesNotMatch(hidden.pages[0]!.svg!, /<polyline\b/u);
+  assert.doesNotMatch(hidden.pages[0].svg!, /<polyline\b/u);
   node
     .set({
       groups: [
@@ -3159,7 +3159,7 @@ it("keeps series leader lines available after all pie point labels are hidden", 
     .style({ fontFamily: jostFont });
   const shown = await paint(await resolveDocument(imported.document));
   assert.deepEqual(shown.pages[0]?.errors, []);
-  assert.equal(shown.pages[0]!.svg!.match(/<polyline\b/gu)?.length, 1);
+  assert.equal(shown.pages[0].svg!.match(/<polyline\b/gu)?.length, 1);
 });
 
 it("distinguishes native default-true leader lines from disabled and absent settings", async () => {
@@ -3194,7 +3194,7 @@ it("distinguishes native default-true leader lines from disabled and absent sett
     const imported = await importPptx(
       zipSync({ ...parts, [part]: strToU8(xml) }),
     );
-    const group = chartAt(imported.document, 0).props.groups[0]!;
+    const group = chartAt(imported.document, 0).props.groups[0];
     assert.equal(group.kind, "pie");
     const series = group.series[0]!;
     const point = series.points?.[1]?.dataLabels;
@@ -4235,8 +4235,8 @@ it("imports omitted delete values as true at each data label level", async () =>
         zipSync({ ...files, [part]: strToU8(xml) }),
       );
       assert.deepEqual(imported.report.diagnostics, []);
-      const settings = chartAt(imported.document, 0).props.groups[0]!;
-      const data = seriesOf(settings)[0]!;
+      const settings = chartAt(imported.document, 0).props.groups[0];
+      const data = seriesOf(settings)[0];
       assert.equal(
         level === "group"
           ? settings.dataLabels
@@ -4344,7 +4344,7 @@ it("reports extended point label layouts without discarding sibling label flags"
   assert.equal(series.points[3].dataLabels.value, true);
 
   files[part] = strToU8(
-    strFromU8(files[part]!).replace(
+    strFromU8(files[part]).replace(
       /(<\/c:dLbl>)(?:(?!<c:dLbl>)[\s\S])*?<\/c:dLbls>/u,
       '$1<c:delete val="1"/></c:dLbls>',
     ),
@@ -4502,7 +4502,7 @@ it("drops only automatic field templates with the effective order, flags, and se
       ),
   );
   const imported = await importPptx(zipSync(files));
-  const group = chartAt(imported.document, 0).props.groups[0]!;
+  const group = chartAt(imported.document, 0).props.groups[0];
   assert.equal(group.kind, "pie");
   assert.ok(group.dataLabels);
   assert.equal(group.dataLabels.value, true);
@@ -4671,7 +4671,7 @@ it("cascades chart point text-body list decorations before paragraph and run sty
     let bytes: Uint8Array = zipSync({ ...files, [part]: strToU8(xml) });
     for (let pass = 0; pass < 2; pass++) {
       const imported = await importPptx(bytes);
-      const point = seriesOf(chartAt(imported.document, 0).props.groups[0])[0]!
+      const point = seriesOf(chartAt(imported.document, 0).props.groups[0])[0]
         .points?.[0]?.dataLabels;
       assert.ok(point);
       assert.equal(point.style?.textDecoration, "none", target);
@@ -4725,7 +4725,7 @@ it("reports malformed chart shadow attributes and preserves native shadow colors
     const imported = await importPptx(
       zipSync({ ...parts, [part]: strToU8(xml) }),
     );
-    const labels = seriesOf(chartAt(imported.document, 0).props.groups[0])[0]!
+    const labels = seriesOf(chartAt(imported.document, 0).props.groups[0])[0]
       .dataLabels;
     assert.ok(labels);
     if (invalid !== undefined) {
@@ -4944,7 +4944,7 @@ it("cascades independent underline and strike declarations through shared and lo
   function checkLabels(document: CommonNode) {
     const { props } = chartAt(document, 0);
     assert.equal(props.style?.textDecoration, "underline");
-    const group = props.groups[0]!;
+    const group = props.groups[0];
     assert.equal((group.dataLabels || undefined)?.style, undefined);
     for (const [idx, series] of seriesOf(group).entries()) {
       assert.equal(

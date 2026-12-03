@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
+import { paintPng } from "@officedk/pptxdk/node";
 import {
   cell,
   deck,
@@ -473,7 +474,7 @@ export const tablePositiveScenario: CapabilityScenario = {
       ),
     );
   },
-  assert({ author, resolution, preview, validation }) {
+  async assert({ author, resolution, preview, validation }) {
     assert.equal(preview.pages.length, 2, author);
     assert.deepEqual(preview.pages[0]?.errors, [], author);
     assert.deepEqual(preview.pages[1]?.errors, [], author);
@@ -530,7 +531,8 @@ export const tablePositiveScenario: CapabilityScenario = {
     assert.equal(notesDetailBox.width, reportTable1.columns[2], author);
 
     // Sample rendered PNG pixels inside header navy cell and amber detail cell.
-    const png1 = decodePng(p1.png!);
+    const pngResult = await paintPng(resolution);
+    const png1 = decodePng(pngResult.pages[0]!.png!);
     const headerSample =
       (Math.round(headerSpanBox.y + 5) * png1.width +
         Math.round(headerSpanBox.x + 8)) *
@@ -892,7 +894,7 @@ export const tableRichTextBordersAndOversetScenario: CapabilityScenario = {
       ),
     );
   },
-  assert({ author, resolution, pptx, preview }) {
+  async assert({ author, resolution, pptx, preview }) {
     assert.equal(preview.pages.length, 2, author);
     assert.deepEqual(preview.pages[0]?.errors, [], author);
     assert.deepEqual(preview.pages[1]?.errors, [], author);
@@ -921,7 +923,8 @@ export const tableRichTextBordersAndOversetScenario: CapabilityScenario = {
 
     const p2 = preview.pages[1];
     expect(p2.svg).toContain("<clipPath");
-    const png2 = decodePng(p2.png!);
+    const pngResult = await paintPng(resolution);
+    const png2 = decodePng(pngResult.pages[1]!.png!);
     // Below fixed row (y=36, height=24 => bottom=60): pixels at y=74 remain pure white.
     for (let x = 40; x <= 190; x += 20) {
       const offset = (74 * png2.width + x) * 4;
@@ -1127,12 +1130,12 @@ export const tableRejectionScenario: CapabilityScenario = {
     ] as const;
     expectedErrors.forEach(({ code, pattern }, index) => {
       const page = preview.pages[index]!;
-      assert.equal(page.png, undefined, `${author}: page ${index + 1}`);
+      assert.equal(page.svg, undefined, `${author}: page ${index + 1}`);
       assert.equal(page.errors[0]?.code, code, author);
       assert.match(page.errors[0]?.path ?? "", pattern, author);
     });
     const validPage = preview.pages[2]!;
     assert.deepEqual(validPage.errors, [], author);
-    assert.ok(validPage.png !== undefined, author);
+    assert.ok(validPage.svg?.includes("<svg"), author);
   },
 };

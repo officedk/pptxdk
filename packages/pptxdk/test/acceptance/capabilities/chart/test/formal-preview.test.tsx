@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
+import { paintPng } from "@officedk/pptxdk/node";
 import { documentCapabilities } from "@pptxdk/core";
 import { slideBackgroundCapability } from "@pptxdk/core";
 import { chartCapability } from "@pptxdk/core/capabilities/chart";
@@ -155,7 +156,6 @@ describe("Chart static preview, layout parity, and textCapability isolation", ()
     const result = await trimmedPreview(doc);
     assert.deepEqual((await validatePptx(result.pptx)).errors, []);
     const page = result.pages[0]!;
-    assert.ok(page.png !== undefined);
     assert.ok(page.svg !== undefined);
     assert.deepEqual(page.errors, []);
 
@@ -212,7 +212,7 @@ describe("Chart static preview, layout parity, and textCapability isolation", ()
       ),
     );
     const jsxResult = await runDocPreview(documentCapabilities)(jsxDoc);
-    assert.deepEqual(jsxResult.pages[0]?.png, page.png);
+    assert.equal(jsxResult.pages[0]?.svg, page.svg);
   });
 
   it("handles fontSize units/inheritance, zero/fractional scales, top label inset, gapWidth bar geometry, and rebuild isolation", async () => {
@@ -254,10 +254,10 @@ describe("Chart static preview, layout parity, and textCapability isolation", ()
 
     // 1. Native default cluster gapWidth=150 in rendered bar widths.
     const baseline = await previewDoc(doc);
-    const baselinePng = baseline.pages[0]!.png!;
     const baselineSvg = baseline.pages[0]!.svg!;
     const baselinePptx = baseline.pptx.slice();
-    const pixels = decodePng(baselinePng);
+    const baselinePngResult = await paintPng(baseline.resolution);
+    const pixels = decodePng(baselinePngResult.pages[0]!.png!);
     const widths: number[] = [];
     let barRun = 0;
     for (let x = 0; x < pixels.width; x++) {
@@ -281,25 +281,21 @@ describe("Chart static preview, layout parity, and textCapability isolation", ()
     // 2. Numeric, unit-based, and inherited fontSize equivalence + rebuild isolation.
     salesChart.style({ fontSize: 24 });
     const numeric = await previewDoc(doc);
-    assert.ok(numeric.pages[0]?.png !== undefined);
+    assert.ok(numeric.pages[0]?.svg !== undefined);
     // Earlier baseline artifact remains unchanged after mutation & rebuild.
-    assert.deepEqual(baseline.pages[0]?.png, baselinePng);
     assert.equal(baseline.pages[0]?.svg, baselineSvg);
     assert.deepEqual(baseline.pptx, baselinePptx);
 
     for (const fontSize of ["18pt", "24px"] as const) {
       salesChart.style({ fontSize });
-      assert.deepEqual(
-        (await previewDoc(doc)).pages[0]?.png,
-        numeric.pages[0]?.png,
+      assert.equal(
+        (await previewDoc(doc)).pages[0]?.svg,
+        numeric.pages[0]?.svg,
       );
     }
     salesChart.style({ fontSize: undefined });
     doc.style({ fontSize: 24 });
-    assert.deepEqual(
-      (await previewDoc(doc)).pages[0]?.png,
-      numeric.pages[0]?.png,
-    );
+    assert.equal((await previewDoc(doc)).pages[0]?.svg, numeric.pages[0]?.svg);
 
     // 3. Zero and fractional values render cleanly without tick overflow.
     doc.style({ fontSize: undefined });
@@ -320,7 +316,7 @@ describe("Chart static preview, layout parity, and textCapability isolation", ()
       });
       const res = await previewDoc(doc);
       assert.deepEqual(res.pages[0]?.errors, []);
-      assert.ok(res.pages[0]?.png !== undefined);
+      assert.ok(res.pages[0]?.svg?.includes("<svg"));
     }
 
     // 4. Untitled chart at top edge (0, 0) keeps highest value label unclipped.
@@ -345,8 +341,9 @@ describe("Chart static preview, layout parity, and textCapability isolation", ()
     });
     const edgeResult = await previewDoc(doc);
     assert.deepEqual(edgeResult.pages[0]?.errors, []);
-    assert.ok(edgeResult.pages[0]?.png !== undefined);
-    const edgePixels = decodePng(edgeResult.pages[0].png);
+    assert.ok(edgeResult.pages[0]?.svg?.includes("<svg"));
+    const edgePngResult = await paintPng(edgeResult.resolution);
+    const edgePixels = decodePng(edgePngResult.pages[0]!.png!);
     let labelPixelsInsideTopBand = 0;
     for (let y = 1; y < 30; y++) {
       for (let x = 150; x < 500; x++) {
@@ -807,7 +804,6 @@ describe("Chart static preview, layout parity, and textCapability isolation", ()
         item.label,
       );
       assert.deepEqual(result.pages[0]?.errors, [], item.label);
-      assert.ok(result.pages[0]?.png !== undefined, item.label);
       assert.ok(result.pages[0]?.svg !== undefined, item.label);
     }
   });
@@ -883,7 +879,7 @@ describe("Chart static preview, layout parity, and textCapability isolation", ()
     const result = await previewDoc(doc);
     assert.deepEqual((await validatePptx(result.pptx)).errors, []);
     assert.deepEqual(result.pages[0]?.errors, []);
-    assert.ok(result.pages[0]?.png !== undefined);
+    assert.ok(result.pages[0]?.svg?.includes("<svg"));
     const files = unzipSync(result.pptx);
     const chart1 = strFromU8(files["ppt/charts/chart1.xml"]!);
     const chart2 = strFromU8(files["ppt/charts/chart2.xml"]!);
@@ -1281,9 +1277,9 @@ describe("Chart static preview, layout parity, and textCapability isolation", ()
     const result = await previewDoc(pieDoc);
     assert.deepEqual((await validatePptx(result.pptx)).errors, []);
     assert.deepEqual(result.pages[0]?.errors, []);
-    assert.ok(result.pages[0]?.png !== undefined);
     assert.ok(result.pages[0]?.svg !== undefined);
-    const png = decodePng(result.pages[0].png);
+    const pngResult = await paintPng(result.resolution);
+    const png = decodePng(pngResult.pages[0]!.png!);
     let blueCount = 0;
     let pinkCount = 0;
     for (let i = 0; i < png.data.length; i += 4) {
@@ -1434,8 +1430,9 @@ describe("Chart static preview, layout parity, and textCapability isolation", ()
     const result = await previewDoc(doc);
     assert.deepEqual((await validatePptx(result.pptx)).errors, []);
     assert.deepEqual(result.pages[0]?.errors, []);
-    assert.ok(result.pages[0]?.png !== undefined);
-    const png = decodePng(result.pages[0].png);
+    assert.ok(result.pages[0]?.svg?.includes("<svg"));
+    const pngResult = await paintPng(result.resolution);
+    const png = decodePng(pngResult.pages[0]!.png!);
     let redCount = 0;
     let greenCount = 0;
     for (let i = 0; i < png.data.length; i += 4) {
@@ -1619,8 +1616,9 @@ describe("Chart static preview, layout parity, and textCapability isolation", ()
     const result = await previewDoc(doc);
     assert.deepEqual((await validatePptx(result.pptx)).errors, []);
     assert.deepEqual(result.pages[0]?.errors, []);
-    assert.ok(result.pages[0]?.png !== undefined);
-    const png = decodePng(result.pages[0].png);
+    assert.ok(result.pages[0]?.svg?.includes("<svg"));
+    const pngResult = await paintPng(result.resolution);
+    const png = decodePng(pngResult.pages[0]!.png!);
     let redCount = 0;
     let pinkCount = 0;
     let greenCount = 0;
@@ -1725,7 +1723,6 @@ describe("Chart static preview, layout parity, and textCapability isolation", ()
         [],
         item.label,
       );
-      assert.equal(result.pages[0]?.png, undefined, item.label);
       assert.equal(result.pages[0]?.svg, undefined, item.label);
       assert.equal(result.pages[0]?.errors[0]?.code, item.code, item.label);
       assert.match(
@@ -1733,7 +1730,7 @@ describe("Chart static preview, layout parity, and textCapability isolation", ()
         /chart\[bad\]/,
         item.label,
       );
-      assert.ok(result.pages[1]?.png !== undefined, item.label);
+      assert.ok(result.pages[1]?.svg?.includes("<svg"), item.label);
       assert.deepEqual(result.pages[1]?.errors, [], item.label);
     }
   });
@@ -1810,7 +1807,6 @@ describe("Chart static preview, layout parity, and textCapability isolation", ()
     assert.deepEqual((await validatePptx(result.pptx)).errors, []);
     const page = result.pages[0]!;
     assert.deepEqual(page.errors, []);
-    assert.ok(page.png !== undefined);
     const svg = page.svg ?? "";
     expect(svg).toContain("<feDropShadow");
     expect(svg).toContain('fill="#1D4ED8"');
@@ -1914,9 +1910,8 @@ describe("Chart static preview, layout parity, and textCapability isolation", ()
 
     const page = vanillaResult.pages[0]!;
     assert.deepEqual(page.errors, []);
-    assert.ok(page.png !== undefined);
     assert.ok(page.svg !== undefined);
-    assert.deepEqual(jsxResult.pages[0]?.png, page.png);
+    assert.equal(jsxResult.pages[0]?.svg, page.svg);
 
     // Only the outer chart box clipPath and plotArea clipPath should exist;
     // any additional clipPath indicates tick label or axis title overflow truncation.
@@ -1932,7 +1927,8 @@ describe("Chart static preview, layout parity, and textCapability isolation", ()
     const plotY = Number(plotClipMatch[2]);
     const plotW = Number(plotClipMatch[3]);
     const plotH = Number(plotClipMatch[4]);
-    const png = decodePng(page.png);
+    const pngResult = await paintPng(vanillaResult.resolution);
+    const png = decodePng(pngResult.pages[0]!.png!);
     const yStart = Math.ceil(plotY) + 6;
     const yEnd = Math.floor(plotY + plotH) - 6;
     const columnHasInk = (x: number) => {
@@ -2118,9 +2114,8 @@ describe("Chart static preview, layout parity, and textCapability isolation", ()
 
       const page = vanillaResult.pages[0]!;
       assert.deepEqual(page.errors, [], item.label);
-      assert.ok(page.png !== undefined, item.label);
       assert.ok(page.svg !== undefined, item.label);
-      assert.deepEqual(jsxResult.pages[0]?.png, page.png, item.label);
+      assert.equal(jsxResult.pages[0]?.svg, page.svg, item.label);
 
       const clipMatches = page.svg.match(/<clipPath\b/gu) ?? [];
       expect(clipMatches, item.label).toHaveLength(2);
@@ -2132,7 +2127,8 @@ describe("Chart static preview, layout parity, and textCapability isolation", ()
       const plotX = Number(plotClipMatch[1]);
       const plotY = Number(plotClipMatch[2]);
       const plotH = Number(plotClipMatch[4]);
-      const png = decodePng(page.png);
+      const pngResult = await paintPng(vanillaResult.resolution);
+      const png = decodePng(pngResult.pages[0]!.png!);
       const yStart = Math.ceil(plotY) + 6;
       const yEnd = Math.floor(plotY + plotH) - 6;
       const bands: { start: number; end: number }[] = [];
@@ -2220,7 +2216,7 @@ describe("Chart static preview, layout parity, and textCapability isolation", ()
     assert.deepEqual((await validatePptx(vanillaResult.pptx)).errors, []);
     const page = vanillaResult.pages[0]!;
     assert.deepEqual(page.errors, []);
-    assert.deepEqual(jsxResult.pages[0]?.png, page.png);
+    assert.equal(jsxResult.pages[0]?.svg, page.svg);
     expect(page.svg).toContain(
       '<rect x="116" y="64" width="410" height="210"/>',
     );
@@ -2283,7 +2279,7 @@ describe("Chart static preview, layout parity, and textCapability isolation", ()
     const previewed = await paint(await resolveWith(imported.document));
     const page = previewed.pages[0]!;
     assert.deepEqual(page.errors, []);
-    assert.ok(page.png !== undefined);
+    assert.ok(page.svg?.includes("<svg"));
   });
 
   it("treats explicit numeric and pt value-axis lineHeight as fixed length rather than a multiplier", async () => {
@@ -2332,7 +2328,6 @@ describe("Chart static preview, layout parity, and textCapability isolation", ()
     for (const result of [pxResult, ptResult]) {
       const page = result.pages[0]!;
       assert.deepEqual(page.errors, []);
-      assert.ok(page.png !== undefined);
       assert.ok(page.svg !== undefined);
 
       const clipHeights = [
@@ -2348,6 +2343,6 @@ describe("Chart static preview, layout parity, and textCapability isolation", ()
         expect(h).toBeLessThanOrEqual(24);
       }
     }
-    assert.deepEqual(pxResult.pages[0]?.png, ptResult.pages[0]?.png);
+    assert.equal(pxResult.pages[0]?.svg, ptResult.pages[0]?.svg);
   });
 });

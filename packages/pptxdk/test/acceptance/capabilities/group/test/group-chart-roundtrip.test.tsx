@@ -10,6 +10,7 @@ import {
   preview,
   resolve,
 } from "@officedk/pptxdk";
+import { previewPng } from "@officedk/pptxdk/node";
 import {
   Chart,
   Deck,
@@ -240,10 +241,10 @@ async function assertPreview(input: Parameters<typeof preview>[0]) {
   assert.deepEqual(rendered.pages[0]?.errors, []);
   for (const page of rendered.pages.slice(1)) {
     assert.deepEqual(page.errors, []);
-    assert.ok(page.png instanceof Uint8Array);
     assert.match(page.svg ?? "", /<linearGradient/u);
   }
-  const png = rendered.pages[0]?.png;
+  const pngRendered = await previewPng(input);
+  const png = pngRendered.pages[0]?.png;
   assert.ok(png);
   const { data, width } = decodePng(png);
   const pixel = (x: number, y: number) => [

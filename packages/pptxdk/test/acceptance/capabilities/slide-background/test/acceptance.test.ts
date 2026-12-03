@@ -3,6 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { paintPng } from "@officedk/pptxdk/node";
 import { shapeCapability } from "@pptxdk/core/capabilities/shape";
 import { deck, shape, slide } from "@pptxdk/core/document";
 import {
@@ -162,6 +163,15 @@ describe("SlideBackground capability acceptance", () => {
       ),
     );
 
+    assert.deepEqual(customSlideCalls, [
+      "bindSlide:deck/slide[bg-doc]",
+      "resolveSlide:deck/slide[bg-doc]",
+      "paint:deck/slide[bg-doc]",
+      "bindSlide:deck/slide[bg-jsx]",
+      "resolveSlide:deck/slide[bg-jsx]",
+      "paint:deck/slide[bg-jsx]",
+    ]);
+
     for (const result of [docResult, jsxResult]) {
       assert.deepEqual(result.pages[0]?.errors, []);
       assert.deepEqual((await validatePptx(result.pptx)).errors, []);
@@ -172,7 +182,9 @@ describe("SlideBackground capability acceptance", () => {
         unzipSync(result.pptx)["ppt/slides/slide1.xml"]!,
       );
       expect(slideXml).toContain('<a:srgbClr val="0F766E"/>');
-      const png = decodePng(result.pages[0].png!);
+      assert.ok(result.pages[0]?.svg?.includes('fill="#0F766E"'));
+      const pngResult = await paintPng(result.resolution);
+      const png = decodePng(pngResult.pages[0]!.png!);
       // Top-left corner (5, 5) shows custom backdrop #0F766E; center (100, 60) shows shape #F59E0B.
       const cornerOffset = (5 * png.width + 5) * 4;
       assert.deepEqual(
@@ -185,16 +197,8 @@ describe("SlideBackground capability acceptance", () => {
         [0xf5, 0x9e, 0x0b, 255],
       );
     }
-    assert.deepEqual(customSlideCalls, [
-      "bindSlide:deck/slide[bg-doc]",
-      "resolveSlide:deck/slide[bg-doc]",
-      "paint:deck/slide[bg-doc]",
-      "bindSlide:deck/slide[bg-jsx]",
-      "resolveSlide:deck/slide[bg-jsx]",
-      "paint:deck/slide[bg-jsx]",
-    ]);
 
-    // A background-slot SlideCapabilityModule without paint produces png: undefined + located error.
+    // A background-slot SlideCapabilityModule without paint produces svg: undefined + located error.
     const backdropWithoutPreview: SlideCapabilityModule = {
       declaration: "custom-backdrop-no-preview",
       containerSlots: { slide: ["background"] },
@@ -219,7 +223,7 @@ describe("SlideBackground capability acceptance", () => {
         slide({ id: "no-bg-prev", background: "#1E293B" }),
       ),
     );
-    assert.equal(noPreviewResult.pages[0]?.png, undefined);
+    assert.equal(noPreviewResult.pages[0]?.svg, undefined);
     assert.deepEqual(noPreviewResult.pages[0]?.errors, [
       {
         code: "preview-unsupported-capability",

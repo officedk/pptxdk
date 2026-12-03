@@ -106,7 +106,7 @@ describe("Box expanded layout OOXML import", () => {
 
     assert.deepEqual(roundtripValidation.errors, []);
     assert.deepEqual(roundtripPaint.pages[0]?.errors, []);
-    assert.ok(roundtripPaint.pages[0]?.png instanceof Uint8Array);
+    assert.ok(roundtripPaint.pages[0]?.svg?.includes("<svg"));
 
     const initialObjects = initialValidation.slides[0]!.objects;
     const roundtripObjects = roundtripValidation.slides[0]!.objects;

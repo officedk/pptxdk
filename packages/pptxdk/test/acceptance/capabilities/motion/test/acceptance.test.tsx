@@ -158,7 +158,7 @@ describe("Motion capability acceptance & bound slide contract", () => {
     const painted = await paint(resolution);
     assert.equal(painted.pages.length, 1);
     assert.deepEqual(painted.pages[0]?.errors, []);
-    assert.ok(painted.pages[0]?.png !== undefined);
+    assert.ok(painted.pages[0]?.svg?.includes("<svg"));
 
     // Emit preserves slide observation identity so motionSchedule works identically on BuildReport.
     const emitted = await emit(resolution);

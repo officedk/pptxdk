@@ -41,7 +41,6 @@
   },
   "dependencies": {
     "@pptxdk/core": "workspace:*",
-    "@resvg/resvg-js": "catalog:",
     "fflate": "catalog:",
     "jpeg-js": "catalog:",
     "zod": "catalog:"

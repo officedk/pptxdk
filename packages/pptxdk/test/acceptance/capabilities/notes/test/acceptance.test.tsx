@@ -4,6 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { paintPng } from "@officedk/pptxdk/node";
 import { slideBackgroundCapability } from "@pptxdk/core";
 import { boxCapability } from "@pptxdk/core/capabilities/box";
 import { notesCapability } from "@pptxdk/core/capabilities/notes";
@@ -105,9 +106,15 @@ describe("Notes capability acceptance & bound slide contract", () => {
       notesCapability,
       slideBackgroundCapability,
     ]);
-    const notesOnlyResult = await notesOnlyPreview(
-      deck({ width: 200, height: 120 }).append(
-        slide({ id: "notes-only" }).append(notes("Speaker only")),
+    const notesOnlyDoc = deck({ width: 200, height: 120 }).append(
+      slide({ id: "notes-only" }).append(notes("Speaker only")),
+    );
+    const notesOnlySvg = await notesOnlyPreview(notesOnlyDoc);
+    assert.deepEqual(notesOnlySvg.pages[0]?.errors, []);
+    assert.ok(notesOnlySvg.pages[0]?.svg?.includes("<svg"));
+    const notesOnlyResult = await paintPng(
+      await createResolver([notesCapability, slideBackgroundCapability])(
+        notesOnlyDoc,
       ),
     );
     assert.deepEqual(notesOnlyResult.pages[0]?.errors, []);
@@ -154,7 +161,7 @@ describe("Notes capability acceptance & bound slide contract", () => {
     );
     const docResult = await previewDocTrimmed(doc);
     assert.deepEqual(docResult.pages[0]?.errors, []);
-    assert.ok(docResult.pages[0]?.png !== undefined);
+    assert.ok(docResult.pages[0]?.svg?.includes("<svg"));
     assert.deepEqual(docResult.report.slides[0]?.capabilities, {
       notes: { text: "Trimmed text check 1", paragraphCount: 1 },
     });
@@ -195,7 +202,7 @@ describe("Notes capability acceptance & bound slide contract", () => {
       ),
     );
     assert.deepEqual(jsxResult.pages[0]?.errors, []);
-    assert.ok(jsxResult.pages[0]?.png !== undefined);
+    assert.ok(jsxResult.pages[0]?.svg?.includes("<svg"));
     assert.deepEqual(jsxResult.report.slides[0]?.capabilities, {
       notes: { text: "Trimmed text check 1", paragraphCount: 1 },
     });
@@ -401,7 +408,7 @@ describe("Notes capability acceptance & bound slide contract", () => {
     assert.equal(painted.pages.length, 3);
     for (const page of painted.pages) {
       assert.deepEqual(page.errors, []);
-      assert.ok(page.png !== undefined);
+      assert.ok(page.svg?.includes("<svg"));
     }
     assert.equal(painted.pages[0]?.svg?.includes("Speaker slide"), false);
 

@@ -25,9 +25,12 @@ import {
   buildFromSourceOptionsSchema,
   bundledFonts,
   nodeBuildOptionsSchema,
+  nodePreviewOptionsSchema,
   nodeResolveOptionsSchema,
+  paintPng,
   previewFromSource,
   previewFromSourceOptionsSchema,
+  previewPng,
   resolve as nodeResolve,
   resolveFromSource,
   resolveFromSourceOptionsSchema,
@@ -158,6 +161,7 @@ for (const schema of [
 for (const schema of [
   nodeResolveOptionsSchema,
   nodeBuildOptionsSchema,
+  nodePreviewOptionsSchema,
   resolveFromSourceOptionsSchema,
   buildFromSourceOptionsSchema,
   previewFromSourceOptionsSchema,
@@ -206,8 +210,13 @@ for (const object of resolution.report.slides[0]!.objects) {
   assert(metrics?.status === "measured" && metrics.fits);
   assert(metrics.content.lineCount > 1);
 }
-const [page] = (await paint(resolution)).pages;
+const [svgPage] = (await paint(resolution)).pages;
+assert.deepEqual(svgPage!.errors, []);
+assert(svgPage!.svg?.includes("<svg"));
+assert.equal("png" in svgPage!, false);
+const [page] = (await paintPng(resolution)).pages;
 assert.deepEqual(page!.errors, []);
+assert.equal(page!.svg, svgPage!.svg);
 const image = decodeRgbaPng(page!.png!);
 const ink = [0, 0];
 for (let y = 0; y < image.height; y++) {
@@ -368,6 +377,7 @@ if (process.platform === "linux") {
     for (const invoke of [
       () => nodeResolve(namedFace, options),
       () => nodeBuild(namedFace, options),
+      () => previewPng(namedFace, options),
       () => resolveFromSource("deck.ts", source),
       () => buildFromSource("deck.ts", source),
       () => previewFromSource("deck.ts", source),

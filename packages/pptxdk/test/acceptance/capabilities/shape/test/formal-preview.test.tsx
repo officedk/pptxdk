@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
+import { paintPng } from "@officedk/pptxdk/node";
 import { documentCapabilities } from "@pptxdk/core";
 import {
   blockArc,
@@ -183,7 +184,6 @@ describe("Slice 2: Shape static preview", () => {
     const first = await previewDoc(doc);
     const page = first.pages[0]!;
     assert.deepEqual(page.errors, []);
-    assert.ok(page.png !== undefined);
     assert.ok(page.svg !== undefined);
     // zIndex 1 underlay must appear before zIndex 2 hero-rect in SVG paint order.
     expect(page.svg.indexOf('fill="#0000FF"')).toBeLessThan(
@@ -203,11 +203,9 @@ describe("Slice 2: Shape static preview", () => {
 
     // Mutate after preview and rebuild: first result stays untouched.
     const firstSvg = page.svg;
-    const firstPng = page.png.slice();
     mutableShape.style({ background: "#00AA00" });
     const second = await previewDoc(doc);
     assert.equal(first.pages[0]?.svg, firstSvg);
-    assert.deepEqual(first.pages[0]?.png, firstPng);
     assert.notEqual(second.pages[0]?.svg, firstSvg);
     expect(second.pages[0]?.svg).toContain('fill="#00AA00"');
   });
@@ -297,7 +295,6 @@ describe("Slice 2: Shape static preview", () => {
     assert.deepEqual(validation.errors, []);
     const page = result.pages[0]!;
     assert.deepEqual(page.errors, []);
-    assert.ok(page.png !== undefined);
     assert.ok(page.svg !== undefined);
     // Bevel produces shaded fill variants alongside the base #3B82F6 face.
     expect(page.svg).toContain('fill="#3B82F6"');
@@ -394,7 +391,6 @@ describe("Slice 2: Shape static preview", () => {
     assert.deepEqual((await validatePptx(result.pptx)).errors, []);
     const page = result.pages[0]!;
     assert.deepEqual(page.errors, []);
-    assert.ok(page.png !== undefined);
     expect(page.svg).toContain("<linearGradient");
     expect(page.svg).toContain("<pattern");
     expect(page.svg).toContain("<feDropShadow");
@@ -475,11 +471,11 @@ describe("Slice 2: Shape static preview", () => {
     assert.deepEqual((await validatePptx(result.pptx)).errors, []);
     const page = result.pages[0]!;
     assert.deepEqual(page.errors, []);
-    assert.ok(page.png !== undefined);
     assert.ok(page.svg !== undefined);
 
     // Shape opacity (0.5 over #000000 on white) produces gray ~128 fill while text remains solid white (#FFFFFF).
-    const pixels = decodePng(page.png);
+    const pngResult = await paintPng(result.resolution);
+    const pixels = decodePng(pngResult.pages[0]!.png!);
     const fillCorner = (30 * pixels.width + 30) * 4;
     expect(pixels.data[fillCorner]).toBeGreaterThan(115);
     expect(pixels.data[fillCorner]).toBeLessThan(140);
@@ -547,7 +543,7 @@ describe("Slice 2: Shape static preview", () => {
     );
     const jsxResult = await previewDoc(jsxDoc);
     assert.deepEqual(jsxResult.pages[0]?.errors, []);
-    assert.ok(jsxResult.pages[0]?.png !== undefined);
+    assert.ok(jsxResult.pages[0]?.svg?.includes("<svg"));
   });
 
   it("rejects only underlying font resource errors on shape inline text with located errors", async () => {
@@ -619,7 +615,6 @@ describe("Slice 2: Shape static preview", () => {
       );
       const validation = await validatePptx(result.pptx);
       assert.deepEqual(validation.errors, [], item.label);
-      assert.equal(result.pages[0]?.png, undefined, item.label);
       assert.equal(result.pages[0]?.svg, undefined, item.label);
       assert.equal(
         result.pages[0]?.errors[0]?.code,
@@ -632,7 +627,7 @@ describe("Slice 2: Shape static preview", () => {
         item.label,
       );
       assert.deepEqual(result.pages[1]?.errors, [], item.label);
-      assert.ok(result.pages[1]?.png !== undefined, item.label);
+      assert.ok(result.pages[1]?.svg?.includes("<svg"), item.label);
     }
 
     // Verify JSX shape with missing glyph also rejects cleanly with located path.
@@ -661,7 +656,7 @@ describe("Slice 2: Shape static preview", () => {
       ),
     );
     const jsxResult = await previewDoc(jsxMissingGlyph);
-    assert.equal(jsxResult.pages[0]?.png, undefined);
+    assert.equal(jsxResult.pages[0]?.svg, undefined);
     assert.equal(jsxResult.pages[0]?.errors[0]?.code, "preview-missing-glyph");
     assert.match(jsxResult.pages[0]?.errors[0]?.path ?? "", /shape\[bad-jsx\]/);
   });
@@ -727,8 +722,9 @@ describe("Slice 2: Shape static preview", () => {
     const page = preview.pages[0]!;
     assert.deepEqual(page.errors, []);
     assert.ok(page.svg !== undefined && page.svg.length > 0);
-    assert.ok(page.png !== undefined);
-    const decoded = decodePng(page.png);
+    const pngResult = await paintPng(resolution);
+    assert.ok(pngResult.pages[0]?.png !== undefined);
+    const decoded = decodePng(pngResult.pages[0].png);
     assert.equal(decoded.width, 400);
     assert.equal(decoded.height, 200);
   });

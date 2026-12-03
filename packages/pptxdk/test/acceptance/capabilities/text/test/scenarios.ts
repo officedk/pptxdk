@@ -905,7 +905,6 @@ export const textPositiveScenario: CapabilityScenario = {
 
     for (const page of preview.pages) {
       assert.deepEqual(page.errors, [], author);
-      assert.ok(page.png !== undefined, author);
       assert.ok(page.svg?.includes("<path"), author);
     }
 
@@ -1135,7 +1134,6 @@ export const textRejectionScenario: CapabilityScenario = {
   assert({ author, preview }) {
     const p1 = preview.pages[0]!;
     assert.equal(p1.svg, undefined, author);
-    assert.equal(p1.png, undefined, author);
     assert.equal(p1.errors.length, 4, author);
     for (const [id, expectedCode] of [
       ["missing-glyph", "preview-missing-glyph"],
@@ -1154,7 +1152,7 @@ export const textRejectionScenario: CapabilityScenario = {
 
     const p2 = preview.pages[1]!;
     assert.deepEqual(p2.errors, [], author);
-    assert.ok(p2.png !== undefined, author);
+    assert.ok(p2.svg?.includes("<svg"), author);
   },
 };
 
@@ -1476,7 +1474,6 @@ export const textRtlListsAndFillsScenario: CapabilityScenario = {
     assert.equal(preview.pages.length, 1, author);
     const page = preview.pages[0]!;
     assert.deepEqual(page.errors, [], author);
-    assert.ok(page.png !== undefined, author);
     const svg = page.svg ?? "";
     assert.ok(svg.includes("<pattern"), author);
     assert.ok(svg.includes("<feDropShadow"), author);
@@ -1581,7 +1578,6 @@ export const textDualScriptScenario: CapabilityScenario = {
     assert.equal(preview.pages.length, 1, author);
     const page = preview.pages[0]!;
     assert.deepEqual(page.errors, [], author);
-    assert.ok(page.png !== undefined && page.png.byteLength > 0, author);
     assert.ok((page.svg ?? "").includes("<path "), author);
     const zip = unzipSync(pptx);
     const themeXml = strFromU8(zip["ppt/theme/theme1.xml"]!);
@@ -1748,7 +1744,7 @@ export const textProportionalLineHeightAndSupSubScenario: CapabilityScenario = {
     assert.equal(preview.pages.length, 1, author);
     const page = preview.pages[0]!;
     assert.deepEqual(page.errors, [], author);
-    assert.ok(page.png !== undefined && page.png.byteLength > 0, author);
+    assert.ok(page.svg?.includes("<path"), author);
     const slideXml = strFromU8(unzipSync(pptx)["ppt/slides/slide1.xml"]!);
     assert.match(slideXml, /<a:spcPct val="150000"\/>/u);
     assert.match(slideXml, /baseline="30000"/u);

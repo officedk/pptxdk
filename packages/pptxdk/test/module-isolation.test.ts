@@ -280,7 +280,7 @@ process.stdout.write("ok");
     }
   }, 45_000);
 
-  it("isolates preview entrypoints: plain document and @pptxdk/preview paint avoid React, preview schema/zero-page paint avoids resvg, and JSX preview excludes test/validation", () => {
+  it("isolates preview entrypoints: plain document, JSX, and @pptxdk/preview paint avoid resvg; zero-page/error paintPng avoids resvg; non-preview ./node APIs avoid resvg; renderable PNG preview loads resvg on demand", () => {
     const plainPreviewScript = `
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
@@ -294,9 +294,10 @@ registerHooks({
       specifier.startsWith("react/") ||
       specifier === "@pptxdk/react" ||
       specifier.startsWith("@pptxdk/react/") ||
+      specifier.includes("@resvg/resvg-js") ||
       specifier.includes("@pptxdk/validation")
     ) {
-      throw new Error("Plain preview loaded React or validation: " + specifier);
+      throw new Error("Plain preview loaded React, resvg, or validation: " + specifier);
     }
     if (specifier === "jpeg-js") {
       assert.ok(
@@ -310,20 +311,26 @@ registerHooks({
 });
 
 const { deck, image, slide, shape } = await import("@officedk/pptxdk/vanilla");
+const { preview: rootPreview } = await import("@officedk/pptxdk");
 const { preview } = await import("@officedk/pptxdk/preview");
 assert.equal(rasterDecoders.size, 0);
-const result = await preview(
-  deck({ width: 320, height: 180 }).append(
-    slide({ id: "s1", background: "#112233" }).append(
-      shape({ style: { position: "absolute", left: 10, top: 10, width: 40, height: 40, background: "#FF0000" } }),
-      image({ src: new Uint8Array(Buffer.from("${png1x1Base64}", "base64")), style: { position: "absolute", left: 60, top: 10, width: 40, height: 40 } }),
-      image({ src: new Uint8Array(Buffer.from("${jpeg1x1Base64}", "base64")), style: { position: "absolute", left: 110, top: 10, width: 40, height: 40 } }),
-    ),
+const sampleDoc = deck({ width: 320, height: 180 }).append(
+  slide({ id: "s1", background: "#112233" }).append(
+    shape({ style: { position: "absolute", left: 10, top: 10, width: 40, height: 40, background: "#FF0000" } }),
+    image({ src: new Uint8Array(Buffer.from("${png1x1Base64}", "base64")), style: { position: "absolute", left: 60, top: 10, width: 40, height: 40 } }),
+    image({ src: new Uint8Array(Buffer.from("${jpeg1x1Base64}", "base64")), style: { position: "absolute", left: 110, top: 10, width: 40, height: 40 } }),
   ),
 );
+const result = await preview(sampleDoc);
 assert.deepEqual(result.pages[0]?.errors, []);
-assert.ok(result.pages[0]?.png && result.pages[0].png.byteLength > 0);
+assert.equal("png" in result.pages[0], false);
+assert.ok(result.pages[0]?.svg?.includes("<svg") && result.pages[0].svg.includes("data:image/png;base64,"));
 assert.deepEqual(rasterDecoders, new Set(["jpeg-js"]));
+
+const rootResult = await rootPreview(sampleDoc);
+assert.deepEqual(rootResult.pages[0]?.errors, []);
+assert.equal("png" in rootResult.pages[0], false);
+assert.equal(rootResult.pages[0]?.svg, result.pages[0]?.svg);
 
 const { paint } = await import("@pptxdk/preview");
 const { createResolver } = await import("@pptxdk/core/kernel");
@@ -334,13 +341,17 @@ const s = createSlideNode({ id: "s1" });
 s.append(createShapeNode({ id: "box", style: { position: "absolute", left: 10, top: 10, width: 40, height: 40, background: "#2563EB" } }));
 d.append(s);
 const painted = await paint(await createResolver([shapeCapability])({ children: [d] }));
-assert.ok(painted.pages[0]?.png && painted.pages[0].png.byteLength > 0);
+assert.equal("png" in painted.pages[0], false);
+assert.ok(painted.pages[0]?.svg?.includes('fill="#2563EB"'));
 process.stdout.write("ok");
 `;
 
-    const zeroPagePreviewScript = `
+    const nodeNonRenderableScript = `
 import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { registerHooks } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 registerHooks({
   resolve(specifier, context, nextResolve) {
@@ -352,12 +363,113 @@ registerHooks({
 });
 
 const previewEntry = await import("@officedk/pptxdk/preview");
-const { resolve } = await import("@officedk/pptxdk");
-const { deck, slide } = await import("@officedk/pptxdk/vanilla");
+const nodeEntry = await import("@officedk/pptxdk/node");
+const { deck, slide, text } = await import("@officedk/pptxdk/vanilla");
+
 assert.equal(previewEntry.previewPageNumberSchema.safeParse(2).success, true);
-const doc = deck({ width: 320, height: 180 }).append(slide({ id: "s1" }));
-const painted = await previewEntry.paint(await resolve(doc), { pages: [] });
-assert.equal(painted.pages.length, 0);
+const doc = deck({ width: 320, height: 180 }).append(
+  slide({ id: "s1" }).append(
+    text("Unbundled", {
+      id: "t1",
+      style: { position: "absolute", left: 10, top: 10, width: 120, height: 32, fontFamily: "NoSuchFont" },
+    }),
+  ),
+);
+
+const resolved = await nodeEntry.resolve(doc);
+const built = await nodeEntry.build(doc);
+assert.ok(built.pptx.byteLength > 0);
+
+const zeroPages = await previewEntry.paint(resolved, { pages: [] });
+assert.equal(zeroPages.pages.length, 0);
+const zeroPngPages = await nodeEntry.paintPng(resolved, { pages: [] });
+assert.equal(zeroPngPages.pages.length, 0);
+
+// All-error pages must omit svg and png without importing @resvg/resvg-js.
+const allErrorPng = await nodeEntry.paintPng(resolved);
+assert.equal(allErrorPng.pages.length, 1);
+assert.equal(allErrorPng.pages[0]?.errors[0]?.code, "preview-missing-font");
+assert.equal(allErrorPng.pages[0]?.svg, undefined);
+assert.equal(allErrorPng.pages[0]?.png, undefined);
+
+const tempDir = mkdtempSync(join(tmpdir(), "pptxdk-rt04-iso-"));
+try {
+  mkdirSync(join(tempDir, "node_modules", "@officedk"), { recursive: true });
+  symlinkSync(process.cwd(), join(tempDir, "node_modules", "@officedk", "pptxdk"), "dir");
+  const sourcePath = join(tempDir, "deck.mjs");
+  const pptxPath = join(tempDir, "deck.pptx");
+  writeFileSync(
+    sourcePath,
+    'import { deck, slide, text } from "@officedk/pptxdk/vanilla"; export default deck().append(slide({ id: "s1" }).append(text("Node source", { style: { width: 180 } })));',
+    "utf8",
+  );
+  writeFileSync(pptxPath, built.pptx);
+  await nodeEntry.resolveFromSource(sourcePath);
+  await nodeEntry.buildFromSource(sourcePath);
+  await nodeEntry.importPptxFile(pptxPath);
+} finally {
+  rmSync(tempDir, { recursive: true, force: true });
+}
+process.stdout.write("ok");
+`;
+
+    const nodeOnDemandPngScript = (
+      mode: "paintPng" | "previewPng" | "previewFromSource",
+    ) => `
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { registerHooks } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+let resvgLoads = 0;
+registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (specifier.includes("@resvg/resvg-js")) {
+      resvgLoads += 1;
+    }
+    return nextResolve(specifier, context);
+  },
+});
+
+const nodeEntry = await import("@officedk/pptxdk/node");
+const { deck, shape, slide } = await import("@officedk/pptxdk/vanilla");
+assert.equal(resvgLoads, 0, "Importing @officedk/pptxdk/node must not eagerly load @resvg/resvg-js");
+
+const doc = deck({ width: 320, height: 180 }).append(
+  slide({ id: "s1" }).append(
+    shape({ id: "box", style: { position: "absolute", left: 10, top: 10, width: 60, height: 40, background: "#2563EB" } }),
+  ),
+);
+
+let result;
+if (${JSON.stringify(mode)} === "paintPng") {
+  const resolution = await nodeEntry.resolve(doc);
+  assert.equal(resvgLoads, 0);
+  result = await nodeEntry.paintPng(resolution);
+} else if (${JSON.stringify(mode)} === "previewPng") {
+  result = await nodeEntry.previewPng(doc);
+} else {
+  const tempDir = mkdtempSync(join(tmpdir(), "pptxdk-rt04-src-png-"));
+  try {
+    mkdirSync(join(tempDir, "node_modules", "@officedk"), { recursive: true });
+    symlinkSync(process.cwd(), join(tempDir, "node_modules", "@officedk", "pptxdk"), "dir");
+    const entry = join(tempDir, "deck.mjs");
+    writeFileSync(
+      entry,
+      'import { deck, shape, slide } from "@officedk/pptxdk/vanilla"; export default deck({ width: 320, height: 180 }).append(slide({ id: "s1" }).append(shape({ style: { position: "absolute", left: 10, top: 10, width: 60, height: 40, background: "#2563EB" } })));',
+      "utf8",
+    );
+    result = await nodeEntry.previewFromSource(entry);
+  } finally {
+    rmSync(tempDir, { recursive: true, force: true });
+  }
+}
+
+assert.ok(resvgLoads > 0, "Expected renderable PNG preview to load @resvg/resvg-js on demand");
+assert.deepEqual(result.pages[0]?.errors, []);
+assert.ok(result.pages[0]?.svg?.includes("<svg"));
+assert.ok(result.pages[0]?.png instanceof Uint8Array && result.pages[0].png.byteLength > 0);
 process.stdout.write("ok");
 `;
 
@@ -369,11 +481,12 @@ import { createElement } from "react";
 registerHooks({
   resolve(specifier, context, nextResolve) {
     if (
+      specifier.includes("@resvg/resvg-js") ||
       specifier.includes("@pptxdk/validation") ||
       specifier === "vitest" ||
       specifier.includes("/core/test/")
     ) {
-      throw new Error("Production preview loaded test/validation dependency: " + specifier);
+      throw new Error("Production preview loaded forbidden dependency: " + specifier);
     }
     return nextResolve(specifier, context);
   },
@@ -392,14 +505,25 @@ const result = await preview(
     ),
   ),
 );
-assert.ok(result.pages[0]?.png && result.pages[0].png.byteLength > 0);
+assert.equal("png" in result.pages[0], false);
+assert.ok(result.pages[0]?.svg?.includes('fill="#2563EB"'));
 process.stdout.write("ok");
 `;
 
     for (const conditions of [["--conditions=source"], []] as const) {
       assert.equal(runIsolated(conditions, plainPreviewScript), "ok");
-      assert.equal(runIsolated(conditions, zeroPagePreviewScript), "ok");
+      assert.equal(runIsolated(conditions, nodeNonRenderableScript), "ok");
       assert.equal(runIsolated(conditions, jsxPreviewClosureScript), "ok");
+      for (const mode of [
+        "paintPng",
+        "previewPng",
+        "previewFromSource",
+      ] as const) {
+        assert.equal(
+          runIsolated(conditions, nodeOnDemandPngScript(mode)),
+          "ok",
+        );
+      }
     }
   }, 45_000);
 
@@ -615,10 +739,11 @@ registerHooks({
   resolve(specifier, context, nextResolve) {
     if (
       specifier === "@pptxdk/core/capabilities/text" ||
+      specifier.includes("@resvg/resvg-js") ||
       specifier.endsWith("/core/src/capabilities/text/text.ts") ||
       specifier.endsWith("/core/dist/capabilities/text/text.js")
     ) {
-      throw new Error("Loaded forbidden text capability module: " + specifier);
+      throw new Error("Loaded forbidden module: " + specifier);
     }
     const resolved = nextResolve(specifier, context);
     if (
@@ -660,7 +785,7 @@ doc.append(s1);
 const resolution = await createResolver([tableCapability, chartCapability])({ children: [doc] });
 if ((await emit(resolution)).pptx.byteLength === 0) throw new Error("Expected PPTX output");
 const page = (await paint(resolution)).pages[0];
-if (!page || page.errors.length > 0 || !page.png || page.png.byteLength === 0 || !page.svg?.includes("<path")) {
+if (!page || page.errors.length > 0 || "png" in page || !page.svg?.includes("<path")) {
   throw new Error("Expected clean page paint without textCapability");
 }
 process.stdout.write("ok");

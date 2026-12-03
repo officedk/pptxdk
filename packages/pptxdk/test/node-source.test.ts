@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { BuildError, type Resolution } from "@officedk/pptxdk";
+import { BuildError } from "@officedk/pptxdk";
 import * as nodeEntry from "@officedk/pptxdk/node";
 import { preview } from "@officedk/pptxdk/preview";
 import { Deck, Shape, Slide } from "@officedk/pptxdk/react";
@@ -167,19 +167,11 @@ describe("@officedk/pptxdk/node source SDK", () => {
       const {
         buildFromSource,
         previewFromSource,
+        previewPng,
         resolveFromSource,
         resolveFromSourceOptionsSchema,
         SourceLoadError,
-      } = nodeEntry as typeof nodeEntry & {
-        previewFromSource: (
-          entry: string | URL,
-          options?: { exportName?: string; pages?: readonly number[] },
-        ) => ReturnType<typeof preview>;
-        resolveFromSource: (
-          entry: string | URL,
-          options?: { exportName?: string; signal?: AbortSignal },
-        ) => Promise<Resolution>;
-      };
+      } = nodeEntry;
 
       assert.equal(typeof previewFromSource, "function");
       assert.equal(typeof resolveFromSource, "function");
@@ -246,50 +238,49 @@ describe("@officedk/pptxdk/node source SDK", () => {
         fonts: { major: jost, minor: jost },
       });
 
-      const directPreview = await preview(
+      const directDeck = createElement(
+        Deck,
+        { width: 320, height: 180, theme: testTheme },
         createElement(
-          Deck,
-          { width: 320, height: 180, theme: testTheme },
+          Slide,
+          { id: "first" },
           createElement(
-            Slide,
-            { id: "first" },
-            createElement(
-              Shape,
-              {
-                id: "first-shape",
-                style: {
-                  position: "absolute",
-                  left: 20,
-                  top: 20,
-                  width: 160,
-                  height: 48,
-                  background: "#2563EB",
-                },
+            Shape,
+            {
+              id: "first-shape",
+              style: {
+                position: "absolute",
+                left: 20,
+                top: 20,
+                width: 160,
+                height: 48,
+                background: "#2563EB",
               },
-              "Deferred MTS",
-            ),
-          ),
-          createElement(
-            Slide,
-            { id: "second" },
-            createElement(
-              Shape,
-              {
-                id: "second-shape",
-                style: {
-                  position: "absolute",
-                  left: 20,
-                  top: 20,
-                  width: 160,
-                  height: 48,
-                },
-              },
-              "Second Slide",
-            ),
+            },
+            "Deferred MTS",
           ),
         ),
-        { pages: [2] },
+        createElement(
+          Slide,
+          { id: "second" },
+          createElement(
+            Shape,
+            {
+              id: "second-shape",
+              style: {
+                position: "absolute",
+                left: 20,
+                top: 20,
+                width: 160,
+                height: 48,
+              },
+            },
+            "Second Slide",
+          ),
+        ),
       );
+      const directSvgPreview = await preview(directDeck, { pages: [2] });
+      const directPreview = await previewPng(directDeck, { pages: [2] });
 
       const previewFromPath = await previewFromSource(tsxEntry, {
         pages: [2],
@@ -300,6 +291,10 @@ describe("@officedk/pptxdk/node source SDK", () => {
       assert.equal(previewFromPath.pages[0]?.id, "second");
       assert.deepEqual(previewFromPath.pages[0]?.errors, []);
       assert.deepEqual(previewFromPath.pages[0]?.placeholders, []);
+      assert.equal(
+        previewFromPath.pages[0]?.svg,
+        directSvgPreview.pages[0]?.svg,
+      );
       assert.ok((previewFromPath.pages[0]?.png?.byteLength ?? 0) > 0);
       assert.deepEqual(
         previewFromPath.pages[0]?.png,
@@ -336,7 +331,7 @@ describe("@officedk/pptxdk/node source SDK", () => {
         ["--conditions=source"],
         [
           'import assert from "node:assert/strict";',
-          'import { buildFromSource, previewFromSource, resolveFromSource } from "@officedk/pptxdk/node";',
+          'import { buildFromSource, previewFromSource, previewPng, resolveFromSource } from "@officedk/pptxdk/node";',
           'const b = await buildFromSource("./deck dir/multi deck.tsx");',
           'const p = await previewFromSource("./deck dir/multi deck.tsx", { pages: [1] });',
           'const r = await resolveFromSource("./deck dir/multi deck.tsx");',
@@ -436,7 +431,7 @@ describe("@officedk/pptxdk/node source SDK", () => {
         'import { createElement } from "react";',
         'import { build, defineTheme, font } from "@officedk/pptxdk";',
         'import { preview } from "@officedk/pptxdk/preview";',
-        'import { buildFromSource, previewFromSource, resolveFromSource } from "@officedk/pptxdk/node";',
+        'import { buildFromSource, previewFromSource, previewPng, resolveFromSource } from "@officedk/pptxdk/node";',
         'import { deck, shape, slide } from "@officedk/pptxdk/vanilla";',
         'import { Deck, Shape, Slide } from "@officedk/pptxdk/react";',
         "",
@@ -463,11 +458,13 @@ describe("@officedk/pptxdk/node source SDK", () => {
         "  assert.equal(sourceBuilt.pptx.byteLength > 0, true);",
         '  const sourcePreview = await previewFromSource("./four-shapes.tsx", { exportName: check.exportName });',
         "  const directPreview = await preview(check.direct);",
+        "  const directPngPreview = await previewPng(check.direct);",
         "  assert.deepEqual(sourcePreview.report, directPreview.report);",
         "  assert.deepEqual(sourcePreview.pages[0]?.errors, []);",
         "  assert.deepEqual(sourcePreview.pages[0]?.placeholders, []);",
+        "  assert.equal(sourcePreview.pages[0]?.svg, directPreview.pages[0]?.svg);",
         "  assert.equal((sourcePreview.pages[0]?.png?.byteLength ?? 0) > 0, true);",
-        "  assert.deepEqual(sourcePreview.pages[0]?.png, directPreview.pages[0]?.png);",
+        "  assert.deepEqual(sourcePreview.pages[0]?.png, directPngPreview.pages[0]?.png);",
         '  const sourceResolved = await resolveFromSource("./four-shapes.tsx", { exportName: check.exportName });',
         "  assert.deepEqual(sourceResolved.report, directPreview.report);",
         "  assert.equal(sourceResolved.slides.length, 1);",
@@ -1187,7 +1184,7 @@ describe("@officedk/pptxdk/node source SDK", () => {
 
       const verifyScript = [
         'import assert from "node:assert/strict";',
-        'import { buildFromSource, previewFromSource, resolveFromSource } from "@officedk/pptxdk/node";',
+        'import { buildFromSource, previewFromSource, previewPng, resolveFromSource } from "@officedk/pptxdk/node";',
         'const resolved = await resolveFromSource("./nodenext project/deck.tsx");',
         "assert.equal(resolved.slides.length, 2);",
         'assert.equal(resolved.slide("card-slide").get("card-slide-box").text, "TS wins over TSX | Dynamic MTS via .mjs");',
@@ -1383,7 +1380,7 @@ export default function DateDeck() {
 
     const script = `
 import assert from "node:assert/strict";
-import { buildFromSource, previewFromSource, resolveFromSource } from "@officedk/pptxdk/node";
+import { buildFromSource, paintPng, previewFromSource, resolveFromSource } from "@officedk/pptxdk/node";
 import { paint } from "@officedk/pptxdk/preview";
 const options = { referenceDate: "2026-07-30T21:42:13-04:00" };
 const solved = await resolveFromSource("./date.tsx", options);
@@ -1393,9 +1390,11 @@ for (const result of [solved, built, previewed]) {
   assert.equal(result.slide("date").get("stamp").text, "01:42:13");
 }
 const painting = await paint(solved);
+const pngPainting = await paintPng(solved);
 assert.deepEqual(previewed.pages[0].errors, []);
+assert.equal(previewed.pages[0].svg, painting.pages[0].svg);
 assert.ok(previewed.pages[0].png?.length > 0);
-assert.deepEqual(previewed.pages[0].png, painting.pages[0].png);
+assert.deepEqual(previewed.pages[0].png, pngPainting.pages[0].png);
 const referenceChanged = await previewFromSource("./date.tsx");
 assert.equal(referenceChanged.slide("date").get("stamp").text, "09:04:05");
 assert.notDeepEqual(previewed.pages[0].png, referenceChanged.pages[0].png);

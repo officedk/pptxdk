@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 
+import { paintPng } from "@officedk/pptxdk/node";
 import { documentCapabilities } from "@pptxdk/core";
 import { transitions } from "@pptxdk/core/capabilities/transition";
 import { box, chart, deck, group, shape, slide } from "@pptxdk/core/document";
@@ -283,41 +284,42 @@ export const transitionPositiveScenario: CapabilityScenario = {
       ),
     );
   },
-  async assert({ author, pptx, preview }) {
+  async assert({ author, resolution, pptx, preview }) {
     assert.equal(preview.pages.length, 3, author);
     for (const page of preview.pages) {
       assert.deepEqual(page.errors, [], `${author} p${page.page}`);
-      assert.ok(page.png !== undefined, `${author} p${page.page} png`);
+      assert.ok(page.svg?.includes("<svg"), `${author} p${page.page} svg`);
     }
 
     // Verify static canvas pixel colors match declared positions regardless of transition/advanceAfter.
+    const pngResult = await paintPng(resolution);
     assert.deepEqual(
-      readPixel(preview.pages[0]!.png!, 130, 180),
+      readPixel(pngResult.pages[0]!.png!, 130, 180),
       [0x25, 0x63, 0xeb, 255],
       author,
     );
     assert.deepEqual(
-      readPixel(preview.pages[0]!.png!, 270, 180),
+      readPixel(pngResult.pages[0]!.png!, 270, 180),
       [0x0f, 0x17, 0x2a, 255],
       author,
     );
     assert.deepEqual(
-      readPixel(preview.pages[1]!.png!, 470, 150),
+      readPixel(pngResult.pages[1]!.png!, 470, 150),
       [0x05, 0x96, 0x69, 255],
       author,
     );
     assert.deepEqual(
-      readPixel(preview.pages[1]!.png!, 125, 255),
+      readPixel(pngResult.pages[1]!.png!, 125, 255),
       [0xd9, 0x77, 0x06, 255],
       author,
     );
     assert.deepEqual(
-      readPixel(preview.pages[1]!.png!, 170, 90),
+      readPixel(pngResult.pages[1]!.png!, 170, 90),
       [0x7c, 0x3a, 0xed, 255],
       author,
     );
     assert.deepEqual(
-      readPixel(preview.pages[2]!.png!, 320, 180),
+      readPixel(pngResult.pages[2]!.png!, 320, 180),
       [0xf5, 0x9e, 0x0b, 255],
       author,
     );

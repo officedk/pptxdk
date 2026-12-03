@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
+import { paintPng } from "@officedk/pptxdk/node";
 import {
   deck,
   defineSlideLayout,
@@ -375,17 +376,18 @@ export const themeMechanismVerifications: Pick<
         "#111827",
       );
     },
-    assertPaint({ initial, roundtrip }) {
+    async assertPaint({ initial, roundtrip, initialResolution }) {
       assert.equal(initial.pages.length, 3);
       assert.deepEqual(initial.pages[2]?.errors, []);
       assert.ok(initial.pages[2]?.svg?.includes('fill="#2563EB"'));
-      const png = initial.pages[2]?.png;
+      const pngResult = await paintPng(initialResolution);
+      const png = pngResult.pages[2]?.png;
       assert.ok(png instanceof Uint8Array);
       assert.equal(readPngPixelHex(png, 80, 80), "#2563EB");
       // Pure-file roundtrip without embedded fonts: native theme declarations survive (assertNative),
       // while static preview reports preview-missing-font without external font reattachment.
       assert.equal(roundtrip.pages.length, 3);
-      assert.equal(roundtrip.pages[2]?.png, undefined);
+      assert.equal(roundtrip.pages[2]?.svg, undefined);
       assert.ok(
         roundtrip.pages[2]?.errors.some(
           (err) => err.code === "preview-missing-font",
@@ -412,17 +414,18 @@ export const themeMechanismVerifications: Pick<
         "#2563EB",
       );
     },
-    assertPaint({ initial, roundtrip }) {
+    async assertPaint({ initial, roundtrip, initialResolution }) {
       assert.equal(initial.pages.length, 3);
       assert.deepEqual(initial.pages[0]?.errors, []);
       assert.ok(initial.pages[0]?.svg?.includes('fill="#F8FAFC"'));
-      const png = initial.pages[0]?.png;
+      const pngResult = await paintPng(initialResolution);
+      const png = pngResult.pages[0]?.png;
       assert.ok(png instanceof Uint8Array);
       assert.equal(readPngPixelHex(png, 80, 80), "#F8FAFC");
       // Pure-file roundtrip without embedded fonts: native colorMap declarations survive (assertNative),
       // while static preview reports preview-missing-font without external font reattachment.
       assert.equal(roundtrip.pages.length, 3);
-      assert.equal(roundtrip.pages[0]?.png, undefined);
+      assert.equal(roundtrip.pages[0]?.svg, undefined);
       assert.ok(
         roundtrip.pages[0]?.errors.some(
           (err) => err.code === "preview-missing-font",
@@ -449,17 +452,18 @@ export const themeMechanismVerifications: Pick<
       assert.ok(parts[layout2.themeOverridePart]);
       assert.ok(parts[slide2.themeOverridePart]);
     },
-    assertPaint({ initial, roundtrip }) {
+    async assertPaint({ initial, roundtrip, initialResolution }) {
       assert.equal(initial.pages.length, 3);
       assert.deepEqual(initial.pages[1]?.errors, []);
       assert.ok(initial.pages[1]?.svg?.includes('fill="#DC2626"'));
-      const png = initial.pages[1]?.png;
+      const pngResult = await paintPng(initialResolution);
+      const png = pngResult.pages[1]?.png;
       assert.ok(png instanceof Uint8Array);
       assert.equal(readPngPixelHex(png, 80, 80), "#DC2626");
       // Pure-file roundtrip without embedded fonts: native themeOverride declarations survive (assertNative),
       // while static preview reports preview-missing-font without external font reattachment.
       assert.equal(roundtrip.pages.length, 3);
-      assert.equal(roundtrip.pages[1]?.png, undefined);
+      assert.equal(roundtrip.pages[1]?.svg, undefined);
       assert.ok(
         roundtrip.pages[1]?.errors.some(
           (err) => err.code === "preview-missing-font",

@@ -18,13 +18,21 @@ import {
   build as nodeBuild,
   buildFromSource,
   bundledFonts,
+  nodePreviewOptionsSchema,
+  paintPng,
   previewFromSource,
+  previewPng,
   resolve as nodeResolve,
   resolveFromSource,
   systemFonts,
+  type NodePreviewOptions,
+  type PngPaintResult,
+  type PngPreviewPageResult,
+  type PngPreviewResult,
 } from "@officedk/pptxdk/node";
 import { preview } from "@officedk/pptxdk/preview";
-import { deck, slide, text } from "@officedk/pptxdk/vanilla";
+import { deck, shape, slide, text } from "@officedk/pptxdk/vanilla";
+import { decodePng } from "@pptxdk/preview/png";
 import { describe, it } from "vitest";
 
 const jostBook = new Uint8Array(
@@ -218,5 +226,131 @@ export default deck().append(
     } finally {
       rmSync(tempDir, { recursive: true, force: true });
     }
+  });
+
+  it("exposes paintPng, previewPng, and nodePreviewOptionsSchema with bundledFonts default, caller priority, snapshot isolation, and per-page signal cancellation", async () => {
+    const validOptions: NodePreviewOptions = {
+      fonts: [bundledFonts],
+      useSystemFonts: false,
+      pages: [1],
+      capabilities: ["text", "shape"],
+    };
+    assert.equal(
+      nodePreviewOptionsSchema.safeParse(validOptions).success,
+      true,
+    );
+    assert.equal(
+      nodePreviewOptionsSchema.safeParse({ useSystemFonts: "yes" }).success,
+      false,
+    );
+    assert.equal(
+      nodePreviewOptionsSchema.safeParse({ exportName: "default" }).success,
+      false,
+    );
+
+    const mixedDoc = deck({ width: 320, height: 180 }).append(
+      slide({ id: "missing-font" }).append(
+        text("Missing font face", {
+          id: "t-missing",
+          style: {
+            position: "absolute",
+            left: 16,
+            top: 16,
+            width: 200,
+            height: 40,
+            fontFamily: "NoSuchFontFamily",
+          },
+        }),
+      ),
+      slide({ id: "healthy-noto" }).append(
+        text("季度报告 Ready", {
+          id: "t-ok",
+          style: {
+            position: "absolute",
+            left: 16,
+            top: 16,
+            width: 240,
+            fontSize: 20,
+          },
+        }),
+        shape({
+          id: "badge",
+          style: {
+            position: "absolute",
+            left: 16,
+            top: 100,
+            width: 80,
+            height: 40,
+            background: "#1D4ED8",
+          },
+        }),
+      ),
+    );
+
+    // Paint via paintPng from resolved document: error slide omits svg+png, healthy slide emits both.
+    const resolved = await nodeResolve(mixedDoc);
+    const painted: PngPaintResult = await paintPng(resolved);
+    assert.equal(painted.pages.length, 2);
+    const pages: readonly PngPreviewPageResult[] = painted.pages;
+    const [errPage, okPage] = pages;
+    assert.equal(errPage?.errors[0]?.code, "preview-missing-font");
+    assert.equal(errPage?.svg, undefined);
+    assert.equal(errPage?.png, undefined);
+    assert.deepEqual(okPage?.errors, []);
+    assert.ok(okPage?.svg?.includes("<svg"));
+    assert.ok(okPage?.png instanceof Uint8Array);
+    const decoded = decodePng(okPage.png);
+    assert.deepEqual([decoded.width, decoded.height], [320, 180]);
+
+    // previewPng defaults to bundledFonts, snapshots CommonNode before first await, and matches paintPng.
+    const mutableDoc = deck({ width: 320, height: 180 }).append(
+      slide({ id: "snap" }).append(
+        text("Before mutation", {
+          id: "label",
+          style: { position: "absolute", left: 12, top: 12, width: 200 },
+        }),
+      ),
+    );
+    const pendingPreview: Promise<PngPreviewResult> = previewPng(mutableDoc);
+    mutableDoc.append(slide({ id: "extra-after-call" }));
+    const previewed = await pendingPreview;
+    assert.equal(previewed.pages.length, 1);
+    assert.equal(previewed.slide("snap").get("label").text, "Before mutation");
+    assert.deepEqual(previewed.pages[0]?.errors, []);
+    assert.ok(previewed.pages[0]?.svg?.includes("<svg"));
+    assert.ok(previewed.pages[0]?.png instanceof Uint8Array);
+
+    // Caller options.fonts precedes bundledFonts in previewPng.
+    const overrideFont = font(
+      "Noto Sans SC",
+      [{ weight: 400, style: "normal", data: jostBook }],
+      { substitute: true },
+    );
+    const overridden = await previewPng(
+      deck({ width: 320, height: 180 }).append(
+        slide({ id: "ov" }).append(
+          text("Override", {
+            id: "ov-t",
+            style: { position: "absolute", left: 10, top: 10, width: 160 },
+          }),
+        ),
+      ),
+      { fonts: [overrideFont] },
+    );
+    assert.equal(overridden.report.fonts[0]?.substitute, true);
+    assert.ok(overridden.pages[0]?.png instanceof Uint8Array);
+
+    // Pre-aborted signal rejects with the original reason across paintPng and previewPng.
+    const preAborted = new AbortController();
+    const abortReason = new Error("pre-aborted png preview");
+    preAborted.abort(abortReason);
+    await assert.rejects(
+      () => paintPng(resolved, { signal: preAborted.signal }),
+      (error: unknown) => error === abortReason,
+    );
+    await assert.rejects(
+      () => previewPng(mutableDoc, { signal: preAborted.signal }),
+      (error: unknown) => error === abortReason,
+    );
   });
 });

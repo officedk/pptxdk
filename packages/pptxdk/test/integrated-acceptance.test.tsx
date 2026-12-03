@@ -24,6 +24,7 @@ import {
   type MotionSchedule,
   type ThemeColor,
 } from "@officedk/pptxdk";
+import { paintPng } from "@officedk/pptxdk/node";
 import { paint } from "@officedk/pptxdk/preview";
 import {
   appendJSX,
@@ -2267,14 +2268,24 @@ describe("integrated acceptance", () => {
     assert.equal(charts?.length, 2);
     assert.ok(charts?.every((c) => c.chart?.embeddedWorkbook !== undefined));
 
-    const painted = await paint(resolution);
+    const paintedSvg = await paint(resolution);
+    assert.equal(paintedSvg.pages.length, 2);
+    for (const svgPage of paintedSvg.pages) {
+      assert.deepEqual(svgPage.errors, []);
+      assert.deepEqual(svgPage.placeholders, []);
+      assert.ok((svgPage.svg?.trim().length ?? 0) > 0);
+      assert.equal("png" in svgPage, false);
+    }
+
+    const painted = await paintPng(resolution);
     assert.equal(painted.pages.length, 2);
     const pngSignature = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
-    for (const page of painted.pages) {
+    for (let i = 0; i < painted.pages.length; i += 1) {
+      const page = painted.pages[i]!;
       assert.deepEqual(page.errors, []);
       assert.deepEqual(page.placeholders, []);
+      assert.equal(page.svg, paintedSvg.pages[i]!.svg);
       assert.ok(page.png !== undefined);
-      assert.ok((page.svg?.trim().length ?? 0) > 0);
       assert.deepEqual([...page.png.subarray(0, 8)], pngSignature);
       const view = new DataView(
         page.png.buffer,

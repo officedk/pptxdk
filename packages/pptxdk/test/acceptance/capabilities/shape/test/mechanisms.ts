@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
+import { paintPng } from "@officedk/pptxdk/node";
 import {
   linearGradient,
   radialGradient,
@@ -701,10 +702,9 @@ export const shapeMechanismVerifications: Pick<
     },
     assertPaint({ initial, roundtrip }) {
       assert.deepEqual(initial.pages[0]?.errors, []);
-      assert.ok(initial.pages[0]?.png instanceof Uint8Array);
+      assert.ok(initial.pages[0]?.svg?.includes("<svg"));
       assert.equal(roundtrip.pages.length, 3);
       assert.deepEqual(roundtrip.pages[0]?.errors, []);
-      assert.ok(roundtrip.pages[0]?.png instanceof Uint8Array);
       assert.ok((roundtrip.pages[0]?.svg ?? "").includes("<path "));
     },
   },
@@ -772,12 +772,17 @@ export const shapeMechanismVerifications: Pick<
         );
       }
     },
-    assertPaint({ initial, roundtrip }) {
+    async assertPaint({
+      initial,
+      roundtrip,
+      initialResolution,
+      roundtripResolution,
+    }) {
       const expectedPath =
         'd="M38 220 C38 155 150 155 150 220 Q94 235 38 220 Z"';
-      for (const [phase, preview] of [
-        ["paint:initial", initial],
-        ["paint:roundtrip", roundtrip],
+      for (const [phase, preview, resolution] of [
+        ["paint:initial", initial, initialResolution],
+        ["paint:roundtrip", roundtrip, roundtripResolution],
       ] as const) {
         const prefix = `[${shapeAndGroupRoundtripScenario.id}:${phase}:Custom Radial]`;
         const page = preview.pages[0];
@@ -787,8 +792,10 @@ export const shapeMechanismVerifications: Pick<
           page.svg?.includes(expectedPath),
           `${prefix} expected SVG path ${expectedPath}`,
         );
-        assert.ok(page.png instanceof Uint8Array, `${prefix} expected PNG`);
-        const decoded = decodePng(page.png);
+        const pngPreview = await paintPng(resolution);
+        const png = pngPreview.pages[0]?.png;
+        assert.ok(png instanceof Uint8Array, `${prefix} expected PNG`);
+        const decoded = decodePng(png);
         const offset = (190 * decoded.width + 94) * 4;
         const r = decoded.data[offset] ?? 0;
         const g = decoded.data[offset + 1] ?? 0;

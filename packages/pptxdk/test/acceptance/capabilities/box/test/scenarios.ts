@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 
+import { paintPng } from "@officedk/pptxdk/node";
 import { arrowTypes } from "@pptxdk/core";
 import {
   linearGradient,
@@ -785,7 +786,7 @@ export const boxPositiveScenario: CapabilityScenario = {
       ),
     );
   },
-  assert({ resolution, pptx, preview, validation }) {
+  async assert({ resolution, pptx, preview, validation }) {
     assert.equal(preview.pages.length, 4);
     const page1 = preview.pages[0]!;
     const page2 = preview.pages[1]!;
@@ -793,7 +794,7 @@ export const boxPositiveScenario: CapabilityScenario = {
     const page4 = preview.pages[3]!;
     for (const page of [page1, page2, page3, page4]) {
       assert.deepEqual(page.errors, []);
-      assert.ok(page.png !== undefined);
+      assert.ok(page.svg?.includes("<svg"));
     }
 
     // Layout region vs native object identity distinction on Page 1.
@@ -846,7 +847,8 @@ export const boxPositiveScenario: CapabilityScenario = {
     expect(slide3Xml).toContain("<a:outerShdw");
     expect(slide3Xml).toContain("<a:softEdge");
 
-    const p3Png = decodePng(page3.png!);
+    const pngResult = await paintPng(resolution);
+    const p3Png = decodePng(pngResult.pages[2]!.png!);
     const px3 = (x: number, y: number) => {
       const i = (y * p3Png.width + x) * 4;
       return [...p3Png.data.subarray(i, i + 4)];
@@ -869,7 +871,7 @@ export const boxPositiveScenario: CapabilityScenario = {
 
     // Page 4: all 6 ArrowType values present in both PPTX and preview SVG + rendered pixels.
     const slide4Xml = strFromU8(unzipSync(pptx)["ppt/slides/slide4.xml"]!);
-    const p4Png = decodePng(page4.png!);
+    const p4Png = decodePng(pngResult.pages[3]!.png!);
     for (const arrowType of arrowTypes) {
       expect(slide4Xml).toContain(`<a:headEnd type="${arrowType}"/>`);
       expect(slide4Xml).toContain(`<a:tailEnd type="${arrowType}"/>`);
@@ -1044,12 +1046,11 @@ export const boxRejectionScenario: CapabilityScenario = {
       [2, "corrupt-gif-box"],
     ] as const) {
       const page = preview.pages[idx]!;
-      assert.equal(page.png, undefined);
       assert.equal(page.svg, undefined);
       assert.equal(page.errors[0]?.code, "preview-corrupt-image");
       assert.match(page.errors[0]?.path ?? "", new RegExp(`box\\[${boxId}\\]`));
     }
-    assert.ok(preview.pages[3]?.png !== undefined);
+    assert.ok(preview.pages[3]?.svg?.includes("<svg"));
     assert.deepEqual(preview.pages[3]?.errors, []);
   },
 };

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
+import { paintPng } from "@officedk/pptxdk/node";
 import { documentCapabilities } from "@pptxdk/core";
 import { font } from "@pptxdk/core/document";
 import { deck, shape, slide } from "@pptxdk/core/document";
@@ -143,8 +144,10 @@ describe("Embedded font resource roundtrip & isolation", () => {
       const painted = await paint(importedResolution);
       assert.equal(painted.pages.length, 1);
       assert.deepEqual(painted.pages[0]?.errors, []);
-      assert.ok(painted.pages[0]?.png instanceof Uint8Array);
-      const decoded = decodePng(painted.pages[0].png);
+      assert.ok(painted.pages[0]?.svg?.includes("<path"));
+      const pngResult = await paintPng(importedResolution);
+      assert.ok(pngResult.pages[0]?.png instanceof Uint8Array);
+      const decoded = decodePng(pngResult.pages[0].png);
       assert.equal(decoded.width, 640);
       assert.equal(decoded.height, 360);
 
@@ -191,7 +194,7 @@ describe("Embedded font resource roundtrip & isolation", () => {
 
     const painted = await paint(await resolveDocument(imported.document));
     assert.deepEqual(painted.pages[0]?.errors, []);
-    assert.ok(painted.pages[0]?.png instanceof Uint8Array);
+    assert.ok(painted.pages[0]?.svg?.includes("<path"));
   });
 
   it("isolates EUDC, obfuscated, and corrupt .fntdata while preserving editable text", async () => {
@@ -308,7 +311,6 @@ describe("Embedded font resource roundtrip & isolation", () => {
     const resolution = await resolveDocument(imported.document);
     const painted = await paint(resolution);
     assert.equal(painted.pages[0]?.svg, undefined);
-    assert.equal(painted.pages[0]?.png, undefined);
     assert.equal(painted.pages[0]?.errors[0]?.code, "preview-missing-font");
 
     const reemitted = await emit(resolution);
@@ -363,7 +365,6 @@ describe("Embedded font resource roundtrip & isolation", () => {
     const colrRes = await resolveDocument(colrImported.document);
     const colrPaint = await paint(colrRes);
     assert.equal(colrPaint.pages[0]?.svg, undefined);
-    assert.equal(colrPaint.pages[0]?.png, undefined);
     // Unembedded color font roundtrip lacks embedded outline bytes, so preview reports preview-missing-font.
     assert.equal(colrPaint.pages[0]?.errors[0]?.code, "preview-missing-font");
     const colrValidation = await validatePptx((await emit(colrRes)).pptx);

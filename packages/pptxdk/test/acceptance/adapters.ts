@@ -47,7 +47,6 @@ export type PreviewPageResult = {
   readonly id: string;
   readonly page: number;
   readonly svg?: string;
-  readonly png?: Uint8Array;
   readonly nodes: readonly PreviewNode[];
   readonly layouts: readonly ResolvedLayout[];
   readonly errors: readonly PreviewError[];

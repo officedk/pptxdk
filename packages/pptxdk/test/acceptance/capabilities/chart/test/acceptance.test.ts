@@ -152,8 +152,8 @@ describe("Chart capability acceptance", () => {
         ),
       ),
     );
-    assert.ok(chartDocOut.pages[0]?.png !== undefined);
-    assert.ok(chartJsxOut.pages[0]?.png !== undefined);
+    assert.ok(chartDocOut.pages[0]?.svg?.includes("<svg"));
+    assert.ok(chartJsxOut.pages[0]?.svg?.includes("<svg"));
     assert.deepEqual((await validatePptx(chartDocOut.pptx)).errors, []);
     assert.deepEqual((await validatePptx(chartJsxOut.pptx)).errors, []);
     await assert.rejects(

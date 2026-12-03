@@ -1197,7 +1197,6 @@ export const chartMechanismVerifications: Pick<
       for (const result of [initial, roundtrip]) {
         const page = result.pages[0]!;
         assert.deepEqual(page.errors, []);
-        assert.ok(page.png instanceof Uint8Array);
         const svg = page.svg ?? "";
         assert.match(svg, /fill="#1C735A"/iu);
         const table =
@@ -1338,7 +1337,7 @@ export const chartMechanismVerifications: Pick<
         );
         assert.ok(Math.abs((xs[1]! - xs[0]!) / (xs[2]! - xs[1]!) - 31) < 0.001);
         assert.match(svg, /rotate\(30 /u);
-        assert.ok(paint.pages[0]?.png instanceof Uint8Array);
+        assert.ok(svg.includes("<svg"));
       }
     },
   },
@@ -1362,7 +1361,7 @@ export const chartMechanismVerifications: Pick<
     assertPaint({ initial, roundtrip }) {
       assert.equal(initial.pages.length, 1);
       assert.deepEqual(initial.pages[0]?.errors, []);
-      assert.ok(initial.pages[0]?.png instanceof Uint8Array);
+      assert.ok(initial.pages[0]?.svg?.includes("<svg"));
       assert.equal(roundtrip.pages.length, 1);
     },
   },
@@ -1386,7 +1385,7 @@ export const chartMechanismVerifications: Pick<
         );
       }
       assert.deepEqual(initial.pages[0]?.errors, []);
-      assert.ok(initial.pages[0]?.png instanceof Uint8Array);
+      assert.ok(initial.pages[0]?.svg?.includes("<svg"));
       assert.equal(roundtrip.pages.length, 1);
     },
   },
@@ -1397,7 +1396,7 @@ export const chartMechanismVerifications: Pick<
     },
     assertPaint({ initial, roundtrip }) {
       assert.deepEqual(initial.pages[0]?.errors, []);
-      assert.ok(initial.pages[0]?.png instanceof Uint8Array);
+      assert.ok(initial.pages[0]?.svg?.includes("<svg"));
       assert.equal(roundtrip.pages.length, 1);
     },
   },
@@ -1408,7 +1407,7 @@ export const chartMechanismVerifications: Pick<
     },
     assertPaint({ initial, roundtrip }) {
       assert.deepEqual(initial.pages[0]?.errors, []);
-      assert.ok(initial.pages[0]?.png instanceof Uint8Array);
+      assert.ok(initial.pages[0]?.svg?.includes("<svg"));
       assert.equal(roundtrip.pages.length, 1);
     },
   },
@@ -1442,7 +1441,7 @@ export const chartMechanismVerifications: Pick<
     },
     assertPaint({ initial, roundtrip }) {
       assert.deepEqual(initial.pages[0]?.errors, []);
-      assert.ok(initial.pages[0]?.png instanceof Uint8Array);
+      assert.ok(initial.pages[0]?.svg?.includes("<svg"));
       assert.equal(roundtrip.pages.length, 3);
       for (const paint of [initial, roundtrip]) {
         const svg = paint.pages[0]?.svg ?? "";
@@ -1503,7 +1502,7 @@ export const chartMechanismVerifications: Pick<
         }
       }
       assert.deepEqual(initial.pages[1]?.errors, []);
-      assert.ok(initial.pages[1]?.png instanceof Uint8Array);
+      assert.ok(initial.pages[1]?.svg?.includes("<svg"));
       assert.equal(roundtrip.pages.length, 3);
     },
   },
@@ -1573,7 +1572,7 @@ export const chartMechanismVerifications: Pick<
         );
       }
       assert.deepEqual(initial.pages[2]?.errors, []);
-      assert.ok(initial.pages[2]?.png instanceof Uint8Array);
+      assert.ok(initial.pages[2]?.svg?.includes("<svg"));
       assert.equal(roundtrip.pages.length, 3);
     },
   },
@@ -1637,8 +1636,8 @@ export const chartMechanismVerifications: Pick<
     assertPaint({ initial, roundtrip }) {
       assert.deepEqual(initial.pages[0]?.errors, []);
       assert.deepEqual(initial.pages[1]?.errors, []);
-      assert.ok(initial.pages[0]?.png instanceof Uint8Array);
-      assert.ok(initial.pages[1]?.png instanceof Uint8Array);
+      assert.ok(initial.pages[0]?.svg?.includes("<svg"));
+      assert.ok(initial.pages[1]?.svg?.includes("<svg"));
       assert.equal(roundtrip.pages.length, 2);
     },
   },
@@ -1700,8 +1699,8 @@ export const chartMechanismVerifications: Pick<
       assert.deepEqual(initial.pages[1]?.errors, []);
       assert.deepEqual(roundtrip.pages[0]?.errors, []);
       assert.deepEqual(roundtrip.pages[1]?.errors, []);
-      assert.ok(initial.pages[0]?.png instanceof Uint8Array);
-      assert.ok(initial.pages[1]?.png instanceof Uint8Array);
+      assert.ok(initial.pages[0]?.svg?.includes("<svg"));
+      assert.ok(initial.pages[1]?.svg?.includes("<svg"));
       assert.ok(roundtrip.pages[1]?.svg?.includes("#1E293B"));
     },
   },
@@ -1787,7 +1786,7 @@ export const chartMechanismVerifications: Pick<
       assert.deepEqual(roundtrip.pages[1]?.errors, []);
       assert.ok(initial.pages[0]?.svg?.includes("#111827"));
       assert.ok(roundtrip.pages[0]?.svg?.includes("#111827"));
-      assert.ok(roundtrip.pages[1]?.png instanceof Uint8Array);
+      assert.ok(roundtrip.pages[1]?.svg?.includes("<svg"));
     },
   },
   "chart-markers-and-points": {

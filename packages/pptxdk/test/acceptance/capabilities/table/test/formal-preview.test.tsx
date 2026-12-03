@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
+import { paintPng } from "@officedk/pptxdk/node";
 import { documentCapabilities } from "@pptxdk/core";
 import { shapeCapability } from "@pptxdk/core/capabilities/shape";
 import { tableCapability } from "@pptxdk/core/capabilities/table";
@@ -35,6 +36,7 @@ function runDocPreview(modules: readonly CapabilityModule[]) {
   return async (document: CommonNode) => {
     const resolution = await resolveWith(document);
     return {
+      resolution,
       slides: resolution.slides,
       slide: (id: string) => resolution.slide(id),
       ...(await emit(resolution)),
@@ -191,11 +193,11 @@ describe("Table static preview positive and negative behaviors", () => {
     assert.deepEqual((await validatePptx(first.pptx)).errors, []);
     const page = first.pages[0]!;
     assert.deepEqual(page.errors, []);
-    assert.ok(page.png !== undefined);
     assert.ok(page.svg !== undefined);
     expect(page.svg).toContain("<path");
 
-    const rendered = decodePng(page.png);
+    const firstPngResult = await paintPng(first.resolution);
+    const rendered = decodePng(firstPngResult.pages[0]!.png!);
     const tableObs = first.slide("table-slide").get("pricing")
       .objects[0]?.table;
     assert.ok(tableObs !== undefined);
@@ -232,18 +234,17 @@ describe("Table static preview positive and negative behaviors", () => {
     );
 
     // Mutate after preview and verify prior result remains immutable.
-    const prevPng = page.png.slice();
     const prevSvg = page.svg;
     const prevPptx = first.pptx.slice();
     editableCell.style({ background: "#047857" });
     editableCell.content("South Q2");
 
     const second = await previewDoc(doc);
-    assert.deepEqual(first.pages[0]?.png, prevPng);
     assert.equal(first.pages[0]?.svg, prevSvg);
     assert.deepEqual(first.pptx, prevPptx);
     assert.notEqual(second.pages[0]?.svg, prevSvg);
-    const secondRendered = decodePng(second.pages[0]!.png!);
+    const secondPngResult = await paintPng(second.resolution);
+    const secondRendered = decodePng(secondPngResult.pages[0]!.png!);
     assert.deepEqual(
       [...secondRendered.data.subarray(heroPixel, heroPixel + 4)],
       [0x04, 0x78, 0x57, 255],
@@ -297,7 +298,7 @@ describe("Table static preview positive and negative behaviors", () => {
     );
     const jsxResult = await previewDoc(jsxDoc);
     assert.deepEqual(jsxResult.pages[0]?.errors, []);
-    assert.ok(jsxResult.pages[0]?.png !== undefined);
+    assert.ok(jsxResult.pages[0]?.svg?.includes("<svg"));
   });
 
   it("renders cropped [shapeCapability, tableCapability] build + preview without loading text.ts or registering textCapability", async () => {
@@ -345,7 +346,6 @@ describe("Table static preview positive and negative behaviors", () => {
     );
     const result = await croppedPreview(doc);
     assert.deepEqual(result.pages[0]?.errors, []);
-    assert.ok(result.pages[0]?.png !== undefined);
     expect(result.pages[0]?.svg).toContain("<path");
     assert.deepEqual((await validatePptx(result.pptx)).errors, []);
 
@@ -380,7 +380,7 @@ const res = await paint(await createResolver(modules)(
     )
   )
 ));
-if (!res.pages[0]?.png || res.pages[0].errors.length !== 0) {
+if (!res.pages[0]?.svg || res.pages[0].errors.length !== 0) {
   throw new Error(JSON.stringify(res.pages[0]?.errors));
 }
 process.stdout.write("ok");
@@ -507,7 +507,6 @@ process.stdout.write("ok");
     const preview = await paint(resolution);
     const page = preview.pages[0]!;
     assert.deepEqual(page.errors, []);
-    assert.ok(page.png !== undefined);
     assert.ok(page.svg !== undefined);
     expect(page.svg).toContain('stroke-dasharray="8 6"');
     expect(page.svg).toContain('stroke-dasharray="2 4"');
@@ -515,7 +514,8 @@ process.stdout.write("ok");
     expect(page.svg).toContain("<clipPath");
 
     // Overflowing lines below y=160+22=182 must be clipped; pixels at y=195 under overset-tbl must remain white.
-    const rendered = decodePng(page.png);
+    const pngPreview = await paintPng(resolution);
+    const rendered = decodePng(pngPreview.pages[0]!.png!);
     for (let x = 28; x <= 140; x += 12) {
       const offset = (195 * rendered.width + x) * 4;
       assert.deepEqual(
@@ -607,7 +607,6 @@ process.stdout.write("ok");
         [],
         item.label,
       );
-      assert.equal(result.pages[0]?.png, undefined, item.label);
       assert.equal(result.pages[0]?.svg, undefined, item.label);
       assert.equal(
         result.pages[0]?.errors[0]?.code,
@@ -619,7 +618,7 @@ process.stdout.write("ok");
         /table\[bad-tbl\]\/row\[bad-row\]\/cell\[bad-cell\]/,
         item.label,
       );
-      assert.ok(result.pages[1]?.png !== undefined, item.label);
+      assert.ok(result.pages[1]?.svg?.includes("<svg"), item.label);
       assert.deepEqual(result.pages[1]?.errors, [], item.label);
     }
   });
@@ -693,6 +692,6 @@ process.stdout.write("ok");
     assert.deepEqual((await validatePptx(emitted.pptx)).errors, []);
     const painted = await paint(resolution);
     assert.deepEqual(painted.pages[0]?.errors, []);
-    assert.ok(painted.pages[0]?.png !== undefined);
+    assert.ok(painted.pages[0]?.svg?.includes("<svg"));
   });
 });

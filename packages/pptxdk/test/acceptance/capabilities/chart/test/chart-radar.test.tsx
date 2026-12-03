@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 import { preview } from "@officedk/pptxdk";
+import { previewPng } from "@officedk/pptxdk/node";
 import { font } from "@officedk/pptxdk/vanilla";
 import { documentCapabilities } from "@pptxdk/core";
 import { chartCapability } from "@pptxdk/core/capabilities/chart";
@@ -281,11 +282,15 @@ it("renders explicit point line overrides on non-filled radar regardless of vary
   }
 
   const rendered = await preview(doc);
+  const renderedPng = await previewPng(doc);
   for (const [idx, item] of cases.entries()) {
     const page = rendered.pages[idx]!;
+    const pngPage = renderedPng.pages[idx]!;
     assert.deepEqual(page.errors, [], item.label);
+    assert.deepEqual(pngPage.errors, [], item.label);
     const svg = page.svg!;
-    assert.ok(page.png !== undefined, item.label);
+    assert.equal(pngPage.svg, svg, item.label);
+    assert.ok(pngPage.png !== undefined, item.label);
     if (item.pointIndex !== undefined) {
       const pinkEdges = [
         ...svg.matchAll(
@@ -300,7 +305,7 @@ it("renders explicit point line overrides on non-filled radar regardless of vary
       assert.equal(pinkEdges.length, 1, `${item.label} pink edge count`);
       assert.equal(baseEdges.length, 2, `${item.label} base edge count`);
       assert.ok(
-        countPinkPixels(page.png) > 0,
+        countPinkPixels(pngPage.png) > 0,
         `${item.label} rendered PNG must contain pink pixels`,
       );
     } else {
@@ -317,7 +322,7 @@ it("renders explicit point line overrides on non-filled radar regardless of vary
         `${item.label} must not split into per-edge paths`,
       );
       assert.equal(
-        countPinkPixels(page.png),
+        countPinkPixels(pngPage.png),
         0,
         `${item.label} has no pink pixels`,
       );

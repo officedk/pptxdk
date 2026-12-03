@@ -120,7 +120,7 @@ describe("Image roundtrip, external links, and partial loss recovery", () => {
 
     assert.deepEqual(validation.errors, []);
     assert.deepEqual(rePainted.pages[0]?.errors, []);
-    assert.ok(rePainted.pages[0]?.png instanceof Uint8Array);
+    assert.ok(rePainted.pages[0]?.svg?.includes("<svg"));
     const reHero = validation.slides[0]?.objects[0];
     assert.equal(reHero?.boxEmu.x, 80 * 9525);
     assert.deepEqual(reHero?.crop, { right: 50000 });
@@ -383,7 +383,7 @@ describe("Image roundtrip, external links, and partial loss recovery", () => {
         url: "https://cdn.example.com/banner.png",
         placeholder: rePainted.pages[0].placeholders[0],
       });
-      assert.ok(rePainted.pages[0]?.png instanceof Uint8Array);
+      assert.ok(rePainted.pages[0]?.svg?.includes("<svg"));
 
       const zip = unzipSync(reEmitted.pptx);
       const slide1Xml = strFromU8(zip["ppt/slides/slide1.xml"]!);
@@ -637,6 +637,6 @@ describe("Image roundtrip, external links, and partial loss recovery", () => {
     const validation = await validatePptx(reEmitted.pptx);
     assert.deepEqual(validation.errors, []);
     assert.deepEqual(painted.pages[0]?.errors, []);
-    assert.ok(painted.pages[0]?.png instanceof Uint8Array);
+    assert.ok(painted.pages[0]?.svg?.includes("<svg"));
   });
 });

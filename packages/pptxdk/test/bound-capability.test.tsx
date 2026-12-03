@@ -10,6 +10,7 @@ import {
   transitions,
 } from "@officedk/pptxdk";
 import { selectCapabilities } from "@officedk/pptxdk/capabilities";
+import { paintPng } from "@officedk/pptxdk/node";
 import { Box, Group, P, Shape, Span } from "@officedk/pptxdk/react";
 import {
   box as impBox,
@@ -134,13 +135,16 @@ it("preserves a custom SVG gradient whose ID matches a pending raster token", as
       }),
     ),
   );
-  const [page] = (await paint(await createResolver([capability])(document)))
-    .pages;
-  assert.ok(page?.png);
-  const png = decodePng(page.png);
+  const resolution = await createResolver([capability])(document);
+  const [page] = (await paint(resolution)).pages;
+  assert.ok(page !== undefined);
+  assert.ok(page.svg?.includes(`id="${gradientId}"`));
+  assert.equal("png" in page, false);
+  const [pngPage] = (await paintPng(resolution)).pages;
+  assert.ok(pngPage?.png);
+  const png = decodePng(pngPage.png);
   const pixel = (20 * png.width + 20) * 4;
   assert.deepEqual([...png.data.subarray(pixel, pixel + 4)], [255, 0, 0, 255]);
-  assert.ok(page.svg?.includes(`id="${gradientId}"`));
 });
 
 function resolveOptionsFrom(options?: BuildOptions) {
@@ -2363,7 +2367,8 @@ describe("bound object capability contract", () => {
     assert.equal(paintCalls, 3);
     assert.equal(painted.pages.length, 2);
     assert.deepEqual(painted.pages[0]?.errors, []);
-    assert.ok(painted.pages[0]?.png !== undefined);
+    assert.ok(painted.pages[0]?.svg !== undefined);
+    assert.equal("png" in (painted.pages[0] ?? {}), false);
     const rotatedNode = painted.pages[0]?.nodes.find(
       (n) => n.authorId === "nt1",
     );
@@ -2407,7 +2412,7 @@ describe("bound object capability contract", () => {
       },
     );
 
-    // Missing paint() produces a page error diagnostic and omits svg/png without blocking emit().
+    // Missing paint() produces a page error diagnostic and omits svg without blocking emit().
     const noPaintDeck = createDeckNode({ width: 400, height: 300 });
     const noPaintSlide = createSlideNode({ id: "no-paint" });
     noPaintSlide.append(
@@ -2417,7 +2422,7 @@ describe("bound object capability contract", () => {
     const noPaintResolution = await resolve({ children: [noPaintDeck] });
     const noPaintPainted = await paint(noPaintResolution);
     assert.equal(noPaintPainted.pages[0]?.svg, undefined);
-    assert.equal(noPaintPainted.pages[0]?.png, undefined);
+    assert.equal("png" in (noPaintPainted.pages[0] ?? {}), false);
     assert.ok(
       noPaintPainted.pages[0]?.errors.some(
         (d) =>
@@ -2474,7 +2479,7 @@ describe("bound object capability contract", () => {
       await createResolver([newBgSupported])({ children: [bgOkDeck] }),
     );
     assert.match(bgOkPainted.pages[0]?.svg ?? "", /#123456/u);
-    assert.ok(bgOkPainted.pages[0]?.png !== undefined);
+    assert.equal("png" in (bgOkPainted.pages[0] ?? {}), false);
 
     const bgBadDeck = createDeckNode({ width: 400, height: 300 });
     bgBadDeck.append(
@@ -2484,7 +2489,7 @@ describe("bound object capability contract", () => {
       await createResolver([newBgUnsupported])({ children: [bgBadDeck] }),
     );
     assert.equal(bgBadPainted.pages[0]?.svg, undefined);
-    assert.equal(bgBadPainted.pages[0]?.png, undefined);
+    assert.equal("png" in (bgBadPainted.pages[0] ?? {}), false);
     assert.ok(
       bgBadPainted.pages[0]?.errors.some(
         (d) =>
@@ -2674,7 +2679,8 @@ describe("bound object capability contract", () => {
     const resolution = await resolveWithImage({ children: [doc] });
     const painted = await paint(resolution);
     const page = painted.pages[0]!;
-    assert.equal(page.png, undefined);
+    assert.equal(page.svg, undefined);
+    assert.equal("png" in page, false);
     assert.ok(
       page.errors.some(
         (d) =>
@@ -2744,7 +2750,8 @@ describe("bound object capability contract", () => {
     );
     const textResolution = await resolveWithImage({ children: [textShapeDoc] });
     const textPainted = await paint(textResolution);
-    assert.equal(textPainted.pages[0]?.png, undefined);
+    assert.equal(textPainted.pages[0]?.svg, undefined);
+    assert.equal("png" in (textPainted.pages[0] ?? {}), false);
     assert.ok(
       textPainted.pages[0]?.errors.some(
         (d) =>
@@ -2825,7 +2832,8 @@ describe("bound object capability contract", () => {
     const painted = await paint(resolution);
     assert.equal(painted.pages.length, 2);
     assert.deepEqual(painted.pages[0]?.errors, []);
-    assert.ok(painted.pages[0]?.png !== undefined);
+    assert.ok(painted.pages[0]?.svg !== undefined);
+    assert.equal("png" in (painted.pages[0] ?? {}), false);
     assert.match(painted.pages[0]?.svg ?? "", /<image/u);
     const paintedHero = painted.pages[0]?.nodes.find(
       (n) => n.authorId === "hero-png",

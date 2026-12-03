@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 
+import { paintPng } from "@officedk/pptxdk/node";
 import {
   linearGradient,
   radialGradient,
@@ -282,7 +283,7 @@ export const slideBackgroundPositiveScenario: CapabilityScenario = {
       slide({ id: "gif-image-bg", background: { image: sampleGifBytes } }),
     );
   },
-  assert({ author, preview, validation }) {
+  async assert({ author, preview, resolution, validation }) {
     assert.equal(preview.pages.length, 8, author);
     assert.equal(validation.slides[0]?.background, undefined, author);
     assert.equal(validation.slides[1]?.background?.type, "solid", author);
@@ -295,11 +296,12 @@ export const slideBackgroundPositiveScenario: CapabilityScenario = {
 
     for (const page of preview.pages) {
       assert.deepEqual(page.errors, [], `${author}: ${page.id}`);
-      assert.ok(page.png !== undefined, `${author}: ${page.id}`);
+      assert.ok(page.svg?.includes("<svg"), `${author}: ${page.id}`);
     }
 
+    const pngResult = await paintPng(resolution);
     const px = (pageIdx: number, x: number, y: number) => {
-      const png = decodePng(preview.pages[pageIdx]!.png!);
+      const png = decodePng(pngResult.pages[pageIdx]!.png!);
       const idx = (y * png.width + x) * 4;
       return [...png.data.subarray(idx, idx + 4)];
     };
@@ -420,7 +422,6 @@ export const slideBackgroundRejectionScenario: CapabilityScenario = {
       [2, "corrupt-gif-bg"],
     ] as const) {
       const page = preview.pages[idx]!;
-      assert.equal(page.png, undefined, `${author}:${id}`);
       assert.equal(page.svg, undefined, `${author}:${id}`);
       assert.equal(page.errors.length, 1, `${author}:${id}`);
       assert.equal(
@@ -434,7 +435,7 @@ export const slideBackgroundRejectionScenario: CapabilityScenario = {
         `${author}:${id}`,
       );
     }
-    assert.ok(preview.pages[3]?.png !== undefined, author);
+    assert.ok(preview.pages[3]?.svg?.includes("<svg"), author);
     assert.deepEqual(preview.pages[3]?.errors, [], author);
   },
 };

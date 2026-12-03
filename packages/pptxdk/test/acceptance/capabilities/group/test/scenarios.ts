@@ -660,7 +660,7 @@ export const groupPositiveScenario: CapabilityScenario = {
     assert.equal(preview.pages.length, 3);
     for (const page of preview.pages) {
       assert.deepEqual(page.errors, []);
-      assert.ok(page.png !== undefined);
+      assert.ok(page.svg?.includes("<svg"));
     }
 
     // Page 1: verify Locator hierarchy, transformed bounds, and Motion group members.
@@ -939,7 +939,6 @@ export const groupRejectionScenario: CapabilityScenario = {
   },
   async assert({ preview }) {
     const failedPage = preview.pages[0]!;
-    assert.equal(failedPage.png, undefined);
     assert.equal(failedPage.svg, undefined);
     assert.equal(failedPage.errors.length, 3);
     assert.ok(
@@ -981,7 +980,7 @@ export const groupRejectionScenario: CapabilityScenario = {
 
     const validPage = preview.pages[1]!;
     assert.deepEqual(validPage.errors, []);
-    assert.ok(validPage.png !== undefined);
+    assert.ok(validPage.svg?.includes("<svg"));
 
     // Build-time continuity, empty-group, and missing-capability rejections via formal builder.
     const trimmedResolve = createResolver([

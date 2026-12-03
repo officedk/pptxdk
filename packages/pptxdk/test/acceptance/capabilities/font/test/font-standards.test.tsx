@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
+import { paintPng } from "@officedk/pptxdk/node";
 import { documentCapabilities } from "@pptxdk/core";
 import { deck, slide, shape, font } from "@pptxdk/core/document";
 import { BuildError, defineTheme } from "@pptxdk/core/kernel";
@@ -133,7 +134,7 @@ describe("Unified font module standards & validation", () => {
 
     const painted = await paint(resolution);
     assert.deepEqual(painted.pages[0]?.errors, []);
-    assert.ok(painted.pages[0]?.png instanceof Uint8Array);
+    assert.ok(painted.pages[0]?.svg?.includes("<path"));
 
     for (const embedFonts of ["full", "subset"] as const) {
       const emitted = await emit(resolution, { embedFonts });
@@ -377,8 +378,10 @@ describe("Unified font module standards & validation", () => {
 
     const painted = await paint(resolution);
     assert.deepEqual(painted.pages[0]?.errors, []);
-    assert.ok(painted.pages[0]?.png instanceof Uint8Array);
-    const decoded = decodePng(painted.pages[0].png);
+    assert.ok(painted.pages[0]?.svg?.includes("<path"));
+    const pngResult = await paintPng(resolution);
+    assert.ok(pngResult.pages[0]?.png instanceof Uint8Array);
+    const decoded = decodePng(pngResult.pages[0].png);
     assert.equal(decoded.width, 480);
     assert.equal(decoded.height, 270);
 

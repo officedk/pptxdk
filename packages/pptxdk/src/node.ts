@@ -10,9 +10,13 @@ import {
   invalidResolveOptionsError,
   previewPagesSchema,
   toBuildDiagnostic,
+  type DeclarationContainer,
   type Font,
   type FontProvider,
   type FontProviderResult,
+  type ResolutionReport,
+  type ResolvedLayout,
+  type SlideLocator,
 } from "@pptxdk/core/kernel";
 import { validateOptions } from "@pptxdk/core/stages";
 import { transformSync, type Loader } from "esbuild";
@@ -21,14 +25,18 @@ import { z } from "zod";
 
 import { bundledFonts } from "./bundled-fonts.ts";
 import {
+  build as baseBuild,
+  prepareDocumentInput,
+  resolve as baseResolve,
+  resolveDocumentInput,
+} from "./compose.ts";
+import {
   BuildError,
   ImportError,
-  build as baseBuild,
   buildDiagnosticSchema,
   importPptx,
   previewErrorSchema,
   previewPlaceholderSchema,
-  resolve as baseResolve,
   resolveOptionsSchema,
   type BuildDiagnostic,
   type BuildOptions,
@@ -44,7 +52,13 @@ import {
   type ResolveOptions,
 } from "./index.ts";
 import { buildOptionsShape, resolveOptionsShape } from "./options.ts";
-import type { PreviewOptions, PreviewResult } from "./preview.ts";
+import type {
+  PaintOptions,
+  PreviewNode,
+  PreviewOptions,
+  PreviewPageResult,
+  PreviewResult,
+} from "./preview.ts";
 import { validateCapabilityNames } from "./select-capabilities.ts";
 import {
   SourcePlacementError,
@@ -145,6 +159,29 @@ export const buildFromSourceOptionsSchema: z.ZodType<BuildFromSourceOptions> =
       : never
   >;
 
+export type NodePreviewOptions = PreviewOptions & {
+  /** Allow host font queries for exact installed font faces (Linux Fontconfig, Windows DirectWrite, macOS Core Text) without substituting missing families or glyphs. Defaults to false. */
+  readonly useSystemFonts?: boolean | undefined;
+};
+
+const nodePreviewOptionsShape = {
+  ...resolveOptionsShape,
+  ...nodeFontOptionsShape,
+  pages: previewPagesSchema.optional(),
+};
+const rawNodePreviewOptionsSchema = z
+  .strictObject(nodePreviewOptionsShape)
+  .readonly();
+export const nodePreviewOptionsSchema: z.ZodType<NodePreviewOptions> =
+  rawNodePreviewOptionsSchema satisfies z.ZodType<
+    AssertExact<
+      NodePreviewOptions,
+      z.infer<typeof rawNodePreviewOptionsSchema>
+    > extends true
+      ? NodePreviewOptions
+      : never
+  >;
+
 export type PreviewFromSourceOptions = PreviewOptions & {
   /** Allow host font queries for exact installed font faces (Linux Fontconfig, Windows DirectWrite, macOS Core Text) without substituting missing families or glyphs. Defaults to false. */
   readonly useSystemFonts?: boolean | undefined;
@@ -154,9 +191,7 @@ export type PreviewFromSourceOptions = PreviewOptions & {
 
 const rawPreviewFromSourceOptionsSchema = z
   .strictObject({
-    ...resolveOptionsShape,
-    ...nodeFontOptionsShape,
-    pages: previewPagesSchema.optional(),
+    ...nodePreviewOptionsShape,
     exportName: rawExportNameSchema.optional(),
   })
   .readonly();
@@ -194,6 +229,28 @@ export const resolveFromSourceOptionsSchema: z.ZodType<ResolveFromSourceOptions>
       : never
   >;
 
+export type PngPreviewPageResult = {
+  readonly id: string;
+  readonly page: number;
+  readonly svg?: string;
+  readonly png?: Uint8Array;
+  readonly nodes: readonly PreviewNode[];
+  readonly layouts: readonly ResolvedLayout[];
+  readonly errors: readonly PreviewError[];
+  readonly placeholders: readonly PreviewPlaceholder[];
+};
+
+export type PngPaintResult = {
+  readonly pages: readonly PngPreviewPageResult[];
+};
+
+export type PngPreviewResult = {
+  readonly report: ResolutionReport;
+  readonly pages: readonly PngPreviewPageResult[];
+  readonly slides: readonly SlideLocator[];
+  slide(id: string): SlideLocator;
+};
+
 export type {
   BuildDiagnostic,
   BuildOptions,
@@ -205,12 +262,18 @@ export type {
   ImportOptions,
   ImportReport,
   ImportResult,
+  PaintOptions,
   PreviewError,
+  PreviewNode,
   PreviewOptions,
+  PreviewPageResult,
   PreviewPlaceholder,
   PreviewResult,
   Resolution,
+  ResolutionReport,
+  ResolvedLayout,
   ResolveOptions,
+  SlideLocator,
 };
 export {
   ImportError,
@@ -672,55 +735,174 @@ export async function buildFromSource(
   }
 }
 
+function parseNodePreviewOptions(
+  options: NodePreviewOptions | PreviewFromSourceOptions,
+  includeExportName: false,
+): NodePreviewOptions;
+function parseNodePreviewOptions(
+  options: PreviewFromSourceOptions,
+  includeExportName: true,
+): PreviewFromSourceOptions;
+function parseNodePreviewOptions(
+  options: NodePreviewOptions | PreviewFromSourceOptions,
+  includeExportName: boolean,
+): PreviewFromSourceOptions {
+  if (
+    options === null ||
+    typeof options !== "object" ||
+    Array.isArray(options)
+  ) {
+    throw invalidPaintOptionsError(
+      rawNodePreviewOptionsSchema.safeParse(options).error!,
+    );
+  }
+  const schema = includeExportName
+    ? previewFromSourceOptionsSchema
+    : nodePreviewOptionsSchema;
+  const parsed = schema.safeParse(options);
+  if (!parsed.success) {
+    const field = parsed.error.issues[0]?.path[0];
+    if (includeExportName && field === "exportName") {
+      throw new TypeError(
+        "Preview options exportName must be a non-empty string",
+      );
+    }
+    if (field === "useSystemFonts") {
+      throw invalidUseSystemFontsError("resolve.useSystemFonts");
+    }
+    if (field === "capabilities") {
+      validateCapabilityNames(
+        (options as Record<string, unknown>)["capabilities"],
+      );
+    }
+    if (field === "referenceDate" || field === "fonts") {
+      throw invalidResolveOptionsError(parsed.error);
+    }
+    throw invalidPaintOptionsError(parsed.error);
+  }
+  return parsed.data;
+}
+
 /**
- * Run a formal static preview from a Node.js local ESM source entry. Shares source loading (including local
- * relative `NodeNext` extension fallback outside `node_modules`), export selection, and cancellation semantics
- * with `buildFromSource`.
- * The return value is identical to `preview`.
+ * Node.js convenience `paint` that consumes cross-platform self-contained SVGs
+ * and rasterizes error-free pages to PNG via `@resvg/resvg-js` on demand.
+ */
+export async function paintPng(
+  resolution: Resolution,
+  options: PaintOptions = {},
+): Promise<PngPaintResult> {
+  const { paint } = await import("./preview.ts");
+  const painted = await paint(resolution, options);
+  const hasRenderablePage = painted.pages.some(
+    (page) => page.errors.length === 0 && page.svg !== undefined,
+  );
+  if (!hasRenderablePage) {
+    return Object.freeze({
+      pages: painted.pages,
+    });
+  }
+
+  const signal = options.signal;
+  signal?.throwIfAborted();
+  const { renderAsync } = await import("@resvg/resvg-js");
+  signal?.throwIfAborted();
+
+  const pages: PngPreviewPageResult[] = [];
+  for (const page of painted.pages) {
+    if (page.errors.length > 0 || page.svg === undefined) {
+      pages.push(page);
+      continue;
+    }
+    if (signal !== undefined && pages.length > 0) {
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 0);
+      });
+    }
+    signal?.throwIfAborted();
+    let png: Uint8Array;
+    try {
+      const image = await renderAsync(page.svg, {
+        font: { loadSystemFonts: false },
+      });
+      png = new Uint8Array(image.asPng());
+    } finally {
+      signal?.throwIfAborted();
+    }
+    pages.push(
+      Object.freeze({
+        ...page,
+        png,
+      }),
+    );
+  }
+  return Object.freeze({
+    pages: Object.freeze(pages),
+  });
+}
+
+async function runNodePreview(
+  preparedInput: ReactNode | DeclarationContainer,
+  options: NodePreviewOptions,
+): Promise<PngPreviewResult> {
+  const {
+    capabilities,
+    fonts,
+    referenceDate,
+    useSystemFonts,
+    ...paintOptions
+  } = options;
+  const resolution = await resolveDocumentInput(preparedInput, {
+    ...(capabilities === undefined ? {} : { capabilities }),
+    fonts: resolveNodeFonts({ fonts, useSystemFonts }),
+    ...(referenceDate === undefined ? {} : { referenceDate }),
+    ...(paintOptions.signal === undefined
+      ? {}
+      : { signal: paintOptions.signal }),
+  });
+  const { pages } = await paintPng(resolution, paintOptions);
+  return Object.freeze({
+    report: resolution.report,
+    pages,
+    slides: resolution.slides,
+    slide: (id: string) => resolution.slide(id),
+  });
+}
+
+/**
+ * Node.js convenience `preview` assembling caller `fonts`, bundled `Noto Sans SC`,
+ * and optional OS `systemFonts` (`useSystemFonts: true`), then rasterizing error-free
+ * pages into PNGs alongside self-contained SVGs.
+ */
+export async function previewPng(
+  input: ReactNode | CommonNode,
+  options: NodePreviewOptions = {},
+): Promise<PngPreviewResult> {
+  const prepared = prepareDocumentInput(input);
+  const parsed = parseNodePreviewOptions(options, false);
+  if (parsed.signal?.aborted) throw parsed.signal.reason;
+  return runNodePreview(prepared, parsed);
+}
+
+/**
+ * Run a formal static PNG preview from a Node.js local ESM source entry. Shares source loading
+ * (including local relative `NodeNext` extension fallback outside `node_modules`), export selection,
+ * Node font assembly, and cancellation semantics with `buildFromSource` and `previewPng`.
  */
 export async function previewFromSource(
   entry: string | URL,
   options: PreviewFromSourceOptions = {},
-): Promise<PreviewResult> {
+): Promise<PngPreviewResult> {
   const url = sourceUrl(entry);
-  if (
-    typeof options === "object" &&
-    options !== null &&
-    "signal" in options &&
-    options.signal instanceof AbortSignal &&
-    options.signal.aborted
-  ) {
-    throw options.signal.reason;
-  }
-  const parsed = previewFromSourceOptionsSchema.safeParse(options);
-  if (!parsed.success) {
-    const field = parsed.error.issues[0]?.path[0];
-    if (field === "exportName")
-      throw new TypeError(
-        "Preview options exportName must be a non-empty string",
-      );
-    if (field === "useSystemFonts")
-      throw invalidUseSystemFontsError("resolve.useSystemFonts");
-    if (field === "capabilities") validateCapabilityNames(options.capabilities);
-    if (field === "referenceDate" || field === "fonts")
-      throw invalidResolveOptionsError(parsed.error);
-    throw invalidPaintOptionsError(parsed.error);
-  }
-  const {
-    exportName = "default",
-    useSystemFonts,
-    fonts,
-    ...previewOptions
-  } = parsed.data;
+  const { exportName = "default", ...previewOptions } = parseNodePreviewOptions(
+    options,
+    true,
+  );
+  if (previewOptions.signal?.aborted) throw previewOptions.signal.reason;
 
-  const { preview } = await import("./preview.ts");
   const hooks = registerSourceLoader();
   try {
     const deck = await loadDeck(url, exportName, previewOptions.signal);
-    return await preview(deck, {
-      ...previewOptions,
-      fonts: resolveNodeFonts({ fonts, useSystemFonts }),
-    });
+    return await runNodePreview(prepareDocumentInput(deck), previewOptions);
   } finally {
     hooks.deregister();
   }

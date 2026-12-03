@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
+import { paintPng } from "@officedk/pptxdk/node";
 import {
   blockArc,
   linearGradient,
@@ -429,14 +430,14 @@ export const shapePositiveScenario: CapabilityScenario = {
       ),
     );
   },
-  assert({ author, resolution, preview, validation }) {
+  async assert({ author, resolution, preview, validation }) {
     assert.equal(preview.pages.length, 2, author);
     assert.equal(validation.slides.length, 2, author);
     assert.equal(validation.slides[0]?.objects.length, 5, author);
 
     const p1 = preview.pages[0]!;
     assert.deepEqual(p1.errors, [], author);
-    assert.ok(p1.png !== undefined, author);
+    assert.ok(p1.svg?.includes("<svg"), author);
     const rotatedNode = p1.nodes.find((n) => n.authorId === "rotated-square")!;
     expect(rotatedNode.bounds?.width).toBeCloseTo(84 * Math.SQRT2, 1);
     expect(rotatedNode.bounds?.height).toBeCloseTo(84 * Math.SQRT2, 1);
@@ -448,8 +449,9 @@ export const shapePositiveScenario: CapabilityScenario = {
 
     const p2 = preview.pages[1]!;
     assert.deepEqual(p2.errors, [], author);
-    assert.ok(p2.png !== undefined, author);
-    const pixels = decodePng(p2.png);
+    assert.ok(p2.svg?.includes("<svg"), author);
+    const pngResult = await paintPng(resolution);
+    const pixels = decodePng(pngResult.pages[1]!.png!);
     // Overlap point (180, 140) must display gold #F59E0B on top of slate.
     const idx = (140 * pixels.width + 180) * 4;
     assert.deepEqual(
@@ -988,7 +990,7 @@ export const shapePresetCatalogScenario: CapabilityScenario = {
 
     return deck({ width: 960, height: 540 }).append(...gridSlides, detailSlide);
   },
-  assert({ author, preview, validation }) {
+  async assert({ author, preview, resolution, validation }) {
     assert.equal(preview.pages.length, 5, author);
     assert.equal(validation.slides.length, 5, author);
 
@@ -1010,9 +1012,9 @@ export const shapePresetCatalogScenario: CapabilityScenario = {
 
     const detailPage = preview.pages[4]!;
     assert.deepEqual(detailPage.errors, [], author);
-    assert.ok(detailPage.png !== undefined, author);
     assert.ok(detailPage.svg !== undefined, author);
-    const pixels = decodePng(detailPage.png);
+    const pngResult = await paintPng(resolution);
+    const pixels = decodePng(pngResult.pages[4]!.png!);
 
     // Donut center (830, 80) is hollow (canvas #F8FAFC), top ring (830, 45) is filled (#EC4899).
     assert.deepEqual(pixelRgb(pixels, 830, 80), [0xf8, 0xfa, 0xfc], author);
@@ -1555,13 +1557,12 @@ export const shapeTextParityScenario: CapabilityScenario = {
       ),
     );
   },
-  assert({ author, preview, validation }) {
+  async assert({ author, preview, resolution, validation }) {
     assert.equal(preview.pages.length, 2, author);
     assert.equal(validation.slides.length, 2, author);
 
     const p1 = preview.pages[0]!;
     assert.deepEqual(p1.errors, [], author);
-    assert.ok(p1.png !== undefined, author);
     assert.ok(p1.svg !== undefined, author);
     assert.equal(
       p1.nodes.find((n) => n.authorId === "flipped-arrow-text")?.text,
@@ -1579,7 +1580,8 @@ export const shapeTextParityScenario: CapabilityScenario = {
     expect(p1.svg).toContain('transform="rotate(12 526 77)"');
 
     // Opacity callout fill blends with #F8FAFC while white text stays pure [255, 255, 255].
-    const p1Pixels = decodePng(p1.png);
+    const pngResult = await paintPng(resolution);
+    const p1Pixels = decodePng(pngResult.pages[0]!.png!);
     const fillSample = pixelRgb(p1Pixels, 40, 185);
     assert.notDeepEqual(fillSample, [0x0f, 0x76, 0x6e], author);
     let hasWhiteCalloutText = false;
@@ -1597,7 +1599,7 @@ export const shapeTextParityScenario: CapabilityScenario = {
 
     const p2 = preview.pages[1]!;
     assert.deepEqual(p2.errors, [], author);
-    assert.ok(p2.png !== undefined, author);
+    assert.ok(p2.svg?.includes("<svg"), author);
     assert.equal(
       p2.nodes.find((n) => n.authorId === "valign-middle")?.text,
       "middle 2",
@@ -1799,10 +1801,9 @@ export const shapeRejectionScenario: CapabilityScenario = {
       ),
     );
   },
-  assert({ author, preview, validation }) {
+  async assert({ author, preview, resolution, validation }) {
     assert.equal(validation.slides[0]?.objects.length, 4, author);
     const p1 = preview.pages[0]!;
-    assert.equal(p1.png, undefined, author);
     assert.equal(p1.svg, undefined, author);
     assert.equal(p1.errors.length, 4, author);
     for (const [id, code] of [
@@ -1821,8 +1822,11 @@ export const shapeRejectionScenario: CapabilityScenario = {
 
     const p2 = preview.pages[1]!;
     assert.deepEqual(p2.errors, [], author);
-    assert.ok(p2.png !== undefined, author);
-    const pixels = decodePng(p2.png);
+    assert.ok(p2.svg?.includes("<svg"), author);
+    const pngResult = await paintPng(resolution);
+    assert.equal(pngResult.pages[0]?.png, undefined, author);
+    assert.ok(pngResult.pages[1]?.png !== undefined, author);
+    const pixels = decodePng(pngResult.pages[1].png);
     const corner = (82 * pixels.width + 150) * 4;
     assert.deepEqual(
       [...pixels.data.subarray(corner, corner + 4)],
@@ -2191,7 +2195,7 @@ export const shapeShadedFillsAndPathsScenario: CapabilityScenario = {
       ),
     );
   },
-  assert({ author, resolution, preview }) {
+  async assert({ author, resolution, preview }) {
     assert.equal(preview.pages.length, 2, author);
     assert.deepEqual(preview.pages[0]?.errors, [], author);
     assert.deepEqual(preview.pages[1]?.errors, [], author);
@@ -2200,7 +2204,8 @@ export const shapeShadedFillsAndPathsScenario: CapabilityScenario = {
     expect(p1Svg).toContain("<radialGradient");
     expect(p1Svg).toContain("<pattern");
     expect(p1Svg).toContain("<mask");
-    const p1Pixels = decodePng(preview.pages[0].png!);
+    const pngResult = await paintPng(resolution);
+    const p1Pixels = decodePng(pngResult.pages[0]!.png!);
     // Curved evenodd cutout center at (410, 180) remains #F8FAFC background.
     assert.deepEqual(pixelRgb(p1Pixels, 410, 180), [0xf8, 0xfa, 0xfc], author);
     const flexShapeBox = resolution

@@ -555,9 +555,6 @@ importers:
       '@pptxdk/core':
         specifier: workspace:*
         version: link:../core
-      '@resvg/resvg-js':
-        specifier: 'catalog:'
-        version: 2.6.2
       fflate:
         specifier: 'catalog:'
         version: 0.8.3

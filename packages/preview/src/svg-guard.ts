@@ -1430,7 +1430,7 @@ function resolveRasterTokensInSvgTree(
 }
 
 /**
- * Sanitizes an assembled single-page SVG before handing it to `@resvg/resvg-js`,
+ * Sanitizes an assembled single-page SVG into a self-contained SVG for downstream rasterization,
  * eliminating zero-area clipPaths/masks/filters, degenerate gradients, non-finite numbers,
  * and extreme off-canvas geometry that trigger Rust `geom.rs` panics, then materializes
  * registered page raster tokens into either inline `<image>` or shared `<defs>` + `<use>`.

@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { BuildError, emit, font } from "@officedk/pptxdk";
-import { resolve } from "@officedk/pptxdk/node";
+import { paintPng, resolve } from "@officedk/pptxdk/node";
 import { paint } from "@officedk/pptxdk/preview";
 import { deck, slide, text } from "@officedk/pptxdk/vanilla";
 import { unzipSync } from "fflate";
@@ -78,10 +78,14 @@ fontconfigTest(
         metrics,
         declared.slide("sample").get("text").textMetrics,
       );
-      const page = (await paint(installed)).pages[0]!;
+      const svgPage = (await paint(installed)).pages[0]!;
+      assert.deepEqual(svgPage.errors, []);
+      assert.ok(svgPage.svg?.includes("<svg"));
+      assert.equal(svgPage.svg, (await paint(declared)).pages[0]!.svg);
+      const page = (await paintPng(installed)).pages[0]!;
       assert.deepEqual(page.errors, []);
       assert.ok(page.png?.length);
-      assert.deepEqual(page.png, (await paint(declared)).pages[0]!.png);
+      assert.deepEqual(page.png, (await paintPng(declared)).pages[0]!.png);
       const part = "ppt/fonts/font1.fntdata";
       const output = unzipSync(
         (await emit(installed, { embedFonts: "full" })).pptx,

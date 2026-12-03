@@ -128,7 +128,9 @@ hook.deregister();
 const {
   buildFromSource,
   importPptxFile,
+  paintPng,
   previewFromSource,
+  previewPng,
   resolveFromSource,
 } = await import("@officedk/pptxdk/node");
 const resolved = await resolveFromSource("./deck.ts");
@@ -146,7 +148,16 @@ assert(loaded);
 const result = await preview(loaded, { fonts: [bundledFonts] });
 assert.equal(result.pages.length, 1);
 assert.deepEqual(result.pages[0]?.errors, []);
-assert(result.pages[0]?.png?.byteLength);
+assert(result.pages[0]?.svg?.includes("<svg"));
+assert.equal("png" in result.pages[0], false);
+const pngResult = await previewPng(loaded);
+assert.equal(pngResult.pages.length, 1);
+assert.deepEqual(pngResult.pages[0]?.errors, []);
+assert.equal(pngResult.pages[0]?.svg, result.pages[0]?.svg);
+assert(pngResult.pages[0]?.png?.byteLength);
+const paintedPng = await paintPng(resolved);
+assert.deepEqual(paintedPng.pages[0]?.errors, []);
+assert(paintedPng.pages[0]?.png?.byteLength);
 
 // Verify React consumer deck with Mount, fromVanilla (closed + slotted), placeholders CommonNode,
 // omitted-metadata FontFace, and non-hundred fontWeight through buildFromSource & previewFromSource.
@@ -167,6 +178,8 @@ const reactPreview = await previewFromSource("./react-components.tsx", {
 assert.equal(reactPreview.pages.length, 2);
 assert.deepEqual(reactPreview.pages[0]?.errors, []);
 assert.deepEqual(reactPreview.pages[1]?.errors, []);
+assert(reactPreview.pages[0]?.svg?.includes("<svg"));
+assert(reactPreview.pages[1]?.svg?.includes("<svg"));
 assert(reactPreview.pages[0]?.png?.byteLength);
 assert(reactPreview.pages[1]?.png?.byteLength);
 

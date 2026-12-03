@@ -90,7 +90,6 @@ describe("textCapability resolved contract", () => {
     assert.equal(painted.pages.length, 1);
     const page = painted.pages[0]!;
     assert.deepEqual(page.errors, []);
-    assert.ok(page.png !== undefined);
     assert.ok(page.svg?.includes("<path"));
     assert.ok(page.svg?.includes("rotate(15"));
 
@@ -222,7 +221,6 @@ describe("textCapability resolved contract", () => {
     ]);
     const missingPainted = await paint(missingResolution);
     assert.equal(missingPainted.pages[0]?.svg, undefined);
-    assert.equal(missingPainted.pages[0]?.png, undefined);
     assert.equal(
       missingPainted.pages[0]?.errors[0]?.code,
       "preview-missing-glyph",
@@ -401,7 +399,7 @@ describe("textCapability resolved contract", () => {
     );
     assert.ok(slideXml.includes("Snapshot "));
     assert.equal(slideXml.includes("Mutated text"), false);
-    assert.ok(painted.pages[0]?.png !== undefined);
+    assert.ok(painted.pages[0]?.svg?.includes("<svg"));
 
     // Fixed-height text without font bytes resolves and emits cleanly, while report.fonts & textMetrics reflect missing resource and paint reports preview-missing-font.
     const noFontDoc = deck({ width: 480, height: 270 }).append(
@@ -433,7 +431,6 @@ describe("textCapability resolved contract", () => {
     assert.equal(noFontMetrics.reason, "missing-font-resource");
     const noFontPaint = await paint(noFontResolution);
     assert.equal(noFontPaint.pages[0]?.svg, undefined);
-    assert.equal(noFontPaint.pages[0]?.png, undefined);
     assert.equal(noFontPaint.pages[0]?.errors[0]?.code, "preview-missing-font");
     const noFontEmit = await emit(noFontResolution);
     assert.deepEqual((await validatePptx(noFontEmit.pptx)).errors, []);

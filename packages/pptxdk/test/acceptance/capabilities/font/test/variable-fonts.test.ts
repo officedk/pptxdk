@@ -11,6 +11,7 @@ import {
   preview,
   type Font,
 } from "@officedk/pptxdk";
+import { previewPng } from "@officedk/pptxdk/node";
 import { deck, slide, text } from "@officedk/pptxdk/vanilla";
 import { decodePng } from "@pptxdk/preview/png";
 import { unzipSync } from "fflate";
@@ -59,7 +60,8 @@ it.each(["TTF", "TTC"])(
       weights,
     );
     const resolved = await resolve(doc);
-    const painted = await preview(doc);
+    const svgPainted = await preview(doc);
+    const painted = await previewPng(doc);
     let previousWidth = 0;
     let previousInk = 0;
     for (const [index, weight] of weights.entries()) {
@@ -67,8 +69,12 @@ it.each(["TTF", "TTC"])(
       assert.ok(metrics?.status === "measured");
       assert.ok(metrics.content.width > previousWidth);
       previousWidth = metrics.content.width;
+      const svgPage = svgPainted.pages[index]!;
+      assert.deepEqual(svgPage.errors, []);
+      assert.ok(svgPage.svg?.includes("<path"));
       const page = painted.pages[index]!;
       assert.deepEqual(page.errors, []);
+      assert.equal(page.svg, svgPage.svg);
       assert.ok(page.png);
       const { data } = decodePng(page.png);
       let ink = 0;
@@ -364,8 +370,13 @@ it.each(["ital", "slnt"])(
       ),
     );
     const value = font("Axis Sample", [{ data: bytes }]);
-    const normal = await preview(weightSlides(value, [500], "normal", "A"));
-    const italic = await preview(weightSlides(value, [500], "italic", "A"));
+    const normalSvg = await preview(weightSlides(value, [500], "normal", "A"));
+    const italicSvg = await preview(weightSlides(value, [500], "italic", "A"));
+    assert.deepEqual(normalSvg.pages[0]?.errors, []);
+    assert.deepEqual(italicSvg.pages[0]?.errors, []);
+    assert.notEqual(normalSvg.pages[0]?.svg, italicSvg.pages[0]?.svg);
+    const normal = await previewPng(weightSlides(value, [500], "normal", "A"));
+    const italic = await previewPng(weightSlides(value, [500], "italic", "A"));
     assert.deepEqual(normal.pages[0]?.errors, []);
     assert.deepEqual(italic.pages[0]?.errors, []);
     assert.ok(normal.pages[0]?.png && italic.pages[0]?.png);

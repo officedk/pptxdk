@@ -15,8 +15,10 @@ import {
 import {
   buildFromSource,
   buildFromSourceOptionsSchema,
+  nodePreviewOptionsSchema,
   previewFromSource,
   previewFromSourceOptionsSchema,
+  previewPng,
   resolveFromSource,
   resolveFromSourceOptionsSchema,
 } from "@officedk/pptxdk/node";
@@ -45,6 +47,7 @@ try {
     buildOptionsSchema,
     resolveOptionsSchema,
     previewOptionsSchema,
+    nodePreviewOptionsSchema,
     buildFromSourceOptionsSchema,
     resolveFromSourceOptionsSchema,
     previewFromSourceOptionsSchema,
@@ -63,6 +66,7 @@ try {
     (options?: ResolveOptions) => resolve(doc, options),
     (options?: ResolveOptions) => preview(doc, options),
     (options?: ResolveOptions) => previewSubpath(doc, options),
+    (options?: ResolveOptions) => previewPng(doc, options),
     (options?: ResolveOptions) => buildFromSource(entry, options),
     (options?: ResolveOptions) => resolveFromSource(entry, options),
     (options?: ResolveOptions) => previewFromSource(entry, options),

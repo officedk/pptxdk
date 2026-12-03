@@ -109,7 +109,7 @@ export { build };
 /**
  * Default static preview supporting both JSX elements and plain CommonNode documents.
  *
- * Defers loading the rasterizer and React reconciler until `preview()` is actually called.
+ * Defers loading the SVG preview painter and React reconciler until `preview()` is actually called.
  */
 export async function preview(
   input: ReactNode | DocumentCommonNode,

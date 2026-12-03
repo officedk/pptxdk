@@ -73,7 +73,6 @@ export type PreviewPageResult = {
   readonly id: string;
   readonly page: number;
   readonly svg?: string;
-  readonly png?: Uint8Array;
   readonly nodes: readonly PreviewNode[];
   readonly layouts: readonly ResolvedLayout[];
   readonly errors: readonly PreviewError[];
@@ -417,12 +416,6 @@ type RegisterForHook = (
   declaration: string,
 ) => PaintContext["registerRasterResource"];
 
-async function rasterize(svg: string): Promise<Uint8Array> {
-  const { renderAsync } = await import("@resvg/resvg-js");
-  const image = await renderAsync(svg, { font: { loadSystemFonts: false } });
-  return new Uint8Array(image.asPng());
-}
-
 /** Paints static preview pages directly from a Resolution without running emit(). */
 export async function paint(
   resolution: Resolution,
@@ -744,18 +737,11 @@ export async function paint(
       rasterRegistry,
       tokens,
     );
-    let png: Uint8Array;
-    try {
-      png = await rasterize(svg);
-    } finally {
-      signal?.throwIfAborted();
-    }
     pages.push(
       Object.freeze({
         id: slide.id,
         page: pageNumber,
         svg,
-        png,
         nodes: Object.freeze(nodes),
         layouts: slideObservation.layouts ?? Object.freeze([]),
         errors: pageErrors,

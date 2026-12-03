@@ -73,7 +73,6 @@ it("omits hidden audio from the static preview and preserves visible external po
     ["https://example.com/visible.png"],
   );
   assert.equal(withHidden.pages[0]?.svg, visibleOnly.pages[0]?.svg);
-  assert.deepEqual(withHidden.pages[0]?.png, visibleOnly.pages[0]?.png);
 });
 
 it("writes and reimports the authored trim range for a PCM WAV", async () => {

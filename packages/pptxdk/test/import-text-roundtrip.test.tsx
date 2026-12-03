@@ -18,7 +18,7 @@ import {
   createImporter,
   selectCapabilities,
 } from "@officedk/pptxdk/capabilities";
-import { importPptxFile } from "@officedk/pptxdk/node";
+import { importPptxFile, previewPng } from "@officedk/pptxdk/node";
 import { preview } from "@officedk/pptxdk/preview";
 import { Deck, Slide, Text } from "@officedk/pptxdk/react";
 import { decodePng } from "@pptxdk/preview/png";
@@ -90,17 +90,19 @@ describe("pptxdk import -> edit -> resolve/preview/emit/build roundtrip", () => 
 
     const resolved = await resolve(imported.document);
     const painted = await preview(imported.document);
+    const pngPreviewed = await previewPng(imported.document);
     const emitted = await emit(resolved);
     const rebuilt = await build(imported.document);
 
     assert.equal(painted.pages.length, 1);
     assert.deepEqual(painted.pages[0]?.errors, []);
     assert.deepEqual(painted.pages[0]?.placeholders, []);
-    assert.ok(painted.pages[0]?.png instanceof Uint8Array);
-    const png = decodePng(painted.pages[0].png);
+    assert.equal("png" in painted.pages[0], false);
+    assert.ok(painted.pages[0]?.svg?.includes('fill="#1D4ED8"'));
+    assert.ok(pngPreviewed.pages[0]?.png instanceof Uint8Array);
+    const png = decodePng(pngPreviewed.pages[0].png);
     assert.equal(png.width, 640);
     assert.equal(png.height, 360);
-    assert.ok(painted.pages[0]?.svg?.includes('fill="#1D4ED8"'));
 
     for (const pptxBytes of [emitted.pptx, rebuilt.pptx]) {
       const validated = await validatePptx(pptxBytes);

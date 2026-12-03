@@ -4,7 +4,7 @@ import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import { resolve as resolvePath } from "node:path";
 
 import { BuildError, codegen, emit } from "@officedk/pptxdk";
-import { resolve } from "@officedk/pptxdk/node";
+import { paintPng, resolve } from "@officedk/pptxdk/node";
 import { paint } from "@officedk/pptxdk/preview";
 import {
   deck,
@@ -43,10 +43,15 @@ const metrics = installed.report.slides[0]!.objects[0]!.textMetrics;
 assert(metrics?.status === "measured");
 assert.deepEqual(metrics, provided.report.slides[0]!.objects[0]!.textMetrics);
 
-const [installedPage] = (await paint(installed)).pages;
+const [installedSvgPage] = (await paint(installed)).pages;
+assert.deepEqual(installedSvgPage!.errors, []);
+assert(installedSvgPage!.svg?.includes("<svg"));
+assert.equal(installedSvgPage!.svg, (await paint(provided)).pages[0]!.svg);
+
+const [installedPage] = (await paintPng(installed)).pages;
 assert.deepEqual(installedPage!.errors, []);
 assert(installedPage!.png?.length);
-assert.deepEqual(installedPage!.png, (await paint(provided)).pages[0]!.png);
+assert.deepEqual(installedPage!.png, (await paintPng(provided)).pages[0]!.png);
 
 for (const embedFonts of ["subset", "full"] as const) {
   const filter = (entry: { name: string }) => entry.name.endsWith(".fntdata");
@@ -100,7 +105,11 @@ await copyFile("Jost.ttc", "collection-fonts/Jost.ttc");
 await useFontDirectory("collection-fonts");
 const collection = await resolve(sample("Jost*"), { useSystemFonts: true });
 assert.deepEqual(collection.report.slides[0]!.objects[0]!.textMetrics, metrics);
-assert.deepEqual((await paint(collection)).pages[0]!.png, installedPage!.png);
+assert.equal((await paint(collection)).pages[0]!.svg, installedSvgPage!.svg);
+assert.deepEqual(
+  (await paintPng(collection)).pages[0]!.png,
+  installedPage!.png,
+);
 
 process.env.FONTCONFIG_FILE = resolvePath("missing.conf");
 await assert.rejects(

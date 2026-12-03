@@ -436,9 +436,11 @@ describe("Ticket 04: orthogonal visual and content props", () => {
         "Static preview paints Text radialGradient",
       );
       assert.ok(
-        previewResult.pages[0]?.png !== undefined,
-        "Page 1 PNG renders",
+        typeof previewResult.pages[0]?.svg === "string" &&
+          previewResult.pages[0].svg.includes("<svg"),
+        "Page 1 SVG renders",
       );
+      assert.equal("png" in previewResult.pages[0], false);
       assert.ok(
         !previewResult.pages[1]?.svg?.includes("#F8FAFC") &&
           !previewResult.pages[1]?.svg?.includes("#0F172A"),

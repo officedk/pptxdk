@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
+import { paintPng } from "@officedk/pptxdk/node";
 import {
   box,
   deck,
@@ -32,7 +33,6 @@ import { Group } from "../../../adapters.ts";
 import { Image } from "../../../adapters.ts";
 import { Shape } from "../../../adapters.ts";
 import { Text } from "../../../adapters.ts";
-import { paint } from "../../../adapters.ts";
 import { Deck, Slide, SlideLayout, SlideMaster } from "../../../adapters.ts";
 import type { ExhaustiveMechanismVerificationMap } from "../../../mechanism-verification.ts";
 
@@ -386,26 +386,27 @@ export const masterSharedCanvasMechanismVerifications: Pick<
       const slide2Xml = strFromU8(files["ppt/slides/slide2.xml"]!);
       assert.match(slide2Xml, /showMasterSp="0"/u);
     },
-    assertPaint({ initial, roundtrip }) {
+    async assertPaint({ initial, roundtrip, initialResolution }) {
       assert.equal(initial.pages.length, 3);
       for (const page of initial.pages) {
         assert.deepEqual(page.errors, []);
-        assert.ok(page.png instanceof Uint8Array);
+        assert.ok(page.svg?.includes("<svg"));
       }
+      const initPng = await paintPng(initialResolution);
       // Page 1: master red Logo (40, 24), master navy bar (300, 20), layout emerald pill (450, 120), slide amber card (100, 220)
-      assert.equal(readPngPixelHex(initial.pages[0]!.png, 40, 24), "#EF4444");
-      assert.equal(readPngPixelHex(initial.pages[0]!.png, 300, 20), "#1E293B");
-      assert.equal(readPngPixelHex(initial.pages[0]!.png, 450, 120), "#10B981");
-      assert.equal(readPngPixelHex(initial.pages[0]!.png, 100, 220), "#F59E0B");
+      assert.equal(readPngPixelHex(initPng.pages[0]!.png, 40, 24), "#EF4444");
+      assert.equal(readPngPixelHex(initPng.pages[0]!.png, 300, 20), "#1E293B");
+      assert.equal(readPngPixelHex(initPng.pages[0]!.png, 450, 120), "#10B981");
+      assert.equal(readPngPixelHex(initPng.pages[0]!.png, 100, 220), "#F59E0B");
 
       // Page 2: showMasterShapes=false hides master bar/logo and layout pill -> white at (40,24) and (450,120)
-      assert.equal(readPngPixelHex(initial.pages[1]!.png, 40, 24), "#FFFFFF");
-      assert.equal(readPngPixelHex(initial.pages[1]!.png, 450, 120), "#FFFFFF");
-      assert.equal(readPngPixelHex(initial.pages[1]!.png, 100, 220), "#0284C7");
+      assert.equal(readPngPixelHex(initPng.pages[1]!.png, 40, 24), "#FFFFFF");
+      assert.equal(readPngPixelHex(initPng.pages[1]!.png, 450, 120), "#FFFFFF");
+      assert.equal(readPngPixelHex(initPng.pages[1]!.png, 100, 220), "#0284C7");
 
       // Page 3: layout showMasterShapes=false hides master bar/logo (#FFFFFF at 40,24) while retaining layout banner (#EA580C at 100,120)
-      assert.equal(readPngPixelHex(initial.pages[2]!.png, 40, 24), "#FFFFFF");
-      assert.equal(readPngPixelHex(initial.pages[2]!.png, 100, 120), "#EA580C");
+      assert.equal(readPngPixelHex(initPng.pages[2]!.png, 40, 24), "#FFFFFF");
+      assert.equal(readPngPixelHex(initPng.pages[2]!.png, 100, 120), "#EA580C");
       assert.equal(roundtrip.pages.length, 3);
     },
   },
@@ -492,7 +493,7 @@ export async function verifyMasterLogoSingleEditPropagates(
   const movedResolution = await resolveDoc(
     imported.document as ReturnType<typeof deck>,
   );
-  const movedPaint = await paint(movedResolution);
+  const movedPaint = await paintPng(movedResolution);
   const movedEmit = await emit(movedResolution);
   const validation = await validatePptx(movedEmit.pptx);
   assert.deepEqual(validation.errors, []);

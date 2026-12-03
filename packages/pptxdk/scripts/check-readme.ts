@@ -100,24 +100,34 @@ try {
   const fontServer = await startStaticHttpServer(
     join(consumer, "node_modules/@officedk/pptxdk/fonts"),
   );
+  // Keep the README snippet free of test-harness exports; append exports only to the temp execution copy.
+  const webRunEntry = join(webApi, "run-export.ts");
+  await writeFile(
+    webRunEntry,
+    `${crossRuntimeScript}\nexport { files, pptx, svg };\n`,
+  );
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (input, init) => {
+    if (typeof input === "string" && input.startsWith("/fonts/")) {
+      return originalFetch(
+        `${fontServer.url}${input.slice("/fonts".length)}`,
+        init,
+      );
+    }
+    return originalFetch(input, init);
+  };
   try {
-    const webMod = (await import(
-      pathToFileURL(join(webApi, "run.ts")).href
-    )) as {
-      readonly runBriefing: (fontBaseUrl: string) => Promise<{
-        readonly pptx: Uint8Array;
-        readonly svg: string;
-        readonly entry: string;
-        readonly files: Readonly<Record<string, string | Uint8Array>>;
-      }>;
+    const webResult = (await import(pathToFileURL(webRunEntry).href)) as {
+      readonly pptx: Uint8Array;
+      readonly svg: string;
+      readonly files: Readonly<Record<string, string | Uint8Array>>;
     };
-    const webResult = await webMod.runBriefing(fontServer.url);
     assert(webResult.svg.includes("<svg"));
     assert(webResult.svg.includes("<path"));
-    assert.equal(webResult.entry, "deck.tsx");
-    assert.equal(typeof webResult.files[webResult.entry], "string");
+    assert.equal(typeof webResult.files["deck.tsx"], "string");
     await writeFile(join(webApi, "briefing.pptx"), webResult.pptx);
   } finally {
+    globalThis.fetch = originalFetch;
     await fontServer.close();
   }
 

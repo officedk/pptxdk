@@ -243,7 +243,7 @@ function extractReadmeSnippets(
   const ts = byLang.get("ts") ?? [];
   const [reactSource] = tsx;
   const [workflow] = sh;
-  const [vanillaSource, crossRuntimeScript, apiScript] = ts;
+  const [vanillaSource, apiScript, crossRuntimeScript] = ts;
   assert(
     tsx.length === 1 && reactSource !== undefined,
     `Expected 1 tsx block in ${label}`,

@@ -5,5 +5,11 @@
     "declarationMap": false,
     "customConditions": ["source"]
   },
-  "include": ["src/**/*.ts", "test/**/*.ts", "*.config.ts", "template/**/*.ts"]
+  "include": [
+    "src/**/*.ts",
+    "scripts/**/*.ts",
+    "test/**/*.ts",
+    "*.config.ts",
+    "template/**/*.ts"
+  ]
 }

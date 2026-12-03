@@ -87,6 +87,8 @@ export type {
   Target,
   TargetName,
 } from "#/kernel/stage-options.ts";
+export { base64ToBytes, bytesToBase64 } from "#/kernel/base64.ts";
+export { encodeRgbaPng } from "#/kernel/png.ts";
 export {
   bytesSha256,
   computePitchFamilyFromPanose,

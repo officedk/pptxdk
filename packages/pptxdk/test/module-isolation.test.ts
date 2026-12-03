@@ -78,7 +78,6 @@ registerHooks({
       specifier.startsWith("@pptxdk/react/") ||
       specifier.includes("@pptxdk/preview") ||
       specifier.includes("@resvg/resvg-js") ||
-      specifier.includes("pngjs") ||
       specifier.includes("jpeg-js") ||
       specifier.includes("@pptxdk/validation") ||
       specifier.includes("cli-contract") ||
@@ -233,7 +232,6 @@ registerHooks({
     if (
       specifier.includes("@pptxdk/preview") ||
       specifier.includes("@resvg/resvg-js") ||
-      specifier.includes("pngjs") ||
       specifier.includes("jpeg-js") ||
       specifier.includes("@pptxdk/validation")
     ) {
@@ -299,7 +297,7 @@ registerHooks({
     ) {
       throw new Error("Plain preview loaded React or validation: " + specifier);
     }
-    if (specifier === "pngjs" || specifier === "jpeg-js") {
+    if (specifier === "jpeg-js") {
       assert.ok(
         context.parentURL?.includes("/preview/src/") || context.parentURL?.includes("/preview/dist/"),
         "Raster decoder must be loaded by the preview package: " + context.parentURL,
@@ -324,7 +322,7 @@ const result = await preview(
 );
 assert.deepEqual(result.pages[0]?.errors, []);
 assert.ok(result.pages[0]?.png && result.pages[0].png.byteLength > 0);
-assert.deepEqual(rasterDecoders, new Set(["pngjs", "jpeg-js"]));
+assert.deepEqual(rasterDecoders, new Set(["jpeg-js"]));
 
 const { paint } = await import("@pptxdk/preview");
 const { createResolver } = await import("@pptxdk/core/kernel");

@@ -1,11 +1,13 @@
 import {
   CapabilityError,
+  encodeRgbaPng,
   isImmutableBytes,
   markImmutableBytes,
   type PaintRasterResource,
 } from "@pptxdk/core/kernel";
 
 import { decodeGifFirstFrame } from "#/gif-decoder.ts";
+import { decodePng } from "#/png-codec.ts";
 
 const rasterFormat = {
   "image/png": "png",
@@ -14,17 +16,14 @@ const rasterFormat = {
 } as const satisfies Record<PaintRasterResource["contentType"], string>;
 
 type RasterDecoders = {
-  readonly png: typeof import("pngjs");
   readonly jpeg: typeof import("jpeg-js");
 };
 
 let loadingDecoders: Promise<RasterDecoders> | undefined;
 
-/** Loads the pixel decoders on demand for embedded images that need normalization. */
+/** Loads the JPEG decoder on demand for embedded JPEG images that need normalization. */
 export function loadImageDecoders(): Promise<RasterDecoders> {
-  loadingDecoders ??= Promise.all([import("pngjs"), import("jpeg-js")]).then(
-    ([png, jpeg]) => ({ png, jpeg }),
-  );
+  loadingDecoders ??= import("jpeg-js").then((jpeg) => ({ jpeg }));
   return loadingDecoders;
 }
 
@@ -43,7 +42,7 @@ const normalizedPngByImmutableBytes = new WeakMap<
  */
 export function decodeImageToPngBytes(
   image: PaintRasterResource,
-  decoders: RasterDecoders,
+  decoders?: RasterDecoders,
 ): Uint8Array {
   const format = rasterFormat[image.contentType];
   const immutableSource = isImmutableBytes(image.bytes);
@@ -53,7 +52,6 @@ export function decodeImageToPngBytes(
       return cached.pngBytes;
     }
   }
-  const { png: pngModule, jpeg: jpegModule } = decoders;
   let decoded: {
     readonly width: number;
     readonly height: number;
@@ -62,10 +60,14 @@ export function decodeImageToPngBytes(
   try {
     switch (format) {
       case "png":
-        decoded = pngModule.PNG.sync.read(Buffer.from(image.bytes));
+        decoded = decodePng(image.bytes);
         break;
       case "jpeg":
-        decoded = jpegModule.decode(image.bytes, {
+        if (decoders === undefined) {
+          throw new Error("JPEG decoder not loaded");
+        }
+        decoded = decoders.jpeg.decode(image.bytes, {
+          useTArray: true,
           tolerantDecoding: false,
         });
         break;
@@ -92,12 +94,7 @@ export function decodeImageToPngBytes(
     );
   }
 
-  const normalized = new pngModule.PNG({
-    width: decoded.width,
-    height: decoded.height,
-  });
-  normalized.data = Buffer.from(decoded.data);
-  const pngBytes = new Uint8Array(pngModule.PNG.sync.write(normalized));
+  const pngBytes = encodeRgbaPng(decoded.width, decoded.height, decoded.data);
   if (immutableSource) {
     markImmutableBytes(pngBytes);
     normalizedPngByImmutableBytes.set(image.bytes, {

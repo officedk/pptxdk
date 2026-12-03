@@ -11,8 +11,8 @@ import {
   video,
   type VideoDeclarationProps,
 } from "@pptxdk/core/document";
+import { encodePng } from "@pptxdk/preview/png";
 import { strFromU8, unzipSync } from "fflate";
-import { PNG } from "pngjs";
 import { createElement } from "react";
 
 import type { CapabilityScenario } from "../../../acceptance-runner.ts";
@@ -22,7 +22,7 @@ import type { ExhaustiveMechanismVerificationMap } from "../../../mechanism-veri
 const src = new Uint8Array(
   Buffer.from("000000146674797069736f6d000000006d703431", "hex"),
 );
-const poster = new PNG({ width: 24, height: 12 });
+const poster = { width: 24, height: 12, data: new Uint8Array(24 * 12 * 4) };
 poster.data.fill(255);
 const clips = [
   {
@@ -38,7 +38,7 @@ const clips = [
     id: "custom",
     name: "Custom",
     src,
-    poster: new Uint8Array(PNG.sync.write(poster)),
+    poster: encodePng(poster),
     style: { position: "absolute", left: 20, top: 170, width: 112, height: 92 },
     geometry: "ellipse",
     fit: "cover",

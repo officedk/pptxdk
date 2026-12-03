@@ -19,11 +19,7 @@
   "type": "module",
   "imports": {
     "#directwrite": "./native/directwrite.cs",
-    "#fonts/*": "./fonts/*",
-    "#default-codegen": {
-      "source": "./src/default-codegen.ts",
-      "default": "./dist/default-codegen.js"
-    }
+    "#fonts/*": "./fonts/*"
   },
   "exports": {
     ".": {
@@ -94,7 +90,6 @@
     "harfbuzzjs": "catalog:",
     "jpeg-js": "catalog:",
     "linebreak": "catalog:",
-    "pngjs": "catalog:",
     "react": "catalog:",
     "react-reconciler": "catalog:",
     "yoga-layout": "catalog:",
@@ -108,7 +103,6 @@
     "@pptxdk/validation": "workspace:*",
     "@types/babel__traverse": "catalog:",
     "@types/emscripten": "catalog:",
-    "@types/pngjs": "catalog:",
     "oxfmt": "catalog:",
     "oxlint": "catalog:",
     "oxlint-tsgolint": "catalog:",

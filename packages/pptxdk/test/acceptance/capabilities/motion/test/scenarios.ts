@@ -38,9 +38,9 @@ import {
 } from "@pptxdk/core/kernel";
 import { createResolver } from "@pptxdk/core/stages";
 import { emit } from "@pptxdk/core/stages";
+import { decodePng } from "@pptxdk/preview/png";
 import { validatePptx } from "@pptxdk/validation";
 import { strFromU8, unzipSync } from "fflate";
-import { PNG } from "pngjs";
 import { createElement, type ReactNode } from "react";
 
 import type { CapabilityScenario } from "../../../acceptance-runner.ts";
@@ -66,7 +66,7 @@ function pixelRgba(
   x: number,
   y: number,
 ): readonly [number, number, number, number] {
-  const decoded = PNG.sync.read(Buffer.from(pngBytes));
+  const decoded = decodePng(pngBytes);
   const px = Math.round(x);
   const py = Math.round(y);
   const offset = (py * decoded.width + px) * 4;

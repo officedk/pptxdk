@@ -17,8 +17,8 @@ import {
   text,
 } from "@pptxdk/core/document";
 import { CommonNode } from "@pptxdk/core/kernel";
+import { decodePng, encodePng } from "@pptxdk/preview/png";
 import { strFromU8, unzipSync } from "fflate";
-import { PNG } from "pngjs";
 import { createElement } from "react";
 
 import type { CapabilityScenario } from "../../../acceptance-runner.ts";
@@ -40,11 +40,11 @@ const jostFont = font("Jost*", [
 ]);
 
 const sampleFillPng = (() => {
-  const img = new PNG({ width: 4, height: 4 });
+  const img = { width: 4, height: 4, data: new Uint8Array(4 * 4 * 4) };
   for (let i = 0; i < img.data.length; i += 4) {
     img.data.set([0x16, 0xa3, 0x4a, 255], i);
   }
-  return new Uint8Array(PNG.sync.write(img));
+  return encodePng(img);
 })();
 
 export const customBezierShape: CustomGeometry = {
@@ -788,7 +788,7 @@ export const shapeMechanismVerifications: Pick<
           `${prefix} expected SVG path ${expectedPath}`,
         );
         assert.ok(page.png instanceof Uint8Array, `${prefix} expected PNG`);
-        const decoded = PNG.sync.read(Buffer.from(page.png));
+        const decoded = decodePng(page.png);
         const offset = (190 * decoded.width + 94) * 4;
         const r = decoded.data[offset] ?? 0;
         const g = decoded.data[offset + 1] ?? 0;

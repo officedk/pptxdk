@@ -14,8 +14,8 @@ import {
   text,
 } from "@pptxdk/core/document";
 import { defineTheme } from "@pptxdk/core/kernel";
+import { encodePng } from "@pptxdk/preview/png";
 import { strFromU8, unzipSync } from "fflate";
-import { PNG } from "pngjs";
 import { createElement } from "react";
 
 import type { CapabilityScenario } from "../../../acceptance-runner.ts";
@@ -1159,11 +1159,11 @@ export const textRejectionScenario: CapabilityScenario = {
 };
 
 const textFillPngBytes = (() => {
-  const img = new PNG({ width: 4, height: 4 });
+  const img = { width: 4, height: 4, data: new Uint8Array(4 * 4 * 4) };
   for (let i = 0; i < img.data.length; i += 4) {
     img.data.set([0x1e, 0x40, 0xaf, 255], i);
   }
-  return new Uint8Array(PNG.sync.write(img));
+  return encodePng(img);
 })();
 
 export const textRtlListsAndFillsScenario: CapabilityScenario = {

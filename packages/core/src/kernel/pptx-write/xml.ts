@@ -1,6 +1,5 @@
-import { createHash } from "node:crypto";
-
 import {
+  bytesSha256,
   resolveFontClassification,
   resolvePlaceholderBoxFromLayers,
   type NativePlaceholderRef,
@@ -989,10 +988,11 @@ export function layoutXml(
   );
 }
 
+const utf8Encoder = new TextEncoder();
+
 function sectionId(index: number, name: string): string {
-  const hex = createHash("sha1")
-    .update(`section:${index}:${name}`)
-    .digest("hex")
+  const hex = bytesSha256(utf8Encoder.encode(`section:${index}:${name}`))
+    .slice(0, 32)
     .toUpperCase();
   return `{${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}}`;
 }

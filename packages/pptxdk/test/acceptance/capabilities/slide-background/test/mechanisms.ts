@@ -9,8 +9,8 @@ import {
   slideMaster,
 } from "@pptxdk/core/document";
 import { defineTheme } from "@pptxdk/core/kernel";
+import { decodePng, encodePng } from "@pptxdk/preview/png";
 import { strFromU8, unzipSync } from "fflate";
-import { PNG } from "pngjs";
 import { createElement } from "react";
 
 import type { CapabilityScenario } from "../../../acceptance-runner.ts";
@@ -18,18 +18,18 @@ import { Deck, Slide, SlideLayout, SlideMaster } from "../../../adapters.ts";
 import type { ExhaustiveMechanismVerificationMap } from "../../../mechanism-verification.ts";
 
 function solidPng(r: number, g: number, b: number): Uint8Array {
-  const image = new PNG({ width: 4, height: 4 });
+  const image = { width: 4, height: 4, data: new Uint8Array(4 * 4 * 4) };
   for (let i = 0; i < image.data.length; i += 4) {
     image.data[i] = r;
     image.data[i + 1] = g;
     image.data[i + 2] = b;
     image.data[i + 3] = 255;
   }
-  return new Uint8Array(PNG.sync.write(image));
+  return encodePng(image);
 }
 
 function readPngPixelHex(pngBytes: Uint8Array, x: number, y: number): string {
-  const decoded = PNG.sync.read(Buffer.from(pngBytes));
+  const decoded = decodePng(pngBytes);
   const offset = (y * decoded.width + x) * 4;
   const r = decoded.data[offset] ?? 0;
   const g = decoded.data[offset + 1] ?? 0;
@@ -224,12 +224,8 @@ export const slideBackgroundMechanismVerifications: Pick<
         assert.deepEqual(page.errors, []);
         assert.ok(page.png instanceof Uint8Array);
         assert.ok(page.svg?.includes("<linearGradient"));
-        const left = PNG.sync.read(Buffer.from(page.png)).data[
-          (135 * 480 + 2) * 4 + 2
-        ]!;
-        const right = PNG.sync.read(Buffer.from(page.png)).data[
-          (135 * 480 + 477) * 4 + 2
-        ]!;
+        const left = decodePng(page.png).data[(135 * 480 + 2) * 4 + 2]!;
+        const right = decodePng(page.png).data[(135 * 480 + 477) * 4 + 2]!;
         assert.ok(left < 100 && right > 200);
       }
     },

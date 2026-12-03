@@ -7,9 +7,9 @@ import { BuildError, defineTheme } from "@pptxdk/core/kernel";
 import { createResolver } from "@pptxdk/core/stages";
 import { emit } from "@pptxdk/core/stages";
 import { createImporter } from "@pptxdk/core/stages";
+import { decodePng } from "@pptxdk/preview/png";
 import { validatePptx } from "@pptxdk/validation";
 import { strFromU8, unzipSync } from "fflate";
-import { PNG } from "pngjs";
 import { createElement } from "react";
 import { describe, it } from "vitest";
 
@@ -378,7 +378,7 @@ describe("Unified font module standards & validation", () => {
     const painted = await paint(resolution);
     assert.deepEqual(painted.pages[0]?.errors, []);
     assert.ok(painted.pages[0]?.png instanceof Uint8Array);
-    const decoded = PNG.sync.read(Buffer.from(painted.pages[0].png));
+    const decoded = decodePng(painted.pages[0].png);
     assert.equal(decoded.width, 480);
     assert.equal(decoded.height, 270);
 

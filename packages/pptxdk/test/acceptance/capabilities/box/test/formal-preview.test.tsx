@@ -10,9 +10,9 @@ import { box, deck, shape, slide } from "@pptxdk/core/document";
 import type { CapabilityModule, CommonNode } from "@pptxdk/core/kernel";
 import { createResolver } from "@pptxdk/core/stages";
 import { emit } from "@pptxdk/core/stages";
+import { encodePng } from "@pptxdk/preview/png";
 import { validatePptx } from "@pptxdk/validation";
 import { strFromU8, unzipSync } from "fflate";
-import { PNG } from "pngjs";
 import { createElement } from "react";
 import { describe, expect, it } from "vitest";
 
@@ -171,11 +171,11 @@ describe("Box static preview positive and negative behaviors", () => {
 
   it("renders visible Box containers with linear/radial gradients, image fill, borderRadius, dashed/dotted borders, boxShadow, and softEdge", async () => {
     const previewDoc = runDocPreview(documentCapabilities);
-    const pngImg = new PNG({ width: 4, height: 4 });
+    const pngImg = { width: 4, height: 4, data: new Uint8Array(4 * 4 * 4) };
     for (let i = 0; i < pngImg.data.length; i += 4) {
       pngImg.data.set([0x25, 0x63, 0xeb, 255], i);
     }
-    const validPng = new Uint8Array(PNG.sync.write(pngImg));
+    const validPng = encodePng(pngImg);
     const validGif = new Uint8Array([
       0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 1, 0, 1, 0, 0x80, 0, 0, 0x10, 0xb9,
       0x81, 0x00, 0x00, 0x00, 0x2c, 0, 0, 0, 0, 1, 0, 1, 0, 0x00, 0x02, 0x02,
@@ -275,7 +275,7 @@ describe("Box static preview positive and negative behaviors", () => {
 
   it("rejects corrupt PNG, JPEG, and GIF background streams on Box with preview-corrupt-image while preserving valid sibling pages and PPTX", async () => {
     const previewDoc = runDocPreview(documentCapabilities);
-    const source = new PNG({ width: 20, height: 10 });
+    const source = { width: 20, height: 10, data: new Uint8Array(20 * 10 * 4) };
     for (let y = 0; y < 10; y += 1) {
       for (let x = 0; x < 20; x += 1) {
         source.data.set(
@@ -284,7 +284,7 @@ describe("Box static preview positive and negative behaviors", () => {
         );
       }
     }
-    const corruptPng = new Uint8Array(PNG.sync.write(source));
+    const corruptPng = encodePng(source);
     const idat = Buffer.from(corruptPng).indexOf(Buffer.from("IDAT"));
     corruptPng[idat + 6] = (corruptPng[idat + 6] ?? 0) ^ 0xff;
     corruptPng[idat + 7] = (corruptPng[idat + 7] ?? 0) ^ 0xff;

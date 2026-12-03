@@ -23,6 +23,11 @@
       "source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./png": {
+      "source": "./src/png-codec.ts",
+      "types": "./dist/png-codec.d.ts",
+      "default": "./dist/png-codec.js"
     }
   },
   "scripts": {
@@ -37,14 +42,13 @@
   "dependencies": {
     "@pptxdk/core": "workspace:*",
     "@resvg/resvg-js": "catalog:",
+    "fflate": "catalog:",
     "jpeg-js": "catalog:",
-    "pngjs": "catalog:",
     "zod": "catalog:"
   },
   "devDependencies": {
     "@pptxdk/tooling-config": "workspace:*",
     "@types/node": "catalog:",
-    "@types/pngjs": "catalog:",
     "oxfmt": "catalog:",
     "oxlint": "catalog:",
     "oxlint-tsgolint": "catalog:",

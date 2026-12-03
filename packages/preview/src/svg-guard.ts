@@ -1,4 +1,8 @@
-import { bytesSha256, type PaintRasterResource } from "@pptxdk/core/kernel";
+import {
+  bytesSha256,
+  bytesToBase64,
+  type PaintRasterResource,
+} from "@pptxdk/core/kernel";
 
 const EPSILON = 1e-6;
 const SAFE_OFFSCREEN_PAD = 512;
@@ -69,7 +73,7 @@ export function createPageRasterRegistry(idPrefix: string): PageRasterRegistry {
       return entries[id];
     },
     getDataUri(entry: RasterEntry): string {
-      entry.dataUri ??= `data:${entry.contentType};base64,${Buffer.from(entry.bytes).toString("base64")}`;
+      entry.dataUri ??= `data:${entry.contentType};base64,${bytesToBase64(entry.bytes)}`;
       return entry.dataUri;
     },
   };

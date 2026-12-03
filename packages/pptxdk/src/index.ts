@@ -1,5 +1,3 @@
-import { createRequire } from "node:module";
-
 import type { CommonNode as DocumentCommonNode } from "@pptxdk/core/kernel";
 import { emit, createLazyImporter } from "@pptxdk/core/stages";
 import {
@@ -44,16 +42,7 @@ import {
   selectCapabilities,
 } from "./select-capabilities.ts";
 
-const require = createRequire(import.meta.url);
-
-/** Generate a self-contained source project synchronously, including its locally referenced assets. */
-export const codegen: typeof import("./default-codegen.ts").codegen = (
-  document,
-  options,
-) =>
-  (
-    require("#default-codegen") as typeof import("./default-codegen.ts")
-  ).codegen(document, options);
+export { codegen } from "@pptxdk/core/codegen";
 
 export {
   CodegenError,

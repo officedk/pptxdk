@@ -28,9 +28,9 @@ import {
   slideMaster,
   text,
 } from "@officedk/pptxdk/vanilla";
+import { decodePng } from "@pptxdk/preview/png";
 import { validatePptx } from "@pptxdk/validation";
 import { strFromU8, unzipSync } from "fflate";
-import { PNG } from "pngjs";
 import { describe, it } from "vitest";
 
 const jostFont = font("Jost*", [
@@ -422,7 +422,7 @@ describe("Slice 2: multi-master theme identity, clrMap, clrMapOvr, and themeOver
     assert.equal(sharedPreview.pages.length, 2);
     for (const page of sharedPreview.pages) {
       assert.ok(page.png instanceof Uint8Array);
-      const png = PNG.sync.read(Buffer.from(page.png));
+      const png = decodePng(page.png);
       const idx = (10 * png.width + 10) * 4;
       assert.deepEqual(
         [png.data[idx], png.data[idx + 1], png.data[idx + 2]],
@@ -496,8 +496,8 @@ describe("Slice 2: multi-master theme identity, clrMap, clrMapOvr, and themeOver
     const indPreview = await preview(importedInd.document);
     assert.ok(indPreview.pages[0]?.png instanceof Uint8Array);
     assert.ok(indPreview.pages[1]?.png instanceof Uint8Array);
-    const p1 = PNG.sync.read(Buffer.from(indPreview.pages[0].png));
-    const p2 = PNG.sync.read(Buffer.from(indPreview.pages[1].png));
+    const p1 = decodePng(indPreview.pages[0].png);
+    const p2 = decodePng(indPreview.pages[1].png);
     const o1 = (10 * p1.width + 10) * 4;
     const o2 = (10 * p2.width + 10) * 4;
     assert.deepEqual(

@@ -12,8 +12,8 @@ import {
   type Font,
 } from "@officedk/pptxdk";
 import { deck, slide, text } from "@officedk/pptxdk/vanilla";
+import { decodePng } from "@pptxdk/preview/png";
 import { unzipSync } from "fflate";
-import { PNG } from "pngjs";
 import { it } from "vitest";
 
 import { buildTestTtc } from "../../../sfnt-test-helpers.ts";
@@ -70,7 +70,7 @@ it.each(["TTF", "TTC"])(
       const page = painted.pages[index]!;
       assert.deepEqual(page.errors, []);
       assert.ok(page.png);
-      const { data } = PNG.sync.read(Buffer.from(page.png));
+      const { data } = decodePng(page.png);
       let ink = 0;
       for (let pixel = 0; pixel < data.length; pixel += 4) {
         if (data[pixel]! < 128 && data[pixel + 3]! > 128) ink++;
@@ -369,8 +369,8 @@ it.each(["ital", "slnt"])(
     assert.deepEqual(normal.pages[0]?.errors, []);
     assert.deepEqual(italic.pages[0]?.errors, []);
     assert.ok(normal.pages[0]?.png && italic.pages[0]?.png);
-    const uprightPixels = PNG.sync.read(Buffer.from(normal.pages[0].png));
-    const italicPixels = PNG.sync.read(Buffer.from(italic.pages[0].png));
+    const uprightPixels = decodePng(normal.pages[0].png);
+    const italicPixels = decodePng(italic.pages[0].png);
     assert.notDeepEqual(uprightPixels.data, italicPixels.data);
   },
 );

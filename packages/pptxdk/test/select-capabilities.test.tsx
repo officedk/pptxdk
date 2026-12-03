@@ -43,8 +43,8 @@ import {
   text,
 } from "@officedk/pptxdk/vanilla";
 import { createPlaceholderNode } from "@pptxdk/core/capabilities/placeholder";
+import { decodePng } from "@pptxdk/preview/png";
 import { validatePptx } from "@pptxdk/validation";
-import { PNG } from "pngjs";
 import { describe, it } from "vitest";
 
 const jostBook = new Uint8Array(
@@ -167,7 +167,7 @@ describe("@officedk/pptxdk capability selection", () => {
     assert.equal(painted.pages.length, 1);
     assert.deepEqual(painted.pages[0]?.errors, []);
     assert.deepEqual(painted.pages[0]?.placeholders, []);
-    const png = PNG.sync.read(Buffer.from(painted.pages[0].png!));
+    const png = decodePng(painted.pages[0].png!);
     assert.ok(png.width > 0 && png.height > 0);
 
     const fullResult = await buildDefault(
@@ -475,7 +475,7 @@ describe("@officedk/pptxdk capability selection", () => {
       painted.pages[0]?.svg ?? "",
       /<rect width="100%" height="100%" fill="#1E293B"\/>/u,
     );
-    const png = PNG.sync.read(Buffer.from(painted.pages[0].png!));
+    const png = decodePng(painted.pages[0].png!);
     const idx = (10 * png.width + 10) * 4;
     assert.deepEqual(
       [png.data[idx], png.data[idx + 1], png.data[idx + 2]],
@@ -551,7 +551,7 @@ describe("@officedk/pptxdk capability selection", () => {
           "u",
         ),
       );
-      const png = PNG.sync.read(Buffer.from(page.png!));
+      const png = decodePng(page.png!);
       const idx = (10 * png.width + 10) * 4;
       assert.deepEqual(
         [png.data[idx], png.data[idx + 1], png.data[idx + 2]],

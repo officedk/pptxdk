@@ -9,8 +9,8 @@ import {
   slideLayout,
   slideMaster,
 } from "@pptxdk/core/document";
+import { encodePng } from "@pptxdk/preview/png";
 import { strFromU8, unzipSync } from "fflate";
-import { PNG } from "pngjs";
 import { createElement } from "react";
 
 import type { CapabilityScenario } from "../../../acceptance-runner.ts";
@@ -19,7 +19,7 @@ import { Deck, Slide, SlideLayout, SlideMaster } from "../../../adapters.ts";
 import type { MechanismVerificationEntry } from "../../../mechanism-verification.ts";
 
 function createTestPng(): Uint8Array {
-  const png = new PNG({ width: 40, height: 20 });
+  const png = { width: 40, height: 20, data: new Uint8Array(40 * 20 * 4) };
   for (let y = 0; y < 20; y++) {
     for (let x = 0; x < 40; x++) {
       png.data.set(
@@ -28,7 +28,7 @@ function createTestPng(): Uint8Array {
       );
     }
   }
-  return new Uint8Array(PNG.sync.write(png));
+  return encodePng(png);
 }
 
 const samplePng = createTestPng();

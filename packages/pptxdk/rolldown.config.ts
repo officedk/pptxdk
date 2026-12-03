@@ -20,7 +20,6 @@ export default defineConfig([
     input: {
       ...publicEntries,
       cli: "src/cli.ts",
-      "default-codegen": "src/default-codegen.ts",
     },
     logLevel: "warn",
     platform: "node",

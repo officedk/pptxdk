@@ -61,10 +61,10 @@ import {
   xmlEscape,
 } from "@pptxdk/core/stages";
 import { paint } from "@pptxdk/preview";
+import { decodePng } from "@pptxdk/preview/png";
 import { Deck, expandDocument, Slide } from "@pptxdk/react";
 import { validatePptx } from "@pptxdk/validation";
 import { strFromU8, unzipSync } from "fflate";
-import { PNG } from "pngjs";
 import { createElement, type ReactNode } from "react";
 import { describe, it } from "vitest";
 
@@ -137,7 +137,7 @@ it("preserves a custom SVG gradient whose ID matches a pending raster token", as
   const [page] = (await paint(await createResolver([capability])(document)))
     .pages;
   assert.ok(page?.png);
-  const png = PNG.sync.read(Buffer.from(page.png));
+  const png = decodePng(page.png);
   const pixel = (20 * png.width + 20) * 4;
   assert.deepEqual([...png.data.subarray(pixel, pixel + 4)], [255, 0, 0, 255]);
   assert.ok(page.svg?.includes(`id="${gradientId}"`));

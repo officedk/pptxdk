@@ -24,16 +24,32 @@ export function linkedAudioContentType(
   return undefined;
 }
 
-function waveDuration(bytes: Buffer): number | undefined {
+function asciiAt(bytes: Uint8Array, offset: number, length: number): string {
+  let out = "";
+  for (let index = 0; index < length; index += 1) {
+    out += String.fromCharCode(bytes[offset + index]! & 0x7f);
+  }
+  return out;
+}
+
+function latin1At(bytes: Uint8Array, offset: number, length: number): string {
+  let out = "";
+  for (let index = 0; index < length; index += 1) {
+    out += String.fromCharCode(bytes[offset + index]!);
+  }
+  return out;
+}
+
+function waveDuration(bytes: Uint8Array, view: DataView): number | undefined {
   let byteRate: number | undefined;
   let dataLength: number | undefined;
-  const riffEnd = Math.min(bytes.length, bytes.readUInt32LE(4) + 8);
+  const riffEnd = Math.min(bytes.byteLength, view.getUint32(4, true) + 8);
   for (let offset = 12; offset + 8 <= riffEnd;) {
-    const tag = bytes.toString("ascii", offset, offset + 4);
-    const size = bytes.readUInt32LE(offset + 4);
+    const tag = asciiAt(bytes, offset, 4);
+    const size = view.getUint32(offset + 4, true);
     const body = offset + 8;
     if (body + size > riffEnd) break;
-    if (tag === "fmt " && size >= 16) byteRate = bytes.readUInt32LE(body + 8);
+    if (tag === "fmt " && size >= 16) byteRate = view.getUint32(body + 8, true);
     if (tag === "data") dataLength = size;
     if (byteRate && dataLength !== undefined)
       return (1000 * dataLength) / byteRate;
@@ -50,7 +66,7 @@ const mpeg2Bitrates = [
 ];
 const mpeg1SampleRates = [44100, 48000, 32000];
 
-function mp3Frame(bytes: Buffer, offset: number) {
+function mp3Frame(bytes: Uint8Array, offset: number) {
   if (offset + 4 > bytes.length || bytes[offset] !== 0xff) return undefined;
   const flags = bytes[offset + 1]!;
   const version = (flags >> 3) & 3;
@@ -80,10 +96,12 @@ function mp3Frame(bytes: Buffer, offset: number) {
   return { length, duration: (1000 * samples) / sampleRate };
 }
 
-function id3End(bytes: Buffer): number | undefined {
+function id3End(bytes: Uint8Array): number | undefined {
   if (
-    bytes.length < 10 ||
-    !bytes.subarray(0, 3).equals(id3Magic) ||
+    bytes.byteLength < 10 ||
+    bytes[0] !== 0x49 ||
+    bytes[1] !== 0x44 ||
+    bytes[2] !== 0x33 ||
     ![2, 3, 4].includes(bytes[3]!) ||
     bytes[4] === 0xff
   )
@@ -94,16 +112,18 @@ function id3End(bytes: Buffer): number | undefined {
   return 10 + size.reduce((value, byte) => (value << 7) + byte, 0) + footer;
 }
 
-const id3Magic = Buffer.from("ID3");
-
-function mp3Duration(bytes: Buffer, start: number): number | undefined {
+function mp3Duration(
+  bytes: Uint8Array,
+  view: DataView,
+  start: number,
+): number | undefined {
   let duration = 0;
-  for (let offset = start; offset < bytes.length;) {
+  for (let offset = start; offset < bytes.byteLength;) {
     const frame = mp3Frame(bytes, offset);
     if (
       frame === undefined ||
       frame.length === 0 ||
-      offset + frame.length > bytes.length
+      offset + frame.length > bytes.byteLength
     )
       break;
     const sideInfoSize =
@@ -118,12 +138,12 @@ function mp3Duration(bytes: Buffer, start: number): number | undefined {
     const xing = offset + 4 + sideInfoSize + (hasCrc ? 2 : 0);
     // A Xing/Info frame describes the number of audio frames without counting itself.
     if (offset === start && xing + 12 <= offset + frame.length) {
-      const tag = bytes.toString("ascii", xing, xing + 4);
+      const tag = asciiAt(bytes, xing, 4);
       if (
         (tag === "Xing" || tag === "Info") &&
-        (bytes.readUInt32BE(xing + 4) & 1) !== 0
+        (view.getUint32(xing + 4) & 1) !== 0
       ) {
-        const count = bytes.readUInt32BE(xing + 8);
+        const count = view.getUint32(xing + 8);
         if (count > 0) return count * frame.duration;
       }
     }
@@ -134,19 +154,19 @@ function mp3Duration(bytes: Buffer, start: number): number | undefined {
 }
 
 export function detectAudio(bytes: Uint8Array): MediaFormat | undefined {
-  const data = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   if (
-    data.length >= 12 &&
-    data.toString("latin1", 0, 4) === "RIFF" &&
-    data.toString("latin1", 8, 12) === "WAVE"
+    bytes.byteLength >= 12 &&
+    latin1At(bytes, 0, 4) === "RIFF" &&
+    latin1At(bytes, 8, 4) === "WAVE"
   ) {
-    const duration = waveDuration(data);
+    const duration = waveDuration(bytes, view);
     return { ...formats.wav, ...(duration === undefined ? {} : { duration }) };
   }
 
-  const tagEnd = id3End(data);
-  if (tagEnd !== undefined || mp3Frame(data, 0) !== undefined) {
-    const duration = mp3Duration(data, tagEnd ?? 0);
+  const tagEnd = id3End(bytes);
+  if (tagEnd !== undefined || mp3Frame(bytes, 0) !== undefined) {
+    const duration = mp3Duration(bytes, view, tagEnd ?? 0);
     return { ...formats.mp3, ...(duration === undefined ? {} : { duration }) };
   }
 

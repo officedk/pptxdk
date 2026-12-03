@@ -28,9 +28,9 @@ import {
 } from "@pptxdk/core/kernel";
 import { createResolver } from "@pptxdk/core/stages";
 import { emit } from "@pptxdk/core/stages";
+import { decodePng } from "@pptxdk/preview/png";
 import { validatePptx } from "@pptxdk/validation";
 import { strFromU8, unzipSync } from "fflate";
-import { PNG } from "pngjs";
 import { createElement, type ComponentType, type ReactNode } from "react";
 import { describe, it } from "vitest";
 
@@ -112,9 +112,7 @@ describe("Notes capability acceptance & bound slide contract", () => {
     );
     assert.deepEqual(notesOnlyResult.pages[0]?.errors, []);
     assert.ok(notesOnlyResult.pages[0]?.png !== undefined);
-    const notesOnlyPng = PNG.sync.read(
-      Buffer.from(notesOnlyResult.pages[0].png),
-    );
+    const notesOnlyPng = decodePng(notesOnlyResult.pages[0].png);
     for (let i = 0; i < notesOnlyPng.data.length; i += 4) {
       assert.deepEqual(
         [...notesOnlyPng.data.subarray(i, i + 4)],

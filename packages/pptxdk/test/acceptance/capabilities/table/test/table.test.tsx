@@ -44,7 +44,13 @@ import { registerHooks } from "node:module";
 registerHooks({
   resolve(specifier, context, nextResolve) {
     const resolved = nextResolve(specifier, context);
-    if (resolved.url.includes("/capabilities/text/") && !resolved.url.endsWith("/placement-declaration.ts") && !resolved.url.endsWith("/placement-declaration.js")) {
+    if (
+      resolved.url.includes("/capabilities/text/") &&
+      !resolved.url.endsWith("/placement-declaration.ts") &&
+      !resolved.url.endsWith("/placement-declaration.js") &&
+      !resolved.url.endsWith("/text-codegen.ts") &&
+      !resolved.url.endsWith("/text-codegen.js")
+    ) {
       throw new Error("text-box implementation was loaded");
     }
     return resolved;

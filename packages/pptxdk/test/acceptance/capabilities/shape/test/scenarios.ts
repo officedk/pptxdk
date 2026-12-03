@@ -22,7 +22,7 @@ import {
   slideNumber,
   span,
 } from "@pptxdk/core/document";
-import { PNG } from "pngjs";
+import { decodePng, encodePng, type DecodedPng } from "@pptxdk/preview/png";
 import { createElement } from "react";
 import { expect } from "vitest";
 
@@ -129,11 +129,11 @@ const colrJostFont = font(
 const missingPreviewFont = font("Missing Shape Preview Face");
 
 const sampleFillPng = (() => {
-  const img = new PNG({ width: 4, height: 4 });
+  const img = { width: 4, height: 4, data: new Uint8Array(4 * 4 * 4) };
   for (let i = 0; i < img.data.length; i += 4) {
     img.data.set([0x1e, 0x3a, 0x8a, 255], i);
   }
-  return new Uint8Array(PNG.sync.write(img));
+  return encodePng(img);
 })();
 
 const dualSubpathCustom: CustomGeometry = {
@@ -449,7 +449,7 @@ export const shapePositiveScenario: CapabilityScenario = {
     const p2 = preview.pages[1]!;
     assert.deepEqual(p2.errors, [], author);
     assert.ok(p2.png !== undefined, author);
-    const pixels = PNG.sync.read(Buffer.from(p2.png));
+    const pixels = decodePng(p2.png);
     // Overlap point (180, 140) must display gold #F59E0B on top of slate.
     const idx = (140 * pixels.width + 180) * 4;
     assert.deepEqual(
@@ -514,7 +514,7 @@ function chunkPresets(
 const presetPages = chunkPresets(presetGeometryTuple, 50);
 
 function pixelRgb(
-  pixels: PNG,
+  pixels: DecodedPng,
   x: number,
   y: number,
 ): readonly [number, number, number] {
@@ -1012,7 +1012,7 @@ export const shapePresetCatalogScenario: CapabilityScenario = {
     assert.deepEqual(detailPage.errors, [], author);
     assert.ok(detailPage.png !== undefined, author);
     assert.ok(detailPage.svg !== undefined, author);
-    const pixels = PNG.sync.read(Buffer.from(detailPage.png));
+    const pixels = decodePng(detailPage.png);
 
     // Donut center (830, 80) is hollow (canvas #F8FAFC), top ring (830, 45) is filled (#EC4899).
     assert.deepEqual(pixelRgb(pixels, 830, 80), [0xf8, 0xfa, 0xfc], author);
@@ -1579,7 +1579,7 @@ export const shapeTextParityScenario: CapabilityScenario = {
     expect(p1.svg).toContain('transform="rotate(12 526 77)"');
 
     // Opacity callout fill blends with #F8FAFC while white text stays pure [255, 255, 255].
-    const p1Pixels = PNG.sync.read(Buffer.from(p1.png));
+    const p1Pixels = decodePng(p1.png);
     const fillSample = pixelRgb(p1Pixels, 40, 185);
     assert.notDeepEqual(fillSample, [0x0f, 0x76, 0x6e], author);
     let hasWhiteCalloutText = false;
@@ -1822,7 +1822,7 @@ export const shapeRejectionScenario: CapabilityScenario = {
     const p2 = preview.pages[1]!;
     assert.deepEqual(p2.errors, [], author);
     assert.ok(p2.png !== undefined, author);
-    const pixels = PNG.sync.read(Buffer.from(p2.png));
+    const pixels = decodePng(p2.png);
     const corner = (82 * pixels.width + 150) * 4;
     assert.deepEqual(
       [...pixels.data.subarray(corner, corner + 4)],
@@ -2200,7 +2200,7 @@ export const shapeShadedFillsAndPathsScenario: CapabilityScenario = {
     expect(p1Svg).toContain("<radialGradient");
     expect(p1Svg).toContain("<pattern");
     expect(p1Svg).toContain("<mask");
-    const p1Pixels = PNG.sync.read(Buffer.from(preview.pages[0].png!));
+    const p1Pixels = decodePng(preview.pages[0].png!);
     // Curved evenodd cutout center at (410, 180) remains #F8FAFC background.
     assert.deepEqual(pixelRgb(p1Pixels, 410, 180), [0xf8, 0xfa, 0xfc], author);
     const flexShapeBox = resolution

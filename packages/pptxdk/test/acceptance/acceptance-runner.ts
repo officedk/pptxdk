@@ -12,12 +12,12 @@ import {
   type ImportReport,
   type ImportResult,
 } from "@pptxdk/core/stages";
+import { decodePng } from "@pptxdk/preview/png";
 import {
   validatePptx,
   type FileObject,
   type ValidationResult,
 } from "@pptxdk/validation";
-import { PNG } from "pngjs";
 import type { ReactNode } from "react";
 
 import {
@@ -401,7 +401,7 @@ function assertPageOutput(
     typeof page.svg === "string" && page.svg.trim().length > 0,
     `${label} expected non-empty svg`,
   );
-  const decoded = PNG.sync.read(Buffer.from(page.png));
+  const decoded = decodePng(page.png);
   assert.ok(decoded.width > 0 && decoded.height > 0, `${label} PNG dimensions`);
   if (expectedSize.width !== undefined && expectedSize.height !== undefined) {
     assert.equal(

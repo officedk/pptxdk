@@ -20,8 +20,8 @@ import {
 } from "@pptxdk/core/kernel";
 import { createResolver } from "@pptxdk/core/stages";
 import { emit, pxToEmu, xmlEscape } from "@pptxdk/core/stages";
+import { decodePng } from "@pptxdk/preview/png";
 import { validatePptx } from "@pptxdk/validation";
-import { PNG } from "pngjs";
 import { createElement, type ReactNode } from "react";
 import { describe, expect, it } from "vitest";
 
@@ -262,7 +262,7 @@ describe("Shape capability acceptance & bound extension contracts", () => {
     // Page 1: renders cleanly with zero errors and draws the red circle.
     assert.deepEqual(result.pages[0]?.errors, []);
     assert.ok(result.pages[0]?.png !== undefined);
-    const pixels = PNG.sync.read(Buffer.from(result.pages[0].png));
+    const pixels = decodePng(result.pages[0].png);
     const center = (60 * pixels.width + 100) * 4;
     assert.deepEqual(
       [...pixels.data.subarray(center, center + 4)],

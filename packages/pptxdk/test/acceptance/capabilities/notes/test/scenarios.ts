@@ -12,8 +12,8 @@ import {
   span,
   text,
 } from "@pptxdk/core/document";
+import { decodePng } from "@pptxdk/preview/png";
 import { strFromU8, unzipSync } from "fflate";
-import { PNG } from "pngjs";
 import { createElement } from "react";
 
 import type { CapabilityScenario } from "../../../acceptance-runner.ts";
@@ -36,7 +36,7 @@ function pixelAt(
   x: number,
   y: number,
 ): readonly [number, number, number, number] {
-  const decoded = PNG.sync.read(Buffer.from(pngBytes));
+  const decoded = decodePng(pngBytes);
   const offset = (y * decoded.width + x) * 4;
   return [
     decoded.data[offset]!,

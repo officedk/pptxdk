@@ -21,9 +21,9 @@ import {
 } from "@pptxdk/core/kernel";
 import { emit } from "@pptxdk/core/stages";
 import { createImporter } from "@pptxdk/core/stages";
+import { decodePng, encodePng } from "@pptxdk/preview/png";
 import { validatePptx } from "@pptxdk/validation";
 import { strFromU8, unzipSync } from "fflate";
-import { PNG } from "pngjs";
 import { createElement } from "react";
 
 import type { CapabilityScenario } from "../../../acceptance-runner.ts";
@@ -37,14 +37,14 @@ import { Deck, Slide, SlideLayout, SlideMaster } from "../../../adapters.ts";
 import type { ExhaustiveMechanismVerificationMap } from "../../../mechanism-verification.ts";
 
 function solidPng(r: number, g: number, b: number): Uint8Array {
-  const img = new PNG({ width: 8, height: 8 });
+  const img = { width: 8, height: 8, data: new Uint8Array(8 * 8 * 4) };
   for (let i = 0; i < img.data.length; i += 4) {
     img.data[i] = r;
     img.data[i + 1] = g;
     img.data[i + 2] = b;
     img.data[i + 3] = 255;
   }
-  return new Uint8Array(PNG.sync.write(img));
+  return encodePng(img);
 }
 
 function readPngPixelHex(
@@ -53,7 +53,7 @@ function readPngPixelHex(
   y: number,
 ): string {
   assert.ok(pngBytes instanceof Uint8Array);
-  const decoded = PNG.sync.read(Buffer.from(pngBytes));
+  const decoded = decodePng(pngBytes);
   const offset = (y * decoded.width + x) * 4;
   const r = decoded.data[offset] ?? 0;
   const g = decoded.data[offset + 1] ?? 0;

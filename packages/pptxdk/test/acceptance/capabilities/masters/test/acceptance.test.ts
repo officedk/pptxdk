@@ -27,9 +27,9 @@ import {
 import { createResolver } from "@pptxdk/core/stages";
 import { emit } from "@pptxdk/core/stages";
 import { createImporter } from "@pptxdk/core/stages";
+import { decodePng } from "@pptxdk/preview/png";
 import { validatePptx } from "@pptxdk/validation";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
-import { PNG } from "pngjs";
 import { createElement } from "react";
 import { describe, expect, it } from "vitest";
 
@@ -139,7 +139,7 @@ function readPngPixelHex(
   y: number,
 ): string {
   assert.ok(pngBytes instanceof Uint8Array);
-  const decoded = PNG.sync.read(Buffer.from(pngBytes));
+  const decoded = decodePng(pngBytes);
   const offset = (y * decoded.width + x) * 4;
   const r = decoded.data[offset] ?? 0;
   const g = decoded.data[offset + 1] ?? 0;

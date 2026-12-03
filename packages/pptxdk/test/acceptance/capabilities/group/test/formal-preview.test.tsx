@@ -20,8 +20,8 @@ import {
 } from "@pptxdk/core/kernel";
 import { createResolver } from "@pptxdk/core/stages";
 import { emit } from "@pptxdk/core/stages";
+import { encodePng } from "@pptxdk/preview/png";
 import { validatePptx } from "@pptxdk/validation";
-import { PNG } from "pngjs";
 import { createElement } from "react";
 import { describe, expect, it } from "vitest";
 
@@ -191,9 +191,9 @@ describe("Group static preview, bounds, and member failure propagation", () => {
 
   it("propagates member preview failures out of Group without omitting failed members or breaking sibling pages", async () => {
     const previewDoc = runDocPreview(documentCapabilities);
-    const png = new PNG({ width: 4, height: 4 });
+    const png = { width: 4, height: 4, data: new Uint8Array(4 * 4 * 4) };
     png.data.fill(255);
-    const corruptPng = new Uint8Array(PNG.sync.write(png));
+    const corruptPng = encodePng(png);
     const idat = Buffer.from(corruptPng).indexOf(Buffer.from("IDAT"));
     corruptPng[idat + 6] = (corruptPng[idat + 6] ?? 0) ^ 0xff;
     corruptPng[idat + 7] = (corruptPng[idat + 7] ?? 0) ^ 0xff;

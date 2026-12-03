@@ -1,7 +1,6 @@
-import { addAbortListener } from "node:events";
-import { readFileSync } from "node:fs";
-import { readFile } from "node:fs/promises";
-import { createRequire } from "node:module";
+import { inflateSync } from "fflate";
+
+import { base64ToBytes } from "#/kernel/capability.ts";
 
 type HarfBuzzSubset = {
   readonly memory: WebAssembly.Memory;
@@ -39,11 +38,74 @@ type HarfBuzzSubset = {
 
 const hbMemoryModeReadonly = 1;
 const hbSubsetSetNameLanguageIds = 5;
-const require = createRequire(import.meta.url);
-const subsetWasm = () =>
-  require.resolve("harfbuzzjs/dist/harfbuzz-subset.wasm");
 let loadedHarfBuzzSubset: HarfBuzzSubset | undefined;
 let pendingHarfBuzzSubset: Promise<HarfBuzzSubset> | undefined;
+
+function axisTagToUint32(tag: string): number {
+  return (
+    (((tag.charCodeAt(0) & 0xff) << 24) |
+      ((tag.charCodeAt(1) & 0xff) << 16) |
+      ((tag.charCodeAt(2) & 0xff) << 8) |
+      (tag.charCodeAt(3) & 0xff)) >>>
+    0
+  );
+}
+
+async function loadHarfBuzzSubset(): Promise<HarfBuzzSubset> {
+  const { harfbuzzSubsetWasmBase64 } =
+    await import("./harfbuzz-subset-wasm.ts");
+  const wasmBytes = inflateSync(base64ToBytes(harfbuzzSubsetWasmBase64));
+  const { instance } = await WebAssembly.instantiate(wasmBytes as BufferSource);
+  return (loadedHarfBuzzSubset ??=
+    instance.exports as unknown as HarfBuzzSubset);
+}
+
+async function awaitHarfBuzzSubset(
+  signal?: AbortSignal,
+): Promise<HarfBuzzSubset> {
+  signal?.throwIfAborted();
+  if (loadedHarfBuzzSubset !== undefined) {
+    return loadedHarfBuzzSubset;
+  }
+  pendingHarfBuzzSubset ??= loadHarfBuzzSubset().catch((error: unknown) => {
+    pendingHarfBuzzSubset = undefined;
+    throw error;
+  });
+  const initialization = pendingHarfBuzzSubset;
+  if (signal === undefined) {
+    return initialization;
+  }
+  let onAbort: (() => void) | undefined;
+  try {
+    const hb = await new Promise<HarfBuzzSubset>((resolve, reject) => {
+      onAbort = () => reject(signal.reason);
+      signal.addEventListener("abort", onAbort, { once: true });
+      if (signal.aborted) {
+        onAbort();
+        return;
+      }
+      void initialization.then(resolve, reject);
+    });
+    signal.throwIfAborted();
+    return hb;
+  } finally {
+    if (onAbort !== undefined) {
+      signal.removeEventListener("abort", onAbort);
+    }
+  }
+}
+
+/** Returns whether the shared HarfBuzz subsetter WASM instance is already initialized. */
+export function isHarfBuzzSubsetLoaded(): boolean {
+  return loadedHarfBuzzSubset !== undefined;
+}
+
+/** Asynchronously compiles and instantiates the shared HarfBuzz subsetter WASM module once. */
+export async function prewarmHarfBuzzSubset(
+  signal?: AbortSignal,
+): Promise<void> {
+  await awaitHarfBuzzSubset(signal);
+}
 
 /** Subsets font bytes to retain real TrueType glyphs and their layout closure according to a set of Unicode characters. */
 export async function subsetFont(
@@ -51,46 +113,19 @@ export async function subsetFont(
   characters: string,
   signal?: AbortSignal,
 ): Promise<Uint8Array> {
-  signal?.throwIfAborted();
-  if (loadedHarfBuzzSubset)
-    return subsetWithHarfBuzz(loadedHarfBuzzSubset, fontBytes, characters);
-  pendingHarfBuzzSubset ??= readFile(subsetWasm())
-    .then((bytes) => WebAssembly.instantiate(bytes))
-    .then(
-      ({ instance }) =>
-        (loadedHarfBuzzSubset ??=
-          instance.exports as unknown as HarfBuzzSubset),
-    )
-    .catch((error: unknown) => {
-      pendingHarfBuzzSubset = undefined;
-      throw error;
-    });
-  const initialization = pendingHarfBuzzSubset;
-  let listener: Disposable | undefined;
-  try {
-    const hb =
-      signal === undefined
-        ? await initialization
-        : await new Promise<HarfBuzzSubset>((resolve, reject) => {
-            listener = addAbortListener(signal, () => reject(signal.reason));
-            void initialization.then(resolve, reject);
-          });
-    signal?.throwIfAborted();
-    return subsetWithHarfBuzz(hb, fontBytes, characters);
-  } finally {
-    listener?.[Symbol.dispose]();
-  }
+  const hb = await awaitHarfBuzzSubset(signal);
+  return subsetWithHarfBuzz(hb, fontBytes, characters);
 }
 
-/** Layout asks for metrics synchronously, so load the same subset engine lazily on its first variable face. */
+/** Instantiates a variable font face using the already-prewarmed HarfBuzz subsetter WASM module. */
 export function instantiateFont(
   fontBytes: Uint8Array,
   coordinates: ReadonlyMap<string, number>,
 ): Uint8Array {
-  if (!loadedHarfBuzzSubset) {
-    const module = new WebAssembly.Module(readFileSync(subsetWasm()));
-    loadedHarfBuzzSubset = new WebAssembly.Instance(module)
-      .exports as unknown as HarfBuzzSubset;
+  if (loadedHarfBuzzSubset === undefined) {
+    throw new Error(
+      "HarfBuzz subset WASM must be prewarmed asynchronously before instantiating variable fonts",
+    );
   }
   return subsetWithHarfBuzz(loadedHarfBuzzSubset, fontBytes, coordinates);
 }
@@ -148,7 +183,7 @@ function subsetWithHarfBuzz(
     } else {
       hb.hb_subset_input_keep_everything(input);
       for (const [tag, value] of selection) {
-        const axis = Buffer.from(tag, "latin1").readUInt32BE();
+        const axis = axisTagToUint32(tag);
         if (
           !hb.hb_subset_input_pin_axis_location(input, sourceFace, axis, value)
         ) {

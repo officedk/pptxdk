@@ -33,8 +33,8 @@ import {
   shape,
   slide,
 } from "@officedk/pptxdk/vanilla";
+import { decodePng } from "@pptxdk/preview/png";
 import { validatePptx, type ValidationResult } from "@pptxdk/validation";
-import { PNG } from "pngjs";
 import { it } from "vitest";
 
 import { verifyBatchGeneratedSourcesAndRelocatedRebuilds } from "../../../codegen-batch-acceptance.ts";
@@ -245,7 +245,7 @@ async function assertPreview(input: Parameters<typeof preview>[0]) {
   }
   const png = rendered.pages[0]?.png;
   assert.ok(png);
-  const { data, width } = PNG.sync.read(Buffer.from(png));
+  const { data, width } = decodePng(png);
   const pixel = (x: number, y: number) => [
     ...data.subarray((y * width + x) * 4, (y * width + x) * 4 + 4),
   ];

@@ -785,7 +785,7 @@ it("rejects invalid chart theme overrides at resolution and at both codegen targ
   }
 });
 
-it("resolves name-only chart theme fonts from bundled and enabled system faces", async () => {
+it("resolves name-only chart theme fonts from resolver defaultFonts and options.fonts providers", async () => {
   const data = readFileSync(
     new URL("../../../../assets/fonts/Jost-400-Book.ttf", import.meta.url),
   );
@@ -800,25 +800,16 @@ it("resolves name-only chart theme fonts from bundled and enabled system faces",
         }),
       ),
     );
-  for (const useSystemFonts of [false, true]) {
+  for (const viaOptions of [false, true]) {
     const resolveNamed = createResolver(
       documentCapabilities,
-      useSystemFonts
-        ? []
-        : [
-            {
-              family: "Jost*",
-              weight: 400,
-              style: "normal",
-              load: async () => explicit.faces![0]!,
-            },
-          ],
-      async () => [data],
+      viaOptions ? [] : [explicit],
     );
-    const named = await resolveNamed(chartDeck("Jost*"), { useSystemFonts });
-    const value = await resolveNamed(chartDeck(font("Jost*")), {
-      useSystemFonts,
-    });
+    const resolveOptions = viaOptions
+      ? { fonts: [async () => [data]] }
+      : undefined;
+    const named = await resolveNamed(chartDeck("Jost*"), resolveOptions);
+    const value = await resolveNamed(chartDeck(font("Jost*")), resolveOptions);
     assert.deepEqual(value.report.fonts, named.report.fonts);
     assert.ok(
       value.report.fonts.some(

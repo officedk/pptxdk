@@ -72,7 +72,7 @@ try {
       await root.emit(resolution);
       await (await import("@officedk/pptxdk/preview")).paint(resolution);
       assert.deepEqual([...loaded], ["text"]);
-      assert.deepEqual(fontReads(asyncRead.mock.calls), ["Regular"]);
+      assert.deepEqual(fontReads(asyncRead.mock.calls), []);
       const { officialCapabilityNames } =
         await import("@officedk/pptxdk/capabilities");
       await root.build(doc);

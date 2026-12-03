@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { BuildError, emit, resolve } from "@officedk/pptxdk";
+import { BuildError, emit } from "@officedk/pptxdk";
+import { resolve } from "@officedk/pptxdk/node";
 import { paint } from "@officedk/pptxdk/preview";
 import {
   deck,

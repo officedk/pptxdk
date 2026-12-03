@@ -29,11 +29,17 @@ import {
 import {
   buildFromSource,
   buildFromSourceOptionsSchema,
+  bundledFonts,
   exportNameSchema,
+  nodeBuildOptionsSchema,
+  nodeResolveOptionsSchema,
   previewFromSource,
   previewFromSourceOptionsSchema,
+  resolve as nodeResolve,
+  build as nodeBuild,
   resolveFromSource,
   resolveFromSourceOptionsSchema,
+  systemFonts,
 } from "@officedk/pptxdk/node";
 import {
   paint,
@@ -79,6 +85,7 @@ describe("stage option schemas (core + emit)", () => {
       Object.defineProperty({}, "referenceDate", { value: "bad" }),
     ],
     ["useSystemFonts", Object.create({ useSystemFonts: "bad" })],
+    ["fonts", Object.create({ fonts: "bad" })],
   ] as const)(
     "reports the invalid %s option before loading source",
     async (field, options) => {
@@ -493,8 +500,19 @@ describe("@officedk/pptxdk and @officedk/pptxdk/node schemas", () => {
       false,
     );
     assert.equal(
-      resolveOptionsSchema.safeParse({ capabilities: ["shape"] }).success,
+      resolveOptionsSchema.safeParse({
+        capabilities: ["shape"],
+        fonts: [() => undefined],
+      }).success,
       true,
+    );
+    assert.equal(
+      resolveOptionsSchema.safeParse({ useSystemFonts: true }).success,
+      false,
+    );
+    assert.equal(
+      resolveOptionsSchema.safeParse({ fonts: "bad" }).success,
+      false,
     );
     assert.equal(
       resolveOptionsSchema.safeParse({
@@ -508,8 +526,24 @@ describe("@officedk/pptxdk and @officedk/pptxdk/node schemas", () => {
         capabilities: ["shape"],
         embedFonts: "subset",
         target: targets.baselineOnly,
+        fonts: [() => undefined],
       }).success,
       true,
+    );
+    assert.equal(
+      buildOptionsSchema.safeParse({ useSystemFonts: true }).success,
+      false,
+    );
+    assert.equal(
+      previewOptionsSchema.safeParse({
+        pages: [1],
+        fonts: [() => undefined],
+      }).success,
+      true,
+    );
+    assert.equal(
+      previewOptionsSchema.safeParse({ useSystemFonts: true }).success,
+      false,
     );
 
     const doc = deck({ width: 320, height: 180 }).append(slide({ id: "s1" }));
@@ -548,6 +582,32 @@ describe("@officedk/pptxdk and @officedk/pptxdk/node schemas", () => {
     );
 
     await assert.rejects(
+      () => resolve(doc, { useSystemFonts: true } as never),
+      (error: unknown) =>
+        error instanceof BuildError &&
+        error.diagnostics[0]?.path === "resolve" &&
+        error.diagnostics[0]?.code === "unknown-prop",
+    );
+    await assert.rejects(
+      () => resolve(doc, { fonts: "bad" } as never),
+      (error: unknown) =>
+        error instanceof BuildError &&
+        error.diagnostics[0]?.path === "resolve.fonts" &&
+        error.diagnostics[0]?.code === "invalid-options" &&
+        error.diagnostics[0]?.field === "fonts",
+    );
+    await assert.rejects(
+      () => build(doc, { useSystemFonts: true } as never),
+      (error: unknown) =>
+        error instanceof BuildError &&
+        error.diagnostics[0]?.path === "build" &&
+        error.diagnostics[0]?.code === "unknown-prop",
+    );
+    await assert.rejects(
+      () => preview(doc, { useSystemFonts: true } as never),
+      TypeError,
+    );
+    await assert.rejects(
       () => build(doc, null as never),
       (error: unknown) =>
         error instanceof BuildError &&
@@ -582,10 +642,35 @@ describe("@officedk/pptxdk and @officedk/pptxdk/node schemas", () => {
     assert.equal(exportNameSchema.safeParse("default").success, true);
     assert.equal(exportNameSchema.safeParse("").success, false);
     assert.equal(
+      nodeResolveOptionsSchema.safeParse({
+        fonts: [bundledFonts],
+        useSystemFonts: true,
+      }).success,
+      true,
+    );
+    assert.equal(
+      nodeResolveOptionsSchema.safeParse({ exportName: "DeckA" }).success,
+      false,
+    );
+    assert.equal(
+      nodeBuildOptionsSchema.safeParse({
+        embedFonts: "subset",
+        fonts: [systemFonts],
+        useSystemFonts: false,
+      }).success,
+      true,
+    );
+    assert.equal(
+      nodeBuildOptionsSchema.safeParse({ exportName: "DeckA" }).success,
+      false,
+    );
+    assert.equal(
       buildFromSourceOptionsSchema.safeParse({
         exportName: "DeckA",
         embedFonts: "full",
         target: targets.baselineOnly,
+        useSystemFonts: true,
+        fonts: [bundledFonts],
       }).success,
       true,
     );
@@ -613,6 +698,26 @@ describe("@officedk/pptxdk and @officedk/pptxdk/node schemas", () => {
       false,
     );
 
+    const doc = deck({ width: 320, height: 180 }).append(slide({ id: "s1" }));
+    await assert.rejects(
+      () => nodeResolve(doc, { useSystemFonts: "yes" } as never),
+      (error: unknown) =>
+        error instanceof BuildError &&
+        error.diagnostics.some(
+          (d) =>
+            d.code === "invalid-options" &&
+            d.field === "useSystemFonts" &&
+            d.expected === "boolean",
+        ),
+    );
+    await assert.rejects(
+      () => nodeBuild(doc, { fonts: "bad" } as never),
+      (error: unknown) =>
+        error instanceof BuildError &&
+        error.diagnostics.some(
+          (d) => d.code === "invalid-options" && d.field === "fonts",
+        ),
+    );
     await assert.rejects(
       () =>
         buildFromSource("/non-existent/deck.ts", {

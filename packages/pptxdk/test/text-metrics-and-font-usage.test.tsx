@@ -13,6 +13,7 @@ import {
   type Rect,
   type TextMetrics,
 } from "@officedk/pptxdk";
+import { bundledFonts } from "@officedk/pptxdk/node";
 import { preview } from "@officedk/pptxdk/preview";
 import {
   Box,
@@ -94,6 +95,7 @@ describe("Ticket 01 Slice 1: Rect, tri-state TextMetrics & warning-free table ce
             <Text style={{ width: 200, fontFamily }}>ABC</Text>
           </Slide>
         </Deck>,
+        { fonts: [bundledFonts] },
       );
       assert.equal(result.report.fonts[0]?.family, "Noto Sans SC");
       assert.equal(result.report.fonts[0]?.hasResource, true);
@@ -122,7 +124,7 @@ describe("Ticket 01 Slice 1: Rect, tri-state TextMetrics & warning-free table ce
           </Slide>
         </Deck>
       );
-      const resolution = await resolve(document);
+      const resolution = await resolve(document, { fonts: [bundledFonts] });
       assert.equal(resolution.report.fonts[0]?.embeddable, false);
       for (const embedFonts of ["subset", "full"] as const) {
         await assert.rejects(
@@ -375,7 +377,7 @@ describe("Ticket 01 Slice 1: Rect, tri-state TextMetrics & warning-free table ce
     );
 
     const expanded = await expandDocument(doc);
-    const resolution = await resolve(expanded);
+    const resolution = await resolve(expanded, { fonts: [bundledFonts] });
     const slideObs = resolution.report.slides[0]!;
     const byAuthor = (id: string) =>
       slideObs.objects.find((o) => o.authorId === id);

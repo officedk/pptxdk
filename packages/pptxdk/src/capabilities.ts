@@ -4,6 +4,9 @@ export {
   selectCapabilities,
   type OfficialCapabilityName,
 } from "./select-capabilities.ts";
-export { createCodegen, createImporter } from "@pptxdk/core/stages";
-export { createResolver } from "./bundled-fonts.ts";
+export {
+  createCodegen,
+  createImporter,
+  createResolver,
+} from "@pptxdk/core/stages";
 export type { CapabilityModule } from "@pptxdk/core/kernel";

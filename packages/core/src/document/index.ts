@@ -1,4 +1,8 @@
 export * from "./document.ts";
+export type {
+  FontProvider,
+  FontProviderResult,
+} from "#/kernel/font-environment.ts";
 export { documentCapabilities } from "./all.ts";
 export { codegen, emit, importPptx, resolve } from "./default.ts";
 

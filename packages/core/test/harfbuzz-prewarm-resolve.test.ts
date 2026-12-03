@@ -54,22 +54,15 @@ describe("Variable font resolve async prewarm", () => {
         [{ data: hebrewVariableBytes }],
         { substitute: true },
       );
-      const resolveAll = createResolver(
-        [
-          textCapability,
-          shapeCapability,
-          tableCapability,
-          notesCapability,
-          mastersCapability,
-          footerPlaceholderCapability,
-          chartCapability,
-        ],
-        [],
-        async (requested) =>
-          requested.family === "Noto Sans Hebrew Thin"
-            ? [hebrewVariableBytes]
-            : [],
-      );
+      const resolveAll = createResolver([
+        textCapability,
+        shapeCapability,
+        tableCapability,
+        notesCapability,
+        mastersCapability,
+        footerPlaceholderCapability,
+        chartCapability,
+      ]);
 
       const doc = deck({ width: 640, height: 360 }).append(
         slideMaster({
@@ -169,12 +162,42 @@ describe("Variable font resolve async prewarm", () => {
         ),
       );
 
+      const variableProvider = async (requested: {
+        readonly family: string;
+      }) =>
+        requested.family === "Noto Sans Hebrew Thin"
+          ? [hebrewVariableBytes]
+          : [];
+      const queriedOnlyDoc = deck({ width: 640, height: 360 }).append(
+        slide({ id: "s0" }).append(
+          text("שלום", {
+            id: "t-provider-only",
+            style: {
+              position: "absolute",
+              left: 16,
+              top: 16,
+              width: 180,
+              height: "auto",
+              fontFamily: "Noto Sans Hebrew Thin",
+              fontWeight: 600,
+            },
+          }),
+        ),
+      );
       assert.equal(isHarfBuzzSubsetLoaded(), false);
-      const resolution = await resolveAll(doc, { useSystemFonts: true });
+      const queriedOnlyResolution = await resolveAll(queriedOnlyDoc, {
+        fonts: [variableProvider],
+      });
       assert.equal(isHarfBuzzSubsetLoaded(), true);
       assert.ok(instantiateCalls >= 1);
+      assert.equal(
+        queriedOnlyResolution.slide("s0").get("t-provider-only").textMetrics
+          ?.status,
+        "measured",
+      );
+      const resolution = await resolveAll(doc, { fonts: [variableProvider] });
       const callsAfterFirst = instantiateCalls;
-      await resolveAll(doc, { useSystemFonts: true });
+      await resolveAll(doc, { fonts: [variableProvider] });
       assert.equal(instantiateCalls, callsAfterFirst);
       assert.equal(
         resolution.slide("s1").get("t-auto").textMetrics?.status,

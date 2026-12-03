@@ -111,6 +111,8 @@ export type {
   FontFace,
   FontFaceStyle,
   FontOptions,
+  FontProvider,
+  FontProviderResult,
   FontReference,
   FontSize,
   FontStyleDescriptor,

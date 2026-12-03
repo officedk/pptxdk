@@ -3,7 +3,8 @@ import { execFileSync } from "node:child_process";
 import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import { resolve as resolvePath } from "node:path";
 
-import { BuildError, codegen, emit, resolve } from "@officedk/pptxdk";
+import { BuildError, codegen, emit } from "@officedk/pptxdk";
+import { resolve } from "@officedk/pptxdk/node";
 import { paint } from "@officedk/pptxdk/preview";
 import {
   deck,

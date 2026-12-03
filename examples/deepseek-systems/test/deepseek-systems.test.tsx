@@ -4,10 +4,10 @@ import { createHash } from "node:crypto";
 import {
   emit,
   motionSchedule,
-  resolve,
   type ResolvedObject,
   type TextMetrics,
 } from "@officedk/pptxdk";
+import { resolve } from "@officedk/pptxdk/node";
 import { paint } from "@officedk/pptxdk/preview";
 import { expandDocument } from "@officedk/pptxdk/react";
 import { deck, slide } from "@officedk/pptxdk/vanilla";

@@ -7,24 +7,28 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   CommonNode,
   invalidPaintOptionsError,
+  invalidResolveOptionsError,
   previewPagesSchema,
   toBuildDiagnostic,
-  invalidResolveOptionsError,
+  type Font,
+  type FontProvider,
+  type FontProviderResult,
 } from "@pptxdk/core/kernel";
 import { validateOptions } from "@pptxdk/core/stages";
 import { transformSync, type Loader } from "esbuild";
 import type { ComponentType, ReactNode } from "react";
 import { z } from "zod";
 
+import { bundledFonts } from "./bundled-fonts.ts";
 import {
   BuildError,
   ImportError,
-  build,
+  build as baseBuild,
   buildDiagnosticSchema,
   importPptx,
   previewErrorSchema,
   previewPlaceholderSchema,
-  resolve,
+  resolve as baseResolve,
   resolveOptionsSchema,
   type BuildDiagnostic,
   type BuildOptions,
@@ -46,6 +50,7 @@ import {
   SourcePlacementError,
   validateSourcePlacement,
 } from "./source-placement.ts";
+import { systemFonts } from "./system-fonts.ts";
 
 type AssertExact<A, B> =
   (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2
@@ -68,7 +73,57 @@ const relativeSourceFallbacks: Readonly<Record<string, readonly string[]>> = {
 const rawExportNameSchema = z.string().min(1);
 export const exportNameSchema: z.ZodType<string> = rawExportNameSchema;
 
+const nodeUseSystemFontsSchema = z.boolean().optional();
+
+const nodeFontOptionsShape = {
+  useSystemFonts: nodeUseSystemFontsSchema,
+};
+
+export type NodeResolveOptions = ResolveOptions & {
+  /** Allow host font queries for exact installed font faces (Linux Fontconfig, Windows DirectWrite, macOS Core Text) without substituting missing families or glyphs. Defaults to false. */
+  readonly useSystemFonts?: boolean | undefined;
+};
+
+const rawNodeResolveOptionsSchema = z
+  .strictObject({
+    ...resolveOptionsShape,
+    ...nodeFontOptionsShape,
+  })
+  .readonly();
+export const nodeResolveOptionsSchema: z.ZodType<NodeResolveOptions> =
+  rawNodeResolveOptionsSchema satisfies z.ZodType<
+    AssertExact<
+      NodeResolveOptions,
+      z.infer<typeof rawNodeResolveOptionsSchema>
+    > extends true
+      ? NodeResolveOptions
+      : never
+  >;
+
+export type NodeBuildOptions = BuildOptions & {
+  /** Allow host font queries for exact installed font faces (Linux Fontconfig, Windows DirectWrite, macOS Core Text) without substituting missing families or glyphs. Defaults to false. */
+  readonly useSystemFonts?: boolean | undefined;
+};
+
+const rawNodeBuildOptionsSchema = z
+  .strictObject({
+    ...buildOptionsShape,
+    ...nodeFontOptionsShape,
+  })
+  .readonly();
+export const nodeBuildOptionsSchema: z.ZodType<NodeBuildOptions> =
+  rawNodeBuildOptionsSchema satisfies z.ZodType<
+    AssertExact<
+      NodeBuildOptions,
+      z.infer<typeof rawNodeBuildOptionsSchema>
+    > extends true
+      ? NodeBuildOptions
+      : never
+  >;
+
 export type BuildFromSourceOptions = BuildOptions & {
+  /** Allow host font queries for exact installed font faces (Linux Fontconfig, Windows DirectWrite, macOS Core Text) without substituting missing families or glyphs. Defaults to false. */
+  readonly useSystemFonts?: boolean | undefined;
   /** Use the named export of the entry module as the deck; defaults to "default". */
   readonly exportName?: string | undefined;
 };
@@ -76,6 +131,7 @@ export type BuildFromSourceOptions = BuildOptions & {
 const rawBuildFromSourceOptionsSchema = z
   .strictObject({
     ...buildOptionsShape,
+    ...nodeFontOptionsShape,
     exportName: rawExportNameSchema.optional(),
   })
   .readonly();
@@ -90,6 +146,8 @@ export const buildFromSourceOptionsSchema: z.ZodType<BuildFromSourceOptions> =
   >;
 
 export type PreviewFromSourceOptions = PreviewOptions & {
+  /** Allow host font queries for exact installed font faces (Linux Fontconfig, Windows DirectWrite, macOS Core Text) without substituting missing families or glyphs. Defaults to false. */
+  readonly useSystemFonts?: boolean | undefined;
   /** Use the named export of the entry module as the deck; defaults to "default". */
   readonly exportName?: string | undefined;
 };
@@ -97,6 +155,7 @@ export type PreviewFromSourceOptions = PreviewOptions & {
 const rawPreviewFromSourceOptionsSchema = z
   .strictObject({
     ...resolveOptionsShape,
+    ...nodeFontOptionsShape,
     pages: previewPagesSchema.optional(),
     exportName: rawExportNameSchema.optional(),
   })
@@ -112,6 +171,8 @@ export const previewFromSourceOptionsSchema: z.ZodType<PreviewFromSourceOptions>
   >;
 
 export type ResolveFromSourceOptions = ResolveOptions & {
+  /** Allow host font queries for exact installed font faces (Linux Fontconfig, Windows DirectWrite, macOS Core Text) without substituting missing families or glyphs. Defaults to false. */
+  readonly useSystemFonts?: boolean | undefined;
   /** Use the named export of the entry module as the deck; defaults to "default". */
   readonly exportName?: string | undefined;
 };
@@ -119,6 +180,7 @@ export type ResolveFromSourceOptions = ResolveOptions & {
 const rawResolveFromSourceOptionsSchema = z
   .strictObject({
     ...resolveOptionsShape,
+    ...nodeFontOptionsShape,
     exportName: rawExportNameSchema.optional(),
   })
   .readonly();
@@ -137,6 +199,8 @@ export type {
   BuildOptions,
   BuildResult,
   FatalImportIssue,
+  FontProvider,
+  FontProviderResult,
   ImportDiagnostic,
   ImportOptions,
   ImportReport,
@@ -151,9 +215,11 @@ export type {
 export {
   ImportError,
   buildDiagnosticSchema,
+  bundledFonts,
   previewErrorSchema,
   previewPlaceholderSchema,
   resolveOptionsSchema,
+  systemFonts,
 };
 
 /**
@@ -416,43 +482,191 @@ async function loadDeck(
  * Cancellation signals also cover source import, async deck promises, and expansion, preserving the original
  * cancellation reason. The return value is identical to `build`.
  */
-export async function buildFromSource(
-  entry: string | URL,
-  options: BuildFromSourceOptions = {},
-): Promise<BuildResult> {
-  const url = sourceUrl(entry);
-  const parsed = buildFromSourceOptionsSchema.safeParse(options);
+function invalidUseSystemFontsError(path: string): BuildError {
+  return new BuildError([
+    toBuildDiagnostic(
+      path,
+      "invalid-options",
+      "useSystemFonts must be a boolean",
+      {
+        field: "useSystemFonts",
+        expected: "boolean",
+      },
+    ),
+  ]);
+}
+
+function resolveNodeFonts(options: {
+  readonly fonts?: readonly (Font | FontProvider)[] | undefined;
+  readonly useSystemFonts?: boolean | undefined;
+}): readonly (Font | FontProvider)[] {
+  // Precedence: caller-supplied fonts/providers first, then bundled Noto Sans SC, then OS fonts if opted in.
+  return [
+    ...(options.fonts ?? []),
+    bundledFonts,
+    ...(options.useSystemFonts ? [systemFonts] : []),
+  ];
+}
+
+function parseNodeResolveOptions(
+  options: NodeResolveOptions | ResolveFromSourceOptions,
+  includeExportName: boolean,
+): ResolveFromSourceOptions {
+  if (
+    options === null ||
+    typeof options !== "object" ||
+    Array.isArray(options)
+  ) {
+    throw invalidResolveOptionsError(
+      resolveOptionsSchema.safeParse(options).error!,
+    );
+  }
+  const schema = includeExportName
+    ? resolveFromSourceOptionsSchema
+    : nodeResolveOptionsSchema;
+  const parsed = schema.safeParse(options);
   if (!parsed.success) {
-    if (
-      typeof options !== "object" ||
-      options === null ||
-      Array.isArray(options)
-    ) {
-      validateOptions(options as BuildOptions);
+    const field = parsed.error.issues[0]?.path[0];
+    if (field === "useSystemFonts") {
+      throw invalidUseSystemFontsError("resolve.useSystemFonts");
     }
-    const { exportName: _exportName, ...buildOptions } = options as Record<
-      string,
-      unknown
-    >;
-    const { capabilities, ...coreOptions } = buildOptions;
-    validateOptions(coreOptions);
-    if (capabilities !== undefined) validateCapabilityNames(capabilities);
+    if (field === "capabilities") {
+      validateCapabilityNames(
+        (options as Record<string, unknown>)["capabilities"],
+      );
+    }
+    if (!includeExportName || field !== "exportName") {
+      throw invalidResolveOptionsError(parsed.error);
+    }
     throw new BuildError([
       toBuildDiagnostic(
-        "build.exportName",
+        "resolve.exportName",
         "invalid-options",
         "exportName must be a non-empty string",
         { field: "exportName" },
       ),
     ]);
   }
-  const { exportName = "default", ...buildOptions } = parsed.data;
-  if (buildOptions.signal?.aborted) throw buildOptions.signal.reason;
+  return parsed.data;
+}
+
+function parseNodeBuildOptions(
+  options: NodeBuildOptions | BuildFromSourceOptions,
+  includeExportName: boolean,
+): BuildFromSourceOptions {
+  if (
+    typeof options !== "object" ||
+    options === null ||
+    Array.isArray(options)
+  ) {
+    validateOptions(options as BuildOptions);
+  }
+  const schema = includeExportName
+    ? buildFromSourceOptionsSchema
+    : nodeBuildOptionsSchema;
+  const parsed = schema.safeParse(options);
+  if (!parsed.success) {
+    const field = parsed.error.issues[0]?.path[0];
+    if (field === "useSystemFonts") {
+      throw invalidUseSystemFontsError("build.useSystemFonts");
+    }
+    const rawOptions = options as Record<string, unknown>;
+    const {
+      exportName: _exportName,
+      useSystemFonts: _useSystemFonts,
+      capabilities,
+      ...coreOptions
+    } = rawOptions;
+    // Preserve non-enumerable or inherited invalid properties diagnosed by the schema.
+    if (
+      typeof field === "string" &&
+      field !== "exportName" &&
+      field !== "capabilities" &&
+      !(field in coreOptions)
+    ) {
+      coreOptions[field] = rawOptions[field];
+    }
+    validateOptions(coreOptions);
+    if (capabilities !== undefined) validateCapabilityNames(capabilities);
+    if (includeExportName && field === "exportName") {
+      throw new BuildError([
+        toBuildDiagnostic(
+          "build.exportName",
+          "invalid-options",
+          "exportName must be a non-empty string",
+          { field: "exportName" },
+        ),
+      ]);
+    }
+    validateOptions(coreOptions);
+  }
+  return parsed.data as BuildFromSourceOptions;
+}
+
+/**
+ * Node.js convenience `resolve` assembling caller `fonts`, bundled `Noto Sans SC`,
+ * and optional OS `systemFonts` (`useSystemFonts: true`).
+ */
+export async function resolve(
+  input: ReactNode | CommonNode,
+  options: NodeResolveOptions = {},
+): Promise<Resolution> {
+  const { useSystemFonts, fonts, ...coreOptions } = parseNodeResolveOptions(
+    options,
+    false,
+  );
+  coreOptions.signal?.throwIfAborted();
+  return await baseResolve(input, {
+    ...coreOptions,
+    fonts: resolveNodeFonts({ fonts, useSystemFonts }),
+  });
+}
+
+/**
+ * Node.js convenience `build` assembling caller `fonts`, bundled `Noto Sans SC`,
+ * and optional OS `systemFonts` (`useSystemFonts: true`).
+ */
+export async function build(
+  input: ReactNode | CommonNode,
+  options: NodeBuildOptions = {},
+): Promise<BuildResult> {
+  const { useSystemFonts, fonts, ...coreOptions } = parseNodeBuildOptions(
+    options,
+    false,
+  );
+  coreOptions.signal?.throwIfAborted();
+  return await baseBuild(input, {
+    ...coreOptions,
+    fonts: resolveNodeFonts({ fonts, useSystemFonts }),
+  });
+}
+
+/**
+ * Resolve and emit a PPTX archive from a Node.js local ESM source entry. Uses `esbuild` with relative
+ * `NodeNext` extension fallback (`.js` -> `.ts`/`.tsx`, `.jsx` -> `.tsx`, `.mjs` -> `.mts`) outside `node_modules`.
+ * Cancellation signals also cover source import, async deck promises, and expansion, preserving the original
+ * cancellation reason. The return value is identical to `build`.
+ */
+export async function buildFromSource(
+  entry: string | URL,
+  options: BuildFromSourceOptions = {},
+): Promise<BuildResult> {
+  const url = sourceUrl(entry);
+  const {
+    exportName = "default",
+    useSystemFonts,
+    fonts,
+    ...coreOptions
+  } = parseNodeBuildOptions(options, true);
+  if (coreOptions.signal?.aborted) throw coreOptions.signal.reason;
 
   const hooks = registerSourceLoader();
   try {
-    const deck = await loadDeck(url, exportName, buildOptions.signal);
-    return await build(deck, buildOptions);
+    const deck = await loadDeck(url, exportName, coreOptions.signal);
+    return await baseBuild(deck, {
+      ...coreOptions,
+      fonts: resolveNodeFonts({ fonts, useSystemFonts }),
+    });
   } finally {
     hooks.deregister();
   }
@@ -485,18 +699,28 @@ export async function previewFromSource(
       throw new TypeError(
         "Preview options exportName must be a non-empty string",
       );
+    if (field === "useSystemFonts")
+      throw invalidUseSystemFontsError("resolve.useSystemFonts");
     if (field === "capabilities") validateCapabilityNames(options.capabilities);
-    if (field === "referenceDate" || field === "useSystemFonts")
+    if (field === "referenceDate" || field === "fonts")
       throw invalidResolveOptionsError(parsed.error);
     throw invalidPaintOptionsError(parsed.error);
   }
-  const { exportName = "default", ...previewOptions } = parsed.data;
+  const {
+    exportName = "default",
+    useSystemFonts,
+    fonts,
+    ...previewOptions
+  } = parsed.data;
 
   const { preview } = await import("./preview.ts");
   const hooks = registerSourceLoader();
   try {
     const deck = await loadDeck(url, exportName, previewOptions.signal);
-    return await preview(deck, previewOptions);
+    return await preview(deck, {
+      ...previewOptions,
+      fonts: resolveNodeFonts({ fonts, useSystemFonts }),
+    });
   } finally {
     hooks.deregister();
   }
@@ -513,27 +737,21 @@ export async function resolveFromSource(
   options: ResolveFromSourceOptions = {},
 ): Promise<Resolution> {
   const url = sourceUrl(entry);
-  const parsed = resolveFromSourceOptionsSchema.safeParse(options);
-  if (!parsed.success) {
-    const field = parsed.error.issues[0]?.path[0];
-    if (field === "capabilities") validateCapabilityNames(options.capabilities);
-    if (field !== "exportName") throw invalidResolveOptionsError(parsed.error);
-    throw new BuildError([
-      toBuildDiagnostic(
-        "resolve.exportName",
-        "invalid-options",
-        "exportName must be a non-empty string",
-        { field: "exportName" },
-      ),
-    ]);
-  }
-  const { exportName = "default", ...resolveOptions } = parsed.data;
+  const {
+    exportName = "default",
+    useSystemFonts,
+    fonts,
+    ...resolveOptions
+  } = parseNodeResolveOptions(options, true);
   if (resolveOptions.signal?.aborted) throw resolveOptions.signal.reason;
 
   const hooks = registerSourceLoader();
   try {
     const deck = await loadDeck(url, exportName, resolveOptions.signal);
-    return await resolve(deck, resolveOptions);
+    return await baseResolve(deck, {
+      ...resolveOptions,
+      fonts: resolveNodeFonts({ fonts, useSystemFonts }),
+    });
   } finally {
     hooks.deregister();
   }

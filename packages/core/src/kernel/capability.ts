@@ -81,6 +81,8 @@ export type {
   EmitOptions,
   Extension,
   FontEmbeddingMode,
+  FontProvider,
+  FontProviderResult,
   PreviewError,
   PreviewPlaceholder,
   ResolveOptions,

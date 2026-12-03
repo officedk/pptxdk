@@ -1,10 +1,11 @@
-import type { FontStyleDescriptor } from "@pptxdk/core/kernel";
+import type { FontProvider, FontStyleDescriptor } from "@pptxdk/core/kernel";
 
 /** Adapters return matching static faces or variable sources as single-face SFNTs. */
-export async function querySystemFonts(
+async function querySystemFonts(
   face: FontStyleDescriptor,
   signal?: AbortSignal,
 ): Promise<readonly Uint8Array[]> {
+  signal?.throwIfAborted();
   if (process.platform === "win32") {
     const { queryWindowsFonts } = await import("./system-fonts/windows.ts");
     return queryWindowsFonts(face, signal);
@@ -19,3 +20,9 @@ export async function querySystemFonts(
   }
   throw new Error(`System font lookup is unavailable on ${process.platform}`);
 }
+
+/**
+ * Node.js `FontProvider` querying exact installed OS font faces lazily on demand
+ * via Linux Fontconfig, Windows DirectWrite, and macOS Core Text.
+ */
+export const systemFonts: FontProvider = querySystemFonts;

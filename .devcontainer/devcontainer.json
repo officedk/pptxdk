@@ -3,7 +3,8 @@
   "build": {
     "dockerfile": "Dockerfile",
     "args": {
-      "NODE_VERSION": "26.13.0"
+      "NODE_VERSION": "26.13.0",
+      "PLAYWRIGHT_CLI_PACKAGE": "@playwright/test@1.65.2"
     }
   },
   "features": {

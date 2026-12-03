@@ -188,9 +188,6 @@ catalogs:
     '@types/emscripten':
       specifier: ^1.41.6
       version: 1.41.6
-    '@types/fontkit':
-      specifier: ^2.0.9
-      version: 2.0.9
     '@types/node':
       specifier: ^26.0.0
       version: 26.6.6
@@ -422,9 +419,6 @@ importers:
       '@pptxdk/validation':
         specifier: workspace:*
         version: link:../validation
-      '@types/fontkit':
-        specifier: 'catalog:'
-        version: 2.0.9
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.6
@@ -461,9 +455,6 @@ importers:
       '@resvg/resvg-js':
         specifier: 'catalog:'
         version: 2.6.2
-      '@types/fontkit':
-        specifier: 'catalog:'
-        version: 2.0.9
       '@types/node':
         specifier: catalog:node-24
         version: 24.11.2
@@ -1498,9 +1489,6 @@ packages:
 
   '@types/estree@1.0.10':
     resolution: {integrity: sha512-lTyOMnOcmRBzdCv6/4zUZCrEhV0xrqQiUZBZtVcbmLHBXKLnN8q89v/wKRF/Q0HbwVsqbIG3o5HDoFl9sduM+g==}
-
-  '@types/fontkit@2.0.9':
-    resolution: {integrity: sha512-qNYerFky3muCmZPq+R+B3cUDRA5OONw/oh6aGGFxx2LOBz6yu8eamKusrhkHnC6rc2fm76+G9z9QoWSB2SaQaw==}
 
   '@types/node@24.11.2':
     resolution: {integrity: sha512-HTsxyfkxTNxOXBsEdgIOzbMgBjDGPvkTfw0B1m09j1LFPk8u3tSL8SNBRTSc381wXXX/Wp93qPi1kQXwnWuHgA==}
@@ -2932,10 +2920,6 @@ snapshots:
   '@types/emscripten@1.41.6': {}
 
   '@types/estree@1.0.10': {}
-
-  '@types/fontkit@2.0.9':
-    dependencies:
-      '@types/node': 26.6.6
 
   '@types/node@24.11.2':
     dependencies:

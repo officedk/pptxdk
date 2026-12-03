@@ -15,8 +15,22 @@ const rasterFormat = {
   "image/gif": "gif",
 } as const satisfies Record<PaintRasterResource["contentType"], string>;
 
+type JpegDecoder = {
+  readonly decode: (
+    jpegData: Uint8Array,
+    opts: {
+      useTArray: true;
+      tolerantDecoding?: boolean;
+    },
+  ) => {
+    readonly width: number;
+    readonly height: number;
+    readonly data: Uint8Array;
+  };
+};
+
 type RasterDecoders = {
-  readonly jpeg: typeof import("jpeg-js");
+  readonly jpeg: JpegDecoder;
 };
 
 let loadingDecoders: Promise<RasterDecoders> | undefined;

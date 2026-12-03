@@ -1,9 +1,11 @@
 {
-  "extends": "./tsconfig.node.json",
+  "extends": "@pptxdk/tooling-config/web.json",
   "compilerOptions": {
     "customConditions": [],
+    "declarationMap": false,
     "outDir": "dist",
-    "rootDir": "src"
+    "rootDir": "src",
+    "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.build.tsbuildinfo"
   },
   "include": ["src/**/*.ts"],
   "exclude": ["src/**/test/**", "src/**/fixtures/**"]

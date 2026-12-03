@@ -12,6 +12,8 @@
     "./base.json": "./base.json",
     "./node.json": "./node.json",
     "./react.json": "./react.json",
+    "./web.json": "./web.json",
+    "./web-react.json": "./web-react.json",
     "./oxfmt": "./oxfmt.config.ts",
     "./oxlint": "./oxlint.config.ts",
     "./vitest": "./vitest.config.ts",

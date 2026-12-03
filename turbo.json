@@ -124,6 +124,7 @@
     }
   },
   "globalDependencies": [
+    "packages/tooling-config/*.json",
     "packages/tooling-config/oxfmt.config.ts",
     "packages/tooling-config/oxlint.config.ts",
     "verule.config.ts",

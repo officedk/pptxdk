@@ -3,7 +3,11 @@
   "compilerOptions": {
     "types": ["emscripten", "node"],
     "declarationMap": false,
-    "customConditions": ["source", "pptxdk-acceptance"]
+    "customConditions": ["source", "pptxdk-acceptance"],
+    "paths": {
+      "fontkit": ["./types/fontkit.d.ts"]
+    },
+    "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.node.tsbuildinfo"
   },
   "include": [
     "src/**/*.ts",

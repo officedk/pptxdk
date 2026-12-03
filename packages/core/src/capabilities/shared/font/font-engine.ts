@@ -1,3 +1,5 @@
+// oxlint-disable-next-line typescript/triple-slash-reference -- Loads ambient Uint8Array fontkit types across source-condition workspace consumers without @types/node.
+/// <reference path="./fontkit.d.ts" />
 import * as fontkit from "fontkit";
 import * as hb from "harfbuzzjs";
 

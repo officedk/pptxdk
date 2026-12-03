@@ -12,6 +12,7 @@ async function checkFixture(
   ruleId: string,
   files: Record<string, string>,
   projects: string[],
+  compilerOptions: Record<string, unknown> = {},
 ) {
   const cwd = await mkdtemp(join(tmpdir(), "pptxdk-verule-"));
   const previous = process.cwd();
@@ -24,6 +25,7 @@ async function checkFixture(
           module: "ESNext",
           moduleResolution: "bundler",
           target: "ESNext",
+          ...compilerOptions,
         },
         include: ["src/**/*.ts"],
       });
@@ -222,4 +224,235 @@ it("follows every public package entry, aliases and type signatures without insp
     report.diagnostics.some((d) => d.message.includes("@babel/traverse")),
   );
   assert.ok(report.gaps.some((g) => g.kind === "unresolved-public-type"));
+});
+
+it("blocks @types/node exposure on cross-platform entries while allowing ./node and isolating visited caches per entry", async () => {
+  const prefix = "packages/pptxdk/";
+  const report = await checkFixture(
+    "public-api-exports",
+    {
+      [prefix + "package.json"]: JSON.stringify({
+        name: "@officedk/pptxdk",
+        exports: {
+          // Put ./node first to ensure shared symbol traversal does not hide leaks on later entries.
+          "./node": { source: "./src/node.ts" },
+          ".": { source: "./src/index.ts" },
+          "./react": { source: "./src/react.ts" },
+          "./vanilla": { source: "./src/vanilla.ts" },
+          "./capabilities": { source: "./src/capabilities.ts" },
+          "./preview": { source: "./src/preview.ts" },
+        },
+      }),
+      [prefix + "src/shared.ts"]: [
+        "import type { URL } from 'node:url';",
+        "export interface SharedNodePayload { raw: Buffer; location: URL }",
+        "export interface SharedPortable { bytes: Uint8Array }",
+      ].join("\n"),
+      [prefix + "src/node.ts"]: [
+        "import type { Stats } from 'node:fs';",
+        "export type { SharedNodePayload, SharedPortable } from './shared';",
+        "export function statBuffer(buf: Buffer): Stats { throw new Error(String(buf.byteLength)); }",
+      ].join("\n"),
+      [prefix + "src/index.ts"]: [
+        "export type { SharedNodePayload, SharedPortable } from './shared';",
+        "export function readBytes(buf: Buffer): Uint8Array { return buf; }",
+      ].join("\n"),
+      [prefix + "src/react.ts"]:
+        "export type { SharedPortable } from './shared';",
+      [prefix + "src/vanilla.ts"]:
+        "export type { SharedPortable } from './shared';",
+      [prefix + "src/capabilities.ts"]:
+        "export type { SharedPortable } from './shared';",
+      [prefix + "src/preview.ts"]: [
+        "export type { SharedNodePayload } from './shared';",
+        "export function fromUrl(url: import('node:url').URL): string { return url.href; }",
+      ].join("\n"),
+      "node_modules/@types/node/package.json": JSON.stringify({
+        name: "@types/node",
+        types: "index.d.ts",
+      }),
+      "node_modules/@types/node/index.d.ts": [
+        "declare class Buffer extends Uint8Array {}",
+        "declare module 'node:url' { export class URL { href: string } }",
+        "declare module 'node:fs' { export interface Stats { size: number } }",
+      ].join("\n"),
+    },
+    [prefix + "tsconfig.json"],
+    { types: ["node"] },
+  );
+
+  const nodeDiagnostics = report.diagnostics.filter(
+    (d) => d.at.file === prefix + "src/node.ts",
+  );
+  assert.deepEqual(nodeDiagnostics, []);
+  assert.ok(
+    report.diagnostics.some(
+      (d) =>
+        d.at.file === prefix + "src/index.ts" &&
+        d.message.includes("node.Buffer"),
+    ),
+  );
+  assert.ok(
+    report.diagnostics.some(
+      (d) =>
+        d.at.file === prefix + "src/preview.ts" &&
+        d.message.includes("node.URL"),
+    ),
+  );
+  assert.ok(
+    report.diagnostics.some(
+      (d) =>
+        d.at.file === prefix + "src/shared.ts" &&
+        d.message.includes("of .") &&
+        d.message.includes("node.Buffer"),
+    ),
+  );
+  assert.ok(
+    report.diagnostics.some(
+      (d) =>
+        d.at.file === prefix + "src/shared.ts" &&
+        d.message.includes("of ./preview") &&
+        d.message.includes("node.URL"),
+    ),
+  );
+});
+
+it("blocks static and dynamic dependencies from cross-platform pptxdk entries to Node-host modules and packages while allowing ./node and CLI and recording dynamic import gaps", async () => {
+  const prefix = "packages/pptxdk/";
+  const report = await checkFixture(
+    "core-boundaries",
+    {
+      [prefix + "package.json"]: JSON.stringify({
+        name: "@officedk/pptxdk",
+        exports: {
+          ".": { source: "./src/index.ts" },
+          "./react": { source: "./src/react.ts" },
+          "./vanilla": { source: "./src/vanilla.ts" },
+          "./capabilities": { source: "./src/capabilities.ts" },
+          "./preview": { source: "./src/preview.ts" },
+          "./node": { source: "./src/node.ts" },
+        },
+      }),
+      [prefix + "src/index.ts"]: [
+        "export { runHelper } from './helper';",
+        "export function loadDynamic(target: string) { return import(target); }",
+      ].join("\n"),
+      [prefix + "src/helper.ts"]: [
+        "import './node';",
+        "export { deepLeak } from './deep-helper';",
+        "export async function runHelper() { return import('@resvg/resvg-js'); }",
+      ].join("\n"),
+      [prefix + "src/deep-helper.ts"]:
+        "export async function deepLeak() { return import('./node'); }",
+      [prefix + "src/react.ts"]: "import 'esbuild'; export const reactOk = 1;",
+      [prefix + "src/vanilla.ts"]:
+        "import '@babel/parser'; export const vanillaOk = 1;",
+      [prefix + "src/capabilities.ts"]: [
+        "import './bundled-fonts';",
+        "import './system-fonts/linux';",
+        "export const capsOk = 1;",
+      ].join("\n"),
+      [prefix + "src/preview.ts"]: [
+        "import '@boringparts/cli-contract';",
+        "import './source-placement';",
+        "export async function runCliLeak() { return import('./cli-commands'); }",
+      ].join("\n"),
+      [prefix + "src/node.ts"]: [
+        "import 'esbuild';",
+        "import '@resvg/resvg-js';",
+        "import '@babel/traverse';",
+        "import '@boringparts/cli-contract';",
+        "import './bundled-fonts';",
+        "import './system-fonts';",
+        "import './system-fonts/linux';",
+        "import './source-placement';",
+        "export const nodeOk = 1;",
+      ].join("\n"),
+      [prefix + "src/cli.ts"]: [
+        "import { nodeCliOutput } from '@boringparts/cli-contract/node';",
+        "import './cli-commands';",
+        "export { nodeCliOutput };",
+      ].join("\n"),
+      [prefix + "src/cli-commands.ts"]: [
+        "import './node';",
+        "export const cliCmd = 1;",
+      ].join("\n"),
+      [prefix + "src/bundled-fonts.ts"]: "export const bundled = 1;",
+      [prefix + "src/system-fonts.ts"]: "export const sys = 1;",
+      [prefix + "src/system-fonts/linux.ts"]: "export const linux = 1;",
+      [prefix + "src/source-placement.ts"]: "export const placement = 1;",
+    },
+    [prefix + "tsconfig.json"],
+  );
+
+  assert.deepEqual(
+    report.diagnostics.map((d) => [d.at.file.slice(prefix.length), d.at.line]),
+    [
+      ["src/capabilities.ts", 1],
+      ["src/capabilities.ts", 2],
+      ["src/deep-helper.ts", 1],
+      ["src/helper.ts", 1],
+      ["src/helper.ts", 3],
+      ["src/preview.ts", 1],
+      ["src/preview.ts", 2],
+      ["src/preview.ts", 3],
+      ["src/react.ts", 1],
+      ["src/vanilla.ts", 1],
+    ],
+  );
+  assert.ok(
+    report.gaps.some(
+      (g) =>
+        g.kind === "dynamic-module-specifier" &&
+        g.at?.file === prefix + "src/index.ts",
+    ),
+  );
+});
+
+it("blocks Node-host modules and packages in core, react, and preview production source while ignoring test directories", async () => {
+  const report = await checkFixture(
+    "core-boundaries",
+    {
+      "packages/core/src/index.ts": [
+        "import '@resvg/resvg-js';",
+        "export async function load(spec: string) { return import(spec); }",
+      ].join("\n"),
+      "packages/core/src/capabilities/text/entry.ts":
+        "export async function bad() { return import('@babel/parser'); }",
+      "packages/core/src/capabilities/text/test/text.test.ts":
+        "import 'esbuild'; export const ok = 1;",
+      "packages/react/src/index.ts": [
+        "import '@officedk/pptxdk/node';",
+        "import 'esbuild';",
+      ].join("\n"),
+      "packages/preview/src/index.ts": [
+        "import '@resvg/resvg-js';",
+        "import '@boringparts/cli-contract/node';",
+      ].join("\n"),
+    },
+    [
+      "packages/core/tsconfig.json",
+      "packages/react/tsconfig.json",
+      "packages/preview/tsconfig.json",
+    ],
+  );
+
+  assert.deepEqual(
+    report.diagnostics.map((d) => [d.at.file, d.at.line]),
+    [
+      ["packages/core/src/capabilities/text/entry.ts", 1],
+      ["packages/core/src/index.ts", 1],
+      ["packages/preview/src/index.ts", 1],
+      ["packages/preview/src/index.ts", 2],
+      ["packages/react/src/index.ts", 1],
+      ["packages/react/src/index.ts", 2],
+    ],
+  );
+  assert.ok(
+    report.gaps.some(
+      (g) =>
+        g.kind === "dynamic-module-specifier" &&
+        g.at?.file === "packages/core/src/index.ts",
+    ),
+  );
 });

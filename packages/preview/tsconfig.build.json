@@ -1,9 +1,9 @@
 {
-  "extends": "./tsconfig.node.json",
+  "extends": "./tsconfig.web.json",
   "compilerOptions": {
     "customConditions": [],
     "outDir": "dist",
-    "rootDir": "src"
-  },
-  "include": ["src/**/*.ts"]
+    "rootDir": "src",
+    "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.build.tsbuildinfo"
+  }
 }

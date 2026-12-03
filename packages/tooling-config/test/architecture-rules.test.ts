@@ -92,13 +92,22 @@ it("distinguishes handwritten property allowlists from schema keys and enum valu
         "const values = ['top'];",
         "export const allowedExtraKeys = [...Object.keys(schema.shape), 'synthetic'];",
         "export function inValues(props: Record<string,string>) { for (const [,value] of Object.entries(props)) if (values.includes(value)) return value; }",
+        "const manual = new Set(['left', 'right']);",
+        "export function aliased(props: object) { const keys = Object.keys(props); for (const key of keys) if (manual.has(key)) return key; }",
+        "const lookup = { color: true, width: true } as const;",
+        "export function objectLookup(props: object) { for (const key of Object.keys(props)) if (Object.hasOwn(lookup, key)) return key; }",
+        "const inLookup = { height: true, depth: false };",
+        "export function inObjectLookup(props: object) { for (const key of Object.keys(props)) if (key in inLookup) return key; }",
+        "export function schemaLookup(props: object) { for (const key of Object.keys(props)) if (Object.hasOwn(schema.shape, key) || key in schema.shape) return key; }",
+        "const cycleA: string[] = cycleB; const cycleB: string[] = cycleA;",
+        "export function cycleKeys() { for (const key of cycleA) if (['x'].includes(key)) return key; }",
       ].join("\n"),
     },
     ["packages/core/tsconfig.json"],
   );
   assert.deepEqual(
     report.diagnostics.map((d) => d.at.line),
-    [3, 4, 7, 8],
+    [3, 4, 7, 8, 13, 15, 17],
   );
   assert.ok(report.gaps.some((g) => g.kind === "composed-property-keys"));
 });
@@ -113,6 +122,7 @@ it("follows every public package entry, aliases and type signatures without insp
         dependencies: {
           zod: "*",
           fontkit: "*",
+          "@babel/parser": "*",
           "@xmldom/xmldom": "*",
           "@babel/traverse": "*",
         },
@@ -122,31 +132,49 @@ it("follows every public package entry, aliases and type signatures without insp
           "./default": { source: "./src/default.ts" },
         },
       }),
-      [prefix + "src/index.ts"]:
-        "export { flat, explicitButInferred } from './schemas';",
+      [prefix + "src/index.ts"]: [
+        "export { flat, explicitButInferred, branded, intersectionBranded } from './schemas';",
+        "import { parse } from '@babel/parser';",
+        "import { flat } from './schemas';",
+        "export function program() { return parse('1').program; }",
+        "export function scalar() { return parse('1').program.body.length; }",
+        "export function getFlat() { return flat; }",
+      ].join("\n"),
       [prefix + "src/default.ts"]:
         "import { z } from 'zod'; export default z.string();",
       [prefix + "src/drawing.ts"]: "export * from './barrel';",
       [prefix + "src/barrel.ts"]:
-        "export { raw as options } from './schemas'; export type { Options, Unknown, Parser, Visitor } from './types';",
+        "export { raw as options } from './schemas'; export type { Options, Unknown, Parser, Visitor, BrandedType } from './types';",
       [prefix + "src/schemas.ts"]: [
         "import { z } from 'zod';",
         "export const flat: z.ZodType<string> = z.string();",
         "export const raw = z.object({});",
         "export const explicitButInferred = flat;",
         "export const privateSchema = z.object({});",
+        "export const branded = z.string().brand<'name'>();",
+        "export const intersectionBranded = z.intersectionBrand();",
       ].join("\n"),
       [prefix + "src/types.ts"]: [
-        "import type { ZodObject as ObjectType } from 'zod';",
+        "import type { ZodObject as ObjectType, $ZodBranded } from 'zod';",
         "import type { Font as InternalFont } from 'fontkit';",
         "type PrivateAlias = InternalFont;",
         "export interface Options { nested: { schema: ObjectType; font: PrivateAlias } }",
         "export type Visitor = import('@babel/traverse').Visitor;",
         "export type Parser = import('@xmldom/xmldom').DOMParser;",
+        "export type BrandedType = $ZodBranded<import('zod').ZodType<string>, 'name'>;",
         "export type Unknown = import('unavailable-library').Unknown;",
       ].join("\n"),
-      "node_modules/zod/index.d.ts":
-        "export interface ZodType<T> { parse(x: unknown): T }; export interface ZodObject extends ZodType<object> { shape: object }; export declare namespace z { export type ZodType<T> = import('zod').ZodType<T>; function string(): ZodType<string>; function object(s: object): ZodObject; }",
+      "node_modules/zod/index.d.ts": [
+        "export interface $ZodTypeInternals<O, I> { output: O; input: I }",
+        "export interface $ZodBranded<T, B> { _zod: T; _brand: B }",
+        "export interface ZodType<T, I = T, Internals = $ZodTypeInternals<T, I>> { parse(x: unknown): T; brand<B>(): $ZodBranded<ZodType<T>, B> }",
+        "export interface ZodObject extends ZodType<object> { shape: object }",
+        "export declare namespace z { export type ZodType<T> = import('zod').ZodType<T>; function string(): ZodType<string>; function object(s: object): ZodObject; function intersectionBrand(): ZodType<string> & { _brand: 'id' }; }",
+      ].join("\n"),
+      "node_modules/@babel/parser/index.d.ts":
+        "export declare function parse(input: string): { program: import('@babel/types').Program };",
+      "node_modules/@babel/types/index.d.ts":
+        "export interface Program { body: unknown[] }",
       "node_modules/@types/babel__traverse/index.d.ts":
         "export interface Visitor { enter(): void }",
       "node_modules/@xmldom/xmldom/index.d.ts":
@@ -165,10 +193,25 @@ it("follows every public package entry, aliases and type signatures without insp
     [
       ["src/schemas.ts", 3],
       ["src/schemas.ts", 4],
+      ["src/schemas.ts", 6],
+      ["src/schemas.ts", 7],
     ],
+  );
+  assert.deepEqual(
+    diagnostics.filter(([f]) => f === "src/index.ts"),
+    [["src/index.ts", 4]],
   );
   assert.ok(
     report.diagnostics.some((d) => d.at.file === prefix + "src/default.ts"),
+  );
+  assert.ok(
+    report.diagnostics.some((d) => d.message.includes("@babel/types.Program")),
+  );
+  assert.ok(
+    report.diagnostics.some((d) => d.message.includes("zod.$ZodBranded")),
+  );
+  assert.ok(
+    !report.diagnostics.some((d) => d.message.includes("$ZodTypeInternals")),
   );
   assert.ok(report.diagnostics.some((d) => d.message.includes("ZodObject")));
   assert.ok(report.diagnostics.some((d) => d.message.includes("fontkit")));

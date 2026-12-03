@@ -32,7 +32,9 @@ import { location, withCompilerProject } from "./compiler-project.ts";
 const packageDirectory = "packages/pptxdk";
 // Consumers may use the public React, Node and Zod types directly.
 const publicDependencies = new Set(["react", "node", "zod"]);
-const expandedZod = /^Zod(?:Object|Union|DiscriminatedUnion|Readonly)$/u;
+const expandedZod =
+  /^(?:Zod(?:Object|Union|DiscriminatedUnion|Readonly)|\$Zod(?!TypeInternals$).+)$/u;
+const zodSchemaName = /^\$?Zod/u;
 
 function runtimePackage(name: string): string {
   // DefinitelyTyped encodes a scoped dependency as @types/scope__package.
@@ -48,13 +50,15 @@ function packageOf(symbol: CompilerSymbol | undefined): string | undefined {
   return scope?.startsWith("@") ? runtimePackage(scope + "/" + name) : scope;
 }
 
+function isTypeScriptStdlib(symbol: CompilerSymbol, pkg: string): boolean {
+  if (pkg === "typescript" || pkg.startsWith("@typescript/typescript-"))
+    return true;
+  const file = symbol.declarations[0]?.path;
+  return file !== undefined && file.includes("/typescript/lib/lib.");
+}
+
 /** Inspect declaration signatures reached through the compiler's actual export table, including star exports and overloads. */
-function inspectExports(
-  ctx: RuleContext,
-  project: Project,
-  entries: string[],
-  internalPackages: ReadonlySet<string>,
-) {
+function inspectExports(ctx: RuleContext, project: Project, entries: string[]) {
   const checker = project.checker;
   const visited = new Set<number>();
   const inferred = new Set<number>();
@@ -74,6 +78,20 @@ function inspectExports(
       ? checker.getAliasedSymbol(symbol)
       : symbol;
   }
+  function isZodSchemaSymbol(symbol: CompilerSymbol | undefined): boolean {
+    const target = unalias(symbol);
+    return (
+      !!target && zodSchemaName.test(target.name) && packageOf(target) === "zod"
+    );
+  }
+  function isSchema(type: Type | undefined): boolean {
+    if (!type) return false;
+    if (type.isIntersectionType()) return type.getTypes().some(isSchema);
+    return (
+      isZodSchemaSymbol(type.getAliasSymbol()) ||
+      isZodSchemaSymbol(type.getSymbol())
+    );
+  }
   function checkSymbol(symbol: CompilerSymbol | undefined, site: Node) {
     const target = unalias(symbol);
     if (!target || checker.isUnknownSymbol(target)) {
@@ -83,8 +101,9 @@ function inspectExports(
     const pkg = packageOf(target);
     if (pkg) {
       if (
-        internalPackages.has(pkg) ||
-        (pkg === "zod" && expandedZod.test(target.name))
+        !isTypeScriptStdlib(target, pkg) &&
+        (!publicDependencies.has(pkg) ||
+          (pkg === "zod" && expandedZod.test(target.name)))
       ) {
         ctx.report({
           at: location(site),
@@ -145,8 +164,7 @@ function inspectExports(
       decl = target.valueDeclaration?.resolve();
     }
     if (decl && (isVariableDeclaration(decl) || isExportAssignment(decl))) {
-      const value = checker.getTypeOfSymbol(target)?.getSymbol();
-      if (value?.name.startsWith("Zod") && packageOf(value) === "zod") {
+      if (isSchema(checker.getTypeOfSymbol(target))) {
         const annotation = isVariableDeclaration(decl) ? decl.type : undefined;
         const typeName =
           annotation &&
@@ -266,13 +284,7 @@ export const publicApiExports = defineRule({
       ctx.readAdditionalInput(packageDirectory + "/package.json"),
     ) as {
       exports: Record<string, string | { source?: string }>;
-      dependencies: Record<string, string>;
     };
-    const internalPackages = new Set(
-      Object.keys(manifest.dependencies)
-        .map(runtimePackage)
-        .filter((name) => !publicDependencies.has(name)),
-    );
     const entries: string[] = [];
     for (const [name, value] of Object.entries(manifest.exports)) {
       const source = typeof value === "string" ? value : value.source;
@@ -287,7 +299,7 @@ export const publicApiExports = defineRule({
         ]);
     }
     withCompilerProject(ctx, (project) =>
-      inspectExports(ctx, project, entries, internalPackages),
+      inspectExports(ctx, project, entries),
     );
   },
 });

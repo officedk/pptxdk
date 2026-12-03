@@ -115,6 +115,7 @@ import {
   buildScatterGroup,
 } from "./groups/scatter/import.ts";
 import { buildStockGroup, readStockGroup } from "./groups/stock/import.ts";
+import { openEmbeddedWorkbook } from "./workbook-import.ts";
 
 const NonVisualIdSchema = z.object({
   id: ooxmlNonNegativeIntSchema,
@@ -699,6 +700,7 @@ function buildChartAxesAndGroups(
   dateOffset: number,
   chartLocation: ImportLocation,
   diagnostics: ImportDiagnostic[],
+  readWorkbookNumericRange?: (formula: string) => readonly string[] | undefined,
 ): { readonly axes?: ChartAxes; readonly groups: readonly ChartGroup[] } {
   const axisById = new Map(importedAxes.map((ax) => [ax.id, ax]));
   const axisDirectionById = new Map<number, "horizontal" | "vertical">();
@@ -736,11 +738,32 @@ function buildChartAxesAndGroups(
       (secondAxis === undefined
         ? !secondUnsupported
         : secondAxis.kind !== "value");
-    const emptyDates =
+    let resolvedGroup = group;
+    if (
       firstKind === "date" &&
       group.kind !== "scatter" &&
       group.kind !== "bubble" &&
-      !group.series.some((item) =>
+      readWorkbookNumericRange !== undefined &&
+      group.series.every((item) =>
+        item.nativeCategories.every((value) => value.trim() === ""),
+      )
+    ) {
+      const recoveredSeries = group.series.map((item) => {
+        if (item.categoryFormula === undefined) return item;
+        const fallback = readWorkbookNumericRange(item.categoryFormula);
+        return fallback === undefined
+          ? item
+          : { ...item, nativeCategories: fallback, categories: fallback };
+      });
+      if (recoveredSeries.some((item, i) => item !== group.series[i])) {
+        resolvedGroup = { ...group, series: recoveredSeries };
+      }
+    }
+    const emptyDates =
+      firstKind === "date" &&
+      resolvedGroup.kind !== "scatter" &&
+      resolvedGroup.kind !== "bubble" &&
+      !resolvedGroup.series.some((item) =>
         item.nativeCategories.some(
           (value) =>
             value.trim() !== "" &&
@@ -748,10 +771,10 @@ function buildChartAxesAndGroups(
         ),
       );
     if (
-      (group.kind === "stock" &&
-        group.series.length !== 3 &&
-        group.series.length !== 4) ||
-      group.series.length === 0 ||
+      (resolvedGroup.kind === "stock" &&
+        resolvedGroup.series.length !== 3 &&
+        resolvedGroup.series.length !== 4) ||
+      resolvedGroup.series.length === 0 ||
       (needsAxes && brokenAxes) ||
       emptyDates
     ) {
@@ -759,12 +782,12 @@ function buildChartAxesAndGroups(
         code: "corrupt-part",
         category: "corrupt-input",
         disposition: "omitted",
-        location: { ...chartLocation, xpath: group.xpath },
+        location: { ...chartLocation, xpath: resolvedGroup.xpath },
       });
       continue;
     }
     if (!needsAxes) {
-      validGroupDrafts.push(group);
+      validGroupDrafts.push(resolvedGroup);
       continue;
     }
     // Verify both references before cascading omission. An unsupported axis
@@ -794,7 +817,7 @@ function buildChartAxesAndGroups(
     axisDirectionById.set(secondAxis.id, secondDir);
     referencedAxisIds.add(firstAxis.id);
     referencedAxisIds.add(secondAxis.id);
-    validGroupDrafts.push(group);
+    validGroupDrafts.push(resolvedGroup);
   }
 
   if (validGroupDrafts.length === 0) {
@@ -1345,21 +1368,23 @@ export function readChartGraphicFrame(
   const externalData = chartSpace.child(C_NS, "externalData");
   const workbookId = externalData?.attr("id", R_NS);
   if (externalData !== undefined) consumeSubtree(externalData);
+  const workbook = openEmbeddedWorkbook(() => {
+    const rel = chartRels.entries.find(
+      (r) =>
+        r.Id === workbookId &&
+        r.Type === `${R_NS}/package` &&
+        r.TargetMode === "Internal",
+    );
+    const path = rel && resolvePartPath(chartPartPath, rel.Target);
+    return path ? pkg.readDetachedBytes(path) : undefined;
+  });
   const chartCtx: ChartImportContext = {
     dateOffset,
     reportedLabelFallbacks: new Set(),
     location: { ...chartLocation, part: chartPartPath },
     diagnostics,
-    readBubbleSize: bubbleSizeReader(() => {
-      const rel = chartRels.entries.find(
-        (r) =>
-          r.Id === workbookId &&
-          r.Type === `${R_NS}/package` &&
-          r.TargetMode === "Internal",
-      );
-      const path = rel && resolvePartPath(chartPartPath, rel.Target);
-      return path ? pkg.readDetachedBytes(path) : undefined;
-    }),
+    readBubbleSize: bubbleSizeReader(workbook),
+    readWorkbookNumericRange: workbook.readNumericRange,
   };
   const themeOverride = readPartThemeOverride(
     pkg,
@@ -1665,6 +1690,7 @@ export function readChartGraphicFrame(
       ...(objectName === undefined ? {} : { objectName }),
     },
     diagnostics,
+    chartCtx.readWorkbookNumericRange,
   );
   if (groups.length === 0) {
     return { diagnostics };

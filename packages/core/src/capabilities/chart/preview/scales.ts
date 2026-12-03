@@ -145,7 +145,12 @@ function collectAxisValues(
                 continue;
               }
               const model = fitTrendline(
-                collectCategoryFitPoints(series.values),
+                collectCategoryFitPoints(
+                  series.values,
+                  group.axes.category.spec.kind === "date"
+                    ? series.categories
+                    : undefined,
+                ),
                 tl,
               );
               if (model?.kind === "curve") {

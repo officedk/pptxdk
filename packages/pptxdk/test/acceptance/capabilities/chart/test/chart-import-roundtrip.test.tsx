@@ -373,6 +373,205 @@ it("writes editable Excel serial dates in the category cache and workbook", asyn
   }
 });
 
+it("recovers date-axis categories from the embedded workbook when c:numCache is omitted and passes dual-target codegen", async () => {
+  const pptx = await buildChartDeck({
+    style: { width: 600, height: 320 },
+    axes: {
+      day: { kind: "date", baseUnit: "days" },
+      value: { kind: "value" },
+    },
+    groups: [
+      {
+        kind: "line",
+        axes: { category: "day", value: "value" },
+        data: {
+          kind: "date-categories",
+          dates: ["1900-02-28", "1900-03-01", "2025-01-01"],
+        },
+        series: [{ name: "Count", values: [1, 2, 3] }],
+      },
+    ],
+  });
+  const parts = unzipSync(pptx);
+  const chartPath = "ppt/charts/chart1.xml";
+  const originalChartXml = strFromU8(parts[chartPath]!);
+  const cachelessChartXml = originalChartXml.replace(
+    /(<c:cat><c:numRef><c:f>[^<]*<\/c:f>)<c:numCache>.*?<\/c:numCache>(<\/c:numRef><\/c:cat>)/su,
+    "$1$2",
+  );
+  assert.notEqual(cachelessChartXml, originalChartXml);
+
+  // 1. Standard Sheet1!$A$2:$A$4 with omitted c:numCache recovers date-categories and passes vanilla/react codegen + rebuild.
+  const recovered = await importPptx(
+    zipSync({ ...parts, [chartPath]: strToU8(cachelessChartXml) }),
+  );
+  const recoveredChart = chartAt(recovered.document, 0).props;
+  assert.deepEqual(
+    { ...recoveredChart.groups[0]?.data },
+    {
+      kind: "date-categories",
+      dates: ["1900-02-28", "1900-03-01", "2025-01-01"],
+    },
+  );
+  const codegen = createCodegen(documentCapabilities);
+  const generated = (["vanilla", "react"] as const).map((target) => ({
+    scenarioId: "date-axis-workbook-fallback",
+    originLabel: "roundtrip-imported" as const,
+    result: codegen(recovered.document, { target }),
+    assertRebuilt: (validation: Awaited<ReturnType<typeof validatePptx>>) => {
+      assert.deepEqual(validation.errors, []);
+      assert.deepEqual(
+        validation.slides[0]?.objects[0]?.chart?.series[0]?.categories,
+        ["59", "61", "45658"],
+      );
+      assert.deepEqual(
+        validation.slides[0]?.objects[0]?.chart?.series[0]?.values,
+        [1, 2, 3],
+      );
+    },
+  }));
+  const batch = await verifyBatchGeneratedSourcesAndRelocatedRebuilds(
+    generated,
+    ["date-axis-workbook-fallback"],
+    "roundtrip-imported",
+  );
+  assert.equal(batch.relocatedRebuildCount, 2);
+
+  // 2. Quoted sheet name with space, horizontal row range without $ anchors, ignored non-numeric cells, and fractional serial truncation.
+  const embeddedPath = Object.keys(parts).find((k) => k.endsWith(".xlsx"))!;
+  const wbParts = unzipSync(parts[embeddedPath]!);
+  const quotedChartXml = cachelessChartXml.replace(
+    /<c:f>Sheet1!\$A\$2:\$A\$4<\/c:f>/u,
+    "<c:f>'My Dates'!B2:E2</c:f>",
+  );
+  const updatedWorkbookXml = strFromU8(wbParts["xl/workbook.xml"]!).replace(
+    'name="Sheet1"',
+    'name="My Dates"',
+  );
+  const customSheetXml =
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+    '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
+    "<sheetData>" +
+    '<row r="2">' +
+    '<c r="B2"><v>45658</v></c>' +
+    '<c r="C2" t="e"><v>#N/A</v></c>' +
+    '<c r="D2" t="s"><v>0</v></c>' +
+    '<c r="E2"><v>45660.5</v></c>' +
+    "</row>" +
+    "</sheetData>" +
+    "</worksheet>";
+  const customImported = await importPptx(
+    zipSync({
+      ...parts,
+      [chartPath]: strToU8(quotedChartXml),
+      [embeddedPath]: zipSync({
+        ...wbParts,
+        "xl/workbook.xml": strToU8(updatedWorkbookXml),
+        "xl/worksheets/sheet1.xml": strToU8(customSheetXml),
+      }),
+    }),
+  );
+  const customChart = chartAt(customImported.document, 0).props;
+  assert.deepEqual(
+    { ...customChart.groups[0]?.data },
+    { kind: "date-categories", dates: ["2025-01-01", "2025-01-03"] },
+  );
+  assert.ok(
+    customImported.report.diagnostics.some(
+      (d) =>
+        d.disposition === "recovered" &&
+        "rawValue" in d &&
+        d.rawValue === "45660.5",
+    ),
+  );
+
+  // 3. When neither c:numCache nor embedded workbook provides valid numeric dates, omit the group with corrupt-part diagnostic.
+  const nonNumericSheetXml =
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+    '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
+    "<sheetData>" +
+    '<row r="2"><c r="A2" t="s"><v>0</v></c></row>' +
+    '<row r="3"><c r="A3" t="str"><v>45659</v></c></row>' +
+    '<row r="4"><c r="A4" t="b"><v>1</v></c></row>' +
+    "</sheetData>" +
+    "</worksheet>";
+  const invalidImported = await importPptx(
+    zipSync({
+      ...parts,
+      [chartPath]: strToU8(cachelessChartXml),
+      [embeddedPath]: zipSync({
+        ...wbParts,
+        "xl/worksheets/sheet1.xml": strToU8(nonNumericSheetXml),
+      }),
+    }),
+  );
+  assert.ok(
+    !slideAt(invalidImported.document, 0).children.some(
+      (node) => "kind" in node && node.kind === "chart",
+    ),
+  );
+  assert.ok(
+    invalidImported.report.diagnostics.some(
+      (d) =>
+        d.code === "corrupt-part" &&
+        d.category === "corrupt-input" &&
+        d.disposition === "omitted" &&
+        d.location.part === chartPath &&
+        d.location.xpath === "/c:chartSpace/c:chart/c:plotArea/c:lineChart",
+    ),
+  );
+
+  // 4. date1904 offset + empty c:numCache (<c:ptCount val="0"/>) also falls back to embedded workbook serials.
+  const date1904Xml = originalChartXml
+    .replace('<c:date1904 val="0"/>', '<c:date1904 val="1"/>')
+    .replace(
+      /(<c:cat><c:numRef><c:f>[^<]*<\/c:f>)<c:numCache>.*?<\/c:numCache>(<\/c:numRef><\/c:cat>)/su,
+      '$1<c:numCache><c:ptCount val="0"/></c:numCache>$2',
+    );
+  assert.ok(date1904Xml.includes('<c:date1904 val="1"/>'));
+  const date1904Sheet =
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+    '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
+    "<sheetData>" +
+    '<row r="2"><c r="A2"><v>44196</v></c></row>' +
+    '<row r="3"><c r="A3"><v>44197</v></c></row>' +
+    '<row r="4"><c r="A4"><v>44198</v></c></row>' +
+    "</sheetData>" +
+    "</worksheet>";
+  const date1904Imported = await importPptx(
+    zipSync({
+      ...parts,
+      [chartPath]: strToU8(date1904Xml),
+      [embeddedPath]: zipSync({
+        ...wbParts,
+        "xl/worksheets/sheet1.xml": strToU8(date1904Sheet),
+      }),
+    }),
+  );
+  assert.deepEqual(
+    { ...chartAt(date1904Imported.document, 0).props.groups[0]?.data },
+    {
+      kind: "date-categories",
+      dates: ["2025-01-01", "2025-01-02", "2025-01-03"],
+    },
+  );
+
+  // 5. Damaged embedded workbook never breaks a chart that has valid c:numCache.
+  const damagedWbWithCache = await importPptx(
+    zipSync({
+      ...parts,
+      [embeddedPath]: strToU8("not-a-valid-zip"),
+    }),
+  );
+  assert.deepEqual(
+    { ...chartAt(damagedWbWithCache.document, 0).props.groups[0]?.data },
+    {
+      kind: "date-categories",
+      dates: ["1900-02-28", "1900-03-01", "2025-01-01"],
+    },
+  );
+});
+
 it("rejects impossible ISO calendar days during resolve", async () => {
   for (const invalid of [
     "1900-02-29",
@@ -480,6 +679,84 @@ it("spaces observations by elapsed calendar days and paints explicit axis text r
       0.001,
   );
   assert.match(svg, /rotate\(30 /u);
+});
+
+it("keeps automatic value-axis bounds tight for non-uniform date-axis trendline forecasts", async () => {
+  const renderForecast = async (
+    data: ChartProps["groups"][number]["data"],
+    values: readonly number[],
+    trendline: { readonly forward?: number; readonly backward?: number },
+  ) => {
+    const doc = deck({ width: 640, height: 360 }).append(
+      slide({ id: "date-forecast" }).append(
+        chart({
+          style: { width: 600, height: 320, fontFamily: jostFont },
+          legend: false,
+          axes: {
+            category:
+              data.kind === "date-categories"
+                ? { kind: "date" }
+                : { kind: "category" },
+            value: { kind: "value" },
+          },
+          groups: [
+            {
+              kind: "line",
+              axes: { category: "category", value: "value" },
+              data,
+              series: [
+                {
+                  name: "Trend",
+                  values: [...values],
+                  marker: { symbol: "circle" },
+                  trendlines: [{ type: "linear", ...trendline }],
+                },
+              ],
+            },
+          ],
+        } as ChartProps),
+      ),
+    );
+    const svg = (await paint(await resolveDocument(doc))).pages[0]!.svg!;
+    return [...svg.matchAll(/<circle [^>]*cy="([^"]+)"/gu)].map((m) =>
+      Number(m[1]),
+    );
+  };
+
+  const forwardYs = await renderForecast(
+    { kind: "date-categories", dates: ["2025-01-01", "2026-01-01"] },
+    [1, 2],
+    { forward: 30 },
+  );
+  assert.equal(forwardYs.length, 2);
+  // Forecast y(2026-01-31) ≈ 2.082 so the auto value axis stays <= 3 (span per unit >= 100px, vs ~5px when blown up to 32+).
+  assert.ok(
+    forwardYs[0]! - forwardYs[1]! > 100,
+    `expected tight auto Y bounds for date forward forecast, got dy=${forwardYs[0]! - forwardYs[1]!}`,
+  );
+
+  const backwardYs = await renderForecast(
+    { kind: "date-categories", dates: ["2025-01-01", "2026-01-01"] },
+    [2, 1],
+    { backward: 30 },
+  );
+  assert.equal(backwardYs.length, 2);
+  assert.ok(
+    backwardYs[1]! - backwardYs[0]! > 100,
+    `expected tight auto Y bounds for date backward forecast, got dy=${backwardYs[1]! - backwardYs[0]!}`,
+  );
+
+  const categoryYs = await renderForecast(
+    { kind: "shared-categories", categories: ["A", "B"] },
+    [1, 2],
+    { forward: 4 },
+  );
+  assert.equal(categoryYs.length, 2);
+  // Uniform category forecast extends to x=6, y=6 so automatic Y bounds expand to >= 6 (dy <= 60px).
+  assert.ok(
+    categoryYs[0]! - categoryYs[1]! <= 60,
+    `expected category forecast to expand auto Y bounds, got dy=${categoryYs[0]! - categoryYs[1]!}`,
+  );
 });
 
 it("retains category intervals and native value display units across import", async () => {

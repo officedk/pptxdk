@@ -95,6 +95,7 @@
     "zod": "catalog:"
   },
   "devDependencies": {
+    "@playwright/test": "catalog:",
     "@pptxdk/core": "workspace:*",
     "@pptxdk/preview": "workspace:*",
     "@pptxdk/react": "workspace:*",
@@ -102,9 +103,11 @@
     "@pptxdk/validation": "workspace:*",
     "@types/babel__traverse": "catalog:",
     "@types/emscripten": "catalog:",
+    "@vitest/browser-playwright": "catalog:",
     "oxfmt": "catalog:",
     "oxlint": "catalog:",
     "oxlint-tsgolint": "catalog:",
+    "playwright": "catalog:",
     "rolldown": "catalog:",
     "rolldown-plugin-dts": "catalog:",
     "typescript-7": "catalog:",

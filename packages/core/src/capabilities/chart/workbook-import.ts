@@ -39,7 +39,8 @@ type ParsedSheetRange = {
   readonly maxRow: number;
 };
 
-function columnIndexFromName(letters: string): number {
+/** Converts Excel column letters (`A`, `Z`, `AA`) into a 0-based column index. */
+export function columnIndexFromName(letters: string): number {
   let index = 0;
   for (const ch of letters.toUpperCase()) {
     index = index * 26 + (ch.charCodeAt(0) - 64);

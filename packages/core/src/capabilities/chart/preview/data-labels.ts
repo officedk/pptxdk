@@ -607,24 +607,41 @@ export function renderDataLabelsSvg(options: {
 
     let series;
     if (anchor.kind === "bar") {
-      if (
-        group.kind !== "column" &&
-        group.kind !== "bar" &&
-        group.kind !== "barOfPie"
-      )
-        continue;
-      series = group.series[anchor.groupSeriesIndex];
-    } else {
-      if (
-        group.kind !== "line" &&
-        group.kind !== "area" &&
-        group.kind !== "radar" &&
-        group.kind !== "scatter" &&
-        group.kind !== "bubble"
-      ) {
-        continue;
+      switch (group.kind) {
+        case "column":
+        case "bar":
+        case "barOfPie":
+          series = group.series[anchor.groupSeriesIndex];
+          break;
+        case "line":
+        case "area":
+        case "radar":
+        case "scatter":
+        case "bubble":
+        case "stock":
+        case "pie":
+        case "doughnut":
+        case "pieOfPie":
+          continue;
       }
-      series = group.series[anchor.groupSeriesIndex];
+    } else {
+      switch (group.kind) {
+        case "line":
+        case "area":
+        case "radar":
+        case "scatter":
+        case "bubble":
+        case "stock":
+          series = group.series[anchor.groupSeriesIndex];
+          break;
+        case "column":
+        case "bar":
+        case "pie":
+        case "doughnut":
+        case "pieOfPie":
+        case "barOfPie":
+          continue;
+      }
     }
     if (series === undefined) continue;
 

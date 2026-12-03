@@ -4840,7 +4840,6 @@ type ChartTextResult = {
   readonly missingGlyphErrors: readonly MissingGlyphIssue[];
 };
 
-/** Generates shared font styles for native chart text and registers font claims based on actual categories, series, and label text. */
 /** Chart body rotation lives on DrawingML bodyPr; paragraph and run styles are handled by the shared text engine. */
 export function chartTextBody(style: unknown): {
   textStyle: unknown;
@@ -4858,6 +4857,7 @@ export function chartTextBody(style: unknown): {
   return { textStyle: style };
 }
 
+/** Generates shared font styles for native chart text and registers font claims based on actual categories, series, and label text. */
 export function* writeChartTextProperties(
   styleValue: unknown,
   texts: readonly string[],

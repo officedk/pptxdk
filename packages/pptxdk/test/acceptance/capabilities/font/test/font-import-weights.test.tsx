@@ -21,7 +21,12 @@ import {
   table,
   text,
 } from "@pptxdk/core/document";
-import { CommonContainer, CommonNode, defineTheme } from "@pptxdk/core/kernel";
+import {
+  CommonContainer,
+  CommonNode,
+  defineTheme,
+  isFont,
+} from "@pptxdk/core/kernel";
 import { createCodegen } from "@pptxdk/core/stages";
 import { createResolver } from "@pptxdk/core/stages";
 import { emit } from "@pptxdk/core/stages";
@@ -30,6 +35,7 @@ import { validatePptx } from "@pptxdk/validation";
 import { describe, it } from "vitest";
 
 import { paint } from "../../../adapters.ts";
+import { verifyBatchGeneratedSourcesAndRelocatedRebuilds } from "../../../codegen-batch-acceptance.ts";
 import {
   patchSfntOs2AndPost,
   replaceSfntNameTable,
@@ -1092,5 +1098,258 @@ describe("Imported embedded font weight preservation & backfill", () => {
       assert.match(source, /fontWeight:\s*500\b/u);
       assert.match(source, /fontWeight:\s*350\b/u);
     }
+  });
+
+  it("upgrades embedded font handles and restores numeric fontWeight across dataTable, displayUnits axis, stock slots/points, and pieOfPie summarySlice", async () => {
+    const darkerSemiBold = new Uint8Array(
+      readFileSync(
+        new URL(
+          "../../../../assets/fonts/DarkerGrotesque-SemiBold.ttf",
+          import.meta.url,
+        ),
+      ),
+    );
+    const semiBoldFont = font("Darker Grotesque SemiBold", [
+      { data: darkerSemiBold, weight: 600 },
+    ]);
+    const jostMedium500 = namedFontBytes(
+      patchSfntOs2AndPost(jostBook, { weightClass: 500, bold: false }),
+      "Jost Medium",
+      "Regular",
+    );
+    const mediumFont = font("Jost Medium", [{ data: jostMedium500 }]);
+    const baseFont = font("Jost*", [{ data: jostBook }]);
+
+    const sourceDeck = deck({ width: 720, height: 420 }).append(
+      slide({ id: "stock-datatable" }).append(
+        chart({
+          style: {
+            position: "absolute",
+            left: 20,
+            top: 20,
+            width: 680,
+            height: 360,
+            fontFamily: baseFont,
+            fontSize: 10,
+          },
+          dataTable: {
+            showKeys: true,
+            style: {
+              fontFamily: semiBoldFont,
+              fontWeight: 600,
+              fontSize: 11,
+            },
+          },
+          axes: {
+            day: { kind: "category" },
+            price: {
+              kind: "value",
+              displayUnits: { unit: "thousands", title: "Thousands" },
+              style: {
+                fontFamily: semiBoldFont,
+                fontWeight: 600,
+                fontSize: 10,
+              },
+            },
+          },
+          groups: [
+            {
+              kind: "stock",
+              axes: { category: "day", value: "price" },
+              data: { kind: "shared-categories", categories: ["M", "T", "W"] },
+              open: {
+                name: "Open",
+                values: [1200, 1300, 1400],
+              },
+              high: {
+                name: "High",
+                values: [1600, 1700, 1800],
+                dataLabels: {
+                  value: true,
+                  style: {
+                    fontFamily: semiBoldFont,
+                    fontWeight: 600,
+                    fontSize: 10,
+                  },
+                },
+              },
+              low: { name: "Low", values: [1000, 1100, 1200] },
+              close: {
+                name: "Close",
+                values: [1400, 1500, 1600],
+                dataLabels: {
+                  value: true,
+                  style: {
+                    fontFamily: mediumFont,
+                    fontWeight: 500,
+                    fontSize: 10,
+                  },
+                },
+                points: {
+                  1: {
+                    dataLabels: {
+                      text: "MID",
+                      style: {
+                        fontFamily: semiBoldFont,
+                        fontWeight: 600,
+                        fontSize: 11,
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          ],
+        }),
+      ),
+      slide({ id: "ofpie-summary" }).append(
+        chart({
+          style: {
+            position: "absolute",
+            left: 20,
+            top: 20,
+            width: 680,
+            height: 360,
+            fontFamily: baseFont,
+            fontSize: 10,
+          },
+          groups: [
+            {
+              kind: "pieOfPie",
+              data: {
+                kind: "shared-categories",
+                categories: ["A", "B", "C", "D"],
+              },
+              series: [{ name: "Share", values: [40, 30, 20, 10] }],
+              summarySlice: {
+                label: "Other",
+                dataLabels: {
+                  position: "center",
+                  style: {
+                    fontFamily: semiBoldFont,
+                    fontWeight: 600,
+                    fontSize: 11,
+                  },
+                },
+              },
+            },
+          ],
+        }),
+      ),
+    );
+
+    const emitted = await emit(await resolveDocument(sourceDeck), {
+      embedFonts: "full",
+    });
+    const imported = await importDocument(emitted.pptx);
+    assert.deepEqual(imported.report.diagnostics, []);
+
+    const charts = collectNodesByType(imported.document, "chart");
+    assert.equal(charts.length, 2);
+    const stockChart = charts[0]!;
+    const ofPieChart = charts[1]!;
+
+    const dataTableStyle = (
+      stockChart.props["dataTable"] as {
+        readonly style?: {
+          readonly fontFamily?: unknown;
+          readonly fontWeight?: unknown;
+        };
+      }
+    ).style;
+    assert.ok(isFont(dataTableStyle?.fontFamily));
+    assert.equal(dataTableStyle?.fontWeight, 600);
+
+    const valueAxisStyle = (
+      stockChart.props["axes"] as {
+        readonly value?: {
+          readonly style?: {
+            readonly fontFamily?: unknown;
+            readonly fontWeight?: unknown;
+          };
+        };
+      }
+    ).value?.style;
+    assert.ok(isFont(valueAxisStyle?.fontFamily));
+    assert.equal(valueAxisStyle?.fontWeight, 600);
+
+    const stockGroup = (
+      stockChart.props["groups"] as readonly Record<string, unknown>[]
+    )[0]!;
+    const highSlotStyle = (
+      stockGroup["high"] as {
+        readonly dataLabels?: {
+          readonly style?: {
+            readonly fontFamily?: unknown;
+            readonly fontWeight?: unknown;
+          };
+        };
+      }
+    ).dataLabels?.style;
+    assert.ok(isFont(highSlotStyle?.fontFamily));
+    assert.equal(highSlotStyle?.fontWeight, 600);
+
+    const closeSlot = stockGroup["close"] as {
+      readonly dataLabels?: {
+        readonly style?: {
+          readonly fontFamily?: unknown;
+          readonly fontWeight?: unknown;
+        };
+      };
+      readonly points?: Readonly<
+        Record<
+          number,
+          {
+            readonly dataLabels?: {
+              readonly style?: {
+                readonly fontFamily?: unknown;
+                readonly fontWeight?: unknown;
+              };
+            };
+          }
+        >
+      >;
+    };
+    assert.ok(isFont(closeSlot.dataLabels?.style?.fontFamily));
+    assert.equal(closeSlot.dataLabels?.style?.fontWeight, 500);
+    assert.ok(isFont(closeSlot.points?.[1]?.dataLabels?.style?.fontFamily));
+    assert.equal(closeSlot.points?.[1]?.dataLabels?.style?.fontWeight, 600);
+
+    const ofPieGroup = (
+      ofPieChart.props["groups"] as readonly Record<string, unknown>[]
+    )[0]!;
+    const summaryStyle = (
+      ofPieGroup["summarySlice"] as {
+        readonly dataLabels?: {
+          readonly style?: {
+            readonly fontFamily?: unknown;
+            readonly fontWeight?: unknown;
+          };
+        };
+      }
+    ).dataLabels?.style;
+    assert.ok(isFont(summaryStyle?.fontFamily));
+    assert.equal(summaryStyle?.fontWeight, 600);
+
+    const reResolved = await resolveDocument(imported.document);
+    const painted = await paint(reResolved);
+    for (const page of painted.pages) {
+      assert.deepEqual(page.errors, []);
+    }
+    const reEmitted = await emit(reResolved, { embedFonts: "full" });
+    assert.deepEqual((await validatePptx(reEmitted.pptx)).errors, []);
+
+    await verifyBatchGeneratedSourcesAndRelocatedRebuilds(
+      (["vanilla", "react"] as const).map((target) => ({
+        scenarioId: "chart-font-upgrade-slots",
+        originLabel: "roundtrip-imported",
+        result: generateCode(imported.document, { target }),
+        assertRebuilt: async (validation) => {
+          assert.deepEqual(validation.errors, []);
+        },
+      })),
+      ["chart-font-upgrade-slots"],
+      "roundtrip-imported",
+    );
   });
 });

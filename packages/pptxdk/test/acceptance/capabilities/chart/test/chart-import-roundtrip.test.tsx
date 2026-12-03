@@ -5301,3 +5301,173 @@ it("ignores degenerate or unrecognized edge-mode manualLayout bounds and falls b
   const rebuilt = await emit(resolution);
   assert.deepEqual((await validatePptx(rebuilt.pptx)).errors, []);
 });
+
+it("narrows out-of-range foreign dLblPos locally on radar, ofPie, and stacked bar charts without dropping groups", async () => {
+  const baseDeck = deck({ width: 640, height: 360 }).append(
+    slide({ id: "radar-slide" }).append(
+      chart({
+        style: { width: 600, height: 320, fontFamily: jostFont },
+        groups: [
+          {
+            kind: "radar",
+            data: { kind: "shared-categories", categories: ["A", "B", "C"] },
+            series: [
+              {
+                name: "Score",
+                values: [10, 20, 30],
+                dataLabels: { value: true },
+                points: { 1: { dataLabels: { text: "Peak" } } },
+              },
+            ],
+          },
+        ],
+      }),
+    ),
+    slide({ id: "ofpie-slide" }).append(
+      chart({
+        style: { width: 600, height: 320, fontFamily: jostFont },
+        groups: [
+          {
+            kind: "pieOfPie",
+            data: {
+              kind: "shared-categories",
+              categories: ["North", "East", "South", "West"],
+            },
+            dataLabels: { value: true },
+            series: [
+              {
+                name: "Share",
+                values: [40, 30, 20, 10],
+                dataLabels: { value: true },
+              },
+            ],
+            summarySlice: {
+              label: "Tail",
+              dataLabels: {
+                position: "center",
+                style: { color: "#196345" },
+              },
+            },
+          },
+        ],
+      }),
+    ),
+    slide({ id: "stacked-slide" }).append(
+      chart({
+        style: { width: 600, height: 320, fontFamily: jostFont },
+        groups: [
+          {
+            kind: "column",
+            stacking: "stacked",
+            data: { kind: "shared-categories", categories: ["Q1", "Q2"] },
+            series: [
+              {
+                name: "Units",
+                values: [12, 18],
+                dataLabels: { value: true },
+                points: { 0: { dataLabels: { text: "Q1_TOP" } } },
+              },
+            ],
+          },
+        ],
+      }),
+    ),
+  );
+
+  const emitted = await emit(await resolveDocument(baseDeck), {
+    embedFonts: "subset",
+  });
+  const parts = unzipSync(emitted.pptx);
+
+  parts["ppt/charts/chart1.xml"] = strToU8(
+    strFromU8(parts["ppt/charts/chart1.xml"]!)
+      .replace(
+        /<c:dLbl>(\s*<c:idx val="1"\/>.*?)<c:showLegendKey/su,
+        '<c:dLbl>$1<c:dLblPos val="ctr"/><c:showLegendKey',
+      )
+      .replace(
+        /<\/c:dLbl><c:showLegendKey/u,
+        '</c:dLbl><c:dLblPos val="ctr"/><c:showLegendKey',
+      ),
+  );
+
+  parts["ppt/charts/chart2.xml"] = strToU8(
+    strFromU8(parts["ppt/charts/chart2.xml"]!)
+      .replace(/<c:dLblPos val="ctr"\/>/gu, '<c:dLblPos val="l"/>')
+      .replace(
+        /<\/c:dLbl><c:showLegendKey/u,
+        '</c:dLbl><c:dLblPos val="l"/><c:showLegendKey',
+      )
+      .replace(
+        /<c:ofPieChart>(.*?)<c:serLines/su,
+        '<c:ofPieChart>$1<c:dLbls><c:dLblPos val="l"/><c:showVal val="1"/></c:dLbls><c:serLines',
+      ),
+  );
+
+  parts["ppt/charts/chart3.xml"] = strToU8(
+    strFromU8(parts["ppt/charts/chart3.xml"]!)
+      .replace(
+        /<c:dLbl>(\s*<c:idx val="0"\/>.*?)<c:showLegendKey/su,
+        '<c:dLbl>$1<c:dLblPos val="outEnd"/><c:showLegendKey',
+      )
+      .replace(
+        /<\/c:dLbl><c:showLegendKey/u,
+        '</c:dLbl><c:dLblPos val="outEnd"/><c:showLegendKey',
+      ),
+  );
+
+  const imported = await importPptx(zipSync(parts));
+  assert.deepEqual(
+    imported.report.diagnostics.filter((d) => d.code === "corrupt-part"),
+    [],
+  );
+
+  const radarGroup = chartAt(imported.document, 0).props.groups[0];
+  assert.equal(radarGroup?.kind, "radar");
+  const radarLabels = seriesOf(radarGroup)[0]?.dataLabels;
+  assert.ok(radarLabels && typeof radarLabels === "object");
+  assert.equal(radarLabels.value, true);
+  assert.equal(radarLabels.position, undefined);
+
+  const ofPieGroup = chartAt(imported.document, 1).props.groups[0];
+  assert.equal(ofPieGroup?.kind, "pieOfPie");
+  assert.ok(ofPieGroup.dataLabels && typeof ofPieGroup.dataLabels === "object");
+  assert.equal(ofPieGroup.dataLabels.position, undefined);
+  assert.equal(ofPieGroup.dataLabels.value, true);
+  assert.equal(ofPieGroup.summarySlice?.label, "Tail");
+  assert.ok(
+    ofPieGroup.summarySlice?.dataLabels &&
+      typeof ofPieGroup.summarySlice.dataLabels === "object",
+  );
+  assert.equal(ofPieGroup.summarySlice.dataLabels.position, undefined);
+  assert.equal(ofPieGroup.summarySlice.dataLabels.style?.color, "#196345");
+
+  const stackedGroup = chartAt(imported.document, 2).props.groups[0];
+  assert.equal(stackedGroup?.kind, "column");
+  const stackedLabels = seriesOf(stackedGroup)[0]?.dataLabels;
+  assert.ok(stackedLabels && typeof stackedLabels === "object");
+  assert.equal(stackedLabels.value, true);
+  assert.equal(stackedLabels.position, undefined);
+
+  const resolution = await resolveDocument(imported.document);
+  const painted = await paint(resolution);
+  for (const page of painted.pages) {
+    assert.deepEqual(page.errors, []);
+  }
+  const rebuilt = await emit(resolution);
+  assert.deepEqual((await validatePptx(rebuilt.pptx)).errors, []);
+
+  const generate = createCodegen(documentCapabilities);
+  await verifyBatchGeneratedSourcesAndRelocatedRebuilds(
+    (["vanilla", "react"] as const).map((target) => ({
+      scenarioId: "chart-foreign-dlblpos-narrowing",
+      originLabel: "roundtrip-imported",
+      result: generate(imported.document, { target }),
+      assertRebuilt: async (validation) => {
+        assert.deepEqual(validation.errors, []);
+      },
+    })),
+    ["chart-foreign-dlblpos-narrowing"],
+    "roundtrip-imported",
+  );
+});

@@ -438,7 +438,8 @@ type ChartCoordinates<Axes extends ChartAxes | undefined> =
     }
   | {
       readonly dataTable?: never;
-      readonly axes?: Axes | undefined /**
+      readonly axes?: Axes | undefined;
+      /**
        * Non-empty list of chart series groups; each group shares one `kind`, group options, `data` mode, and `series`.
        *
        * @example
@@ -451,7 +452,7 @@ type ChartCoordinates<Axes extends ChartAxes | undefined> =
        *   },
        * ]
        * ```
-       */;
+       */
       readonly groups: readonly CartesianGroup<Axes>[];
       readonly displayBlanksAs?: ChartDisplayBlanksAs | undefined;
     };

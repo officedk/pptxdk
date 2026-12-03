@@ -1616,10 +1616,69 @@ export function validatePointIndexKeys(
   }
 }
 
+const pointDataLabelPositions = [
+  "left",
+  "right",
+  "bottom",
+  "top",
+  "center",
+] as const satisfies readonly ChartDataLabelPosition[];
+
+const circularDataLabelPositions = [
+  "center",
+  "insideEnd",
+  "outsideEnd",
+  "bestFit",
+] as const satisfies readonly ChartDataLabelPosition[];
+
+const barUnstackedDataLabelPositions = [
+  "center",
+  "insideEnd",
+  "insideBase",
+  "outsideEnd",
+] as const satisfies readonly ChartDataLabelPosition[];
+
+const barStackedDataLabelPositions = [
+  "center",
+  "insideEnd",
+  "insideBase",
+] as const satisfies readonly ChartDataLabelPosition[];
+
+export type ChartStacking = "stacked" | "percent";
+
+/** Returns the Office-allowed `dLblPos` values for a chart kind and optional stacking mode. */
+export function allowedDataLabelPositionsForKind(
+  kind: ChartKind,
+  stacking?: ChartStacking,
+): readonly ChartDataLabelPosition[] {
+  switch (kind) {
+    case "area":
+    case "radar":
+    case "doughnut":
+      return [];
+    case "line":
+    case "stock":
+    case "scatter":
+    case "bubble":
+      return pointDataLabelPositions;
+    case "pie":
+    case "pieOfPie":
+    case "barOfPie":
+      return circularDataLabelPositions;
+    case "column":
+    case "bar":
+      return stacking === undefined
+        ? barUnstackedDataLabelPositions
+        : barStackedDataLabelPositions;
+  }
+  const exhaustive: never = kind;
+  return exhaustive;
+}
+
 export function validateDataLabelSettingsForKind(
   labels: false | ChartDataLabelSettings | undefined,
   kind: ChartKind,
-  stacking: "stacked" | "percent" | undefined,
+  stacking: ChartStacking | undefined,
   ctx: z.RefinementCtx,
   path: readonly (string | number)[],
   allowLeaderLines: boolean,
@@ -1665,77 +1724,53 @@ export function validateDataLabelSettingsForKind(
   }
   const position = labels.position;
   if (position === undefined) return;
+  if (allowedDataLabelPositionsForKind(kind, stacking).includes(position)) {
+    return;
+  }
   const mapped = chartDataLabelPositions[position];
-  if (kind === "area" || kind === "radar") {
-    addChartIssue(
-      ctx,
-      "invalid-data-labels",
-      `Office does not allow dLblPos for ${kind}Chart series data labels`,
-      [...path, "position"],
-    );
-  } else if (kind === "doughnut") {
-    addChartIssue(
-      ctx,
-      "invalid-data-labels",
-      "Office does not allow dLblPos for doughnutChart series data labels",
-      [...path, "position"],
-    );
-  } else if (kind === "scatter" || kind === "bubble" || kind === "line") {
-    if (!["left", "right", "bottom", "top", "center"].includes(position)) {
+  switch (kind) {
+    case "area":
+    case "radar":
+    case "doughnut":
+      addChartIssue(
+        ctx,
+        "invalid-data-labels",
+        `Office does not allow dLblPos for ${kind}Chart series data labels`,
+        [...path, "position"],
+      );
+      return;
+    case "scatter":
+    case "bubble":
+    case "line":
+    case "stock":
       addChartIssue(
         ctx,
         "invalid-data-labels",
         `Office does not allow dLblPos="${mapped}" for ${kind}Chart series data labels`,
         [...path, "position"],
       );
-    }
-  } else if (kind === "pie" || kind === "pieOfPie" || kind === "barOfPie") {
-    if (position === "insideBase") {
-      addChartIssue(
-        ctx,
-        "invalid-data-labels",
-        'Office does not allow dLblPos="inBase" for pieChart series data labels',
-        [...path, "position"],
-      );
-    } else if (
-      !["center", "insideEnd", "outsideEnd", "bestFit"].includes(position)
-    ) {
+      return;
+    case "pie":
+    case "pieOfPie":
+    case "barOfPie":
       addChartIssue(
         ctx,
         "invalid-data-labels",
         `Office does not allow dLblPos="${mapped}" for pieChart series data labels`,
         [...path, "position"],
       );
-    }
-  } else {
-    if (position === "bestFit") {
+      return;
+    case "column":
+    case "bar":
       addChartIssue(
         ctx,
         "invalid-data-labels",
-        'Office does not allow dLblPos="bestFit" for barChart series data labels',
+        stacking !== undefined && position === "outsideEnd"
+          ? 'Office does not allow dLblPos="outEnd" for stacked barChart series data labels'
+          : `Office does not allow dLblPos="${mapped}" for barChart series data labels`,
         [...path, "position"],
       );
-    } else if (stacking !== undefined && position === "outsideEnd") {
-      addChartIssue(
-        ctx,
-        "invalid-data-labels",
-        'Office does not allow dLblPos="outEnd" for stacked barChart series data labels',
-        [...path, "position"],
-      );
-    } else {
-      const allowed =
-        stacking === undefined
-          ? ["center", "insideEnd", "insideBase", "outsideEnd"]
-          : ["center", "insideEnd", "insideBase"];
-      if (!allowed.includes(position)) {
-        addChartIssue(
-          ctx,
-          "invalid-data-labels",
-          `Office does not allow dLblPos="${mapped}" for barChart series data labels`,
-          [...path, "position"],
-        );
-      }
-    }
+      return;
   }
 }
 

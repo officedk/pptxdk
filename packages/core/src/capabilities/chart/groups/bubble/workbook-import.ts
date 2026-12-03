@@ -3,6 +3,7 @@ import { C_NS, type XmlElementCursor } from "#/kernel/pptx-read/index.ts";
 import { directElementChild } from "../../chart-import-fields.ts";
 import {
   SPREADSHEET_NS,
+  columnIndexFromName,
   type EmbeddedWorkbook,
 } from "../../workbook-import.ts";
 import { columnName, plottedBubbleSizeFormula } from "../../workbook.ts";
@@ -16,10 +17,10 @@ function range(series: Element, dimension: string) {
   const match =
     formula && /^(?:Sheet1|'Sheet1')!\$([A-Z]+)\$2:\$\1\$(\d+)$/u.exec(formula);
   if (!match) return undefined;
-  let column = 0;
-  for (const letter of match[1]!)
-    column = column * 26 + letter.charCodeAt(0) - 64;
-  return { column, lastRow: Number(match[2]) };
+  return {
+    column: columnIndexFromName(match[1]!) + 1,
+    lastRow: Number(match[2]),
+  };
 }
 
 /** Recover the editable size only from the hidden formula range the writer uses.

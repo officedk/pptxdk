@@ -6,6 +6,7 @@ import {
   normalizeCircularLeaderLines,
 } from "../../chart-import-category.ts";
 import {
+  narrowGroupDataLabels,
   readValAttr,
   readFloatVal,
   readIntVal,
@@ -87,6 +88,22 @@ export function buildOfPieGroup(
   const { [domain.length]: summary, ...points } = first?.points ?? {};
   const labels = summary?.dataLabels;
   const { text, ...settings } = labels || {};
+  const ofPieAllowed = [
+    "center",
+    "insideEnd",
+    "outsideEnd",
+    "bestFit",
+  ] as const;
+  const groupDataLabels = narrowGroupDataLabels(
+    normalized.dataLabels,
+    ofPieAllowed,
+  );
+  const summaryLabels =
+    labels === false
+      ? false
+      : Object.keys(settings).length > 0
+        ? narrowGroupDataLabels(settings, ofPieAllowed)
+        : undefined;
   return {
     kind: group.kind,
     data,
@@ -96,7 +113,7 @@ export function buildOfPieGroup(
     gapWidth: group.gapWidth,
     seriesLines: group.seriesLines,
     varyColors: group.varyColors,
-    dataLabels: normalized.dataLabels,
+    ...(groupDataLabels === undefined ? {} : { dataLabels: groupDataLabels }),
     summarySlice:
       summary === undefined && !group.noOutline
         ? undefined
@@ -105,11 +122,11 @@ export function buildOfPieGroup(
             border: group.noOutline ? "none" : summary?.line,
             label: text,
             dataLabels:
-              labels === false
-                ? false
-                : Object.keys(settings).length
-                  ? settings
-                  : undefined,
+              summaryLabels &&
+              typeof summaryLabels === "object" &&
+              Object.keys(summaryLabels).length === 0
+                ? undefined
+                : summaryLabels,
           },
   };
 }

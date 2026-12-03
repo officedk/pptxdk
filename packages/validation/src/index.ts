@@ -6247,7 +6247,11 @@ function officeAllowsSeriesDataLabelPosition(
     }
     return supported.includes(position);
   }
-  if (chartType === "lineChart" || isXYChart(chartType)) {
+  if (
+    chartType === "lineChart" ||
+    chartType === "stockChart" ||
+    isXYChart(chartType)
+  ) {
     return ["l", "r", "b", "t", "ctr"].includes(position);
   }
   return false;

@@ -49,6 +49,7 @@ import {
 } from "./chart-labels.ts";
 import { formatChartNumber } from "./chart-number-format.ts";
 import {
+  allowedDataLabelPositionsForKind,
   type ChartCustomErrorBars,
   type ChartDataLabelPosition,
   type ChartDataLabelSettings,
@@ -59,6 +60,7 @@ import {
   type ChartLine,
   type ChartLineDash,
   type ChartMarker,
+  type ChartStacking,
   type ChartTextStyle,
   type ChartTrendline,
 } from "./chart-schema-fields.ts";
@@ -1436,6 +1438,7 @@ function readDataLabelSettingsBody(
   kind: ChartKind,
   ctx: ChartImportContext,
   isPointLevel: boolean,
+  stacking?: ChartStacking,
 ): {
   readonly settings: ChartDataLabelSettings;
   readonly categoryFlags?: NativeCategoryFlags;
@@ -1466,12 +1469,11 @@ function readDataLabelSettingsBody(
   let position: ChartDataLabelPosition | undefined;
   if (dLblPos !== undefined) {
     const parsed = DLblPosSchema.safeParse(dLblPos.attrsObject(["val"]));
-    if (parsed.success && kind !== "area" && kind !== "doughnut") {
+    if (parsed.success) {
       const mapped = chartDataLabelPositionFromNative[parsed.data.val];
       if (
         mapped !== undefined &&
-        ((kind !== "scatter" && kind !== "bubble") ||
-          ["left", "right", "bottom", "top", "center"].includes(mapped))
+        allowedDataLabelPositionsForKind(kind, stacking).includes(mapped)
       ) {
         position = mapped;
       }
@@ -1595,6 +1597,7 @@ export function readDataLabelsElement(
   ctx: ChartImportContext,
   group?: ImportedDataLabelsResult,
   categoryRange = false,
+  stacking?: ChartStacking,
 ): ImportedDataLabelsResult {
   const pointLabels = new Map<number, ImportedPointLabel>();
   const inheritedLabels = group?.dataLabels;
@@ -1605,7 +1608,7 @@ export function readDataLabelsElement(
     rawStyle,
   }: ReturnType<typeof readDataLabelSettingsBody> = del === true
     ? { settings: {} }
-    : readDataLabelSettingsBody(dLblsCursor, kind, ctx, false);
+    : readDataLabelSettingsBody(dLblsCursor, kind, ctx, false, stacking);
   const category = isGroupLevel
     ? categoryLabelOverride(mergeCategoryFlags(categoryRange, categoryFlags))
     : undefined;
@@ -1626,7 +1629,7 @@ export function readDataLabelsElement(
       continue;
     }
     omitPointLabelLayout(dLbl.child(C_NS, "layout"), ctx);
-    const local = readDataLabelSettingsBody(dLbl, kind, ctx, true);
+    const local = readDataLabelSettingsBody(dLbl, kind, ctx, true, stacking);
     const tx = dLbl.child(C_NS, "tx");
     let source: ImportedPointLabelText | undefined;
     if (tx !== undefined) {

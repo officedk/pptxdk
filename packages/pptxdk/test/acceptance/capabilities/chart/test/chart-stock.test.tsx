@@ -132,6 +132,30 @@ it("rejects partial or inconsistent market observations with invalid-data", asyn
   }
 });
 
+it("identifies unsupported group options on a stock chart by field", async () => {
+  const resolve = createResolver([chartCapability]);
+  for (const [key, value] of [
+    ["varyColors", true],
+    ["series", []],
+    ["gapWidth", 1],
+  ] as const) {
+    const doc = deck({ width: 480, height: 320 }).append(
+      slide({ id: "prices" }).append(
+        chart({
+          groups: [{ ...hlc, open: hlc.close, [key]: value }],
+          style: { width: 420, height: 280 },
+        }),
+      ),
+    );
+    await assert.rejects(resolve(doc), (error: unknown) => {
+      assert.ok(error instanceof BuildError);
+      assert.equal(error.diagnostics[0]?.code, "invalid-prop");
+      assert.equal(error.diagnostics[0]?.field, `groups.0.${key}`);
+      return true;
+    });
+  }
+});
+
 it("recovers only dirty observations when reading editable stock caches", async () => {
   const doc = deck({ width: 480, height: 320 }).append(
     slide({ id: "prices" }).append(

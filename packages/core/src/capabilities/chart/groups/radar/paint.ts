@@ -3,7 +3,10 @@ import type { Rect } from "#/kernel/capability.ts";
 import { solidChartColor } from "../../chart-fill.ts";
 import type { ParsedRadarGroup } from "../../chart-model.ts";
 import { formatAxisValue } from "../../chart-number-format.ts";
-import { resolvePointSegmentStroke } from "../../preview/line-path.ts";
+import {
+  resolvePointSegmentStroke,
+  strokesEqual,
+} from "../../preview/line-path.ts";
 import {
   renderMarkerSvg,
   resolveEffectiveMarker,
@@ -228,8 +231,15 @@ export function paintRadar(
       });
       return `${x},${y}`;
     });
-    if (group.varyColors && !group.filled) {
-      // Each incoming edge, including the closing edge, takes the endpoint's point style.
+    if (!group.filled && coords.length >= 2) {
+      // Each incoming edge, including the closing edge, takes the endpoint's point style
+      // even when varyColors is false so explicit point overrides style their incoming edge.
+      const edges: {
+        readonly start: string;
+        readonly end: string;
+        readonly edge: ReturnType<typeof resolvePointSegmentStroke>;
+      }[] = [];
+      let needsPerEdge = group.varyColors === true;
       for (const [index, end] of coords.entries()) {
         const start = coords[(index + coords.length - 1) % coords.length];
         if (start === undefined || end === undefined) continue;
@@ -237,18 +247,26 @@ export function paintRadar(
         const edge = resolvePointSegmentStroke({
           pointLine: point?.line,
           pointColor: solidChartColor(point?.color),
-          varyingPointIndex: index,
+          varyingPointIndex: group.varyColors ? index : undefined,
           seriesLine: series.line,
           seriesColor: solidChartColor(series.color),
           seriesIndex: series.seriesIndex,
           baseStroke: stroke,
           theme: ctx.theme,
         });
-        paths.push(
-          `<path d="M${start}L${end}" fill="none" ${strokeAttrs(edge)}/>`,
-        );
+        if (!strokesEqual(edge, stroke)) {
+          needsPerEdge = true;
+        }
+        edges.push({ start, end, edge });
       }
-      continue;
+      if (needsPerEdge) {
+        for (const { start, end, edge } of edges) {
+          paths.push(
+            `<path d="M${start}L${end}" fill="none" ${strokeAttrs(edge)}/>`,
+          );
+        }
+        continue;
+      }
     }
     // Start after a gap so the last-to-first edge survives when both endpoints exist.
     const gap = coords.indexOf(undefined);

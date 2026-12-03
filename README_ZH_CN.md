@@ -4,10 +4,18 @@
 
 <p align="center"><strong>pptxdk</strong> · 面向 Agent 与开发者的 <code>code-first</code> 原生 PPTX 工具包</p>
 
+<p align="center">
+  <a href="https://www.npmjs.com/package/@officedk/pptxdk"><img src="https://img.shields.io/npm/v/%40officedk%2Fpptxdk" alt="npm 版本"></a>
+  <a href="https://www.npmjs.com/package/@officedk/pptxdk"><img src="https://img.shields.io/npm/dm/%40officedk%2Fpptxdk" alt="npm 月下载量"></a>
+  <a href="https://github.com/officedk/pptxdk/actions/workflows/check.yml"><img src="https://img.shields.io/github/actions/workflow/status/officedk/pptxdk/check.yml?branch=main&label=CI" alt="CI 状态"></a>
+  <a href="https://www.npmjs.com/package/@officedk/pptxdk"><img src="https://img.shields.io/node/v/%40officedk%2Fpptxdk" alt="Node.js 版本"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/officedk/pptxdk" alt="开源协议"></a>
+</p>
+
 <p align="center"><a href="README.md">English</a> | 简体中文</p>
 
 <p align="center">
-  <img src="resources/example-slides.png" alt="aether-link 与 deepseek-systems 示例无头渲染拼图">
+  <img src="resources/example-slides.png" alt="aether-link、deepseek-systems 示例文稿与原生二维图表的无头渲染拼图">
 </p>
 
 ## pptxdk 出现的背景

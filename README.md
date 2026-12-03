@@ -4,10 +4,18 @@
 
 <p align="center"><strong>pptxdk</strong> · A <code>code-first</code> native PPTX toolkit for Agents and developers</p>
 
+<p align="center">
+  <a href="https://www.npmjs.com/package/@officedk/pptxdk"><img src="https://img.shields.io/npm/v/%40officedk%2Fpptxdk" alt="npm version"></a>
+  <a href="https://www.npmjs.com/package/@officedk/pptxdk"><img src="https://img.shields.io/npm/dm/%40officedk%2Fpptxdk" alt="npm downloads"></a>
+  <a href="https://github.com/officedk/pptxdk/actions/workflows/check.yml"><img src="https://img.shields.io/github/actions/workflow/status/officedk/pptxdk/check.yml?branch=main&label=CI" alt="CI status"></a>
+  <a href="https://www.npmjs.com/package/@officedk/pptxdk"><img src="https://img.shields.io/node/v/%40officedk%2Fpptxdk" alt="Node.js version"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/officedk/pptxdk" alt="License"></a>
+</p>
+
 <p align="center">English | <a href="README_ZH_CN.md">简体中文</a></p>
 
 <p align="center">
-  <img src="resources/example-slides.png" alt="Headless preview montage of the aether-link and deepseek-systems example decks">
+  <img src="resources/example-slides.png" alt="Headless preview montage of the aether-link and deepseek-systems example decks and native 2D charts">
 </p>
 
 ## Background

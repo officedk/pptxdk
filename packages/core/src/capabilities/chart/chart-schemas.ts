@@ -788,15 +788,6 @@ export function parseChartAxisBySchema(
   return parsed.data;
 }
 
-const commonGroupShape = {
-  varyColors: true,
-  kind: true,
-  data: true,
-  series: true,
-  axes: true,
-  dataLabels: true,
-} satisfies Partial<Record<keyof ChartGroup | "data" | "axes", boolean>>;
-
 /** Validates and parses one chart group entry via its kind-specific local Zod schema. */
 export function parseChartGroupBySchema(
   value: unknown,
@@ -822,10 +813,7 @@ export function parseChartGroupBySchema(
   const kind = kindParsed.data;
   const declaration = declarations[kind];
   for (const key of Object.keys(value)) {
-    if (
-      !Object.hasOwn(commonGroupShape, key) &&
-      !Object.hasOwn(declaration.shape, key)
-    ) {
+    if (!Object.hasOwn(declaration.shape, key)) {
       const isKnownOtherGroupOption = knownGroupKeys.has(key);
       throw new CapabilityError(
         isKnownOtherGroupOption ? "invalid-chart-option" : "unknown-parameter",

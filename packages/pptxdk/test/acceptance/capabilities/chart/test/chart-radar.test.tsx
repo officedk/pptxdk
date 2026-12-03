@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 
+import { preview } from "@officedk/pptxdk";
+import { font } from "@officedk/pptxdk/vanilla";
 import { documentCapabilities } from "@pptxdk/core";
 import { chartCapability } from "@pptxdk/core/capabilities/chart";
 import { chart, deck, slide } from "@pptxdk/core/document";
@@ -10,6 +13,7 @@ import {
   emit,
 } from "@pptxdk/core/stages";
 import { strFromU8, unzipSync } from "fflate";
+import { PNG } from "pngjs";
 import { it } from "vitest";
 
 import { runCapabilityScenario } from "../../../acceptance-runner.ts";
@@ -136,5 +140,187 @@ it("rejects incompatible polar axes and series declarations at resolve", async (
       slide({ id: "radar" }).append(chart(invalid as never)),
     );
     await assert.rejects(resolve(doc), { name: "BuildError" });
+  }
+});
+
+function countPinkPixels(pngBytes: Uint8Array): number {
+  const png = PNG.sync.read(Buffer.from(pngBytes));
+  let count = 0;
+  for (let i = 0; i < png.data.length; i += 4) {
+    const r = png.data[i]!;
+    const g = png.data[i + 1]!;
+    const b = png.data[i + 2]!;
+    if (r >= 200 && g <= 60 && b >= 90 && b <= 150) count += 1;
+  }
+  return count;
+}
+
+it("renders explicit point line overrides on non-filled radar regardless of varyColors and keeps un-overridden radar as one closed path", async () => {
+  const textFont = font("Jost*", [
+    {
+      data: readFileSync(
+        new URL("../../../../assets/fonts/Jost-400-Book.ttf", import.meta.url),
+      ),
+    },
+  ]);
+  const triData = {
+    kind: "shared-categories",
+    categories: ["A", "B", "C"],
+  } as const;
+  const axes = {
+    category: { kind: "category" },
+    value: { kind: "value", min: 0, max: 5 },
+  } as const;
+
+  const doc = deck({ width: 460, height: 480 });
+  const cases: {
+    readonly label: string;
+    readonly markers: boolean;
+    readonly varyColors: boolean | undefined;
+    readonly pointIndex: 0 | 2 | undefined;
+  }[] = [
+    {
+      label: "standard varyColors=false points[2]",
+      markers: false,
+      varyColors: false,
+      pointIndex: 2,
+    },
+    {
+      label: "standard varyColors=undefined points[2]",
+      markers: false,
+      varyColors: undefined,
+      pointIndex: 2,
+    },
+    {
+      label: "standard varyColors=true points[2]",
+      markers: false,
+      varyColors: true,
+      pointIndex: 2,
+    },
+    {
+      label: "marker varyColors=false points[2]",
+      markers: true,
+      varyColors: false,
+      pointIndex: 2,
+    },
+    {
+      label: "marker varyColors=undefined points[2]",
+      markers: true,
+      varyColors: undefined,
+      pointIndex: 2,
+    },
+    {
+      label: "marker varyColors=true points[2]",
+      markers: true,
+      varyColors: true,
+      pointIndex: 2,
+    },
+    {
+      label: "standard varyColors=false closing edge points[0]",
+      markers: false,
+      varyColors: false,
+      pointIndex: 0,
+    },
+    {
+      label: "standard un-overridden",
+      markers: false,
+      varyColors: false,
+      pointIndex: undefined,
+    },
+    {
+      label: "marker un-overridden",
+      markers: true,
+      varyColors: undefined,
+      pointIndex: undefined,
+    },
+  ];
+
+  for (const [idx, item] of cases.entries()) {
+    doc.append(
+      slide({ id: `case-${idx}` }).append(
+        chart({
+          legend: false,
+          style: {
+            position: "absolute",
+            left: 16,
+            top: 16,
+            width: 425,
+            height: 448,
+            fontFamily: textFont,
+          },
+          axes,
+          groups: [
+            {
+              kind: "radar",
+              markers: item.markers,
+              ...(item.varyColors === undefined
+                ? {}
+                : { varyColors: item.varyColors }),
+              data: triData,
+              series: [
+                {
+                  name: "R",
+                  values: [2, 4, 3],
+                  line: { color: "#215289", width: 3 },
+                  ...(item.pointIndex === undefined
+                    ? {}
+                    : {
+                        points: {
+                          [item.pointIndex]: {
+                            line: { color: "#E91B75", width: 6 },
+                          },
+                        },
+                      }),
+                },
+              ],
+            },
+          ],
+        }),
+      ),
+    );
+  }
+
+  const rendered = await preview(doc);
+  for (const [idx, item] of cases.entries()) {
+    const page = rendered.pages[idx]!;
+    assert.deepEqual(page.errors, [], item.label);
+    const svg = page.svg!;
+    assert.ok(page.png !== undefined, item.label);
+    if (item.pointIndex !== undefined) {
+      const pinkEdges = [
+        ...svg.matchAll(
+          /<path d="M[^"]+L[^"]+" fill="none" stroke="#E91B75" stroke-opacity="1" stroke-width="6"/giu,
+        ),
+      ];
+      const baseEdges = [
+        ...svg.matchAll(
+          /<path d="M[^"]+L[^"]+" fill="none" stroke="#215289" stroke-opacity="1" stroke-width="3"/giu,
+        ),
+      ];
+      assert.equal(pinkEdges.length, 1, `${item.label} pink edge count`);
+      assert.equal(baseEdges.length, 2, `${item.label} base edge count`);
+      assert.ok(
+        countPinkPixels(page.png) > 0,
+        `${item.label} rendered PNG must contain pink pixels`,
+      );
+    } else {
+      const closedPaths = [
+        ...svg.matchAll(
+          /<path d="M[^"]+Z" fill="none" fill-opacity="1" stroke="#215289" stroke-opacity="1" stroke-width="3"/giu,
+        ),
+      ];
+      assert.equal(closedPaths.length, 1, `${item.label} single closed path`);
+      assert.equal(
+        [...svg.matchAll(/<path d="M[^"]+L[^"]+" fill="none" stroke="#/giu)]
+          .length,
+        0,
+        `${item.label} must not split into per-edge paths`,
+      );
+      assert.equal(
+        countPinkPixels(page.png),
+        0,
+        `${item.label} has no pink pixels`,
+      );
+    }
   }
 });

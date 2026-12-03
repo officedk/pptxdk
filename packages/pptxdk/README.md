@@ -51,7 +51,7 @@ The core entrypoints (`@officedk/pptxdk`, `@officedk/pptxdk/react`, `@officedk/p
 `@officedk/pptxdk/node` and the `pptxdk` CLI provide the **Node.js `>= 24.11.0` host convenience layer**:
 
 - Bundled offline `Noto Sans SC` Regular and Bold (`bundledFonts`, mounted by default in Node convenience functions and CLI) plus optional OS font lookup via `systemFonts` (`useSystemFonts: true` / `--use-system-fonts`).
-- Native PNG rasterization (`previewPng`, `paintPng`, `previewFromSource`) consuming the SVG preview seam, local source transpilation (`resolveFromSource`, `buildFromSource`, `previewFromSource`), and `importPptxFile`.
+- Native PNG rendering (`previewPng`, `paintPng`, `previewFromSource`) by rasterizing self-contained SVG previews to PNG, local source transpilation (`resolveFromSource`, `buildFromSource`, `previewFromSource`), and `importPptxFile`.
 
 ```bash
 npm install @officedk/pptxdk
@@ -109,7 +109,10 @@ export function createHttpFontProvider(baseUrl: string): FontProvider {
     if (family !== "Noto Sans SC") return undefined;
     const file =
       weight >= 700 ? "NotoSansSC-Bold.ttf" : "NotoSansSC-Regular.ttf";
-    const response = await fetch(`${baseUrl}/${file}`, { signal });
+    const response = await fetch(
+      `${baseUrl}/${file}`,
+      signal ? { signal } : undefined,
+    );
     return response.ok
       ? new Uint8Array(await response.arrayBuffer())
       : undefined;

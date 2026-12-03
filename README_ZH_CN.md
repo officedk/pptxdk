@@ -51,7 +51,7 @@
 `@officedk/pptxdk/node` 与 `pptxdk` CLI 作为 **Node.js `>= 24.11.0` 宿主便利层**：
 
 - 自带离线 `Noto Sans SC` Regular / Bold（`bundledFonts`，在 Node 便利函数与 CLI 中默认挂载），并支持通过 `systemFonts`（`useSystemFonts: true` / `--use-system-fonts`）按需查询操作系统字体。
-- 提供基于自包含 SVG 接缝的原生 PNG 光栅化（`previewPng`、`paintPng`、`previewFromSource`）、本地源码加载（`resolveFromSource`、`buildFromSource`、`previewFromSource`）、`importPptxFile` 以及 CLI（`build`、`preview`、`codegen --runtime node|web`）。
+- 将自包含 SVG 预览光栅化为 PNG（`previewPng`、`paintPng`、`previewFromSource`），并提供本地源码加载（`resolveFromSource`、`buildFromSource`、`previewFromSource`）、`importPptxFile` 与 CLI（`build`、`preview`、`codegen --runtime node|web`）。
 
 ```bash
 npm install @officedk/pptxdk
@@ -109,7 +109,10 @@ export function createHttpFontProvider(baseUrl: string): FontProvider {
     if (family !== "Noto Sans SC") return undefined;
     const file =
       weight >= 700 ? "NotoSansSC-Bold.ttf" : "NotoSansSC-Regular.ttf";
-    const response = await fetch(`${baseUrl}/${file}`, { signal });
+    const response = await fetch(
+      `${baseUrl}/${file}`,
+      signal ? { signal } : undefined,
+    );
     return response.ok
       ? new Uint8Array(await response.arrayBuffer())
       : undefined;

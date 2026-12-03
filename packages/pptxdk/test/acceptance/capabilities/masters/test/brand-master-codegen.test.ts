@@ -18,8 +18,8 @@ import { createCodegen } from "@pptxdk/core/stages";
 import { createResolver } from "@pptxdk/core/stages";
 import { emit } from "@pptxdk/core/stages";
 import { createImporter } from "@pptxdk/core/stages";
+import { encodePng } from "@pptxdk/preview/png";
 import { validatePptx } from "@pptxdk/validation";
-import { PNG } from "pngjs";
 import { createElement } from "react";
 import { describe, it } from "vitest";
 
@@ -58,7 +58,7 @@ const jostRegularBytes = new Uint8Array(
 );
 
 function createBrandBadgePng(): Uint8Array {
-  const png = new PNG({ width: 32, height: 16 });
+  const png = { width: 32, height: 16, data: new Uint8Array(32 * 16 * 4) };
   for (let y = 0; y < png.height; y += 1) {
     for (let x = 0; x < png.width; x += 1) {
       png.data.set(
@@ -67,7 +67,7 @@ function createBrandBadgePng(): Uint8Array {
       );
     }
   }
-  return new Uint8Array(PNG.sync.write(png));
+  return encodePng(png);
 }
 
 describe("brand master capability codegen", () => {

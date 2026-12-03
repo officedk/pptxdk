@@ -6,7 +6,7 @@ import {
   radialGradient,
 } from "@pptxdk/core/capabilities/shape";
 import { deck, shape, slide } from "@pptxdk/core/document";
-import { PNG } from "pngjs";
+import { decodePng, encodePng } from "@pptxdk/preview/png";
 import { createElement } from "react";
 import { expect } from "vitest";
 
@@ -18,18 +18,18 @@ const require = createRequire(import.meta.url);
 const { encode: encodeJpeg } = require("jpeg-js") as typeof import("jpeg-js");
 
 function solidSamplePng(): Uint8Array {
-  const image = new PNG({ width: 4, height: 4 });
+  const image = { width: 4, height: 4, data: new Uint8Array(4 * 4 * 4) };
   for (let i = 0; i < image.data.length; i += 4) {
     image.data[i] = 0x22;
     image.data[i + 1] = 0x44;
     image.data[i + 2] = 0x88;
     image.data[i + 3] = 255;
   }
-  return new Uint8Array(PNG.sync.write(image));
+  return encodePng(image);
 }
 
 function solidSampleJpeg(): Uint8Array {
-  const image = new PNG({ width: 4, height: 4 });
+  const image = { width: 4, height: 4, data: new Uint8Array(4 * 4 * 4) };
   for (let i = 0; i < image.data.length; i += 4) {
     image.data[i] = 0xc2;
     image.data[i + 1] = 0x41;
@@ -299,7 +299,7 @@ export const slideBackgroundPositiveScenario: CapabilityScenario = {
     }
 
     const px = (pageIdx: number, x: number, y: number) => {
-      const png = PNG.sync.read(Buffer.from(preview.pages[pageIdx]!.png!));
+      const png = decodePng(preview.pages[pageIdx]!.png!);
       const idx = (y * png.width + x) * 4;
       return [...png.data.subarray(idx, idx + 4)];
     };

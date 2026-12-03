@@ -12,8 +12,8 @@ import {
   createCodegen,
   emit,
 } from "@pptxdk/core/stages";
+import { decodePng } from "@pptxdk/preview/png";
 import { strFromU8, unzipSync } from "fflate";
-import { PNG } from "pngjs";
 import { it } from "vitest";
 
 import { runCapabilityScenario } from "../../../acceptance-runner.ts";
@@ -144,7 +144,7 @@ it("rejects incompatible polar axes and series declarations at resolve", async (
 });
 
 function countPinkPixels(pngBytes: Uint8Array): number {
-  const png = PNG.sync.read(Buffer.from(pngBytes));
+  const png = decodePng(pngBytes);
   let count = 0;
   for (let i = 0; i < png.data.length; i += 4) {
     const r = png.data[i]!;

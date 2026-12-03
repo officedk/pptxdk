@@ -1,5 +1,3 @@
-import { setImmediate } from "node:timers/promises";
-
 import { z } from "zod";
 
 import {
@@ -685,7 +683,11 @@ async function importPackage(
   if (sldIdLst !== undefined) {
     const sldIds = sldIdLst.children(P_NS, "sldId");
     for (let index = 0; index < sldIds.length; index += 1) {
-      if (options.signal !== undefined && index > 0) await setImmediate();
+      if (options.signal !== undefined && index > 0) {
+        await new Promise<void>((resolve) => {
+          setTimeout(resolve, 0);
+        });
+      }
       if (options.signal?.aborted) {
         throw options.signal.reason;
       }

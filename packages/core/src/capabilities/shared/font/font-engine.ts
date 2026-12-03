@@ -8,6 +8,7 @@ import {
   formatPanoseHex,
   normalizeFontFamily,
   peekFontFaceResource,
+  type Font,
   type FontEmbeddingMode,
   type FontFaceStyle,
   type FontFace,
@@ -528,9 +529,11 @@ function parseFontBinaryUncached(
   }
   const safeBytes = new Uint8Array(bytes);
   const sfnt = tryReadSfntDirectory(safeBytes);
-  const opened = fontkit.create(
-    Buffer.from(safeBytes.buffer, safeBytes.byteOffset, safeBytes.byteLength),
-  );
+  const opened = (
+    fontkit.create as unknown as (
+      bytes: Uint8Array,
+    ) => fontkit.Font | fontkit.FontCollection
+  )(safeBytes);
   if (
     !("unitsPerEm" in opened) ||
     typeof opened.hasGlyphForCodePoint !== "function"
@@ -927,6 +930,20 @@ function sourceBold(
     parsed.style === request.style
     ? parsed.os2Bold
     : request.weight >= 600;
+}
+
+/** Returns `true` when `font` declares at least one supported variable TrueType face requiring WASM instantiation. */
+export function hasVariableFontFace(font: Font | string | undefined): boolean {
+  if (typeof font !== "object" || font.faces === undefined) return false;
+  for (const face of font.faces) {
+    const resource = peekFontFaceResource(face);
+    if (resource === undefined) continue;
+    const parsed = tryGetOrParseFontBinary(resource.bytes, resource.sha256);
+    if (parsed !== undefined && isSupportedVariableFont(parsed)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /** Materializes variable faces only after script selection identifies the referenced font. */
@@ -1568,7 +1585,13 @@ function getEotNameUtf16Le(
       `Font name table is missing Unicode name field ${id} required for EOT`,
     );
   }
-  return Buffer.from(field.text, "utf16le");
+  const out = new Uint8Array(field.text.length * 2);
+  for (let index = 0; index < field.text.length; index += 1) {
+    const code = field.text.charCodeAt(index);
+    out[index * 2] = code & 0xff;
+    out[index * 2 + 1] = code >>> 8;
+  }
+  return out;
 }
 
 async function subsetTrueTypeAndVerify(

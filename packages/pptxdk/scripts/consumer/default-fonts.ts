@@ -26,8 +26,99 @@ import {
 } from "@officedk/pptxdk/node";
 import { paint, preview, previewOptionsSchema } from "@officedk/pptxdk/preview";
 import { deck, font, slide, text } from "@officedk/pptxdk/vanilla";
-import { strFromU8, unzipSync } from "fflate";
-import { PNG } from "pngjs";
+import { strFromU8, unzipSync, unzlibSync } from "fflate";
+
+function paethPredictor(a: number, b: number, c: number): number {
+  const p = a + b - c;
+  const pa = Math.abs(p - a);
+  const pb = Math.abs(p - b);
+  const pc = Math.abs(p - c);
+  return pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
+}
+
+function decodeRgbaPng(bytes: Uint8Array): {
+  readonly width: number;
+  readonly height: number;
+  readonly data: Uint8Array;
+} {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let width = 0;
+  let height = 0;
+  let colorType = 0;
+  const idat: Uint8Array[] = [];
+  for (let offset = 8; offset + 12 <= bytes.length;) {
+    const length = view.getUint32(offset);
+    const type = String.fromCharCode(
+      bytes[offset + 4]!,
+      bytes[offset + 5]!,
+      bytes[offset + 6]!,
+      bytes[offset + 7]!,
+    );
+    const payload = bytes.subarray(offset + 8, offset + 8 + length);
+    if (type === "IHDR") {
+      const pView = new DataView(
+        payload.buffer,
+        payload.byteOffset,
+        payload.byteLength,
+      );
+      width = pView.getUint32(0);
+      height = pView.getUint32(4);
+      colorType = payload[9]!;
+      assert.equal(payload[8], 8);
+      assert(colorType === 2 || colorType === 6);
+      assert.equal(payload[12], 0);
+    } else if (type === "IDAT") {
+      idat.push(payload);
+    } else if (type === "IEND") {
+      break;
+    }
+    offset += 12 + length;
+  }
+  const merged = new Uint8Array(idat.reduce((n, c) => n + c.length, 0));
+  let cursor = 0;
+  for (const chunk of idat) {
+    merged.set(chunk, cursor);
+    cursor += chunk.length;
+  }
+  const raw = unzlibSync(merged);
+  const channels = colorType === 6 ? 4 : 3;
+  const stride = width * channels;
+  const rgba = new Uint8Array(width * height * 4);
+  let prev = new Uint8Array(stride);
+  let curr = new Uint8Array(stride);
+  for (let y = 0; y < height; y += 1) {
+    const rowStart = y * (1 + stride);
+    const filter = raw[rowStart]!;
+    for (let i = 0; i < stride; i += 1) {
+      const x = raw[rowStart + 1 + i]!;
+      const a = i >= channels ? curr[i - channels]! : 0;
+      const b = prev[i]!;
+      const c = i >= channels ? prev[i - channels]! : 0;
+      let pred = 0;
+      if (filter === 1) pred = a;
+      else if (filter === 2) pred = b;
+      else if (filter === 3) pred = (a + b) >>> 1;
+      else if (filter === 4) pred = paethPredictor(a, b, c);
+      curr[i] = (x + pred) & 0xff;
+    }
+    if (channels === 4) {
+      rgba.set(curr, y * width * 4);
+    } else {
+      for (let x = 0; x < width; x += 1) {
+        const src = x * 3;
+        const dst = (y * width + x) * 4;
+        rgba[dst] = curr[src]!;
+        rgba[dst + 1] = curr[src + 1]!;
+        rgba[dst + 2] = curr[src + 2]!;
+        rgba[dst + 3] = 255;
+      }
+    }
+    const swap = prev;
+    prev = curr;
+    curr = swap;
+  }
+  return { width, height, data: rgba };
+}
 
 const mixed = deck({ width: 480, height: 240 }).append(
   slide({ id: "offline" }).append(
@@ -77,7 +168,7 @@ for (const object of resolution.report.slides[0]!.objects) {
 }
 const [page] = (await paint(resolution)).pages;
 assert.deepEqual(page!.errors, []);
-const image = PNG.sync.read(Buffer.from(page!.png!));
+const image = decodeRgbaPng(page!.png!);
 const ink = [0, 0];
 for (let y = 0; y < image.height; y++) {
   for (let x = 0; x < image.width; x++) {

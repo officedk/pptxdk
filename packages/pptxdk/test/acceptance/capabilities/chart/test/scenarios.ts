@@ -6,8 +6,8 @@ import type {
   ChartProps,
 } from "@pptxdk/core/capabilities/chart";
 import { chart, deck, font, slide } from "@pptxdk/core/document";
+import { decodePng } from "@pptxdk/preview/png";
 import { strFromU8, unzipSync } from "fflate";
-import { PNG } from "pngjs";
 import { createElement } from "react";
 import { expect } from "vitest";
 
@@ -189,7 +189,7 @@ export const chartPositiveScenario: CapabilityScenario = {
     assert.deepEqual(page1.errors, []);
 
     // Verify rendered PNG actually contains accent1 (#2563EB) and accent2 (#F59E0B) bar pixels.
-    const png1 = PNG.sync.read(Buffer.from(page1.png));
+    const png1 = decodePng(page1.png);
     let blueCount = 0;
     let amberCount = 0;
     for (let i = 0; i < png1.data.length; i += 4) {
@@ -926,7 +926,7 @@ export const chartAxesAndCompactScenario: CapabilityScenario = {
     expect(chart2Xml).toContain('formatCode="$#,##0"');
 
     // Verify topRight legend renders in upper-right quadrant of Page 1.
-    const png1 = PNG.sync.read(Buffer.from(preview.pages[0]!.png!));
+    const png1 = decodePng(preview.pages[0]!.png!);
     let topRightLegendPixels = 0;
     for (let y = 40; y < 120; y += 1) {
       for (let x = 500; x < 620; x += 1) {
@@ -1307,7 +1307,7 @@ export const chartBarColumnVariantsScenario: CapabilityScenario = {
     }
 
     // Check Page 1 contains green (#10B981) and red override (#EF4444) pixels.
-    const png1 = PNG.sync.read(Buffer.from(preview.pages[0]!.png!));
+    const png1 = decodePng(preview.pages[0]!.png!);
     let greenPixels = 0;
     let redPixels = 0;
     for (let i = 0; i < png1.data.length; i += 4) {
@@ -1324,7 +1324,7 @@ export const chartBarColumnVariantsScenario: CapabilityScenario = {
     );
 
     // Check Page 2 contains pink point override (#EC4899) pixels.
-    const png2 = PNG.sync.read(Buffer.from(preview.pages[1]!.png!));
+    const png2 = decodePng(preview.pages[1]!.png!);
     let pinkPixels = 0;
     for (let i = 0; i < png2.data.length; i += 4) {
       if (
@@ -1690,7 +1690,7 @@ export const chartLineAreaParityScenario: CapabilityScenario = {
       assert.ok(page.svg !== undefined);
     }
 
-    const png1 = PNG.sync.read(Buffer.from(preview.pages[0]!.png!));
+    const png1 = decodePng(preview.pages[0]!.png!);
     let blueCount = 0;
     let pinkCount = 0;
     for (let i = 0; i < png1.data.length; i += 4) {
@@ -1709,7 +1709,7 @@ export const chartLineAreaParityScenario: CapabilityScenario = {
       `Expected #EC4899 marker pixels, got ${pinkCount}`,
     );
 
-    const png2 = PNG.sync.read(Buffer.from(preview.pages[1]!.png!));
+    const png2 = decodePng(preview.pages[1]!.png!);
     let greenCount = 0;
     for (let i = 0; i < png2.data.length; i += 4) {
       if (
@@ -2047,7 +2047,7 @@ export const chartScatterParityScenario: CapabilityScenario = {
       assert.ok(page.svg !== undefined);
     }
 
-    const png1 = PNG.sync.read(Buffer.from(preview.pages[0]!.png!));
+    const png1 = decodePng(preview.pages[0]!.png!);
     let blueCount = 0;
     let amberCount = 0;
     for (let i = 0; i < png1.data.length; i += 4) {
@@ -2287,7 +2287,7 @@ export const chartComboDualAxesScenario: CapabilityScenario = {
       assert.ok(page.svg !== undefined);
     }
 
-    const png1 = PNG.sync.read(Buffer.from(preview.pages[0]!.png!));
+    const png1 = decodePng(preview.pages[0]!.png!);
     let blueCount = 0;
     let amberCount = 0;
     for (let i = 0; i < png1.data.length; i += 4) {
@@ -2306,7 +2306,7 @@ export const chartComboDualAxesScenario: CapabilityScenario = {
       `Expected #F59E0B line/marker pixels, got ${amberCount}`,
     );
 
-    const png2 = PNG.sync.read(Buffer.from(preview.pages[1]!.png!));
+    const png2 = decodePng(preview.pages[1]!.png!);
     let greenCount = 0;
     let redCount = 0;
     for (let i = 0; i < png2.data.length; i += 4) {
@@ -2611,7 +2611,7 @@ export const chartPieDoughnutAndLabelsParityScenario: CapabilityScenario = {
     }
 
     expect(preview.pages[0]!.svg).toContain("<polyline");
-    const png1 = PNG.sync.read(Buffer.from(preview.pages[0]!.png!));
+    const png1 = decodePng(preview.pages[0]!.png!);
     let blueCount = 0;
     let greenCount = 0;
     for (let i = 0; i < png1.data.length; i += 4) {
@@ -2627,7 +2627,7 @@ export const chartPieDoughnutAndLabelsParityScenario: CapabilityScenario = {
       `Expected #10B981 pie pixels, got ${greenCount}`,
     );
 
-    const png2 = PNG.sync.read(Buffer.from(preview.pages[1]!.png!));
+    const png2 = decodePng(preview.pages[1]!.png!);
     let pinkCount = 0;
     let purpleCount = 0;
     for (let i = 0; i < png2.data.length; i += 4) {
@@ -2987,7 +2987,7 @@ export const chartTrendlinesAndErrorBarsParityScenario: CapabilityScenario = {
       assert.ok(page.svg !== undefined);
     }
 
-    const png1 = PNG.sync.read(Buffer.from(preview.pages[0]!.png!));
+    const png1 = decodePng(preview.pages[0]!.png!);
     let redCount = 0;
     let greenCount = 0;
     for (let i = 0; i < png1.data.length; i += 4) {
@@ -3006,7 +3006,7 @@ export const chartTrendlinesAndErrorBarsParityScenario: CapabilityScenario = {
       `Expected #10B981 movingAverage pixels, got ${greenCount}`,
     );
 
-    const png2 = PNG.sync.read(Buffer.from(preview.pages[1]!.png!));
+    const png2 = decodePng(preview.pages[1]!.png!);
     let errGreenCount = 0;
     let errPinkCount = 0;
     for (let i = 0; i < png2.data.length; i += 4) {

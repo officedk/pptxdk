@@ -16,8 +16,8 @@ import { deck, notes, shape, slide } from "@pptxdk/core/document";
 import type { CapabilityModule, CommonNode } from "@pptxdk/core/kernel";
 import { createResolver } from "@pptxdk/core/stages";
 import { emit } from "@pptxdk/core/stages";
+import { decodePng, encodePng } from "@pptxdk/preview/png";
 import { validatePptx } from "@pptxdk/validation";
-import { PNG } from "pngjs";
 import { createElement } from "react";
 import { describe, it } from "vitest";
 
@@ -109,7 +109,7 @@ describe("Slice 1: core bound slide preview & slideBackgroundCapability", () => 
       assert.equal(blankPage.page, 1);
       assert.deepEqual(blankPage.errors, []);
       assert.ok(blankPage.png !== undefined);
-      const blankPng = PNG.sync.read(Buffer.from(blankPage.png));
+      const blankPng = decodePng(blankPage.png);
       assert.equal(blankPng.width, 320);
       assert.equal(blankPng.height, 180);
       assert.deepEqual([...blankPng.data.subarray(0, 4)], [255, 255, 255, 255]);
@@ -119,7 +119,7 @@ describe("Slice 1: core bound slide preview & slideBackgroundCapability", () => 
       assert.equal(solidPage.page, 2);
       assert.deepEqual(solidPage.errors, []);
       assert.ok(solidPage.png !== undefined);
-      const solidPng = PNG.sync.read(Buffer.from(solidPage.png));
+      const solidPng = decodePng(solidPage.png);
       assert.deepEqual(
         [...solidPng.data.subarray(0, 4)],
         [0x12, 0x34, 0x56, 255],
@@ -129,9 +129,9 @@ describe("Slice 1: core bound slide preview & slideBackgroundCapability", () => 
 
   it("renders linear-gradient background and rejects corrupt image background with located error while keeping valid pages and PPTX", async () => {
     const previewDoc = runDocPreview(documentCapabilities);
-    const validPng = new PNG({ width: 2, height: 2 });
+    const validPng = { width: 2, height: 2, data: new Uint8Array(2 * 2 * 4) };
     validPng.data.fill(255);
-    const corruptPng = new Uint8Array(PNG.sync.write(validPng));
+    const corruptPng = encodePng(validPng);
     const idat = Buffer.from(corruptPng).indexOf(Buffer.from("IDAT"));
     corruptPng[idat + 6] = (corruptPng[idat + 6] ?? 0) ^ 0xff;
     corruptPng[idat + 7] = (corruptPng[idat + 7] ?? 0) ^ 0xff;

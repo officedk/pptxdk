@@ -12,8 +12,8 @@ import { createDeckNode, createSlideNode } from "@pptxdk/core/kernel";
 import { type CapabilityModule, CommonNode } from "@pptxdk/core/kernel";
 import { createResolver } from "@pptxdk/core/stages";
 import { emit } from "@pptxdk/core/stages";
+import { decodePng, encodePng, type DecodedPng } from "@pptxdk/preview/png";
 import { validatePptx } from "@pptxdk/validation";
-import { PNG } from "pngjs";
 import { createElement } from "react";
 import { describe, expect, it } from "vitest";
 
@@ -33,9 +33,9 @@ function runDocPreview(modules: readonly CapabilityModule[]) {
   };
 }
 
-function createTwoToneSource(): PNG {
+function createTwoToneSource(): DecodedPng {
   // Left half (x < 10) is pure red, right half (x >= 10) is pure blue.
-  const source = new PNG({ width: 20, height: 10 });
+  const source = { width: 20, height: 10, data: new Uint8Array(20 * 10 * 4) };
   for (let y = 0; y < 10; y++) {
     for (let x = 0; x < 20; x++) {
       source.data.set(
@@ -51,7 +51,7 @@ describe("Image static preview positive behaviors", () => {
   it("renders PNG and JPEG with shared imagePlacement (contain, cover, explicit crop), transforms, opacity, and screenGeometry", async () => {
     const { encode } = await import("jpeg-js");
     const source = createTwoToneSource();
-    const pngBytes = new Uint8Array(PNG.sync.write(source));
+    const pngBytes = encodePng(source);
     const jpegBytes = new Uint8Array(encode(source, 100).data);
 
     const previewDoc = runDocPreview(documentCapabilities);
@@ -114,7 +114,7 @@ describe("Image static preview positive behaviors", () => {
       expect(page.svg).toContain("<image");
 
       // Explicit crop: left: 0.5 removes red half, center of (10..50, 10..50) = (30, 30) must be blue.
-      const rendered = PNG.sync.read(Buffer.from(page.png));
+      const rendered = decodePng(page.png);
       const cropCenter = (30 * rendered.width + 30) * 4;
       assert.ok((rendered.data[cropCenter] ?? 255) < 15, format);
       assert.ok((rendered.data[cropCenter + 2] ?? 0) > 240, format);
@@ -143,7 +143,7 @@ describe("Image static preview positive behaviors", () => {
       assert.equal(first.pages[0]?.svg, prevSvg);
       assert.deepEqual(first.pptx, prevPptx);
       assert.notEqual(second.pages[0]?.svg, prevSvg);
-      const updatedRendered = PNG.sync.read(Buffer.from(second.pages[0]!.png!));
+      const updatedRendered = decodePng(second.pages[0]!.png!);
       assert.ok((updatedRendered.data[cropCenter] ?? 0) > 240, format);
       assert.ok((updatedRendered.data[cropCenter + 2] ?? 255) < 15, format);
     }
@@ -445,7 +445,7 @@ describe("Image static preview positive behaviors", () => {
     const page = result.pages[0]!;
     assert.deepEqual(page.errors, []);
     assert.ok(page.png !== undefined);
-    const rendered = PNG.sync.read(Buffer.from(page.png));
+    const rendered = decodePng(page.png);
     const px = (x: number, y: number) => [
       ...rendered.data.subarray(
         (y * rendered.width + x) * 4,
@@ -473,7 +473,7 @@ describe("Image static preview positive behaviors", () => {
   it("renders preset and custom geometry masks, dashed/dotted borders, boxShadow, softEdge, and opacity without double-applying border alpha", async () => {
     const { encode } = await import("jpeg-js");
     const source = createTwoToneSource();
-    const pngBytes = new Uint8Array(PNG.sync.write(source));
+    const pngBytes = encodePng(source);
     const jpegBytes = new Uint8Array(encode(source, 100).data);
 
     // 1x1 solid red GIF89a.
@@ -603,7 +603,7 @@ describe("Image static preview positive behaviors", () => {
     expect(page.svg).toContain("<feDropShadow");
     expect(page.svg).toContain("<mask");
 
-    const rendered = PNG.sync.read(Buffer.from(page.png));
+    const rendered = decodePng(page.png);
     const px = (x: number, y: number) => [
       ...rendered.data.subarray(
         (y * rendered.width + x) * 4,
@@ -633,7 +633,7 @@ describe("Image static preview positive behaviors", () => {
     const previewDoc = runDocPreview(documentCapabilities);
 
     const validSource = createTwoToneSource();
-    const validPng = new Uint8Array(PNG.sync.write(validSource));
+    const validPng = encodePng(validSource);
     const validJpeg = new Uint8Array(encode(validSource, 90).data);
 
     // Valid PNG header/chunks with corrupted IDAT compressed data.
@@ -842,9 +842,7 @@ describe("Image static preview positive behaviors", () => {
       ...documentCapabilities,
       degenerateSvgCapability,
     ]);
-    const samplePngBytes = new Uint8Array(
-      PNG.sync.write(createTwoToneSource()),
-    );
+    const samplePngBytes = encodePng(createTwoToneSource());
     const doc = deck({ width: 320, height: 180 }).append(
       slide({ id: "parallax-and-degenerate", background: "#FFFFFF" }).append(
         // Extreme parallax image spanning far beyond slide canvas with pattern-filled shape and off-canvas image.
@@ -901,7 +899,7 @@ describe("Image static preview positive behaviors", () => {
     const page = painted.pages[0]!;
     assert.deepEqual(page.errors, []);
     assert.ok(page.png instanceof Uint8Array && page.png.length > 0);
-    const rendered = PNG.sync.read(Buffer.from(page.png));
+    const rendered = decodePng(page.png);
     assert.equal(rendered.width, 320);
     assert.equal(rendered.height, 180);
     // Degenerate zero-length gradient fallback (#16A34A) painted cleanly inside (40, 40).
@@ -914,7 +912,7 @@ describe("Image static preview positive behaviors", () => {
 
   it("keeps single-use images as plain <image> and deduplicates repeated raster resources via PaintContext.registerRasterResource", async () => {
     // Part A: real imageCapability across single-use (> 4 KB) vs multi-use slides.
-    const noisy = new PNG({ width: 64, height: 64 });
+    const noisy = { width: 64, height: 64, data: new Uint8Array(64 * 64 * 4) };
     let state = 0x12345678;
     for (let i = 0; i < noisy.data.length; i += 4) {
       state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
@@ -923,7 +921,7 @@ describe("Image static preview positive behaviors", () => {
       noisy.data[i + 2] = (state >>> 8) & 0x3f;
       noisy.data[i + 3] = 255;
     }
-    const largeRealPng = new Uint8Array(PNG.sync.write(noisy));
+    const largeRealPng = encodePng(noisy);
     assert.ok(
       largeRealPng.byteLength > 4096,
       "real PNG fixture exceeds 4 KB so legacy threshold would have rewritten single-use slide",
@@ -984,7 +982,7 @@ describe("Image static preview positive behaviors", () => {
     assert.equal(sharedPage.svg.includes('id="shared-img-s2-1"'), true);
     assert.equal((sharedPage.svg.match(/<image\b/gu) ?? []).length, 1);
     assert.equal((sharedPage.svg.match(/<use\b/gu) ?? []).length, 2);
-    const sharedPng = PNG.sync.read(Buffer.from(sharedPage.png));
+    const sharedPng = decodePng(sharedPage.png);
     const firstCenter = (52 * sharedPng.width + 52) * 4;
     const secondCenter = (52 * sharedPng.width + 168) * 4;
     assert.ok((sharedPng.data[firstCenter] ?? 0) > 200);
@@ -1058,7 +1056,7 @@ describe("Image static preview positive behaviors", () => {
     assert.deepEqual(page.errors, []);
     assert.ok(page.png !== undefined && page.png.byteLength > 0);
     assert.ok(page.svg !== undefined && page.svg.length < 6_000_000);
-    const decoded = PNG.sync.read(Buffer.from(page.png));
+    const decoded = decodePng(page.png);
     assert.equal(decoded.width, 320);
     assert.equal(decoded.height, 180);
   });

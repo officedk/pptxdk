@@ -17,9 +17,21 @@ function fontReads(
   );
 }
 
-// Authoring factories, schemas and read-only queries can be used before selecting a stage.
-const authorFile =
-  /^(?:[^/]+-declaration|notes-schemas|placeholder-schemas|print-header-footer-schema|motion-query|transition-api)\.[jt]s$/u;
+// Authoring factories, schemas, read-only queries, and lightweight codegen contributions
+// can be loaded from the root barrel before selecting a capability runtime.
+const lightweightSharedFile =
+  /^(?:[^/]+-(?:codegen|declaration|schemas|slots)|(?:audio|video)-source|print-header-footer-schema|motion-query|transition-api)\.[jt]s$/u;
+const lightweightChartFile =
+  /^(?:analysis-lines|blank-values|chart-axes|chart-fill|chart-labels|chart-model|chart-schema-fields|chart-topology|circular-kind|circular-series|date-axis)\.[jt]s$|^groups\/(?:families|resolve-context|[^/]+\/(?:prices|resolve|schema|types))\.[jt]s$/u;
+
+function isLightweightCapabilityFile(
+  capability: string,
+  file: string,
+): boolean {
+  if (lightweightSharedFile.test(file)) return true;
+  return capability === "chart" && lightweightChartFile.test(file);
+}
+
 const loaded = new Set<string>();
 const hook = registerHooks({
   load(url, context, nextLoad) {
@@ -28,7 +40,7 @@ const hook = registerHooks({
       path?.[1] &&
       path[2] &&
       path[1] !== "shared" &&
-      !authorFile.test(path[2])
+      !isLightweightCapabilityFile(path[1], path[2])
     ) {
       loaded.add(path[1]);
     }

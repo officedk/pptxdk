@@ -42,9 +42,6 @@ function checkForbidden(target, label) {
     target.startsWith("@pptxdk/validation/") ||
     target.includes("/packages/validation/") ||
     target.includes("@resvg/resvg-js") ||
-    target === "pngjs" ||
-    target.startsWith("pngjs/") ||
-    target.includes("/pngjs/") ||
     target === "jpeg-js" ||
     target.startsWith("jpeg-js/") ||
     target.includes("/jpeg-js/")

@@ -13,9 +13,9 @@ import {
 } from "@pptxdk/core/kernel";
 import { createResolver } from "@pptxdk/core/stages";
 import { emit } from "@pptxdk/core/stages";
+import { decodePng } from "@pptxdk/preview/png";
 import { validatePptx } from "@pptxdk/validation";
 import { strFromU8, unzipSync } from "fflate";
-import { PNG } from "pngjs";
 import { createElement, type ReactNode } from "react";
 import { describe, expect, it } from "vitest";
 
@@ -172,7 +172,7 @@ describe("SlideBackground capability acceptance", () => {
         unzipSync(result.pptx)["ppt/slides/slide1.xml"]!,
       );
       expect(slideXml).toContain('<a:srgbClr val="0F766E"/>');
-      const png = PNG.sync.read(Buffer.from(result.pages[0].png!));
+      const png = decodePng(result.pages[0].png!);
       // Top-left corner (5, 5) shows custom backdrop #0F766E; center (100, 60) shows shape #F59E0B.
       const cornerOffset = (5 * png.width + 5) * 4;
       assert.deepEqual(

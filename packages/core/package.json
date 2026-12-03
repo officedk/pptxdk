@@ -68,7 +68,7 @@
   "scripts": {
     "format:check": "oxfmt --list-different .",
     "format:write": "oxfmt --write .",
-    "lint": "oxlint --type-aware --quiet --format=unix --no-error-on-unmatched-pattern *.config.ts src test",
+    "lint": "oxlint --type-aware --quiet --format=unix --no-error-on-unmatched-pattern *.config.ts src scripts test",
     "lint:fix": "oxlint --type-aware --format=unix . --fix",
     "typecheck": "tsc -p tsconfig.node.json --noEmit --pretty false",
     "build": "rm -rf dist && tsc -p tsconfig.build.json --pretty false",

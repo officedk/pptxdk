@@ -19,8 +19,8 @@ import {
 import { type CapabilityModule, CommonNode } from "@pptxdk/core/kernel";
 import { createResolver } from "@pptxdk/core/stages";
 import { emit } from "@pptxdk/core/stages";
+import { decodePng } from "@pptxdk/preview/png";
 import { validatePptx } from "@pptxdk/validation";
-import { PNG } from "pngjs";
 import { createElement } from "react";
 import { describe, expect, it } from "vitest";
 
@@ -195,7 +195,7 @@ describe("Table static preview positive and negative behaviors", () => {
     assert.ok(page.svg !== undefined);
     expect(page.svg).toContain("<path");
 
-    const rendered = PNG.sync.read(Buffer.from(page.png));
+    const rendered = decodePng(page.png);
     const tableObs = first.slide("table-slide").get("pricing")
       .objects[0]?.table;
     assert.ok(tableObs !== undefined);
@@ -243,7 +243,7 @@ describe("Table static preview positive and negative behaviors", () => {
     assert.equal(first.pages[0]?.svg, prevSvg);
     assert.deepEqual(first.pptx, prevPptx);
     assert.notEqual(second.pages[0]?.svg, prevSvg);
-    const secondRendered = PNG.sync.read(Buffer.from(second.pages[0]!.png!));
+    const secondRendered = decodePng(second.pages[0]!.png!);
     assert.deepEqual(
       [...secondRendered.data.subarray(heroPixel, heroPixel + 4)],
       [0x04, 0x78, 0x57, 255],
@@ -515,7 +515,7 @@ process.stdout.write("ok");
     expect(page.svg).toContain("<clipPath");
 
     // Overflowing lines below y=160+22=182 must be clipped; pixels at y=195 under overset-tbl must remain white.
-    const rendered = PNG.sync.read(Buffer.from(page.png));
+    const rendered = decodePng(page.png);
     for (let x = 28; x <= 140; x += 12) {
       const offset = (195 * rendered.width + x) * 4;
       assert.deepEqual(

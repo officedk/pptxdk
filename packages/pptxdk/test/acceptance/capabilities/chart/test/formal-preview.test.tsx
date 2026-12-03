@@ -19,9 +19,9 @@ import {
 import { createResolver } from "@pptxdk/core/stages";
 import { emit } from "@pptxdk/core/stages";
 import { createImporter } from "@pptxdk/core/stages";
+import { decodePng } from "@pptxdk/preview/png";
 import { validatePptx } from "@pptxdk/validation";
 import { strFromU8, unzipSync } from "fflate";
-import { PNG } from "pngjs";
 import { createElement } from "react";
 import { describe, expect, it } from "vitest";
 
@@ -257,7 +257,7 @@ describe("Chart static preview, layout parity, and textCapability isolation", ()
     const baselinePng = baseline.pages[0]!.png!;
     const baselineSvg = baseline.pages[0]!.svg!;
     const baselinePptx = baseline.pptx.slice();
-    const pixels = PNG.sync.read(Buffer.from(baselinePng));
+    const pixels = decodePng(baselinePng);
     const widths: number[] = [];
     let barRun = 0;
     for (let x = 0; x < pixels.width; x++) {
@@ -346,7 +346,7 @@ describe("Chart static preview, layout parity, and textCapability isolation", ()
     const edgeResult = await previewDoc(doc);
     assert.deepEqual(edgeResult.pages[0]?.errors, []);
     assert.ok(edgeResult.pages[0]?.png !== undefined);
-    const edgePixels = PNG.sync.read(Buffer.from(edgeResult.pages[0].png));
+    const edgePixels = decodePng(edgeResult.pages[0].png);
     let labelPixelsInsideTopBand = 0;
     for (let y = 1; y < 30; y++) {
       for (let x = 150; x < 500; x++) {
@@ -1283,7 +1283,7 @@ describe("Chart static preview, layout parity, and textCapability isolation", ()
     assert.deepEqual(result.pages[0]?.errors, []);
     assert.ok(result.pages[0]?.png !== undefined);
     assert.ok(result.pages[0]?.svg !== undefined);
-    const png = PNG.sync.read(Buffer.from(result.pages[0].png));
+    const png = decodePng(result.pages[0].png);
     let blueCount = 0;
     let pinkCount = 0;
     for (let i = 0; i < png.data.length; i += 4) {
@@ -1435,7 +1435,7 @@ describe("Chart static preview, layout parity, and textCapability isolation", ()
     assert.deepEqual((await validatePptx(result.pptx)).errors, []);
     assert.deepEqual(result.pages[0]?.errors, []);
     assert.ok(result.pages[0]?.png !== undefined);
-    const png = PNG.sync.read(Buffer.from(result.pages[0].png));
+    const png = decodePng(result.pages[0].png);
     let redCount = 0;
     let greenCount = 0;
     for (let i = 0; i < png.data.length; i += 4) {
@@ -1620,7 +1620,7 @@ describe("Chart static preview, layout parity, and textCapability isolation", ()
     assert.deepEqual((await validatePptx(result.pptx)).errors, []);
     assert.deepEqual(result.pages[0]?.errors, []);
     assert.ok(result.pages[0]?.png !== undefined);
-    const png = PNG.sync.read(Buffer.from(result.pages[0].png));
+    const png = decodePng(result.pages[0].png);
     let redCount = 0;
     let pinkCount = 0;
     let greenCount = 0;
@@ -1932,7 +1932,7 @@ describe("Chart static preview, layout parity, and textCapability isolation", ()
     const plotY = Number(plotClipMatch[2]);
     const plotW = Number(plotClipMatch[3]);
     const plotH = Number(plotClipMatch[4]);
-    const png = PNG.sync.read(Buffer.from(page.png));
+    const png = decodePng(page.png);
     const yStart = Math.ceil(plotY) + 6;
     const yEnd = Math.floor(plotY + plotH) - 6;
     const columnHasInk = (x: number) => {
@@ -2132,7 +2132,7 @@ describe("Chart static preview, layout parity, and textCapability isolation", ()
       const plotX = Number(plotClipMatch[1]);
       const plotY = Number(plotClipMatch[2]);
       const plotH = Number(plotClipMatch[4]);
-      const png = PNG.sync.read(Buffer.from(page.png));
+      const png = decodePng(page.png);
       const yStart = Math.ceil(plotY) + 6;
       const yEnd = Math.floor(plotY + plotH) - 6;
       const bands: { start: number; end: number }[] = [];

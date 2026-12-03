@@ -12,8 +12,8 @@ import {
 } from "@pptxdk/core/kernel";
 import { createResolver } from "@pptxdk/core/stages";
 import { emit } from "@pptxdk/core/stages";
+import { decodePng } from "@pptxdk/preview/png";
 import { validatePptx } from "@pptxdk/validation";
-import { PNG } from "pngjs";
 import { createElement, type ReactNode } from "react";
 
 import type { CapabilityScenario } from "../../../acceptance-runner.ts";
@@ -28,7 +28,7 @@ function readPixel(
   x: number,
   y: number,
 ): readonly [number, number, number, number] {
-  const decoded = PNG.sync.read(Buffer.from(pngBytes));
+  const decoded = decodePng(pngBytes);
   const offset = (y * decoded.width + x) * 4;
   return [
     decoded.data[offset]!,

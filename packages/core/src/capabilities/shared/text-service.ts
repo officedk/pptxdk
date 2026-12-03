@@ -16,6 +16,7 @@ import {
   findMissingFontGlyphs,
   declaredFontBold,
   declaredFontCoverage,
+  hasVariableFontFace,
   isTrueTypeFontEmbeddable,
   openMeasureFontFace,
   matchingDeclaredFontResources,
@@ -26,6 +27,10 @@ import {
   type FontMeasureFace,
   type ShapedOutlineGlyph,
 } from "#/capabilities/shared/font/font-engine.ts";
+import {
+  isHarfBuzzSubsetLoaded,
+  prewarmHarfBuzzSubset,
+} from "#/capabilities/shared/font/font-subset.ts";
 import {
   parseStepDeclarationProps,
   pickMotionProps,
@@ -4578,27 +4583,42 @@ function* prepareRunFonts(
   theme: ThemeContext,
   groups: readonly (readonly Run[])[],
 ): ResolveWork<void> {
+  let needsVariablePrewarm = false;
   for (const runs of groups) {
     if (
-      !runs.some(
+      runs.some(
         ({ style }) =>
           namedFacePreparation(theme, style.fontFamily) ||
           namedFacePreparation(theme, style.eastAsianFontFamily),
       )
-    )
-      continue;
-    const segments = yield* segmentParagraph(
-      runs.map((run) => ({
-        text:
-          displayedText(run) +
-          (run.field?.type === "slidenum" ? "0123456789" : ""),
-        style: run.style,
-      })),
-      theme,
-    );
-    for (const group of segments) {
-      for (const { style } of group) yield* prepareNamedFace(theme, style);
+    ) {
+      const segments = yield* segmentParagraph(
+        runs.map((run) => ({
+          text:
+            displayedText(run) +
+            (run.field?.type === "slidenum" ? "0123456789" : ""),
+          style: run.style,
+        })),
+        theme,
+      );
+      for (const group of segments) {
+        for (const { style } of group) yield* prepareNamedFace(theme, style);
+      }
     }
+    if (
+      !needsVariablePrewarm &&
+      !isHarfBuzzSubsetLoaded() &&
+      runs.some(
+        ({ style }) =>
+          hasVariableFontFace(style.fontFamily) ||
+          hasVariableFontFace(style.eastAsianFontFamily),
+      )
+    ) {
+      needsVariablePrewarm = true;
+    }
+  }
+  if (needsVariablePrewarm && !isHarfBuzzSubsetLoaded()) {
+    yield (signal) => prewarmHarfBuzzSubset(signal);
   }
 }
 
@@ -4893,7 +4913,15 @@ export function* writeChartTextProperties(
   };
   validateRunStyle(runStyle);
   const runGroups = texts.map((text) => [{ text, style: runStyle }]);
-  yield* prepareRunFonts(theme, runGroups);
+  if (runGroups.length > 0) {
+    yield* prepareRunFonts(theme, runGroups);
+  } else if (
+    !isHarfBuzzSubsetLoaded() &&
+    (hasVariableFontFace(runStyle.fontFamily) ||
+      hasVariableFontFace(runStyle.eastAsianFontFamily))
+  ) {
+    yield (signal) => prewarmHarfBuzzSubset(signal);
+  }
   for (const text of texts) escapedXml(text);
   const { resourceClaims, fontUses, fontUsages, missingGlyphErrors } =
     textResourceClaims(runGroups);

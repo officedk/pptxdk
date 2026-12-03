@@ -343,4 +343,42 @@ describe("@pptxdk/preview pure unit contract (without rasterizer)", () => {
       "@pptxdk/preview unit tests must not load @resvg/resvg-js",
     );
   });
+
+  it("encodes raster data URIs to Base64 across padding lengths and subarray offsets without global Buffer", () => {
+    const registry = createPageRasterRegistry("pure-b64");
+    const samples = [
+      [Uint8Array.of(), ""],
+      [Uint8Array.of(0x66), "Zg=="],
+      [Uint8Array.of(0x66, 0x6f), "Zm8="],
+      [Uint8Array.of(0x66, 0x6f, 0x6f), "Zm9v"],
+      [Uint8Array.of(0x00, 0xff, 0x80, 0x7f), "AP+Afw=="],
+    ] as const;
+
+    const descriptor = Object.getOwnPropertyDescriptor(globalThis, "Buffer");
+    Object.defineProperty(globalThis, "Buffer", {
+      value: undefined,
+      configurable: true,
+      writable: true,
+    });
+    try {
+      for (const [index, [raw, expectedB64]] of samples.entries()) {
+        const padded = new Uint8Array(raw.length + 4);
+        padded.set(raw, 2);
+        const token = registry.register({
+          contentType: "image/png",
+          bytes: padded.subarray(2, 2 + raw.length),
+        });
+        assert.equal(token, `urn:pptxdk-raster:${index}`);
+        const entry = registry.getEntry(index)!;
+        assert.equal(
+          registry.getDataUri(entry),
+          `data:image/png;base64,${expectedB64}`,
+        );
+      }
+    } finally {
+      if (descriptor !== undefined) {
+        Object.defineProperty(globalThis, "Buffer", descriptor);
+      }
+    }
+  });
 });

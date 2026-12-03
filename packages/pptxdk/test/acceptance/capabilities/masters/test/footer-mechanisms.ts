@@ -12,7 +12,7 @@ import {
   text,
 } from "@pptxdk/core/document";
 import { defineTheme } from "@pptxdk/core/kernel";
-import { PNG } from "pngjs";
+import { decodePng } from "@pptxdk/preview/png";
 import { createElement } from "react";
 
 import type {
@@ -44,7 +44,7 @@ function countNonWhitePixelsInBand(
   yMin: number,
   yMax: number,
 ): number {
-  const decoded = PNG.sync.read(Buffer.from(pngBytes));
+  const decoded = decodePng(pngBytes);
   let count = 0;
   for (let y = yMin; y < Math.min(yMax, decoded.height); y += 1) {
     for (let x = xMin; x < Math.min(xMax, decoded.width); x += 1) {

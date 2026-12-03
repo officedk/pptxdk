@@ -414,6 +414,8 @@ export { readAuthorId } from "#/kernel/author-ids.ts";
 export { readInternalDeclarationProps } from "#/kernel/document-internals.ts";
 export { parseLinkTarget } from "#/kernel/author-schemas.ts";
 export { layoutStyleShape } from "#/kernel/layout-schemas.ts";
+export { base64ToBytes, bytesToBase64 } from "#/kernel/base64.ts";
+export { encodeRgbaPng } from "#/kernel/png.ts";
 export {
   bytesSha256,
   computePitchFamilyFromPanose,

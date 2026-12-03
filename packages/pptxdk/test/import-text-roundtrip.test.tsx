@@ -21,9 +21,9 @@ import {
 import { importPptxFile } from "@officedk/pptxdk/node";
 import { preview } from "@officedk/pptxdk/preview";
 import { Deck, Slide, Text } from "@officedk/pptxdk/react";
+import { decodePng } from "@pptxdk/preview/png";
 import { validatePptx } from "@pptxdk/validation";
 import { FlateErrorCode, strFromU8, strToU8, unzipSync, zipSync } from "fflate";
-import { PNG } from "pngjs";
 import { createElement } from "react";
 import { describe, it, vi } from "vitest";
 
@@ -97,7 +97,7 @@ describe("pptxdk import -> edit -> resolve/preview/emit/build roundtrip", () => 
     assert.deepEqual(painted.pages[0]?.errors, []);
     assert.deepEqual(painted.pages[0]?.placeholders, []);
     assert.ok(painted.pages[0]?.png instanceof Uint8Array);
-    const png = PNG.sync.read(Buffer.from(painted.pages[0].png));
+    const png = decodePng(painted.pages[0].png);
     assert.equal(png.width, 640);
     assert.equal(png.height, 360);
     assert.ok(painted.pages[0]?.svg?.includes('fill="#1D4ED8"'));

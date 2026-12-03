@@ -20,9 +20,9 @@ import {
   REL_SLIDE,
   R_NS,
 } from "@pptxdk/core/stages";
+import { encodePng } from "@pptxdk/preview/png";
 import { validatePptx } from "@pptxdk/validation";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
-import { PNG } from "pngjs";
 import { describe, it } from "vitest";
 
 import { paint } from "../../../adapters.ts";
@@ -31,7 +31,7 @@ const importDocument = createImporter(documentCapabilities);
 const resolveDocument = createResolver(documentCapabilities);
 
 function createSamplePngBytes(): Uint8Array {
-  const png = new PNG({ width: 24, height: 12 });
+  const png = { width: 24, height: 12, data: new Uint8Array(24 * 12 * 4) };
   for (let y = 0; y < 12; y++) {
     for (let x = 0; x < 24; x++) {
       png.data.set(
@@ -40,7 +40,7 @@ function createSamplePngBytes(): Uint8Array {
       );
     }
   }
-  return new Uint8Array(PNG.sync.write(png));
+  return encodePng(png);
 }
 
 const samplePng = createSamplePngBytes();

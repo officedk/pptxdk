@@ -8,9 +8,9 @@ import { defineTheme } from "@pptxdk/core/kernel";
 import { createResolver } from "@pptxdk/core/stages";
 import { emit } from "@pptxdk/core/stages";
 import { createCodegen, createImporter } from "@pptxdk/core/stages";
+import { decodePng } from "@pptxdk/preview/png";
 import { validatePptx } from "@pptxdk/validation";
 import { strToU8, unzipSync, zipSync } from "fflate";
-import { PNG } from "pngjs";
 import { createElement } from "react";
 import { describe, it } from "vitest";
 
@@ -144,7 +144,7 @@ describe("Embedded font resource roundtrip & isolation", () => {
       assert.equal(painted.pages.length, 1);
       assert.deepEqual(painted.pages[0]?.errors, []);
       assert.ok(painted.pages[0]?.png instanceof Uint8Array);
-      const decoded = PNG.sync.read(Buffer.from(painted.pages[0].png));
+      const decoded = decodePng(painted.pages[0].png);
       assert.equal(decoded.width, 640);
       assert.equal(decoded.height, 360);
 

@@ -20,8 +20,8 @@ import {
 import type { CapabilityModule, CommonNode } from "@pptxdk/core/kernel";
 import { createResolver } from "@pptxdk/core/stages";
 import { emit } from "@pptxdk/core/stages";
+import { decodePng, encodePng } from "@pptxdk/preview/png";
 import { validatePptx } from "@pptxdk/validation";
-import { PNG } from "pngjs";
 import { createElement } from "react";
 import { describe, expect, it } from "vitest";
 
@@ -308,14 +308,13 @@ describe("Slice 2: Shape static preview", () => {
 
   it("renders gradients, image fills, borderRadius, dashed/dotted borders, open-path arrows, boxShadow, and softEdge with zero errors", async () => {
     const previewDoc = runDocPreview(documentCapabilities);
-    const { PNG } = await import("pngjs");
     const { arrowTypes } = await import("@pptxdk/core");
 
-    const samplePng = new PNG({ width: 4, height: 4 });
+    const samplePng = { width: 4, height: 4, data: new Uint8Array(4 * 4 * 4) };
     for (let i = 0; i < samplePng.data.length; i += 4) {
       samplePng.data.set([0x16, 0xa3, 0x4a, 255], i);
     }
-    const pngBytes = new Uint8Array(PNG.sync.write(samplePng));
+    const pngBytes = encodePng(samplePng);
 
     const doc = deck({ width: 480, height: 270 }).append(
       slide({ id: "visuals", background: "#FFFFFF" }).append(
@@ -480,7 +479,7 @@ describe("Slice 2: Shape static preview", () => {
     assert.ok(page.svg !== undefined);
 
     // Shape opacity (0.5 over #000000 on white) produces gray ~128 fill while text remains solid white (#FFFFFF).
-    const pixels = PNG.sync.read(Buffer.from(page.png));
+    const pixels = decodePng(page.png);
     const fillCorner = (30 * pixels.width + 30) * 4;
     expect(pixels.data[fillCorner]).toBeGreaterThan(115);
     expect(pixels.data[fillCorner]).toBeLessThan(140);
@@ -729,7 +728,7 @@ describe("Slice 2: Shape static preview", () => {
     assert.deepEqual(page.errors, []);
     assert.ok(page.svg !== undefined && page.svg.length > 0);
     assert.ok(page.png !== undefined);
-    const decoded = PNG.sync.read(Buffer.from(page.png));
+    const decoded = decodePng(page.png);
     assert.equal(decoded.width, 400);
     assert.equal(decoded.height, 200);
   });

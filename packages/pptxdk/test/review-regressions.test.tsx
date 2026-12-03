@@ -30,9 +30,9 @@ import {
   Text,
 } from "@officedk/pptxdk/react";
 import { CommonContainer, CommonNode } from "@pptxdk/core/kernel";
+import { encodePng } from "@pptxdk/preview/png";
 import { validatePptx } from "@pptxdk/validation";
 import { strFromU8, unzipSync } from "fflate";
-import { PNG } from "pngjs";
 import { describe, expect, it } from "vitest";
 
 const jostRegularBytes = new Uint8Array(
@@ -40,7 +40,11 @@ const jostRegularBytes = new Uint8Array(
 );
 
 function makeCorruptPng(): Uint8Array {
-  const valid = PNG.sync.write(new PNG({ width: 2, height: 2 }));
+  const valid = encodePng({
+    width: 2,
+    height: 2,
+    data: new Uint8Array(2 * 2 * 4),
+  });
   const bytes = new Uint8Array(valid);
   // Corrupt the IDAT compressed payload while keeping the PNG header/IHDR valid for resolve().
   const idatIndex = Buffer.from(bytes).indexOf(Buffer.from("IDAT"));

@@ -12,8 +12,8 @@ import {
   span,
   table,
 } from "@pptxdk/core/document";
+import { decodePng } from "@pptxdk/preview/png";
 import { strFromU8, unzipSync } from "fflate";
-import { PNG } from "pngjs";
 import { createElement } from "react";
 import { expect } from "vitest";
 
@@ -530,7 +530,7 @@ export const tablePositiveScenario: CapabilityScenario = {
     assert.equal(notesDetailBox.width, reportTable1.columns[2], author);
 
     // Sample rendered PNG pixels inside header navy cell and amber detail cell.
-    const png1 = PNG.sync.read(Buffer.from(p1.png!));
+    const png1 = decodePng(p1.png!);
     const headerSample =
       (Math.round(headerSpanBox.y + 5) * png1.width +
         Math.round(headerSpanBox.x + 8)) *
@@ -921,7 +921,7 @@ export const tableRichTextBordersAndOversetScenario: CapabilityScenario = {
 
     const p2 = preview.pages[1];
     expect(p2.svg).toContain("<clipPath");
-    const png2 = PNG.sync.read(Buffer.from(p2.png!));
+    const png2 = decodePng(p2.png!);
     // Below fixed row (y=36, height=24 => bottom=60): pixels at y=74 remain pure white.
     for (let x = 40; x <= 190; x += 20) {
       const offset = (74 * png2.width + x) * 4;

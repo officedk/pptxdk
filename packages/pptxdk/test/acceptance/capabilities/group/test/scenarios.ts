@@ -25,8 +25,8 @@ import {
 import { BuildError } from "@pptxdk/core/kernel";
 import { createResolver } from "@pptxdk/core/stages";
 import { emit } from "@pptxdk/core/stages";
+import { encodePng } from "@pptxdk/preview/png";
 import { strFromU8, unzipSync } from "fflate";
-import { PNG } from "pngjs";
 import { createElement } from "react";
 import { expect } from "vitest";
 
@@ -39,9 +39,9 @@ import { Text } from "../../../adapters.ts";
 import { Deck, Slide, expandDocument } from "../../../adapters.ts";
 
 const corruptGroupMemberPng = (() => {
-  const png = new PNG({ width: 4, height: 4 });
+  const png = { width: 4, height: 4, data: new Uint8Array(4 * 4 * 4) };
   png.data.fill(255);
-  const bytes = new Uint8Array(PNG.sync.write(png));
+  const bytes = encodePng(png);
   const idat = Buffer.from(bytes).indexOf(Buffer.from("IDAT"));
   bytes[idat + 6] = (bytes[idat + 6] ?? 0) ^ 0xff;
   bytes[idat + 7] = (bytes[idat + 7] ?? 0) ^ 0xff;

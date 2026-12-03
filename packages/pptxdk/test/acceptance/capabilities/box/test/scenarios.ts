@@ -16,8 +16,8 @@ import {
   slide,
   text,
 } from "@pptxdk/core/document";
+import { decodePng, encodePng, type DecodedPng } from "@pptxdk/preview/png";
 import { strFromU8, unzipSync } from "fflate";
-import { PNG } from "pngjs";
 import { createElement } from "react";
 import { expect } from "vitest";
 
@@ -32,7 +32,7 @@ const require = createRequire(import.meta.url);
 const { encode: encodeJpeg } = require("jpeg-js") as typeof import("jpeg-js");
 
 function createBoxFillPng(): Uint8Array {
-  const img = new PNG({ width: 20, height: 10 });
+  const img = { width: 20, height: 10, data: new Uint8Array(20 * 10 * 4) };
   for (let y = 0; y < 10; y += 1) {
     for (let x = 0; x < 20; x += 1) {
       img.data.set(
@@ -41,10 +41,10 @@ function createBoxFillPng(): Uint8Array {
       );
     }
   }
-  return new Uint8Array(PNG.sync.write(img));
+  return encodePng(img);
 }
 
-function createCorruptJpegFrom(pngSource: PNG): Uint8Array {
+function createCorruptJpegFrom(pngSource: DecodedPng): Uint8Array {
   const jpeg = new Uint8Array(encodeJpeg(pngSource, 90).data);
   const sos = Buffer.from(jpeg).indexOf(Buffer.from([0xff, 0xda]));
   const sosLen = ((jpeg[sos + 2] ?? 0) << 8) + (jpeg[sos + 3] ?? 0);
@@ -54,7 +54,11 @@ function createCorruptJpegFrom(pngSource: PNG): Uint8Array {
   return jpeg;
 }
 
-const twoToneSource = new PNG({ width: 20, height: 10 });
+const twoToneSource = {
+  width: 20,
+  height: 10,
+  data: new Uint8Array(20 * 10 * 4),
+};
 for (let y = 0; y < 10; y += 1) {
   for (let x = 0; x < 20; x += 1) {
     twoToneSource.data.set(
@@ -72,7 +76,7 @@ const sampleFillGif = new Uint8Array([
 ]);
 
 const corruptPngBytes = (() => {
-  const bytes = new Uint8Array(PNG.sync.write(twoToneSource));
+  const bytes = encodePng(twoToneSource);
   const idat = Buffer.from(bytes).indexOf(Buffer.from("IDAT"));
   bytes[idat + 6] = (bytes[idat + 6] ?? 0) ^ 0xff;
   bytes[idat + 7] = (bytes[idat + 7] ?? 0) ^ 0xff;
@@ -842,7 +846,7 @@ export const boxPositiveScenario: CapabilityScenario = {
     expect(slide3Xml).toContain("<a:outerShdw");
     expect(slide3Xml).toContain("<a:softEdge");
 
-    const p3Png = PNG.sync.read(Buffer.from(page3.png!));
+    const p3Png = decodePng(page3.png!);
     const px3 = (x: number, y: number) => {
       const i = (y * p3Png.width + x) * 4;
       return [...p3Png.data.subarray(i, i + 4)];
@@ -865,7 +869,7 @@ export const boxPositiveScenario: CapabilityScenario = {
 
     // Page 4: all 6 ArrowType values present in both PPTX and preview SVG + rendered pixels.
     const slide4Xml = strFromU8(unzipSync(pptx)["ppt/slides/slide4.xml"]!);
-    const p4Png = PNG.sync.read(Buffer.from(page4.png!));
+    const p4Png = decodePng(page4.png!);
     for (const arrowType of arrowTypes) {
       expect(slide4Xml).toContain(`<a:headEnd type="${arrowType}"/>`);
       expect(slide4Xml).toContain(`<a:tailEnd type="${arrowType}"/>`);

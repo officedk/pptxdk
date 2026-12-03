@@ -5,8 +5,8 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { text } from "node:stream/consumers";
 
+import { decodePng } from "@pptxdk/preview/png";
 import { validatePptx } from "@pptxdk/validation";
-import { PNG } from "pngjs";
 import { z } from "zod";
 
 const tarball = process.argv[2];
@@ -67,7 +67,7 @@ try {
     "cli-react/preview/page-01.png",
     "node-api/page-01.png",
   ]) {
-    const page = PNG.sync.read(await readFile(join(consumer, pngPath)));
+    const page = decodePng(await readFile(join(consumer, pngPath)));
     assert.deepEqual([page.width, page.height], [960, 540]);
     console.log(`Decoded ${pngPath} (${page.width} × ${page.height})`);
   }

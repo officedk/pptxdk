@@ -12,8 +12,8 @@ import {
   text,
 } from "@pptxdk/core/document";
 import { defaultColorMap, defineTheme } from "@pptxdk/core/kernel";
+import { decodePng } from "@pptxdk/preview/png";
 import { strFromU8, unzipSync } from "fflate";
-import { PNG } from "pngjs";
 import { createElement } from "react";
 
 import type { CapabilityScenario } from "../../../acceptance-runner.ts";
@@ -86,7 +86,7 @@ const betaLayout = defineSlideLayout({
 });
 
 function readPngPixelHex(pngBytes: Uint8Array, x: number, y: number): string {
-  const decoded = PNG.sync.read(Buffer.from(pngBytes));
+  const decoded = decodePng(pngBytes);
   const offset = (y * decoded.width + x) * 4;
   const r = decoded.data[offset] ?? 0;
   const g = decoded.data[offset + 1] ?? 0;

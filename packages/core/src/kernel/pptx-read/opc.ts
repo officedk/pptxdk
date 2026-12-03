@@ -1,5 +1,3 @@
-import { posix } from "node:path";
-
 import { FlateErrorCode, strFromU8, unzipSync } from "fflate";
 import { z } from "zod";
 
@@ -33,11 +31,68 @@ export type ParsedRelationshipEntry = OpcRelationship & {
   readonly xpath: string;
 };
 
+function trimTrailingSlashes(pathValue: string): string {
+  let end = pathValue.length;
+  while (end > 0 && pathValue.charCodeAt(end - 1) === 47) end -= 1;
+  return pathValue.slice(0, end);
+}
+
+function posixDirname(pathValue: string): string {
+  if (pathValue.length === 0) return ".";
+  let end = pathValue.length;
+  while (end > 0 && pathValue.charCodeAt(end - 1) === 47) end -= 1;
+  if (end === 0) return "/";
+  const slash = pathValue.lastIndexOf("/", end - 1);
+  if (slash < 0) return ".";
+  if (slash === 0) return "/";
+  let dirEnd = slash;
+  while (dirEnd > 0 && pathValue.charCodeAt(dirEnd - 1) === 47) dirEnd -= 1;
+  return dirEnd === 0 ? "/" : pathValue.slice(0, slash);
+}
+
+function posixBasename(pathValue: string): string {
+  const trimmed = trimTrailingSlashes(pathValue);
+  if (trimmed.length === 0) return "";
+  const slash = trimmed.lastIndexOf("/");
+  return slash < 0 ? trimmed : trimmed.slice(slash + 1);
+}
+
+function posixExtname(pathValue: string): string {
+  const base = posixBasename(pathValue);
+  const dot = base.lastIndexOf(".");
+  return dot <= 0 ? "" : base.slice(dot);
+}
+
+function posixNormalize(pathValue: string): string {
+  if (pathValue.length === 0) return ".";
+  const isAbsolute = pathValue.startsWith("/");
+  const trailingSlash = pathValue.endsWith("/");
+  const stack: string[] = [];
+  for (const segment of pathValue.split("/")) {
+    if (segment === "" || segment === ".") continue;
+    if (segment === "..") {
+      if (stack.length > 0 && stack[stack.length - 1] !== "..") {
+        stack.pop();
+      } else if (!isAbsolute) {
+        stack.push("..");
+      }
+    } else {
+      stack.push(segment);
+    }
+  }
+  if (stack.length === 0) {
+    return isAbsolute ? "/" : trailingSlash ? "./" : ".";
+  }
+  const body = stack.join("/");
+  const result = isAbsolute ? `/${body}` : body;
+  return trailingSlash ? `${result}/` : result;
+}
+
 /** Computes the OPC relationships part path for a given source part (or `""` for package root). */
 export function relsPathFor(partPath: string): string {
   if (partPath === "") return "_rels/.rels";
-  const dir = posix.dirname(partPath);
-  const base = posix.basename(partPath);
+  const dir = posixDirname(partPath);
+  const base = posixBasename(partPath);
   return dir === "." ? `_rels/${base}.rels` : `${dir}/_rels/${base}.rels`;
 }
 
@@ -51,13 +106,13 @@ export function resolvePartPath(
   const baseDir =
     sourcePartPath === "" || sourcePartPath === "_rels/.rels"
       ? ""
-      : posix.dirname(sourcePartPath);
+      : posixDirname(sourcePartPath);
   const joined = normalizedTarget.startsWith("/")
     ? normalizedTarget.slice(1)
     : baseDir === "" || baseDir === "."
       ? normalizedTarget
-      : posix.join(baseDir, normalizedTarget);
-  const normalized = posix.normalize(joined);
+      : `${baseDir}/${normalizedTarget}`;
+  const normalized = posixNormalize(joined);
   if (
     normalized === "." ||
     normalized === ".." ||
@@ -422,7 +477,7 @@ function openPackageEntries(
     },
     readContentType(partPath: string): string | undefined {
       contentTypes ??= readContentTypes(entries.get("[Content_Types].xml"));
-      const extension = posix.extname(partPath).slice(1).toLowerCase();
+      const extension = posixExtname(partPath).slice(1).toLowerCase();
       return (
         contentTypes.overrides.get(partPath) ??
         contentTypes.defaults.get(extension)

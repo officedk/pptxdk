@@ -56,4 +56,5 @@ const officialCodegen = {
     readonly containerSlots?: ContainerSlots;
   }
 >;
+/** Generate a self-contained source project synchronously, including its locally referenced assets. */
 export const codegen = createCodegenFromModules(Object.values(officialCodegen));

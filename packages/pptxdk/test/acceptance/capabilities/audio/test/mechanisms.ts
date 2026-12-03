@@ -9,8 +9,8 @@ import {
   slide,
   type AudioDeclarationProps,
 } from "@pptxdk/core/document";
+import { encodePng } from "@pptxdk/preview/png";
 import { strFromU8, unzipSync } from "fflate";
-import { PNG } from "pngjs";
 import { createElement } from "react";
 
 import type { CapabilityScenario } from "../../../acceptance-runner.ts";
@@ -24,7 +24,7 @@ source.set(
     "hex",
   ),
 );
-const poster = new PNG({ width: 24, height: 12 });
+const poster = { width: 24, height: 12, data: new Uint8Array(24 * 12 * 4) };
 poster.data.fill(160);
 const clips = [
   {
@@ -42,7 +42,7 @@ const clips = [
     id: "custom",
     name: "Custom poster",
     src: source,
-    poster: new Uint8Array(PNG.sync.write(poster)),
+    poster: encodePng(poster),
     style: { position: "absolute", left: 80, top: 20 },
     hideDuringShow: false,
   },

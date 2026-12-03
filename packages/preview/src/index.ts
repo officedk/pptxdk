@@ -1,5 +1,3 @@
-import { setImmediate } from "node:timers/promises";
-
 import {
   CapabilityError,
   type Resolution,
@@ -444,7 +442,11 @@ export async function paint(
   for (const [index, slide] of internal.slides.entries()) {
     const pageNumber = slide.index;
     if (selected !== undefined && !selected.has(pageNumber)) continue;
-    if (signal !== undefined && pages.length > 0) await setImmediate();
+    if (signal !== undefined && pages.length > 0) {
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 0);
+      });
+    }
     signal?.throwIfAborted();
 
     const slideObservation = resolution.report.slides[index];
@@ -670,7 +672,13 @@ export async function paint(
     const pageErrors: PreviewError[] = [];
     const failedHooks = new Set<PaintContext["registerRasterResource"]>();
     let decoders: Awaited<ReturnType<typeof loadImageDecoders>> | undefined;
-    if (rasterCount > 0) {
+    if (
+      rasterCount > 0 &&
+      pendingOutcomes.some(
+        (entry) =>
+          "resource" in entry && entry.resource.contentType === "image/jpeg",
+      )
+    ) {
       try {
         decoders = await loadImageDecoders();
       } finally {
@@ -684,7 +692,7 @@ export async function paint(
       }
       if (failedHooks.has(entry.hook)) continue;
       try {
-        const bytes = decodeImageToPngBytes(entry.resource, decoders!);
+        const bytes = decodeImageToPngBytes(entry.resource, decoders);
         tokens.set(
           entry.token,
           rasterRegistry.register({ bytes, contentType: "image/png" }),

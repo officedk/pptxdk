@@ -64,7 +64,7 @@ export function buildSmoothOrLinearPath(
   return cmds.join("");
 }
 
-function strokesEqual(a: ResolvedStroke, b: ResolvedStroke): boolean {
+export function strokesEqual(a: ResolvedStroke, b: ResolvedStroke): boolean {
   return (
     a.hex === b.hex &&
     a.alpha === b.alpha &&

@@ -26,12 +26,18 @@ import {
   isSealedFont,
   peekFontFaceResource,
 } from "#/kernel/capability.ts";
-import { BuildError } from "#/kernel/index.ts";
+import {
+  BuildError,
+  type FontProvider,
+  type FontProviderResult,
+  type FontStyleDescriptor,
+} from "#/kernel/index.ts";
 
 import {
   buildTestTtc,
   createMinimalCffOtf,
   replaceSfntNameTable,
+  stripVariableFontTables,
 } from "../../../../test/sfnt-test-helpers.ts";
 
 const jostBook = new Uint8Array(
@@ -60,6 +66,15 @@ const notoSansScWoff2 = new Uint8Array(
     ),
   ),
 );
+const notoHebrewVariable = new Uint8Array(
+  readFileSync(
+    new URL(
+      "../../../../test/assets/fonts/NotoSansHebrew.ttf",
+      import.meta.url,
+    ),
+  ),
+);
+const notoHebrewStatic = stripVariableFontTables(notoHebrewVariable);
 
 const resolveText = createResolver([slideBackgroundCapability, textCapability]);
 
@@ -353,15 +368,20 @@ describe("fromFontCollection (.ttc / .otc) unpacking", () => {
   });
 });
 
-describe("system font resolution", () => {
+describe("unified FontProvider font environment", () => {
   it("measures the requested face and snapshots host bytes for later embedding", async () => {
     const face = { family: "Jost*", weight: 400, style: "normal" } as const;
     const requests: unknown[] = [];
     const source = jostBook.slice();
-    const resolve = createResolver([textCapability], [], async (requested) => {
-      requests.push(requested);
-      return [source, source.slice()];
-    });
+    const resolve = createResolver(
+      [textCapability],
+      [
+        async (requested) => {
+          requests.push(requested);
+          return [source, source.slice()];
+        },
+      ],
+    );
     const document = (family: string | ReturnType<typeof font>) =>
       deck({ width: 320, height: 180 }).append(
         slide({ id: "s" }).append(
@@ -373,7 +393,6 @@ describe("system font resolution", () => {
       );
     const explicit = await resolve(
       document(font(face.family, [{ data: jostBook }])),
-      { useSystemFonts: true },
     );
     assert.deepEqual(requests, []);
     for (const ref of [
@@ -381,7 +400,7 @@ describe("system font resolution", () => {
       font(face.family),
       font(face.family, [], { embeddable: false }),
     ]) {
-      const resolution = await resolve(document(ref), { useSystemFonts: true });
+      const resolution = await resolve(document(ref));
       assert.deepEqual(resolution.report.slides, explicit.report.slides);
       await emit(resolution);
       if (typeof ref !== "string" && ref.embeddable === false) {
@@ -413,152 +432,288 @@ describe("system font resolution", () => {
     }
     assert.deepEqual(requests, [face, face, face]);
   });
-});
 
-it("prepares fonts for chart labels with only the chart capability selected", async () => {
-  const requests: string[] = [];
-  const resolve = createResolver([chartCapability], [], async (face) => {
-    requests.push(face.family);
-    return [jostBook];
+  it("prepares fonts for chart labels with only the chart capability selected", async () => {
+    const requests: string[] = [];
+    const resolve = createResolver([chartCapability]);
+    const provider: FontProvider = async (face) => {
+      requests.push(face.family);
+      return [jostBook];
+    };
+    const doc = deck({ width: 320, height: 200 }).append(
+      slide({ id: "s" }).append(
+        chart({
+          style: { fontFamily: "Jost*", width: 320, height: 200 },
+          groups: [
+            {
+              kind: "column",
+              data: { kind: "shared-categories", categories: ["A", "B"] },
+              series: [{ name: "Test", values: [1, 2] }],
+            },
+          ],
+        }),
+      ),
+    );
+    const resolution = await resolve(doc, { fonts: [provider] });
+    assert.deepEqual(requests, ["Jost*"]);
+    assert.equal(
+      resolution.report.fonts.find((face) => face.family === "Jost*")
+        ?.hasResource,
+      true,
+    );
+    await emit(resolution, { embedFonts: "full" });
   });
-  const doc = deck({ width: 320, height: 200 }).append(
-    slide({ id: "s" }).append(
-      chart({
-        style: { fontFamily: "Jost*", width: 320, height: 200 },
-        groups: [
-          {
-            kind: "column",
-            data: { kind: "shared-categories", categories: ["A", "B"] },
-            series: [{ name: "Test", values: [1, 2] }],
+
+  it("distinguishes an unavailable provider from missing and conflicting faces", async () => {
+    const face = { family: "Jost*", weight: 400, style: "normal" } as const;
+    const doc = deck().append(
+      slide({ id: "s" }).append(
+        text("Hi", {
+          id: "t",
+          style: { fontFamily: face.family, width: 150, height: 40 },
+        }),
+      ),
+    );
+    const empty = await createResolver([textCapability])(doc, {
+      fonts: [async () => []],
+    });
+    assert.equal(empty.slide("s").get("t").textMetrics?.status, "unmeasured");
+    await emit(empty);
+    await assert.rejects(
+      emit(empty, { embedFonts: "full" }),
+      (err: BuildError) =>
+        err.diagnostics.some(
+          (d) =>
+            d.code === "font-unavailable" && d.reason === "missing-resource",
+        ),
+    );
+    const unavailable = createResolver([textCapability]);
+    await assert.rejects(
+      unavailable(doc, {
+        fonts: [
+          async () => {
+            throw new Error("Service is offline");
           },
         ],
       }),
-    ),
-  );
-  const resolution = await resolve(doc, { useSystemFonts: true });
-  assert.deepEqual(requests, ["Jost*"]);
-  assert.equal(
-    resolution.report.fonts.find((face) => face.family === "Jost*")
-      ?.hasResource,
-    true,
-  );
-  await emit(resolution, { embedFonts: "full" });
-});
-
-it("distinguishes an unavailable query service from missing and conflicting faces", async () => {
-  const face = { family: "Jost*", weight: 400, style: "normal" } as const;
-  const doc = deck().append(
-    slide({ id: "s" }).append(
-      text("Hi", {
-        id: "t",
-        style: { fontFamily: face.family, width: 150, height: 40 },
+      (err: BuildError) =>
+        err.diagnostics.some(
+          (d) =>
+            d.code === "font-unavailable" &&
+            d.font.family === face.family &&
+            d.reason === "system-query-failed" &&
+            d.path.endsWith("text[t]"),
+        ),
+    );
+    const other = jostBook.slice();
+    other[other.length - 1] = other[other.length - 1]! ^ 1;
+    await assert.rejects(
+      createResolver([textCapability])(doc, {
+        fonts: [async () => [jostBook, other]],
       }),
-    ),
-  );
-  const empty = await createResolver([textCapability], [], async () => [])(
-    doc,
-    { useSystemFonts: true },
-  );
-  assert.equal(empty.slide("s").get("t").textMetrics?.status, "unmeasured");
-  await emit(empty);
-  await assert.rejects(emit(empty, { embedFonts: "full" }), (err: BuildError) =>
-    err.diagnostics.some(
-      (d) => d.code === "font-unavailable" && d.reason === "missing-resource",
-    ),
-  );
-  const unavailable = createResolver([textCapability], [], async () => {
-    throw new Error("Service is offline");
+      (err: BuildError) =>
+        err.diagnostics.some(
+          (d) =>
+            d.code === "font-resource-conflict" &&
+            d.font.family === face.family,
+        ),
+    );
   });
-  await assert.rejects(
-    unavailable(doc, { useSystemFonts: true }),
-    (err: BuildError) =>
-      err.diagnostics.some(
-        (d) =>
-          d.code === "font-unavailable" &&
-          d.font.family === face.family &&
-          d.reason === "system-query-failed" &&
-          d.path.endsWith("text[t]"),
-      ),
-  );
-  const other = jostBook.slice();
-  other[other.length - 1] = other[other.length - 1]! ^ 1;
-  await assert.rejects(
-    createResolver([textCapability], [], async () => [jostBook, other])(doc, {
-      useSystemFonts: true,
-    }),
-    (err: BuildError) =>
-      err.diagnostics.some(
-        (d) =>
-          d.code === "font-resource-conflict" && d.font.family === face.family,
-      ),
-  );
-});
 
-it("queries only an exact face missing from a name binding in this resolution", async () => {
-  const regular = font("Jost*", [{ data: jostBook }]);
-  const requested: number[] = [];
-  const resolve = createResolver(
-    [textCapability],
-    [
-      {
-        family: regular.family,
-        weight: 400,
-        style: "normal",
-        load: async () => regular.faces![0]!,
-      },
-    ],
-    async (face) => {
-      assert.equal(face.family, "Jost*");
-      assert.equal(face.style, "normal");
-      requested.push(face.weight);
-      return [jostBold];
-    },
-  );
-  const doc = (
-    family: string | ReturnType<typeof font>,
-    fontWeight: number,
-    content = "Sample",
-  ) =>
-    deck({ theme: { fonts: { major: "Unused" } } }).append(
+  it("resolves Font and FontProvider items in priority order, caches misses, and skips unused faces", async () => {
+    const regular = font("Jost*", [{ data: jostBook }]);
+    const calls: string[] = [];
+    const defaultProvider: FontProvider = async (descriptor) => {
+      calls.push(`default:${descriptor.family}:${descriptor.weight}`);
+      if (descriptor.family === "Jost*" && descriptor.weight === 700) {
+        return jostBold;
+      }
+      return undefined;
+    };
+    const resolve = createResolver([textCapability], [defaultProvider]);
+    const doc = (
+      family: string | ReturnType<typeof font>,
+      fontWeight: number,
+      content = "Sample",
+    ) =>
+      deck({ theme: { fonts: { major: "Unused" } } }).append(
+        slide({ id: "s" }).append(
+          text(content, {
+            id: "t",
+            style: {
+              fontFamily: family,
+              eastAsianFontFamily: "Unused East Asian",
+              fontWeight,
+              width: 100,
+            },
+          }),
+        ),
+      );
+
+    // Explicit document Font declares only 400: 700 fails without querying providers.
+    await resolve(doc(regular, 400));
+    for (const [family, weight, content] of [
+      [regular, 700, "Sample"],
+      [font("Jost*", [], { substitute: true }), 400, "Sample"],
+      [regular, 400, "😀"],
+    ] as const) {
+      await assert.rejects(
+        resolve(doc(family, weight, content)),
+        (error: BuildError) =>
+          error.diagnostics.some(
+            (d) =>
+              d.code === "font-unavailable" &&
+              d.reason ===
+                (content === "😀" ? "missing-glyphs" : "missing-resource"),
+          ),
+      );
+    }
+    assert.deepEqual([...calls], []);
+
+    // options.fonts takes precedence over resolver defaultFonts and stops at first matching item.
+    const overrideBold = font("Jost*", [{ weight: 700, data: jostBold }]);
+    const secondProvider: FontProvider = () => {
+      calls.push("second");
+      return jostBold;
+    };
+    const fromOverride = await resolve(doc("Jost*", 700), {
+      fonts: [regular, overrideBold, secondProvider],
+    });
+    assert.equal(
+      fromOverride.slide("s").get("t").textMetrics?.status,
+      "measured",
+    );
+    assert.deepEqual([...calls], []);
+
+    // Missing from options.fonts falls back to defaultFonts; misses are cached within one resolve.
+    const multiRunDoc = deck().append(
       slide({ id: "s" }).append(
-        text(content, {
+        text("First", {
+          id: "t1",
+          style: {
+            fontFamily: "Missing",
+            fontWeight: 400,
+            width: 100,
+            height: 40,
+          },
+        }),
+        text("Second", {
+          id: "t2",
+          style: {
+            fontFamily: "Missing",
+            fontWeight: 400,
+            width: 100,
+            height: 40,
+          },
+        }),
+        text("Bold", {
+          id: "t3",
+          style: { fontFamily: "Jost*", fontWeight: 700, width: 100 },
+        }),
+      ),
+    );
+    const missFirst: FontProvider = (
+      d: FontStyleDescriptor,
+    ): FontProviderResult => {
+      calls.push(`first:${d.family}:${d.weight}`);
+      return undefined;
+    };
+    const multiRes = await resolve(multiRunDoc, {
+      fonts: [regular, missFirst],
+    });
+    assert.equal(multiRes.slide("s").get("t3").textMetrics?.status, "measured");
+    assert.deepEqual(calls, [
+      "first:Missing:400",
+      "default:Missing:400",
+      "first:Jost*:700",
+      "default:Jost*:700",
+    ]);
+  });
+
+  it("supports all FontProviderResult variants, static-over-variable preference, and AbortSignal cancellation", async () => {
+    const resolve = createResolver([textCapability]);
+    const doc = (family: string, weight = 400) =>
+      deck().append(
+        slide({ id: "s" }).append(
+          text("AB", {
+            id: "t",
+            style: { fontFamily: family, fontWeight: weight, width: 140 },
+          }),
+        ),
+      );
+
+    // FontProvider returning Font (substitute + embeddable: false), FontFace[], and Uint8Array.
+    const fontReturnRes = await resolve(doc("Alias Jost"), {
+      fonts: [
+        () =>
+          font("Alias Jost", [{ weight: 400, data: jostBook }], {
+            substitute: true,
+            embeddable: false,
+          }),
+      ],
+    });
+    assert.equal(fontReturnRes.report.fonts[0]?.substitute, true);
+    assert.equal(fontReturnRes.report.fonts[0]?.embeddable, false);
+
+    const faceArrayRes = await resolve(doc("Jost*", 700), {
+      fonts: [
+        () => [
+          { weight: 400, data: jostBook },
+          { weight: 700, data: jostBold },
+        ],
+      ],
+    });
+    assert.equal(
+      faceArrayRes.slide("s").get("t").textMetrics?.status,
+      "measured",
+    );
+
+    // Static face takes precedence over variable face within the same Font or FontProvider result.
+    const staticVsVarProvider: FontProvider = () => [
+      notoHebrewVariable,
+      notoHebrewStatic,
+    ];
+    const hebrewDoc = deck().append(
+      slide({ id: "s" }).append(
+        text("שלום", {
           id: "t",
           style: {
-            fontFamily: family,
-            eastAsianFontFamily: "Unused East Asian",
-            fontWeight,
-            width: 100,
+            fontFamily: "Noto Sans Hebrew Thin",
+            fontWeight: 100,
+            width: 140,
           },
         }),
       ),
     );
-  await resolve(doc("Jost*", 400), { useSystemFonts: true });
-  for (const [family, weight, content, options] of [
-    ["Jost*", 700, "Sample", {}],
-    [regular, 700, "Sample", { useSystemFonts: true }],
-    [
-      font("Jost*", [], { substitute: true }),
-      400,
-      "Sample",
-      { useSystemFonts: true },
-    ],
-    [regular, 400, "😀", { useSystemFonts: true }],
-  ] as const) {
-    await assert.rejects(
-      resolve(doc(family, weight, content), options),
-      (error: BuildError) =>
-        error.diagnostics.some(
-          (d) =>
-            d.code === "font-unavailable" &&
-            d.reason ===
-              (content === "😀" ? "missing-glyphs" : "missing-resource"),
-        ),
+    const fromProvider = await resolve(hebrewDoc, {
+      fonts: [staticVsVarProvider],
+    });
+    const fromStaticOnly = await resolve(hebrewDoc, {
+      fonts: [font("Noto Sans Hebrew Thin", [{ data: notoHebrewStatic }])],
+    });
+    const part = "ppt/fonts/font1.fntdata";
+    assert.deepEqual(
+      unzipSync((await emit(fromProvider, { embedFonts: "full" })).pptx)[part],
+      unzipSync((await emit(fromStaticOnly, { embedFonts: "full" })).pptx)[
+        part
+      ],
     );
-  }
-  assert.deepEqual(requested, []);
-  const resolution = await resolve(doc(font("Jost*"), 700), {
-    useSystemFonts: true,
+
+    // AbortSignal cancellation is rethrown directly without mapping to system-query-failed.
+    const controller = new AbortController();
+    const cancelReason = new Error("abort font lookup");
+    await assert.rejects(
+      resolve(doc("Jost*"), {
+        signal: controller.signal,
+        fonts: [
+          async (_descriptor, signal) => {
+            assert.equal(signal, controller.signal);
+            controller.abort(cancelReason);
+            throw new Error("fetch aborted");
+          },
+        ],
+      }),
+      (error: unknown) => error === cancelReason,
+    );
   });
-  assert.equal(resolution.slide("s").get("t").textMetrics?.status, "measured");
-  assert.deepEqual(requested, [700]);
 });

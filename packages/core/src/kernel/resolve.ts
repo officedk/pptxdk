@@ -36,9 +36,8 @@ import { readInternalDeclarationProps } from "#/kernel/document-internals.ts";
 import {
   createFontEnvironment,
   normalizeFontFamily,
-  type SystemFontQuery,
-  type BundledFontFace,
   type FontEnvironment,
+  type FontProvider,
 } from "#/kernel/font-environment.ts";
 import {
   LayoutPass,
@@ -99,6 +98,7 @@ import {
   isTheme,
   textStyleFrom,
   type ColorMap,
+  type Font,
   type ColorMapOverride,
   type Theme,
   type ThemeContext,
@@ -523,9 +523,12 @@ function nativeObjectName(
   return name;
 }
 
-export function validateResolveOptions(options: ResolveOptions): void {
+export function validateResolveOptions(
+  options: ResolveOptions,
+): ResolveOptions {
   const parsed = resolveOptionsSchema.safeParse(options);
   if (!parsed.success) throw invalidResolveOptionsError(parsed.error);
+  return parsed.data;
 }
 
 /** Converts a shared resolve option issue into its public build diagnostic. */
@@ -542,6 +545,16 @@ export function invalidResolveOptionsError(error: z.ZodError): BuildError {
       ),
     ]);
   }
+  if (issue?.path[0] === "fonts") {
+    return new BuildError([
+      diagnostic(
+        "resolve.fonts",
+        "invalid-options",
+        "fonts must be an array of Font objects or FontProvider functions",
+        { field: "fonts" },
+      ),
+    ]);
+  }
   if (issue?.path[0] === "referenceDate") {
     return new BuildError([
       diagnostic(
@@ -549,16 +562,6 @@ export function invalidResolveOptionsError(error: z.ZodError): BuildError {
         "invalid-options",
         "referenceDate must be a valid Date or ISO date string",
         { field: "referenceDate" },
-      ),
-    ]);
-  }
-  if (issue?.path[0] === "useSystemFonts") {
-    return new BuildError([
-      diagnostic(
-        "resolve.useSystemFonts",
-        "invalid-options",
-        "useSystemFonts must be a boolean",
-        { field: "useSystemFonts", expected: "boolean" },
       ),
     ]);
   }
@@ -4494,8 +4497,7 @@ function* resolveDocument(
 export function createResolver(
   modules: readonly CapabilityModule[],
   catalog: readonly ContainerSlotDeclaration[] = [],
-  bundledFonts: readonly BundledFontFace[] = [],
-  querySystemFonts?: SystemFontQuery,
+  defaultFonts: readonly (Font | FontProvider)[] = [],
   loadPlacement = async () => createPlacementValidator(corePlacements),
 ) {
   const bound = bindCapabilityModules(modules, catalog);
@@ -4504,8 +4506,8 @@ export function createResolver(
     declaration: DeclarationContainer | DeclarationNode,
     options: ResolveOptions = {},
   ): Promise<Resolution> {
-    validateResolveOptions(options);
-    options.signal?.throwIfAborted();
+    const validatedOptions = validateResolveOptions(options);
+    validatedOptions.signal?.throwIfAborted();
     const snapshot = captureDeclaration(declaration);
     const [yoga, placementError] = await Promise.all([
       import("yoga-layout"),
@@ -4515,15 +4517,15 @@ export function createResolver(
       resolveDocument(
         snapshot,
         bound,
-        options,
-        createFontEnvironment(
-          bundledFonts,
-          options.useSystemFonts ? querySystemFonts : undefined,
-        ),
+        validatedOptions,
+        createFontEnvironment([
+          ...(validatedOptions.fonts ?? []),
+          ...defaultFonts,
+        ]),
         yoga.default,
         placementError,
       ),
-      options.signal,
+      validatedOptions.signal,
     );
   };
 }

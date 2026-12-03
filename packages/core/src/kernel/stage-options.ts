@@ -1,5 +1,13 @@
 import { z } from "zod";
 
+import type {
+  FontProvider,
+  FontProviderResult,
+} from "#/kernel/font-environment.ts";
+import { fontSchema, type Font } from "#/kernel/theme.ts";
+
+export type { FontProvider, FontProviderResult };
+
 type AssertExact<A, B> =
   (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2
     ? true
@@ -118,16 +126,25 @@ const referenceDateSchema = z
   .union([z.date(), referenceDateStringSchema])
   .refine((value) => Number.isFinite(referenceDateTimestamp(value)));
 
+const rawFontProviderSchema = z.custom<FontProvider>(
+  (value): value is FontProvider => typeof value === "function",
+  { message: "Expected a FontProvider function" },
+);
+const rawFontEnvironmentEntrySchema = z.union([
+  fontSchema,
+  rawFontProviderSchema,
+]);
+
 export type ResolveOptions = {
-  /** Look up exact installed font faces during resolution when a family name has no bundled face. Defaults to false. */
-  readonly useSystemFonts?: boolean | undefined;
+  /** External fonts and on-demand font providers consulted in order after explicit font bytes in the deck. */
+  readonly fonts?: readonly (Font | FontProvider)[] | undefined;
   /** UTC instant used for dynamic date text. ISO strings without a zone are interpreted as UTC. */
   readonly referenceDate?: Date | string | undefined;
   readonly signal?: AbortSignal | undefined;
 };
 
 const resolveOptionsObjectSchema = z.strictObject({
-  useSystemFonts: z.boolean().optional(),
+  fonts: z.array(rawFontEnvironmentEntrySchema).readonly().optional(),
   referenceDate: referenceDateSchema.optional(),
   signal: z.instanceof(AbortSignal).optional(),
 });
@@ -162,7 +179,7 @@ const emitOptionsObjectSchema = z.strictObject({
   target: rawTargetSchema.optional(),
 });
 const buildOptionsObjectSchema = emitOptionsObjectSchema.extend({
-  useSystemFonts: resolveOptionsShape.useSystemFonts,
+  fonts: resolveOptionsShape.fonts,
   referenceDate: resolveOptionsShape.referenceDate,
 });
 export const buildOptionsShape = buildOptionsObjectSchema.shape;

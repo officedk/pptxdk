@@ -8,10 +8,14 @@ import {
   type DeclarationContainer,
   type Resolution,
 } from "@pptxdk/core/kernel";
-import { emit, emittedBuildQuery, validateOptions } from "@pptxdk/core/stages";
+import {
+  createResolver,
+  emit,
+  emittedBuildQuery,
+  validateOptions,
+} from "@pptxdk/core/stages";
 import type { ReactNode } from "react";
 
-import { createResolver } from "./bundled-fonts.ts";
 import { type BuildOptions, type ResolveOptions } from "./options.ts";
 import {
   officialCapabilityNames,
@@ -55,7 +59,7 @@ export async function emitBuildResult(
 ): Promise<BuildResult> {
   const {
     referenceDate: _referenceDate,
-    useSystemFonts: _systemFonts,
+    fonts: _fonts,
     ...emitOptions
   } = options;
   const emitted = await emit(resolution, emitOptions);
@@ -85,12 +89,12 @@ export async function build(
     validateOptions(options);
   const { capabilities, ...coreOptions } = options;
   validateOptions(coreOptions);
-  const { referenceDate, useSystemFonts, signal } = coreOptions;
+  const { referenceDate, fonts, signal } = coreOptions;
   const resolution = await resolve(input, {
-    capabilities,
-    useSystemFonts,
-    referenceDate,
-    signal,
+    ...(capabilities === undefined ? {} : { capabilities }),
+    ...(fonts === undefined ? {} : { fonts }),
+    ...(referenceDate === undefined ? {} : { referenceDate }),
+    ...(signal === undefined ? {} : { signal }),
   });
   return emitBuildResult(resolution, coreOptions);
 }

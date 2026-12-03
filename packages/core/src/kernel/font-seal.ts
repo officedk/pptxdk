@@ -196,7 +196,31 @@ export type FontFaceResourceView = {
   readonly sha256: string;
   readonly panose?: string | undefined;
   readonly pitchFamily?: number | undefined;
+  readonly substitute?: boolean | undefined;
+  readonly embeddable?: boolean | undefined;
 };
+
+/** Pure-JS SFNT/WOFF metadata extracted for font matching and variable-axis checks without `fontkit`. */
+export type InspectedFontCandidate =
+  | {
+      readonly kind: "static";
+      readonly format: "sfnt" | "woff";
+      readonly weightClass?: number | undefined;
+      readonly style?: FontFaceStyle | undefined;
+    }
+  | {
+      readonly kind: "variable";
+      readonly weightClass?: number | undefined;
+      readonly style: FontFaceStyle;
+      readonly wght?:
+        | { readonly min: number; readonly max: number }
+        | undefined;
+      readonly hasItal: boolean;
+      readonly hasSlntNegative: boolean;
+    }
+  | {
+      readonly kind: "unsupported";
+    };
 
 const immutableBytes = new WeakSet<Uint8Array>();
 const sha256ByBytes = new WeakMap<Uint8Array, string>();
@@ -204,10 +228,27 @@ const classificationByBytes = new WeakMap<
   Uint8Array,
   FontClassification | null
 >();
+const inspectedCandidateByBytes = new WeakMap<
+  Uint8Array,
+  InspectedFontCandidate
+>();
 const sealedFonts = new WeakSet<object>();
 const sealedFaceResources = new WeakMap<FontFace, FontFaceResourceView>();
 
 const sansSerifPanoseStyles = new Set([11, 12, 13, 14, 15]);
+const unsupportedVariableTables = new Set([
+  "CBDT",
+  "CBLC",
+  "COLR",
+  "CPAL",
+  "SVG ",
+  "sbix",
+  "EBDT",
+  "EBLC",
+  "EBSC",
+  "bdat",
+  "bloc",
+]);
 
 /** Computes DrawingML `pitchFamily` from 10-byte PANOSE and `post.isFixedPitch`. */
 export function computePitchFamilyFromPanose(
@@ -326,6 +367,155 @@ function getOrParseSfntClassification(
   return parseSfntClassificationUncached(bytes);
 }
 
+function inspectFontCandidateUncached(
+  bytes: Uint8Array,
+): InspectedFontCandidate {
+  if (bytes.byteLength < 12) return { kind: "unsupported" };
+  const signature = String.fromCharCode(
+    bytes[0]!,
+    bytes[1]!,
+    bytes[2]!,
+    bytes[3]!,
+  );
+  if (signature === "wOFF" || signature === "wOF2") {
+    return { kind: "static", format: "woff" };
+  }
+  if (
+    signature !== "\0\x01\0\0" &&
+    signature !== "true" &&
+    signature !== "OTTO"
+  ) {
+    return { kind: "unsupported" };
+  }
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const numTables = view.getUint16(4);
+  if (12 + numTables * 16 > bytes.byteLength) {
+    return { kind: "unsupported" };
+  }
+  const tables = new Map<
+    string,
+    { readonly offset: number; readonly length: number }
+  >();
+  for (let index = 0; index < numTables; index += 1) {
+    const record = 12 + index * 16;
+    const tag = String.fromCharCode(
+      bytes[record]!,
+      bytes[record + 1]!,
+      bytes[record + 2]!,
+      bytes[record + 3]!,
+    );
+    const offset = view.getUint32(record + 8);
+    const length = view.getUint32(record + 12);
+    if (offset > bytes.byteLength || length > bytes.byteLength - offset) {
+      return { kind: "unsupported" };
+    }
+    tables.set(tag, { offset, length });
+  }
+  const os2 = tables.get("OS/2");
+  let weightClass: number | undefined;
+  let os2Italic = false;
+  let os2Oblique = false;
+  if (os2 !== undefined && os2.length >= 10) {
+    const rawWeight = view.getUint16(os2.offset + 4);
+    if (Number.isInteger(rawWeight) && rawWeight >= 1 && rawWeight <= 1000) {
+      weightClass = rawWeight;
+    }
+  }
+  if (os2 !== undefined && os2.length >= 64) {
+    const fsSelection = view.getUint16(os2.offset + 62);
+    os2Italic = (fsSelection & 0x0001) !== 0;
+    os2Oblique = (fsSelection & 0x0200) !== 0;
+  }
+  const post = tables.get("post");
+  const italicAngleNonZero =
+    post !== undefined &&
+    post.length >= 8 &&
+    view.getInt32(post.offset + 4) !== 0;
+  const style: FontFaceStyle =
+    os2Italic || os2Oblique || italicAngleNonZero ? "italic" : "normal";
+
+  const fvar = tables.get("fvar");
+  if (fvar === undefined) {
+    return weightClass === undefined
+      ? { kind: "unsupported" }
+      : { kind: "static", format: "sfnt", weightClass, style };
+  }
+
+  const hasGlyf =
+    signature !== "OTTO" &&
+    tables.has("glyf") &&
+    !tables.has("CFF ") &&
+    !tables.has("CFF2");
+  const hasColorOrBitmap = [...tables.keys()].some((tag) =>
+    unsupportedVariableTables.has(tag),
+  );
+  if (!hasGlyf || hasColorOrBitmap || fvar.length < 16) {
+    return { kind: "unsupported" };
+  }
+  if (view.getUint32(fvar.offset) !== 0x10000) {
+    return { kind: "unsupported" };
+  }
+  const axesOffset = view.getUint16(fvar.offset + 4);
+  const axisCount = view.getUint16(fvar.offset + 8);
+  const axisSize = view.getUint16(fvar.offset + 10);
+  if (
+    axisCount === 0 ||
+    axisSize < 20 ||
+    axesOffset < 16 ||
+    axesOffset + axisCount * axisSize > fvar.length
+  ) {
+    return { kind: "unsupported" };
+  }
+  const axes = new Map<
+    string,
+    { readonly min: number; readonly default: number; readonly max: number }
+  >();
+  for (let index = 0; index < axisCount; index += 1) {
+    const record = fvar.offset + axesOffset + index * axisSize;
+    const tag = String.fromCharCode(
+      bytes[record]!,
+      bytes[record + 1]!,
+      bytes[record + 2]!,
+      bytes[record + 3]!,
+    );
+    const min = view.getInt32(record + 4) / 65536;
+    const defaultValue = view.getInt32(record + 8) / 65536;
+    const max = view.getInt32(record + 12) / 65536;
+    if (min > defaultValue || defaultValue > max || axes.has(tag)) {
+      return { kind: "unsupported" };
+    }
+    axes.set(tag, { min, default: defaultValue, max });
+  }
+  const wght = axes.get("wght");
+  const ital = axes.get("ital");
+  const slnt = axes.get("slnt");
+  return {
+    kind: "variable",
+    weightClass,
+    style,
+    ...(wght === undefined ? {} : { wght: { min: wght.min, max: wght.max } }),
+    hasItal: ital !== undefined && ital.max >= 1 && ital.min <= 0,
+    hasSlntNegative: slnt !== undefined && slnt.min < 0 && slnt.max >= 0,
+  };
+}
+
+/**
+ * Inspects font binary container format, static `OS/2` + `post` descriptors, and `fvar`/`glyf`
+ * variable-font capabilities using pure `DataView` reads without loading `fontkit`.
+ */
+export function inspectFontCandidateBytes(
+  bytes: Uint8Array,
+): InspectedFontCandidate {
+  if (immutableBytes.has(bytes)) {
+    const cached = inspectedCandidateByBytes.get(bytes);
+    if (cached !== undefined) return cached;
+    const parsed = inspectFontCandidateUncached(bytes);
+    inspectedCandidateByBytes.set(bytes, parsed);
+    return parsed;
+  }
+  return inspectFontCandidateUncached(bytes);
+}
+
 /**
  * Marks an internally owned `Uint8Array` as immutable so `bytesSha256` can memoize its digest
  * across pipeline stages and `snapshotValue` / `readImage` can reuse it zero-copy.
@@ -370,6 +560,8 @@ export function createSealedFontFace(input: {
   readonly sha256?: string | undefined;
   readonly panose?: string | undefined;
   readonly pitchFamily?: number | undefined;
+  readonly substitute?: boolean | undefined;
+  readonly embeddable?: boolean | undefined;
 }): FontFace {
   const faceRecord: Record<string, unknown> = {
     ...(input.weight === undefined ? {} : { weight: input.weight }),
@@ -395,6 +587,12 @@ export function createSealedFontFace(input: {
       ...(input.pitchFamily === undefined
         ? {}
         : { pitchFamily: input.pitchFamily }),
+      ...(input.substitute === undefined
+        ? {}
+        : { substitute: input.substitute }),
+      ...(input.embeddable === undefined
+        ? {}
+        : { embeddable: input.embeddable }),
     });
     return frozenFace;
   }

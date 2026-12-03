@@ -602,17 +602,22 @@ function normalizedFonts(style: RunStyle): NormalizedFont[] {
       },
     ];
   }
-  return resources.map((resource) => ({
-    family: family.family,
-    weight,
-    style: faceStyle,
-    substitute: family.substitute ?? false,
-    embeddable: family.embeddable ?? true,
-    hasResource: true,
-    identity: resource.sha256,
-    bold: family.substitute ? weight >= 600 : resource.bold,
-    data: resource.bytes,
-  }));
+  return resources.map((resource) => {
+    const substitute = resource.substitute ?? family.substitute ?? false;
+    const embeddable =
+      (family.embeddable ?? true) && (resource.embeddable ?? true);
+    return {
+      family: family.family,
+      weight,
+      style: faceStyle,
+      substitute,
+      embeddable,
+      hasResource: true,
+      identity: resource.sha256,
+      bold: substitute ? weight >= 600 : resource.bold,
+      data: resource.bytes,
+    };
+  });
 }
 
 function isEastAsianCodePoint(cp: number): boolean {
@@ -2438,7 +2443,7 @@ function measureFace(source: NormalizedFont): MeasureFace {
   if (!source.hasResource || source.data === undefined) {
     throw new CapabilityError(
       "font-measurement-unavailable",
-      `Content-sized text is missing explicit font resource for ${source.family} ${source.weight} ${source.style}`,
+      `Content-sized text is missing font resource for ${source.family} ${source.weight} ${source.style}; pass fonts or a FontProvider via options.fonts, or use @officedk/pptxdk/node in Node.js`,
       undefined,
       fontDetailsFromSource(source),
     );
@@ -2468,7 +2473,7 @@ function measureRunFace(style: RunStyle): MeasureFace {
         ? "font-measurement-unavailable"
         : "font-resource-conflict",
       unique.length === 0
-        ? "Content-sized text must provide a font file for each actually used weight and style"
+        ? `Content-sized text requires a font resource for ${descriptor.family} ${descriptor.weight} ${descriptor.style}; pass fonts or a FontProvider via options.fonts, or use @officedk/pptxdk/node in Node.js`
         : "Multiple metrics files found for the same font weight and style; cannot determine measurement basis",
       undefined,
       { font: descriptor },
@@ -2776,7 +2781,7 @@ function paragraphLineHeight(paragraph: Paragraph): number {
   if (maximum === 0) {
     throw new CapabilityError(
       "font-measurement-unavailable",
-      "Content-sized text is missing font to determine line spacing",
+      "Content-sized text is missing a font resource to determine line spacing; pass fonts or a FontProvider via options.fonts, or use @officedk/pptxdk/node in Node.js",
       undefined,
       { font: fontDetailsFromRunStyle(paragraph.endStyle) },
     );
@@ -3430,7 +3435,7 @@ export function withPreviewFontBoundary<T>(fn: () => T): T {
       if (error.code === "font-measurement-unavailable") {
         throw new CapabilityError(
           "preview-missing-font",
-          "Preview requires an explicit monochrome outline font file for each used font weight and style",
+          "Preview requires a monochrome outline font resource for each used font weight and style; pass fonts or a FontProvider via options.fonts, or use @officedk/pptxdk/node in Node.js",
           error.path,
           error.details,
         );
@@ -4692,7 +4697,7 @@ export function resolveTextBody(
       unmeasuredIssues.referencedFonts[0];
     throw new CapabilityError(
       "font-measurement-unavailable",
-      "Content-sized text is missing complete font measurement basis",
+      "Content-sized text is missing font metrics; pass fonts or a FontProvider via options.fonts, or use @officedk/pptxdk/node in Node.js",
       undefined,
       missingFont === undefined
         ? undefined

@@ -991,13 +991,12 @@ it("resolves mixed-script text and auto table cells from the same installed face
     let online = true;
     const resolve = createCoreResolver(
       kind === "table" ? [tableCapability] : [textCapability],
-      [],
-      async ({ family }) => {
-        assert(online);
-        assert.equal(family, "ZCOOL XiaoWei");
-        return [bytes];
-      },
     );
+    const provider = async ({ family }: { readonly family: string }) => {
+      assert(online);
+      assert.equal(family, "ZCOOL XiaoWei");
+      return [bytes];
+    };
     const doc = (eastAsianFontFamily: string | ReturnType<typeof font>) => {
       const style = { fontFamily: jostFont, eastAsianFontFamily, fontSize: 18 };
       const mixed = "Latin 中文“字”";
@@ -1015,7 +1014,7 @@ it("resolves mixed-script text and auto table cells from the same installed face
       doc(font("ZCOOL XiaoWei", [{ data: bytes }])),
     );
     const actual = await resolve(doc("ZCOOL XiaoWei"), {
-      useSystemFonts: true,
+      fonts: [provider],
     });
     online = false;
     assert.deepEqual(actual.report.slides, expected.report.slides);

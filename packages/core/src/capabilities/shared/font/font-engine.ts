@@ -815,7 +815,12 @@ function supportsFontStyle(
   return variableStyleCoordinates(parsed, style) !== undefined;
 }
 
-type FaceResource = { readonly bytes: Uint8Array; readonly sha256: string };
+type FaceResource = {
+  readonly bytes: Uint8Array;
+  readonly sha256: string;
+  readonly substitute?: boolean | undefined;
+  readonly embeddable?: boolean | undefined;
+};
 type AxisMismatch = "font-weight-mismatch" | "font-style-mismatch";
 
 function failAxisMismatch(
@@ -950,13 +955,23 @@ export function hasVariableFontFace(font: Font | string | undefined): boolean {
 export function matchingDeclaredFontResources(
   faces: readonly FontFace[],
   request: FontEmbeddingContext,
-): (FaceResource & { readonly bold: boolean })[] {
+): (FaceResource & {
+  readonly bold: boolean;
+  readonly substitute?: boolean | undefined;
+  readonly embeddable?: boolean | undefined;
+})[] {
   return selectDeclaredFontSources(faces, request, "use").map(
     ({ resource, parsed }) => ({
       ...(parsed && isSupportedVariableFont(parsed)
         ? staticFontResource(parsed, request)
         : resource),
       bold: sourceBold(parsed, request),
+      ...(resource.substitute === undefined
+        ? {}
+        : { substitute: resource.substitute }),
+      ...(resource.embeddable === undefined
+        ? {}
+        : { embeddable: resource.embeddable }),
     }),
   );
 }
@@ -1396,7 +1411,7 @@ export function validateEmbeddableTrueTypeFont(
     return failFont(
       input,
       "font-embedding-resource-missing",
-      `${input.family} ${input.weight} ${input.style} is missing embeddable font resource`,
+      `${input.family} ${input.weight} ${input.style} is missing an embeddable font resource; pass fonts or a FontProvider via options.fonts, or use @officedk/pptxdk/node in Node.js`,
     );
   }
 

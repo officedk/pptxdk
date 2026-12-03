@@ -2,36 +2,61 @@ import { readFile } from "node:fs/promises";
 
 import {
   createSealedFontFace,
-  type CapabilityModule,
+  normalizeFontFamily,
   type FontFace,
+  type FontProvider,
 } from "@pptxdk/core/kernel";
-import { createResolver as createCoreResolver } from "@pptxdk/core/stages";
 
-const noto = (["Regular", "Bold"] as const).map((name) => {
-  const weight = name === "Regular" ? 400 : 700;
-  const style = "normal" as const;
-  let pending: Promise<FontFace> | undefined;
-  return {
-    family: "Noto Sans SC",
-    weight,
-    style,
-    load() {
-      // The shared immutable resource can serve concurrent, independently cancellable resolutions.
-      return (pending ??= readFile(
-        new URL(import.meta.resolve(`#fonts/NotoSansSC-${name}.ttf`)),
-      )
-        .then((bytes) => createSealedFontFace({ weight, style, bytes }))
-        .catch((error: unknown) => {
-          pending = undefined;
-          throw error;
-        }));
-    },
-  };
-});
+const notoWeights = new Map<400 | 700, Promise<FontFace>>();
 
-/** Creates a reusable resolver bound to the selected official and custom modules with the standard SDK's offline fonts. */
-export function createResolver(modules: readonly CapabilityModule[]) {
-  return createCoreResolver(modules, noto, async (face, signal) =>
-    (await import("./system-fonts.ts")).querySystemFonts(face, signal),
-  );
+function loadNotoFace(weight: 400 | 700): Promise<FontFace> {
+  const cached = notoWeights.get(weight);
+  if (cached !== undefined) return cached;
+  const name = weight === 400 ? "Regular" : "Bold";
+  const pending = readFile(
+    new URL(import.meta.resolve(`#fonts/NotoSansSC-${name}.ttf`)),
+  )
+    // Shared immutable font faces safely serve concurrent resolvers; clear the entry if reading fails.
+    .then((bytes) => createSealedFontFace({ weight, style: "normal", bytes }))
+    .catch((error: unknown) => {
+      notoWeights.delete(weight);
+      throw error;
+    });
+  notoWeights.set(weight, pending);
+  return pending;
 }
+
+/**
+ * Default offline font provider serving the bundled `Noto Sans SC` Regular (400)
+ * and Bold (700) faces lazily on demand.
+ */
+export const bundledFonts: FontProvider = async (descriptor, signal) => {
+  signal?.throwIfAborted();
+  if (
+    normalizeFontFamily(descriptor.family).toLowerCase() !== "noto sans sc" ||
+    descriptor.style !== "normal" ||
+    (descriptor.weight !== 400 && descriptor.weight !== 700)
+  ) {
+    return undefined;
+  }
+  const load = loadNotoFace(descriptor.weight);
+  if (signal === undefined) {
+    return [await load];
+  }
+  const face = await new Promise<FontFace>((resolve, reject) => {
+    const onAbort = () => reject(signal.reason);
+    signal.addEventListener("abort", onAbort, { once: true });
+    load.then(
+      (resolved) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(resolved);
+      },
+      (error: unknown) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(error);
+      },
+    );
+  });
+  signal.throwIfAborted();
+  return [face];
+};

@@ -4,7 +4,8 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { BuildError, emit, font, resolve } from "@officedk/pptxdk";
+import { BuildError, emit, font } from "@officedk/pptxdk";
+import { resolve } from "@officedk/pptxdk/node";
 import { paint } from "@officedk/pptxdk/preview";
 import { deck, slide, text } from "@officedk/pptxdk/vanilla";
 import { unzipSync } from "fflate";

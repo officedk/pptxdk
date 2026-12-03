@@ -115,9 +115,13 @@ const {
   resolve,
 } = await import("@officedk/pptxdk");
 const { selectCapabilities } = await import("@officedk/pptxdk/capabilities");
+const { bundledFonts } = await import("@officedk/pptxdk/node");
 assert.equal(typeof selectCapabilities, "function");
 assert.equal(typeof PreviewPageRangeError, "function");
-const built = await build(document, { embedFonts: "subset" });
+const built = await build(document, {
+  embedFonts: "subset",
+  fonts: [bundledFonts],
+});
 await writeFile("sdk.pptx", built.pptx);
 hook.deregister();
 
@@ -139,7 +143,7 @@ assert.deepEqual(
 );
 const { document: loaded } = await importPptxFile("sdk.pptx");
 assert(loaded);
-const result = await preview(loaded);
+const result = await preview(loaded, { fonts: [bundledFonts] });
 assert.equal(result.pages.length, 1);
 assert.deepEqual(result.pages[0]?.errors, []);
 assert(result.pages[0]?.png?.byteLength);

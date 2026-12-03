@@ -933,7 +933,7 @@ function tableLayoutModel(
       if (measured.measurement === undefined && measured.text.trim() !== "") {
         failTableMeasurementUnavailable(
           measured,
-          "auto columns require available font metrics; provide measurement fonts or use explicit column widths",
+          "auto columns require available font metrics; pass fonts or a FontProvider via options.fonts, use @officedk/pptxdk/node in Node.js, or specify explicit column widths",
           cell.path,
         );
       }
@@ -1039,7 +1039,7 @@ function tableLayoutModel(
     if (result.measurement === undefined && result.text.trim() !== "") {
       failTableMeasurementUnavailable(
         result,
-        "Automatic row height requires available font metrics; provide measurement fonts or specify height on Row",
+        "Automatic row height requires available font metrics; pass fonts or a FontProvider via options.fonts, use @officedk/pptxdk/node in Node.js, or specify height on Row",
         cell.path,
       );
     }

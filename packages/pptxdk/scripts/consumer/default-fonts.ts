@@ -7,10 +7,10 @@ import {
   codegen,
   emit,
   importPptx,
-  resolve,
+  resolve as rootResolve,
   resolveOptionsSchema,
   buildOptionsSchema,
-  build,
+  build as rootBuild,
   BuildError,
   preview as rootPreview,
   type ResolveOptions,
@@ -20,9 +20,19 @@ import {
   selectCapabilities,
 } from "@officedk/pptxdk/capabilities";
 import {
+  build as nodeBuild,
   buildFromSource,
+  buildFromSourceOptionsSchema,
+  bundledFonts,
+  nodeBuildOptionsSchema,
+  nodeResolveOptionsSchema,
   previewFromSource,
+  previewFromSourceOptionsSchema,
+  resolve as nodeResolve,
   resolveFromSource,
+  resolveFromSourceOptionsSchema,
+  systemFonts,
+  type NodeResolveOptions,
 } from "@officedk/pptxdk/node";
 import { paint, preview, previewOptionsSchema } from "@officedk/pptxdk/preview";
 import { deck, font, slide, text } from "@officedk/pptxdk/vanilla";
@@ -141,12 +151,42 @@ for (const schema of [
   buildOptionsSchema,
   previewOptionsSchema,
 ]) {
-  assert(schema.safeParse({ useSystemFonts: true }).success);
-  assert.equal(schema.safeParse({ useSystemFonts: "yes" }).success, false);
+  assert(schema.safeParse({ fonts: [bundledFonts] }).success);
+  assert.equal(schema.safeParse({ useSystemFonts: true }).success, false);
+  assert.equal(schema.safeParse({ fonts: "bad" }).success, false);
 }
-const resolution = await resolve(mixed);
+for (const schema of [
+  nodeResolveOptionsSchema,
+  nodeBuildOptionsSchema,
+  resolveFromSourceOptionsSchema,
+  buildFromSourceOptionsSchema,
+  previewFromSourceOptionsSchema,
+]) {
+  assert(schema.safeParse({ useSystemFonts: true }).success);
+  assert(schema.safeParse({ fonts: [bundledFonts, systemFonts] }).success);
+  assert.equal(schema.safeParse({ useSystemFonts: "yes" }).success, false);
+  assert.equal(schema.safeParse({ fonts: "bad" }).success, false);
+}
+await assert.rejects(
+  rootResolve(mixed),
+  (err: unknown) =>
+    err instanceof BuildError &&
+    err.diagnostics.some(
+      (d) =>
+        d.code === "font-unavailable" &&
+        d.reason === "missing-resource" &&
+        d.message.includes("options.fonts") &&
+        d.message.includes("@officedk/pptxdk/node"),
+    ),
+);
+const rootExplicitOptions: ResolveOptions = { fonts: [bundledFonts] };
+const resolution = await nodeResolve(mixed);
 assert.deepEqual(
-  (await resolve(mixed, { useSystemFonts: true, capabilities: ["text"] }))
+  (await rootResolve(mixed, rootExplicitOptions)).report.fonts,
+  resolution.report.fonts,
+);
+assert.deepEqual(
+  (await nodeResolve(mixed, { useSystemFonts: true, capabilities: ["text"] }))
     .report.fonts,
   resolution.report.fonts,
 );
@@ -223,7 +263,7 @@ for (const mode of [undefined, "subset", "full"] as const) {
       ],
     );
   }
-  const rebuilt = await resolve(document);
+  const rebuilt = await nodeResolve(document);
   assert.deepEqual((await paint(rebuilt)).pages[0]!.errors, []);
   assert.equal(
     Object.keys(
@@ -234,7 +274,7 @@ for (const mode of [undefined, "subset", "full"] as const) {
 }
 
 const body = font("ZCOOL XiaoWei", [{ data: readFileSync("XiaoWei.ttf") }]);
-const themed = await resolve(
+const themed = await rootResolve(
   deck({ theme: { fonts: { minor: body } } }).append(
     slide({ id: "themed" }).append(
       text("中文“字” and Latin", { style: { width: 160 } }),
@@ -247,7 +287,7 @@ assert.deepEqual(
 );
 assert.deepEqual((await paint(themed)).pages[0]!.errors, []);
 
-const overrides = await resolve(
+const overrides = await nodeResolve(
   deck({
     theme: { fonts: { minor: body, minorEastAsian: "Noto Sans SC" } },
   }).append(
@@ -273,7 +313,7 @@ assert.equal(
 );
 assert.doesNotMatch(strFromU8(embedded["ppt/presentation.xml"]!), /<p:bold /);
 
-const heading = await resolve(
+const heading = await nodeResolve(
   deck({ theme: { fonts: { minorEastAsian: body } } }).append(
     slide({ id: "heading" }).append(
       text("标题“首”", { style: { width: 160, fontFamily: "major" } }),
@@ -289,18 +329,45 @@ assert.deepEqual(
 if (process.platform === "linux") {
   const { namedFace } = await import("./deck.ts");
   const extension = createResolver(await selectCapabilities(["text"]));
+  for (const useSystem of [false, true]) {
+    const crossOptions: ResolveOptions = useSystem
+      ? { fonts: [systemFonts] }
+      : {};
+    const expectedReason = useSystem
+      ? "system-query-failed"
+      : "missing-resource";
+    for (const invoke of [
+      () => rootResolve(namedFace, crossOptions),
+      () => rootBuild(namedFace, crossOptions),
+      () => rootPreview(namedFace, crossOptions),
+      () => preview(namedFace, crossOptions),
+      () => extension(namedFace, crossOptions),
+    ]) {
+      await assert.rejects(
+        invoke(),
+        (err: unknown) =>
+          err instanceof BuildError &&
+          err.diagnostics.some(
+            (d) =>
+              d.code === "font-unavailable" &&
+              d.font.family === "Arial" &&
+              d.reason === expectedReason &&
+              (expectedReason !== "missing-resource" ||
+                (d.message.includes("options.fonts") &&
+                  d.message.includes("@officedk/pptxdk/node"))),
+          ),
+      );
+    }
+  }
   for (const useSystemFonts of [false, true]) {
-    const options: ResolveOptions = { useSystemFonts };
+    const options: NodeResolveOptions = { useSystemFonts };
     const reason = options.useSystemFonts
       ? "system-query-failed"
       : "missing-resource";
     const source = { ...options, exportName: "namedFace" };
     for (const invoke of [
-      () => resolve(namedFace, options),
-      () => build(namedFace, options),
-      () => rootPreview(namedFace, options),
-      () => preview(namedFace, options),
-      () => extension(namedFace, options),
+      () => nodeResolve(namedFace, options),
+      () => nodeBuild(namedFace, options),
       () => resolveFromSource("deck.ts", source),
       () => buildFromSource("deck.ts", source),
       () => previewFromSource("deck.ts", source),

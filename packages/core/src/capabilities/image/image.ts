@@ -15,7 +15,6 @@ import {
   type SealedCanvasMechanism,
 } from "#/kernel/capability.ts";
 import { defineCanvasMechanism } from "#/kernel/pptx-read/index.ts";
-import type { ResolveWork } from "#/kernel/resolve-work.ts";
 
 import { imageCodegen } from "./image-codegen.ts";
 import {
@@ -67,10 +66,10 @@ export const imageCapability: ObjectCapabilityModule<
   codegen: imageCodegen,
   mechanisms: [imageMechanism, picturePlaceholderMechanism] as const,
 
-  *bind(
+  bind(
     input: CapabilityInput,
     context: CapabilityParseContext,
-  ): ResolveWork<BoundObjectCapability> {
+  ): BoundObjectCapability {
     const placeholder = context.placeholder;
     if (placeholder !== undefined) {
       const role = placeholder.nativeRef.type;
@@ -101,7 +100,7 @@ export const imageCapability: ObjectCapabilityModule<
       );
     }
 
-    return yield* bindPicture(input, context, {
+    return bindPicture(input, context, {
       label: "Image",
       readSource: () => readImageSource(input.props["src"]),
       resolve(model, picture) {

@@ -615,14 +615,14 @@ describe("core author Zod schemas & dual-entry parity", () => {
     const morphScope = createMorphScope();
     const heroKey = morphScope.handle("hero");
     const motionHandle = createMotionScopeHandle();
-    const bgUrl = new URL("https://example.test/bg.png");
+    const bgExternal = { externalUrl: "https://example.test/bg.png" } as const;
     const mutableStyle: { fontSize: "32pt"; color: `#${string}` } = {
       fontSize: "32pt",
       color: "#112233",
     };
 
     const vanillaDoc = deck({}).append(
-      slide({ id: "s1", background: { image: bgUrl } }).append(
+      slide({ id: "s1", background: { image: bgExternal } }).append(
         motionScope(motionHandle).append(
           text("Pt", { id: "t-pt", morphKey: heroKey, style: mutableStyle }),
           text("Num", { id: "t-num", style: { fontSize: 32 } }),
@@ -637,7 +637,7 @@ describe("core author Zod schemas & dual-entry parity", () => {
     let jsxMotionHandle: ReturnType<typeof useMotionScope> | undefined;
     const jsxDoc = await expandDocument(
       <Deck>
-        <Slide id="s1" background={{ image: bgUrl }}>
+        <Slide id="s1" background={{ image: bgExternal }}>
           <ScopedMotion
             onHandle={(handle) => {
               jsxMotionHandle = handle;
@@ -676,9 +676,12 @@ describe("core author Zod schemas & dual-entry parity", () => {
       );
       const s1 = root.query.get("s1");
       assert.equal(
-        ((s1.node.props["background"] as { image?: unknown }).image as URL)
-          .href,
-        "https://example.test/bg.png",
+        (
+          (s1.node.props["background"] as { image?: unknown }).image as {
+            externalUrl: string;
+          }
+        ).externalUrl,
+        bgExternal.externalUrl,
       );
 
       const tPt = s1.getNode("t-pt");

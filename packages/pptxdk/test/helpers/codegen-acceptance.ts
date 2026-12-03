@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import {
   mkdir,
   mkdtemp,
+  readFile,
   rename,
   rm,
   symlink,
@@ -10,9 +11,13 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
-import type { BuildOptions, CodegenResult } from "@officedk/pptxdk";
+import type {
+  BuildOptions,
+  CodegenResult,
+  CodegenRuntime,
+} from "@officedk/pptxdk";
 import { buildFromSource, type BuildResult } from "@officedk/pptxdk/node";
 import { validatePptx, type ValidationResult } from "@pptxdk/validation";
 
@@ -43,7 +48,10 @@ export async function writeCodegenFiles(
 
 async function linkConsumerNodeModules(
   nodeModulesDir: string,
-  includeTypes: boolean,
+  options: {
+    readonly includeTypes: boolean;
+    readonly includeNodeTypes: boolean;
+  },
 ): Promise<void> {
   await mkdir(join(nodeModulesDir, "@officedk"), { recursive: true });
   await symlink(packageRoot, join(nodeModulesDir, "@officedk/pptxdk"), "dir");
@@ -52,18 +60,81 @@ async function linkConsumerNodeModules(
     join(nodeModulesDir, "react"),
     "dir",
   );
-  if (includeTypes) {
+  if (options.includeTypes) {
     await mkdir(join(nodeModulesDir, "@types"), { recursive: true });
     await symlink(
       join(packageRoot, "node_modules/@types/react"),
       join(nodeModulesDir, "@types/react"),
       "dir",
     );
-    await symlink(
-      join(packageRoot, "node_modules/@types/node"),
-      join(nodeModulesDir, "@types/node"),
-      "dir",
-    );
+    if (options.includeNodeTypes) {
+      await symlink(
+        join(packageRoot, "node_modules/@types/node"),
+        join(nodeModulesDir, "@types/node"),
+        "dir",
+      );
+    }
+  }
+}
+
+function createConsumerTsconfig(runtime: CodegenRuntime): string {
+  const runtimeOptions =
+    runtime === "web"
+      ? {
+          lib: ["es2024", "dom"],
+          types: [] as string[],
+          module: "esnext",
+          moduleResolution: "bundler",
+        }
+      : {
+          module: "nodenext",
+          moduleResolution: "nodenext",
+          types: ["node"],
+        };
+  return JSON.stringify({
+    compilerOptions: {
+      target: "es2024",
+      ...runtimeOptions,
+      allowImportingTsExtensions: true,
+      jsx: "react-jsx",
+      jsxImportSource: "react",
+      strict: true,
+      noEmit: true,
+      skipLibCheck: false,
+    },
+    include: ["cases/**/*.ts", "cases/**/*.tsx"],
+  });
+}
+
+/**
+ * Serves `file:` asset fetches strictly from `projectDir` so generated `runtime: "web"`
+ * `assets.ts` modules can evaluate under Node during relocated rebuild checks.
+ */
+async function withLocalFileFetch<T>(
+  projectDir: string,
+  run: () => Promise<T>,
+): Promise<T> {
+  const originalFetch = globalThis.fetch;
+  const projectUrlPrefix = `${pathToFileURL(projectDir).href.replace(/\/$/u, "")}/`;
+  globalThis.fetch = async (input, init) => {
+    const url =
+      typeof input === "string"
+        ? input
+        : input instanceof URL
+          ? input.href
+          : input.url;
+    if (url.startsWith("file://")) {
+      if (!url.startsWith(projectUrlPrefix)) {
+        throw new Error(`Unexpected file fetch outside relocated dir: ${url}`);
+      }
+      return new Response(await readFile(fileURLToPath(url)));
+    }
+    return originalFetch(input, init);
+  };
+  try {
+    return await run();
+  } finally {
+    globalThis.fetch = originalFetch;
   }
 }
 
@@ -73,16 +144,21 @@ async function linkConsumerNodeModules(
  */
 export async function verifyGeneratedSourcesTypecheck(
   cases: readonly GeneratedSourceTypecheckCase[],
+  options: { readonly runtime?: CodegenRuntime | undefined } = {},
 ): Promise<void> {
   if (cases.length === 0) return;
 
+  const runtime = options.runtime ?? "node";
   const dir = await mkdtemp(join(tmpdir(), "pptxdk-codegen-tsc-"));
   try {
     await writeFile(
       join(dir, "package.json"),
       JSON.stringify({ type: "module" }),
     );
-    await linkConsumerNodeModules(join(dir, "node_modules"), true);
+    await linkConsumerNodeModules(join(dir, "node_modules"), {
+      includeTypes: true,
+      includeNodeTypes: runtime === "node",
+    });
     const caseManifest: string[] = [];
 
     for (const [index, item] of cases.entries()) {
@@ -93,20 +169,7 @@ export async function verifyGeneratedSourcesTypecheck(
 
     await writeFile(
       join(dir, "tsconfig.json"),
-      JSON.stringify({
-        compilerOptions: {
-          target: "es2024",
-          module: "nodenext",
-          moduleResolution: "nodenext",
-          jsx: "react-jsx",
-          jsxImportSource: "react",
-          strict: true,
-          noEmit: true,
-          skipLibCheck: false,
-          types: ["node"],
-        },
-        include: ["cases/**/*.ts", "cases/**/*.tsx"],
-      }),
+      createConsumerTsconfig(runtime),
     );
 
     const tscResult = spawnSync(
@@ -121,7 +184,7 @@ export async function verifyGeneratedSourcesTypecheck(
     assert.equal(
       tscResult.status,
       0,
-      `Consumer strict tsc failed for:\n${caseManifest.join("\n")}\n\n${tscResult.stdout}\n${tscResult.stderr}`,
+      `Consumer strict tsc (${runtime}) failed for:\n${caseManifest.join("\n")}\n\n${tscResult.stdout}\n${tscResult.stderr}`,
     );
   } finally {
     await rm(dir, { recursive: true, force: true });
@@ -137,12 +200,16 @@ export async function rebuildGeneratedSourceRelocated(
   result: CodegenResult,
   options: {
     readonly buildOptions?: BuildOptions;
+    readonly runtime?: CodegenRuntime;
   } = {},
 ): Promise<RelocatedRebuildOutcome> {
   const tempRoot = await mkdtemp(join(tmpdir(), "pptxdk-codegen-rebuild-"));
   try {
     const consumerRoot = join(tempRoot, "consumer");
-    await linkConsumerNodeModules(join(consumerRoot, "node_modules"), false);
+    await linkConsumerNodeModules(join(consumerRoot, "node_modules"), {
+      includeTypes: false,
+      includeNodeTypes: false,
+    });
 
     const originDir = join(tempRoot, "origin");
     await writeCodegenFiles(originDir, result.files);
@@ -153,7 +220,11 @@ export async function rebuildGeneratedSourceRelocated(
     await rename(originDir, relocatedDir);
 
     const entryPath = join(relocatedDir, result.entry);
-    const built = await buildFromSource(entryPath, options.buildOptions);
+    const rebuild = () => buildFromSource(entryPath, options.buildOptions);
+    const built =
+      options.runtime === "web"
+        ? await withLocalFileFetch(relocatedDir, rebuild)
+        : await rebuild();
     const file = await validatePptx(built.pptx);
     return { built, file };
   } finally {

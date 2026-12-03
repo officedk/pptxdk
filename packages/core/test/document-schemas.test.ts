@@ -27,6 +27,7 @@ import {
   createMorphScope,
   deckCorePropsSchema,
   layoutPlaceholderSpecSchema,
+  resourceSourceSchema,
   sectionPropsSchema,
   slideBackgroundSchema,
   slideFooterValueSchema,
@@ -39,10 +40,40 @@ import type { SlideCapabilityModule } from "#/kernel/types.ts";
 
 describe("Slice 3: Deck/Slide/Section schemas, resolve validation, and declaration preservation", () => {
   it("exports DeckProps, SlideProps, SectionProps, and SlideBackground schemas", () => {
+    assert.equal(resourceSourceSchema.safeParse("local/bg.png").success, false);
+    assert.equal(
+      resourceSourceSchema.safeParse(new URL("file:///tmp/bg.png")).success,
+      false,
+    );
+    assert.equal(
+      resourceSourceSchema.safeParse(new URL("https://example.test/bg.png"))
+        .success,
+      false,
+    );
+    assert.equal(
+      resourceSourceSchema.safeParse(new Uint8Array([1, 2, 3])).success,
+      true,
+    );
+    assert.equal(
+      slideBackgroundSchema.safeParse({
+        image: new URL("https://example.test/bg.png"),
+      }).success,
+      false,
+    );
+    assert.equal(
+      slideBackgroundSchema.safeParse({ image: "/tmp/bg.png" }).success,
+      false,
+    );
+
     const bg: SlideBackground = slideBackgroundSchema.parse({
-      image: new URL("https://example.test/bg.png"),
+      image: { externalUrl: "https://example.test/bg.png" },
     });
-    assert(typeof bg === "object" && "image" in bg && bg.image instanceof URL);
+    assert(
+      typeof bg === "object" &&
+        "image" in bg &&
+        typeof bg.image === "object" &&
+        "externalUrl" in bg.image,
+    );
 
     const deckProps: DeckProps = deckPropsSchema.parse({
       width: 960,
@@ -274,29 +305,31 @@ describe("Slice 3: Deck/Slide/Section schemas, resolve validation, and declarati
     // 4. Call-time value snapshotting & instance identity preservation
     const morphScope = createMorphScope();
     const morphKey = morphScope.handle("hero");
-    const url = new URL("https://example.test/asset.png");
     const handle = Object.assign(() => {}, { type: "motion-scope-handle" });
     const child = new CommonNode("box", "box", { id: "child" });
     const mutableStyle = { color: "#111111" };
+    const mutableBytes = new Uint8Array([1, 2, 3, 4]);
     const node = new CommonNode("text", "text", {
       morphKey,
-      background: { image: url },
+      background: { image: mutableBytes },
       motionHandle: handle,
       targetNode: child,
       style: mutableStyle,
     });
     mutableStyle.color = "#999999";
+    mutableBytes[0] = 99;
 
     assert.equal((node.props["style"] as { color?: string }).color, "#111111");
     assert.equal(node.props["morphKey"], morphKey);
     assert.equal(node.props["motionHandle"], handle);
     assert.equal(node.props["targetNode"], child);
     assert(
-      (node.props["background"] as { image?: unknown }).image instanceof URL,
+      (node.props["background"] as { image?: unknown }).image instanceof
+        Uint8Array,
     );
-    assert.equal(
-      (node.props["background"] as { image: URL }).image.href,
-      "https://example.test/asset.png",
+    assert.deepEqual(
+      (node.props["background"] as { image: Uint8Array }).image,
+      new Uint8Array([1, 2, 3, 4]),
     );
   });
 });

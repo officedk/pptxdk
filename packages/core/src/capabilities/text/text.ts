@@ -449,7 +449,7 @@ export const textCapability: ObjectCapabilityModule<
         : rawSlideStyle !== undefined
           ? { ...rawSlideStyle }
           : {};
-    const initialVisual = yield* bindVisualModel({
+    const initialVisual = bindVisualModel({
       theme: placeholder?.masterTheme ?? context.theme,
       style: visualStyle,
       box: { x: 0, y: 0, width: 100, height: 100 },

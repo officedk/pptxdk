@@ -162,13 +162,13 @@ const verifyUnpopulatedSlots = () => (
     <Slide
       id="video-slot"
       layout={emptyOnlyLayout}
-      placeholders={{ media: <Video src="clip.mp4" /> }}
+      placeholders={{ media: <Video src={new Uint8Array()} /> }}
     />
     <Slide
       id="invalid-media"
       layout={emptyOnlyLayout}
       // @ts-expect-error A branded Image element cannot fill a media slot
-      placeholders={{ media: Image({ src: "image.png" }) }}
+      placeholders={{ media: Image({ src: new Uint8Array() }) }}
     />
     <Slide
       id="invalid-diagram"

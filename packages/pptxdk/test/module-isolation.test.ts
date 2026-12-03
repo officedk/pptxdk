@@ -119,6 +119,7 @@ assert.equal(typeof root.PreviewPageRangeError, "function");
 assert.equal(typeof root.codegen, "function");
 assert.equal(typeof root.CodegenError, "function");
 assert.equal(root.codegenTargetSchema.parse("vanilla"), "vanilla");
+assert.equal(root.codegenRuntimeSchema.parse("web"), "web");
 assert.equal(typeof extensions.createResolver, "function");
 assert.equal(typeof root.emit, "function");
 

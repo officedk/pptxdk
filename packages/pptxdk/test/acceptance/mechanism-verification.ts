@@ -336,15 +336,32 @@ function assertGeneratedSourceNonEmptyAndComplete(
     );
   }
 
+  const assetsSource = result.files["assets.ts"];
+  if (assetsSource !== undefined) {
+    assert.equal(
+      typeof assetsSource,
+      "string",
+      `${scenarioId} (${originLabel}:${result.target}) assets.ts must be a string`,
+    );
+    assert.ok(
+      sourceText.includes('from "./assets.ts"'),
+      `${scenarioId} (${originLabel}:${result.target}) entry must import ./assets.ts`,
+    );
+    assert.ok(
+      !sourceText.includes("node:fs"),
+      `${scenarioId} (${originLabel}:${result.target}) entry must not import node:fs`,
+    );
+  }
+
   for (const [relPath, content] of Object.entries(result.files)) {
-    if (relPath === result.entry) continue;
+    if (relPath === result.entry || relPath === "assets.ts") continue;
     assert.ok(
       content instanceof Uint8Array && content.byteLength > 0,
       `${scenarioId} (${originLabel}:${result.target}) asset ${relPath} must be non-empty Uint8Array`,
     );
     assert.ok(
-      sourceText.includes(`./${relPath}`),
-      `${scenarioId} (${originLabel}:${result.target}) asset ${relPath} is unreferenced in source`,
+      typeof assetsSource === "string" && assetsSource.includes(`./${relPath}`),
+      `${scenarioId} (${originLabel}:${result.target}) asset ${relPath} is unreferenced in assets.ts`,
     );
   }
 }
@@ -357,7 +374,11 @@ export async function runProductionMechanismVerifications(
   options: { readonly counters?: StageCounters } = {},
 ): Promise<{
   readonly codegenScenarioCount: number;
+  readonly nodeTypecheckedCaseCount: number;
+  readonly webTypecheckedCaseCount: number;
   readonly typecheckedCaseCount: number;
+  readonly nodeRelocatedRebuildCount: number;
+  readonly webRelocatedRebuildCount: number;
   readonly relocatedRebuildCount: number;
 }> {
   const entries = Object.entries(productionMechanismVerifications);
@@ -418,40 +439,105 @@ export async function runProductionMechanismVerifications(
           batchCases.push({
             scenarioId: entry.scenario.id,
             originLabel,
+            runtime: "node",
             result: generated,
             assertRebuilt: entry.scenario.assertRelocatedRebuild,
           });
+
+          const webGenerated = generateProductionSource(doc, {
+            target,
+            runtime: "web",
+          });
+          if ("assets.ts" in generated.files) {
+            assertGeneratedSourceNonEmptyAndComplete(
+              entry.scenario.id,
+              originLabel,
+              doc,
+              webGenerated,
+            );
+            assert.equal(
+              webGenerated.files[webGenerated.entry],
+              generated.files[generated.entry],
+              `${entry.scenario.id} (${originLabel}:${target}) entry must be identical across node and web`,
+            );
+            const webAssets = webGenerated.files["assets.ts"];
+            assert.ok(
+              typeof webAssets === "string" &&
+                !webAssets.includes("node:fs") &&
+                webAssets.includes("fetch("),
+              `${entry.scenario.id} (${originLabel}:${target}) web assets.ts must use fetch without node:fs`,
+            );
+            batchCases.push({
+              scenarioId: entry.scenario.id,
+              originLabel,
+              runtime: "web",
+              result: webGenerated,
+              assertRebuilt: entry.scenario.assertRelocatedRebuild,
+            });
+          } else {
+            assert.deepEqual(
+              webGenerated,
+              generated,
+              `${entry.scenario.id} (${originLabel}:${target}) assetless output must be identical across node and web`,
+            );
+          }
         }
       }
     }
   }
 
+  const representativeScenarioIds = [
+    "mechanism-text-box-roundtrip",
+    "mechanism-image-roundtrip",
+    "mechanism-legacy-comments-roundtrip",
+    "mechanism-video-roundtrip",
+    "mechanism-audio-roundtrip",
+    "mechanism-video-placeholder-roundtrip",
+    "mechanism-embedded-font-roundtrip",
+    "mechanism-text-field-datetime-roundtrip",
+    "mechanism-print-header-footer",
+    "mechanism-master-layout-ownership",
+    "mechanism-motion-roundtrip",
+    "mechanism-chart-data-table-and-analysis",
+    "mechanism-chart-combo-roundtrip",
+    "mechanism-chart-date-axis-roundtrip",
+    "mechanism-chart-bubble-roundtrip",
+    "mechanism-table-roundtrip",
+    "mechanism-slide-background-variants",
+  ] as const;
+
   const batchSummary = await verifyBatchGeneratedSourcesAndRelocatedRebuilds(
     batchCases,
-    [
-      "mechanism-text-box-roundtrip",
-      "mechanism-image-roundtrip",
-      "mechanism-legacy-comments-roundtrip",
-      "mechanism-video-roundtrip",
-      "mechanism-audio-roundtrip",
-      "mechanism-video-placeholder-roundtrip",
-      "mechanism-embedded-font-roundtrip",
-      "mechanism-text-field-datetime-roundtrip",
-      "mechanism-print-header-footer",
-      "mechanism-master-layout-ownership",
-      "mechanism-motion-roundtrip",
-      "mechanism-chart-data-table-and-analysis",
-      "mechanism-chart-combo-roundtrip",
-      "mechanism-chart-date-axis-roundtrip",
-      "mechanism-chart-bubble-roundtrip",
-      "mechanism-table-roundtrip",
-      "mechanism-slide-background-variants",
-    ],
+    representativeScenarioIds,
   );
+
+  const representativeSet = new Set<string>(representativeScenarioIds);
+  const nodeTypecheckedCaseCount = batchCases.filter(
+    (item) => (item.runtime ?? "node") === "node",
+  ).length;
+  const webTypecheckedCaseCount = batchCases.filter(
+    (item) => item.runtime === "web",
+  ).length;
+  const nodeRelocatedRebuildCount = batchCases.filter(
+    (item) =>
+      item.originLabel === "direct" &&
+      representativeSet.has(item.scenarioId) &&
+      (item.runtime ?? "node") === "node",
+  ).length;
+  const webRelocatedRebuildCount = batchCases.filter(
+    (item) =>
+      item.originLabel === "direct" &&
+      representativeSet.has(item.scenarioId) &&
+      item.runtime === "web",
+  ).length;
 
   return {
     codegenScenarioCount: checkedCodegenScenarios.size,
+    nodeTypecheckedCaseCount,
+    webTypecheckedCaseCount,
     typecheckedCaseCount: batchSummary.typecheckedCaseCount,
+    nodeRelocatedRebuildCount,
+    webRelocatedRebuildCount,
     relocatedRebuildCount: batchSummary.relocatedRebuildCount,
   };
 }

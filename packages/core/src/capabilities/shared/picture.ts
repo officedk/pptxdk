@@ -65,7 +65,6 @@ import {
   pxToEmu,
   xmlEscape,
 } from "#/kernel/pptx-write/xml.ts";
-import type { ResolveWork } from "#/kernel/resolve-work.ts";
 
 import type { ImageFit } from "./image-schemas.ts";
 import { imageVisualStyleKeys } from "./image-schemas.ts";
@@ -593,42 +592,36 @@ function parseCropValues(
   };
 }
 
-export function* readImageSource(
-  source: unknown,
-): ResolveWork<ResolvedImageSource> {
+export function readImageSource(source: unknown): ResolvedImageSource {
   const parsed = resourceSourceSchema.safeParse(source);
   if (!parsed.success) {
     throw new CapabilityError(
       "invalid-image-source",
-      "Image.src must be a file path, file URL, image bytes, or externalUrl descriptor",
+      "Image.src must be Uint8Array image bytes or an externalUrl descriptor",
     );
   }
   const data = parsed.data;
-  if (
-    typeof data === "string" ||
-    data instanceof Uint8Array ||
-    data instanceof URL
-  ) {
-    return { kind: "embedded", ...(yield* readImage(data)) };
+  if (data instanceof Uint8Array) {
+    return { kind: "embedded", ...readImage(data) };
   }
   return { kind: "external", externalUrl: data.externalUrl };
 }
 
 /** Binds a native picture surface with shared sizing, crop, visual style, and poster paint. */
-export function* bindPicture(
+export function bindPicture(
   input: CapabilityInput,
   context: CapabilityParseContext,
   options: {
     readonly label: "Image" | "Video" | "Audio";
     readonly layoutOnlyStyle?: boolean;
     readonly externalSize?: { readonly width: number; readonly height: number };
-    readSource(): ResolveWork<ResolvedImageSource>;
+    readSource(): ResolvedImageSource;
     resolve(
       model: ResolvedImageModel,
       picture: ObjectResolution,
     ): ObjectResolution;
   },
-): ResolveWork<BoundObjectCapability> {
+): BoundObjectCapability {
   const { placeholder } = context;
   const requestedName = parseOptionalName(input.props["name"]);
   const morphKey = parseMorphKey(input.props["morphKey"]);
@@ -684,12 +677,12 @@ export function* bindPicture(
   }
 
   const crop = parseCropValues(input.props["crop"]);
-  const image = yield* options.readSource();
+  const image = options.readSource();
   const naturalSize = image.kind === "embedded" ? image : options.externalSize;
   const geometry = input.props["geometry"] as Geometry | undefined;
 
   // Validate geometry and visual properties during bind before layout runs.
-  const initialVisual = yield* bindVisualModel({
+  const initialVisual = bindVisualModel({
     theme: context.theme,
     style: imageStyle,
     box: { x: 0, y: 0, width: 100, height: 100 },

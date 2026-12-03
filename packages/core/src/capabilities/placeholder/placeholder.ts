@@ -72,7 +72,6 @@ import {
   placeholderRefXml,
   xmlEscape,
 } from "#/kernel/pptx-write/xml.ts";
-import type { ResolveWork } from "#/kernel/resolve-work.ts";
 
 import { placeholderCodegen } from "./placeholder-codegen.ts";
 import {
@@ -454,10 +453,10 @@ export const placeholderCapability: ObjectCapabilityModule<
   mechanisms: [contentPlaceholderMechanism] as const,
   codegen: placeholderCodegen,
 
-  *bind(
+  bind(
     input: CapabilityInput,
     context: CapabilityParseContext,
-  ): ResolveWork<BoundObjectCapability> {
+  ): BoundObjectCapability {
     const unknown = Object.keys(input.props).find(
       (key) => !placeholderAllowedPropKeys.has(key),
     );
@@ -507,7 +506,7 @@ export const placeholderCapability: ObjectCapabilityModule<
       placeholder,
       rawSlideStyle,
     );
-    const initialVisual = yield* bindVisualModel({
+    const initialVisual = bindVisualModel({
       theme: placeholder.masterTheme,
       style: visualStyle,
       box: { x: 0, y: 0, width: 100, height: 100 },

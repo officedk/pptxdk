@@ -60,7 +60,7 @@ import {
 } from "#/kernel/capability.ts";
 import { defineCanvasMechanism } from "#/kernel/pptx-read/index.ts";
 import { assertXml10Characters, xmlEscape } from "#/kernel/pptx-write/xml.ts";
-import { finishResolveWork, type ResolveWork } from "#/kernel/resolve-work.ts";
+import type { ResolveWork } from "#/kernel/resolve-work.ts";
 
 import { tableCodegen } from "./table-codegen.ts";
 import type { TableVerticalAlign } from "./table-declaration.ts";
@@ -219,12 +219,12 @@ function mergeTextStyle(
   return { ...parent, ...child };
 }
 
-function* parseLayerBackground(
+function parseLayerBackground(
   style: Readonly<Record<string, unknown>>,
   label: string,
   theme: ThemeContext,
   path?: string,
-): ResolveWork<{ readonly declared: boolean; readonly value?: unknown }> {
+): { readonly declared: boolean; readonly value?: unknown } {
   if (
     !Object.hasOwn(style, "background") ||
     style["background"] === undefined
@@ -233,7 +233,7 @@ function* parseLayerBackground(
   }
   let raw = style["background"];
   try {
-    const fill = yield* resolveBackgroundValue(theme, raw, undefined);
+    const fill = resolveBackgroundValue(theme, raw, undefined);
     if (fill.kind === "image" && fill.source.kind === "embedded") {
       raw = {
         ...(raw as Readonly<Record<string, unknown>>),
@@ -342,7 +342,7 @@ function* prepareRows(
       heightValue === undefined
         ? undefined
         : parseTablePositiveSize(heightValue, "style.height", rowPath);
-    const rowBgParsed = yield* parseLayerBackground(
+    const rowBgParsed = parseLayerBackground(
       rowStyle.style,
       "Row",
       theme,
@@ -430,7 +430,7 @@ function* prepareRows(
         }
       }
       const cellStyle = trackStyle(cellChild, "cell", cellPath);
-      const cellBgParsed = yield* parseLayerBackground(
+      const cellBgParsed = parseLayerBackground(
         cellStyle.style,
         "Cell",
         theme,
@@ -1156,7 +1156,7 @@ export const tableCapability: ObjectCapabilityModule<
 
     const columns = parseTableColumns(input.props["columns"]);
     const tableStyle = trackStyle(input, "table");
-    const tableBgParsed = yield* parseLayerBackground(
+    const tableBgParsed = parseLayerBackground(
       tableStyle.style,
       "Table",
       context.theme,
@@ -1431,12 +1431,10 @@ export const tableCapability: ObjectCapabilityModule<
               fontUsages.push({ ...usage, path: cell.path });
             }
             matrix[rowIndex]![column] = body.text;
-            const fill = finishResolveWork(
-              resolveBackgroundValue(
-                resolveContext.theme,
-                cell.backgroundRaw,
-                undefined,
-              ),
+            const fill = resolveBackgroundValue(
+              resolveContext.theme,
+              cell.backgroundRaw,
+              undefined,
             );
             const entry: ResolvedTableCell = {
               cell,

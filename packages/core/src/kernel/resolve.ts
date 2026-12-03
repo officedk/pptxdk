@@ -86,7 +86,7 @@ import {
 } from "#/kernel/resolution.ts";
 import {
   completeBinding,
-  createResolveFileCache,
+  completeResolveWork,
   finishResolveWork,
   type ResolveWork,
 } from "#/kernel/resolve-work.ts";
@@ -234,7 +234,6 @@ type FontUsageAccumulator = {
 
 type DocumentResolveState = {
   readonly yoga: Yoga;
-  readonly readPreparedResource: (source: string | URL) => Uint8Array;
   readonly usedExtensions: Set<Extension>;
   readonly resourceClaims: Map<
     string,
@@ -1911,7 +1910,6 @@ function resolveChildrenPass(
                 ...(placeholder === undefined ? {} : { placeholder }),
               }),
             ),
-            context.document.readPreparedResource,
           ),
         );
       if (bound.container !== undefined) {
@@ -3770,7 +3768,6 @@ function* resolveDocument(
   container: DeclarationContainer,
   modules: BoundCapabilityRegistry,
   options: ResolveOptions,
-  readPreparedResource: (source: string | URL) => Uint8Array,
   fontEnvironment: FontEnvironment,
   yoga: Yoga,
   placementError: ReturnType<typeof createPlacementValidator>,
@@ -3880,7 +3877,6 @@ function* resolveDocument(
   ];
   const document: DocumentResolveState = {
     yoga,
-    readPreparedResource,
     usedExtensions: new Set(boundSections?.extensions ?? []),
     resourceClaims: new Map(),
     fontUsages: new Map(),
@@ -4511,17 +4507,15 @@ export function createResolver(
     validateResolveOptions(options);
     options.signal?.throwIfAborted();
     const snapshot = captureDeclaration(declaration);
-    const files = createResolveFileCache();
     const [yoga, placementError] = await Promise.all([
       import("yoga-layout"),
       loadPlacement(),
     ]);
-    return files.complete(
+    return completeResolveWork(
       resolveDocument(
         snapshot,
         bound,
         options,
-        files.readPrepared,
         createFontEnvironment(
           bundledFonts,
           options.useSystemFonts ? querySystemFonts : undefined,

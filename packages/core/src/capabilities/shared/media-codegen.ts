@@ -1,6 +1,3 @@
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
-
 import { serializeGeometryProp } from "#/capabilities/shared/geometry-codegen.ts";
 import {
   layoutStyleSchema,
@@ -13,9 +10,7 @@ import {
   type CodegenExpr,
 } from "#/kernel/codegen.ts";
 import type { CommonNode } from "#/kernel/document.ts";
-import { markImmutableBytes } from "#/kernel/font-seal.ts";
 import type { MediaKind } from "#/kernel/pptx-read/media.ts";
-import { finishResolveWork } from "#/kernel/resolve-work.ts";
 
 import {
   assertNoLeafDeclarationChildren,
@@ -93,13 +88,7 @@ export function defineMediaCodegen(kind: MediaKind, detectMedia: DetectMedia) {
       if (key === "src") {
         sawSrc = true;
         try {
-          const loaded = finishResolveWork(
-            readMediaSource(value, detectMedia),
-            (file) =>
-              markImmutableBytes(
-                readFileSync(file instanceof URL ? fileURLToPath(file) : file),
-              ),
-          );
+          const loaded = readMediaSource(value, detectMedia);
           loadedDuration =
             loaded.kind === "embedded" ? loaded.format.duration : undefined;
           entries.push([

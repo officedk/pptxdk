@@ -3,7 +3,6 @@ import {
   isImmutableBytes,
   markImmutableBytes,
 } from "#/kernel/capability.ts";
-import type { ResolveWork } from "#/kernel/resolve-work.ts";
 
 export type ImageFormatExtension = "png" | "jpeg" | "gif";
 
@@ -247,23 +246,11 @@ export function readImageBytes(source: Uint8Array): LoadedImage {
   return { ...metadata, bytes };
 }
 
-/** Resolves embedded image bytes at their binding site, preserving source diagnostics. */
-export function* readImage(source: unknown): ResolveWork<LoadedImage> {
+/** Resolves embedded image bytes, preserving source diagnostics. */
+export function readImage(source: unknown): LoadedImage {
   if (source instanceof Uint8Array) return readImageBytes(source);
-  if (typeof source !== "string" && !(source instanceof URL)) {
-    throw new CapabilityError(
-      "invalid-image-source",
-      "Image.src must be a file path, file URL, or image bytes",
-    );
-  }
-  let bytes: Uint8Array;
-  try {
-    bytes = yield source;
-  } catch {
-    throw new CapabilityError(
-      "image-read-failed",
-      "Failed to read image resource",
-    );
-  }
-  return readImageBytes(bytes);
+  throw new CapabilityError(
+    "invalid-image-source",
+    "Image.src must be Uint8Array image bytes",
+  );
 }

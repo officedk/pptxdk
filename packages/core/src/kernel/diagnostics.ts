@@ -569,7 +569,6 @@ export function toBuildDiagnostic(
     code === "invalid-resource" ||
     code === "invalid-image-source" ||
     code === "unsupported-image-format" ||
-    code === "image-read-failed" ||
     code === "image-resource-failure" ||
     code === "invalid-part" ||
     code === "resource-contribution-failed" ||
@@ -584,7 +583,6 @@ export function toBuildDiagnostic(
         ? rawKind
         : code === "invalid-image-source" ||
             code === "unsupported-image-format" ||
-            code === "image-read-failed" ||
             code === "image-resource-failure"
           ? "image"
           : code === "capability-failure"

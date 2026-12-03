@@ -1,8 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { pathToFileURL } from "node:url";
+import { readFileSync } from "node:fs";
 
 import {
   importPptx,
@@ -55,7 +52,7 @@ import {
 } from "@officedk/pptxdk/vanilla";
 import { validatePptx } from "@pptxdk/validation";
 import { strFromU8, unzipSync } from "fflate";
-import { afterAll, describe, it } from "vitest";
+import { describe, it } from "vitest";
 
 const jostBookBytes = new Uint8Array(
   readFileSync(new URL("./assets/fonts/Jost-400-Book.ttf", import.meta.url)),
@@ -76,19 +73,10 @@ const samplePng = new Uint8Array(
   ),
 );
 
-const tempAssetDir = mkdtempSync(join(tmpdir(), "pptxdk-t04-"));
-const pixelPngPath = join(tempAssetDir, "pixel.png");
-writeFileSync(pixelPngPath, samplePng);
-
-afterAll(() => {
-  rmSync(tempAssetDir, { recursive: true, force: true });
-});
-
 describe("Ticket 04: orthogonal visual and content props", () => {
   it("supports unified style.background across Slide, Master/Layout, canvas objects, placeholders, and Table/Row/Cell including Shape gradients and image fit/position/opacity", async () => {
     const grad = linearGradient(90, "#112233", "#445566");
     const radGrad = radialGradient("#FEF3C7", "#F59E0B");
-    const fileUrl = pathToFileURL(pixelPngPath);
 
     const layoutDef = defineSlideLayout({
       id: "bg-layout",
@@ -180,7 +168,7 @@ describe("Ticket 04: orthogonal visual and content props", () => {
               width: 100,
               height: 80,
               background: {
-                image: fileUrl,
+                image: new Uint8Array(samplePng),
                 fit: "contain",
                 position: { x: "25%", y: "75%" },
                 opacity: 0.8,
@@ -317,7 +305,7 @@ describe("Ticket 04: orthogonal visual and content props", () => {
           width: 100,
           height: 80,
           background: {
-            image: fileUrl,
+            image: new Uint8Array(samplePng),
             fit: "contain",
             position: { x: "25%", y: "75%" },
             opacity: 0.8,

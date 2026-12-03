@@ -180,8 +180,18 @@ describe("Exhaustive production mechanism verification", () => {
       ),
     );
     assert.equal(outcome.codegenScenarioCount, uniqueScenarios.size);
-    assert.equal(outcome.typecheckedCaseCount, uniqueScenarios.size * 4);
-    assert.equal(outcome.relocatedRebuildCount, 34);
+    assert.equal(outcome.nodeTypecheckedCaseCount, uniqueScenarios.size * 4);
+    assert.ok(outcome.webTypecheckedCaseCount > 0);
+    assert.equal(
+      outcome.typecheckedCaseCount,
+      outcome.nodeTypecheckedCaseCount + outcome.webTypecheckedCaseCount,
+    );
+    assert.equal(outcome.nodeRelocatedRebuildCount, 34);
+    assert.ok(outcome.webRelocatedRebuildCount > 0);
+    assert.equal(
+      outcome.relocatedRebuildCount,
+      outcome.nodeRelocatedRebuildCount + outcome.webRelocatedRebuildCount,
+    );
     assert.equal(counters.expandJsx, uniqueScenarios.size);
     assert.equal(counters.buildDocument, uniqueScenarios.size);
     assert.equal(counters.import, uniqueScenarios.size);

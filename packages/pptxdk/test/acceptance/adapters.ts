@@ -71,6 +71,7 @@ const require = createRequire(import.meta.url);
 
 export async function prepareConsumerNodeModules(
   nodeModulesDir: string,
+  options: { readonly includeNodeTypes?: boolean } = {},
 ): Promise<void> {
   const prepare = async (name: string, targetPath: string) => {
     const target = join(nodeModulesDir, name);
@@ -78,7 +79,12 @@ export async function prepareConsumerNodeModules(
     await symlink(targetPath, target, "dir");
   };
   await prepare("@officedk/pptxdk", sdkRoot);
-  for (const name of ["react", "@types/react", "@types/node"]) {
+  const packages = [
+    "react",
+    "@types/react",
+    ...(options.includeNodeTypes === false ? [] : ["@types/node"]),
+  ];
+  for (const name of packages) {
     await prepare(name, dirname(require.resolve(name + "/package.json")));
   }
 }

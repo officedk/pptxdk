@@ -1,8 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { pathToFileURL } from "node:url";
+import { readFileSync } from "node:fs";
 
 import { groupCapability } from "@pptxdk/core/capabilities/group";
 import { imageCapability } from "@pptxdk/core/capabilities/image";
@@ -298,41 +295,35 @@ describe("images and native groups", () => {
     );
   });
 
-  it("reads image resources from local paths and file URLs", async () => {
-    const directory = mkdtempSync(join(tmpdir(), "pptxdk-image-"));
-    const path = join(directory, "pixel.png");
-    writeFileSync(path, png);
-    try {
-      for (const source of [path, pathToFileURL(path)]) {
-        const result = await build(
+  it("rejects string file paths and file URLs as image sources", async () => {
+    const UnsafeImage = Image as unknown as ComponentType<
+      Record<string, unknown>
+    >;
+    for (const source of [
+      "./pixel.png",
+      new URL("file:///tmp/pptxdk-pixel.png"),
+    ]) {
+      await assert.rejects(
+        build(
           createElement(
             Deck,
             { width: 960, height: 540 },
             createElement(
               Slide,
-              { id: "local-image" },
-              createElement(Image, {
-                id: "local-image",
+              { id: "rejected-image" },
+              createElement(UnsafeImage, {
+                id: "rejected-image",
                 src: source,
               }),
             ),
           ),
-        );
-        const file = await validatePptx(result.pptx);
-        assert.deepEqual(file.errors, []);
-        assert.deepEqual(result.report.slides[0]?.objects[0]?.box, {
-          x: 0,
-          y: 0,
-          width: 1,
-          height: 1,
-        });
-        assert.equal(
-          file.slides[0]?.objects[0]?.image?.contentType,
-          "image/png",
-        );
-      }
-    } finally {
-      rmSync(directory, { recursive: true, force: true });
+        ),
+        (error: unknown) => {
+          assert.ok(error instanceof BuildError);
+          assert.equal(error.diagnostics[0]?.code, "invalid-resource");
+          return true;
+        },
+      );
     }
   });
 
@@ -558,7 +549,7 @@ describe("images and native groups", () => {
     }
   });
 
-  it("rejects invalid fit values, missing files, and unrecognizable image content", async () => {
+  it("rejects invalid fit values, URL objects, and unrecognizable image content", async () => {
     const invalidFit = Image as unknown as ComponentType<
       Record<string, unknown>
     >;

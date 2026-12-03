@@ -2725,6 +2725,7 @@ describe("pptxdk CLI codegen", () => {
     expect(codegenHelp.stdout).toContain("pptxdk codegen [--output <mode>]");
     expect(codegenHelp.stdout).toContain("--target");
     expect(codegenHelp.stdout).toContain("-t");
+    expect(codegenHelp.stdout).toContain("--runtime");
     expect(codegenHelp.stdout).toContain("--out-dir");
     expect(codegenHelp.stdout).toContain("--out-zip");
     expect(codegenHelp.stdout).toContain("Constraints");
@@ -2733,6 +2734,7 @@ describe("pptxdk CLI codegen", () => {
     );
     expect(codegenHelp.stdout).toContain("Schema");
     expect(codegenHelp.stdout).toContain('(choices: "vanilla", "react")');
+    expect(codegenHelp.stdout).toContain('(choices: "node", "web")');
 
     const codegenSummary = await runInMemory(
       ["codegen", "--schema"],
@@ -2762,6 +2764,7 @@ describe("pptxdk CLI codegen", () => {
           required: ["entry", "target"],
           properties: {
             target: { enum: ["vanilla", "react"] },
+            runtime: { enum: ["node", "web"] },
           },
         },
       },
@@ -3064,8 +3067,10 @@ describe("pptxdk CLI codegen", () => {
           a < b ? -1 : a > b ? 1 : 0,
         );
         expect(expectedPaths.some((p) => p.startsWith("assets/"))).toBe(true);
+        expect(expectedPaths).toContain("assets.ts");
 
         const outDir = join(stageRoot, `${target}-dir`);
+        const webOutDir = join(stageRoot, `${target}-web-dir`);
         const outZip = join(stageRoot, `${target}.zip`);
 
         const dirResult = runNode(
@@ -3159,6 +3164,54 @@ describe("pptxdk CLI codegen", () => {
           expect(Buffer.from(unzippedFiles[relPath]!)).toEqual(expectedBytes);
         }
 
+        const expectedWeb = codegen(imported.document, {
+          target,
+          runtime: "web",
+        });
+        const expectedWebPaths = Object.keys(expectedWeb.files).toSorted(
+          (a, b) => (a < b ? -1 : a > b ? 1 : 0),
+        );
+        const webDirResult = await runInMemory(
+          [
+            "codegen",
+            inputPptx,
+            "--target",
+            target,
+            "--runtime",
+            "web",
+            "--out-dir",
+            webOutDir,
+            "--output",
+            "structured",
+          ],
+          stageRoot,
+        );
+        expect(webDirResult.code).toBe(0);
+        expect(webDirResult.stderr).toBe("");
+        expect(JSON.parse(webDirResult.stdout)).toEqual({
+          schemaVersion: "3",
+          command: "codegen",
+          outputMode: "structured",
+          kind: "data",
+          variant: "generated",
+          data: {
+            target,
+            delivery: "directory",
+            output: webOutDir,
+            entry: expectedWeb.entry,
+            files: expectedWebPaths,
+            slides: 1,
+            diagnostics: [],
+          },
+        });
+        const webDirFiles = await collectDirFiles(webOutDir);
+        expect(Buffer.from(webDirFiles["assets.ts"]!).toString("utf8")).toBe(
+          expectedWeb.files["assets.ts"],
+        );
+        expect(
+          Buffer.from(webDirFiles["assets.ts"]!).toString("utf8"),
+        ).not.toContain("node:fs");
+
         deliveries.push({
           target,
           dirPath: outDir,
@@ -3166,6 +3219,21 @@ describe("pptxdk CLI codegen", () => {
           entry: expected.entry,
         });
       }
+
+      const badRuntimeResult = await runInMemory(
+        [
+          "codegen",
+          inputPptx,
+          "--target",
+          "vanilla",
+          "--runtime",
+          "deno",
+          "--output",
+          "structured",
+        ],
+        stageRoot,
+      );
+      expect(badRuntimeResult.code).toBe(2);
 
       // Remove original input PPTX completely before relocated rebuilds.
       await rm(inputDir, { recursive: true, force: true });

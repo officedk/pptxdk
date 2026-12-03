@@ -1,4 +1,4 @@
-import { AssetRegistry } from "#/codegen/assets.ts";
+import { AssetRegistry, type RegisteredAsset } from "#/codegen/assets.ts";
 import {
   IdentifierAllocator,
   toCamelCaseIdentifier,
@@ -43,6 +43,7 @@ import {
   type CodegenOptions,
   type CodegenPropSerializer,
   type CodegenResult,
+  type CodegenRuntime,
   type CodegenTarget,
   type CodegenValueSerializer,
   type DeclarationCodegenHandler,
@@ -326,6 +327,33 @@ function isDefined(value: unknown): boolean {
   return value !== undefined;
 }
 
+function formatNamedImport(
+  symbols: Iterable<string>,
+  moduleSpecifier: string,
+): string {
+  const sorted = [...new Set(symbols)].toSorted();
+  const singleLine = `import { ${sorted.join(", ")} } from "${moduleSpecifier}";`;
+  return singleLine.length <= 80
+    ? singleLine
+    : `import {\n${indentBlock(sorted.join(",\n"))},\n} from "${moduleSpecifier}";`;
+}
+
+function formatAssetsModule(
+  entries: readonly RegisteredAsset[],
+  runtime: CodegenRuntime,
+): string {
+  const header =
+    runtime === "node" ? 'import { readFileSync } from "node:fs";\n\n' : "";
+  const declarations = entries.map((asset) => {
+    const urlExpr = `new URL(${JSON.stringify(`./${asset.relPath}`)}, import.meta.url)`;
+    if (runtime === "node") {
+      return `export const ${asset.varName} = new Uint8Array(\n  readFileSync(${urlExpr}),\n);`;
+    }
+    return `export const ${asset.varName} = new Uint8Array(\n  await (await fetch(${urlExpr})).arrayBuffer(),\n);`;
+  });
+  return `${header}${declarations.join("\n")}\n`;
+}
+
 /**
  * Creates a reusable synchronous source code generator bound to the provided capability modules.
  */
@@ -355,38 +383,33 @@ export function createCodegenFromModules(
     }
     const parsedOptions = codegenOptionsSchema.safeParse(options);
     if (!parsedOptions.success) {
-      const issueField = parsedOptions.error.issues[0]?.path
-        .map(String)
-        .join(".");
-      failAt(
-        "deck",
-        "invalid-options",
-        'Codegen options.target must be "vanilla" or "react"',
-        {
-          field:
-            issueField !== undefined && issueField.length > 0
-              ? issueField
-              : "target",
-        },
-      );
+      const issue = parsedOptions.error.issues[0];
+      const issueField =
+        issue?.code === "unrecognized_keys" && issue.keys[0] !== undefined
+          ? issue.keys[0]
+          : issue?.path.map(String).join(".");
+      const field =
+        issueField !== undefined && issueField.length > 0
+          ? issueField
+          : "target";
+      const message =
+        issue?.code === "unrecognized_keys" && issue.keys[0] !== undefined
+          ? `Unknown codegen option ${JSON.stringify(issue.keys[0])}`
+          : field === "runtime"
+            ? 'Codegen options.runtime must be "node" or "web"'
+            : 'Codegen options.target must be "vanilla" or "react"';
+      failAt("deck", "invalid-options", message, { field });
     }
     const target = parsedOptions.data.target as T;
+    const runtime: CodegenRuntime = parsedOptions.data.runtime ?? "node";
     const entry = codegenEntryNames[target];
 
     const allocator = new IdentifierAllocator();
     const assets = new AssetRegistry(allocator);
     const sdkImports = new Set<string>();
-    const nodeFsImports = new Set<string>();
 
-    const useImport = (
-      symbol: string,
-      from: "sdk" | "node:fs" = "sdk",
-    ): string => {
-      if (from === "node:fs") {
-        nodeFsImports.add(symbol);
-      } else {
-        sdkImports.add(symbol);
-      }
+    const useImport = (symbol: string): string => {
+      sdkImports.add(symbol);
       return symbol;
     };
 
@@ -602,10 +625,8 @@ export function createCodegenFromModules(
         useImport,
         registerMediaAsset: (bytes, ext) => assets.registerMedia(bytes, ext),
         registerImageAsset: (bytes, ext) => assets.registerImage(bytes, ext),
-        registerFontAsset: (bytes, family, ext, knownSha256) => {
-          useImport("readFileSync", "node:fs");
-          return assets.registerFont(bytes, family, ext, knownSha256);
-        },
+        registerFontAsset: (bytes, family, ext, knownSha256) =>
+          assets.registerFont(bytes, family, ext, knownSha256),
         allocateMotionScope: (identity) => {
           if (currentMotionScopeVars === undefined) {
             ctx.fail(
@@ -1297,30 +1318,21 @@ export function createCodegenFromModules(
       section4Code = `export default function GeneratedDeck() {\n  return (\n${indentBlock(deckJsx, 4)}\n  );\n}`;
     }
 
-    // Section 1: Imports, asset constants, fonts, themes, morphScopes
+    // Section 1: Imports, fonts, themes, morphScopes (embedded binary constants live in ./assets.ts)
     const importLines: string[] = [];
-    if (nodeFsImports.size > 0) {
-      const sortedFs = [...nodeFsImports].toSorted();
-      importLines.push(`import { ${sortedFs.join(", ")} } from "node:fs";`);
-    }
     if (sdkImports.size > 0) {
-      const sortedSdk = [...sdkImports].toSorted();
-      const moduleSpecifier = `@officedk/pptxdk/${target}`;
-      const singleLine = `import { ${sortedSdk.join(", ")} } from "${moduleSpecifier}";`;
       importLines.push(
-        singleLine.length <= 80
-          ? singleLine
-          : `import {\n${indentBlock(sortedSdk.join(",\n"))},\n} from "${moduleSpecifier}";`,
+        formatNamedImport(sdkImports, `@officedk/pptxdk/${target}`),
       );
     }
-
-    const assetDeclarations = assets.entries.map((asset) => {
-      const urlExpr = `new URL(${JSON.stringify(`./${asset.relPath}`)}, import.meta.url)`;
-      if (asset.kind !== "font") {
-        return `const ${asset.varName} = ${urlExpr};`;
-      }
-      return `const ${asset.varName} = new Uint8Array(\n  readFileSync(${urlExpr}),\n);`;
-    });
+    if (assets.entries.length > 0) {
+      importLines.push(
+        formatNamedImport(
+          assets.entries.map((asset) => asset.varName),
+          "./assets.ts",
+        ),
+      );
+    }
 
     const morphDeclarations = morphBuckets.map(
       (bucket) => `const ${bucket.varName} = createMorphScope();`,
@@ -1328,7 +1340,6 @@ export function createCodegenFromModules(
 
     const section1Blocks = [
       importLines.join("\n"),
-      assetDeclarations.join("\n"),
       fontDeclarations.join("\n"),
       themeDeclarations.join("\n"),
       morphDeclarations.join("\n"),
@@ -1346,6 +1357,9 @@ export function createCodegenFromModules(
     const files: Record<string, CodegenFileContent> = {
       [entry]: entrySource,
     };
+    if (assets.entries.length > 0) {
+      files["assets.ts"] = formatAssetsModule(assets.entries, runtime);
+    }
     for (const asset of assets.entries) {
       files[asset.relPath] = new Uint8Array(asset.bytes);
     }

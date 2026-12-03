@@ -47,7 +47,6 @@ import {
 } from "#/kernel/capability.ts";
 import { defineCanvasMechanism } from "#/kernel/pptx-read/index.ts";
 import { pxToEmu, xmlEscape } from "#/kernel/pptx-write/xml.ts";
-import type { ResolveWork } from "#/kernel/resolve-work.ts";
 
 import { lineCodegen } from "./line-codegen.ts";
 import {
@@ -366,10 +365,10 @@ export const lineCapability: ObjectCapabilityModule<
   codegen: lineCodegen,
   mechanisms: [connectorLineMechanism, normalizedSpLineMechanism] as const,
 
-  *bind(
+  bind(
     input: CapabilityInput,
     context: CapabilityParseContext,
-  ): ResolveWork<BoundObjectCapability> {
+  ): BoundObjectCapability {
     if (input.children.length > 0) {
       throw new CapabilityError(
         "unsupported-children",
@@ -485,7 +484,7 @@ export const lineCapability: ObjectCapabilityModule<
 
     // Validate stroke, opacity, boxShadow, rotate, flip during bind.
     const initialStroke = resolveLineStroke(context.theme, rawStroke, opacity);
-    const initialVisual = yield* bindVisualModel({
+    const initialVisual = bindVisualModel({
       theme: context.theme,
       style: visualStyle,
       box: { x: 0, y: 0, width: 100, height: 0 },

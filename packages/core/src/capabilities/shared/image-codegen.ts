@@ -1,8 +1,4 @@
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
-
 import type { DeclarationText } from "#/kernel/build.ts";
-import { markImmutableBytes } from "#/kernel/capability.ts";
 import {
   externalResourceSourceSchema,
   imageBackgroundObjectSchema,
@@ -13,19 +9,9 @@ import {
   type CodegenExpr,
 } from "#/kernel/codegen.ts";
 import { CommonNode } from "#/kernel/document.ts";
-import { finishResolveWork } from "#/kernel/resolve-work.ts";
 
 import { readImage } from "./image-decode.ts";
 import { imageStyleSchema } from "./image-schemas.ts";
-
-// Direct source generation relocates local assets into the generated project.
-function readCodegenImage(source: unknown) {
-  return finishResolveWork(readImage(source), (path) =>
-    markImmutableBytes(
-      readFileSync(path instanceof URL ? fileURLToPath(path) : path),
-    ),
-  );
-}
 
 const dummyImageBytes = new Uint8Array([0]);
 
@@ -81,7 +67,7 @@ export function serializeImageSrcProp(
     );
   }
   try {
-    const loaded = readCodegenImage(value);
+    const loaded = readImage(value);
     const assetVar = ctx.registerImageAsset(loaded.bytes, loaded.extension);
     return expr(assetVar);
   } catch (error) {
@@ -175,7 +161,7 @@ export function serializeImageDescriptorValue(
     );
   } else {
     try {
-      const loaded = readCodegenImage(rawSource);
+      const loaded = readImage(rawSource);
       const assetVar = ctx.registerImageAsset(loaded.bytes, loaded.extension);
       imageExpr = expr(assetVar);
     } catch (error) {

@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 
-import { importPptx, CodegenError, build, codegen } from "@officedk/pptxdk";
+import {
+  importPptx,
+  CodegenError,
+  build,
+  codegen,
+  codegenRuntimeSchema,
+} from "@officedk/pptxdk";
 import { createCodegen } from "@officedk/pptxdk/capabilities";
 import {
   Deck,
@@ -12,9 +19,12 @@ import {
   expandDocument,
 } from "@officedk/pptxdk/react";
 import {
+  audio,
   chart,
   deck,
   defineSlideLayout,
+  font,
+  image,
   paragraph,
   section,
   shape,
@@ -23,6 +33,7 @@ import {
   slideMaster,
   span,
   text,
+  video,
 } from "@officedk/pptxdk/vanilla";
 import { CommonNode } from "@pptxdk/core/kernel";
 import { createElement } from "react";
@@ -378,6 +389,134 @@ describe("pptxdk public codegen acceptance", () => {
         "Path C:\\Temp &copy; 2026",
         `${item.label} slide footer`,
       );
+    }
+  }, 60_000);
+
+  it("emits sidecar assets.ts for embedded media and fonts across node and web runtimes and passes isolated Web tsc and relocated rebuild", async () => {
+    assert.equal(codegenRuntimeSchema.parse("node"), "node");
+    assert.equal(codegenRuntimeSchema.parse("web"), "web");
+    assert.equal(codegenRuntimeSchema.safeParse("deno").success, false);
+
+    const fontBytes = new Uint8Array(
+      readFileSync(
+        new URL("./assets/fonts/Jost-400-Book.ttf", import.meta.url),
+      ),
+    );
+    const pngBytes = new Uint8Array(
+      Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+        "base64",
+      ),
+    );
+    const mp4Bytes = new Uint8Array(
+      Buffer.from("000000146674797069736f6d000000006d703431", "hex"),
+    );
+    const wavBytes = new Uint8Array(128044);
+    wavBytes.set(
+      Buffer.from(
+        "5249464624f4010057415645666d74201000000001000100803e0000007d0000020010006461746100f40100",
+        "hex",
+      ),
+    );
+
+    const mediaFont = font("Jost*", [
+      { weight: 400, style: "normal", data: fontBytes },
+    ]);
+    const mediaDeck = deck({
+      width: 960,
+      height: 540,
+      theme: { fonts: { minor: mediaFont } },
+    }).append(
+      slide({ id: "media-slide" }).append(
+        text("Web runtime assets", {
+          id: "heading",
+          style: {
+            position: "absolute",
+            left: 40,
+            top: 40,
+            width: 320,
+            height: 48,
+            fontFamily: mediaFont,
+          },
+        }),
+        image({
+          id: "hero-img",
+          src: pngBytes,
+          style: {
+            position: "absolute",
+            left: 40,
+            top: 110,
+            width: 80,
+            height: 80,
+          },
+        }),
+        video({
+          id: "hero-vid",
+          src: mp4Bytes,
+          poster: pngBytes,
+          style: {
+            position: "absolute",
+            left: 160,
+            top: 110,
+            width: 160,
+            height: 90,
+          },
+        }),
+        audio({
+          id: "hero-aud",
+          src: wavBytes,
+          style: {
+            position: "absolute",
+            left: 360,
+            top: 110,
+          },
+        }),
+      ),
+    );
+
+    const nodeCases = [];
+    const webCases = [];
+    for (const target of ["vanilla", "react"] as const) {
+      const nodeGen = codegen(mediaDeck, { target, runtime: "node" });
+      const webGen = codegen(mediaDeck, { target, runtime: "web" });
+
+      assert.equal(webGen.files[webGen.entry], nodeGen.files[nodeGen.entry]);
+      assert.doesNotMatch(nodeGen.files[nodeGen.entry] as string, /node:fs/u);
+      assert.match(
+        nodeGen.files[nodeGen.entry] as string,
+        /from "\.\/assets\.ts";/u,
+      );
+
+      const nodeAssets = nodeGen.files["assets.ts"] as string;
+      const webAssets = webGen.files["assets.ts"] as string;
+      assert.match(nodeAssets, /import \{ readFileSync \} from "node:fs";/u);
+      assert.doesNotMatch(webAssets, /node:fs/u);
+      assert.doesNotMatch(webAssets, /^\s*import\s/mu);
+      assert.match(webAssets, /await \(await fetch\(new URL/u);
+
+      nodeCases.push({ label: `media:node:${target}`, result: nodeGen });
+      webCases.push({ label: `media:web:${target}`, result: webGen });
+    }
+
+    await verifyGeneratedSourcesTypecheck(nodeCases, { runtime: "node" });
+    await verifyGeneratedSourcesTypecheck(webCases, { runtime: "web" });
+
+    for (const [runtime, cases] of [
+      ["node", nodeCases],
+      ["web", webCases],
+    ] as const) {
+      for (const item of cases) {
+        const { file } = await rebuildGeneratedSourceRelocated(item.result, {
+          runtime,
+          buildOptions: { embedFonts: "full" },
+        });
+        assert.deepEqual(
+          file.errors,
+          [],
+          `${item.label} validation errors: ${JSON.stringify(file.errors)}`,
+        );
+        assert.equal(file.slides.length, 1);
+      }
     }
   }, 60_000);
 });

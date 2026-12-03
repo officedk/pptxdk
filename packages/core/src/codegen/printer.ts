@@ -156,10 +156,6 @@ export function formatTsValue(
     return special;
   }
 
-  if (value instanceof URL) {
-    return `new URL(${JSON.stringify(value.href)})`;
-  }
-
   if (Array.isArray(value)) {
     if (value.length === 0) return "[]";
     const items = value.map((item, index) =>

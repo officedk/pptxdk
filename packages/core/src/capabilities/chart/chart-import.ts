@@ -1127,7 +1127,6 @@ function buildChartAxesAndGroups(
 const unsupportedChartGroups: ReadonlySet<string> = new Set([
   "area3DChart",
   "bar3DChart",
-  "bubbleChart",
   "line3DChart",
   "pie3DChart",
   "surfaceChart",

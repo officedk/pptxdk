@@ -4,6 +4,7 @@ import { hasVisibleDataLabels, mergeDataLabels } from "#chart/chart-labels.ts";
 import type { ParsedChart, ParsedChartAxis } from "#chart/chart-model.ts";
 import { formatAxisValue } from "#chart/chart-number-format.ts";
 import type { ChartTextStyle, ChartFrameLayout } from "#chart/chart-schemas.ts";
+import type { ChartDataLabelPosition } from "#chart/chart-types.ts";
 
 import {
   collectLegendEntries,
@@ -116,20 +117,28 @@ function hasPointDataLabels(parsed: ParsedChart): {
   let left = false;
   let right = false;
   for (const group of parsed.groups) {
-    if (
-      group.kind !== "line" &&
-      group.kind !== "area" &&
-      group.kind !== "scatter" &&
-      group.kind !== "bubble"
-    ) {
-      continue;
+    let defaultPos: ChartDataLabelPosition;
+    switch (group.kind) {
+      case "line":
+      case "stock":
+        defaultPos = "top";
+        break;
+      case "area":
+        defaultPos = "center";
+        break;
+      case "scatter":
+      case "bubble":
+        defaultPos = "right";
+        break;
+      case "column":
+      case "bar":
+      case "pie":
+      case "doughnut":
+      case "pieOfPie":
+      case "barOfPie":
+      case "radar":
+        continue;
     }
-    const defaultPos =
-      group.kind === "scatter" || group.kind === "bubble"
-        ? "right"
-        : group.kind === "area"
-          ? "center"
-          : "top";
     for (const series of group.series) {
       const serLabels = mergeDataLabels(group.dataLabels, series.dataLabels);
       const count = "x" in series ? series.x.length : series.values.length;

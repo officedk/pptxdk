@@ -670,6 +670,15 @@ function upgradeChartPropsFonts(
     patch["title"] = titleUp.value;
   }
 
+  const dataTableUp = upgradeChartTextStyleContainer(
+    node.props["dataTable"],
+    chartContext,
+    lookup,
+  );
+  if (dataTableUp.changed && dataTableUp.value !== undefined) {
+    patch["dataTable"] = dataTableUp.value;
+  }
+
   const rawAxes = node.props["axes"];
   if (isPlainRecord(rawAxes)) {
     let axesChanged = false;
@@ -731,12 +740,60 @@ function upgradeChartPropsFonts(
       const seriesChanged =
         Array.isArray(rawSeries) &&
         series.some((entry, index) => entry !== rawSeries[index]);
-      if (!labelsUp.changed && !seriesChanged) return group;
+      const stockPatch: Record<string, unknown> = {};
+      if (group["kind"] === "stock") {
+        for (const slot of ["open", "high", "low", "close"] as const) {
+          const rawSlot = group[slot];
+          if (!isPlainRecord(rawSlot)) continue;
+          const nextSlot = upgradeChartSeriesFonts(
+            rawSlot,
+            chartContext,
+            labelsUp.nextContext,
+            lookup,
+          );
+          if (nextSlot !== rawSlot) {
+            stockPatch[slot] = nextSlot;
+          }
+        }
+      }
+      const summaryPatch: Record<string, unknown> = {};
+      const rawSummarySlice = group["summarySlice"];
+      if (isPlainRecord(rawSummarySlice)) {
+        const firstSeries = Array.isArray(series) ? series[0] : undefined;
+        const summaryInherited =
+          isPlainRecord(firstSeries) && isPlainRecord(firstSeries["dataLabels"])
+            ? applyStyleContextOnly(
+                labelsUp.nextContext,
+                firstSeries["dataLabels"]["style"],
+              )
+            : labelsUp.nextContext;
+        const summaryLabelsUp = upgradeChartTextStyleContainer(
+          rawSummarySlice["dataLabels"],
+          summaryInherited,
+          lookup,
+        );
+        if (summaryLabelsUp.changed && summaryLabelsUp.value !== undefined) {
+          summaryPatch["summarySlice"] = {
+            ...rawSummarySlice,
+            dataLabels: summaryLabelsUp.value,
+          };
+        }
+      }
+      if (
+        !labelsUp.changed &&
+        !seriesChanged &&
+        Object.keys(stockPatch).length === 0 &&
+        Object.keys(summaryPatch).length === 0
+      ) {
+        return group;
+      }
       groupsChanged = true;
       return {
         ...group,
         ...(labelsUp.changed ? { dataLabels: labelsUp.value } : {}),
         ...(seriesChanged ? { series } : {}),
+        ...stockPatch,
+        ...summaryPatch,
       };
     });
     if (groupsChanged) {

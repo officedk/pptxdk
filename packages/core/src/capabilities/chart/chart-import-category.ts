@@ -199,6 +199,8 @@ function readCategorySeries(
           inheritedChartStyle,
           ctx,
           groupLabels,
+          false,
+          stacking,
         );
 
   if (dLblsResult?.dataLabels !== false) {
@@ -383,6 +385,7 @@ export function readCategoryGroup<
           ctx,
           undefined,
           seriesSources.every(({ source }) => source.categoryRange),
+          stacking,
         );
   const groupLabels = groupLabelsResult?.dataLabels;
   const seriesBaseStyle = cascadeChartStyle(

@@ -15,6 +15,7 @@ import type {
   ParsedBubbleSeries,
   ParsedScatterSeries,
 } from "./chart-model.ts";
+import { allowedDataLabelPositionsForKind } from "./chart-schema-fields.ts";
 import type {
   ChartDataLabelSettings,
   ChartKind,
@@ -113,15 +114,7 @@ export function dataLabels(
   categoryRange?: CategoryLabelRange,
 ): XmlElement | undefined {
   const seriesLabels = mergeDataLabels(group.dataLabels, series.dataLabels);
-  const hasPosition =
-    group.kind === "column" ||
-    group.kind === "bar" ||
-    group.kind === "line" ||
-    group.kind === "pie" ||
-    group.kind === "pieOfPie" ||
-    group.kind === "barOfPie" ||
-    group.kind === "scatter" ||
-    group.kind === "bubble";
+  const hasPosition = allowedDataLabelPositionsForKind(group.kind).length > 0;
   const leaderLineSettings = (labels: ChartDataLabelSettings) => {
     if (labels.leaderLines === undefined) return [];
     const visible = hasVisibleSeriesDataLabels(

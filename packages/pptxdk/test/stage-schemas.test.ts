@@ -19,6 +19,7 @@ import {
   targetNameSchema,
   targetSchema,
   targets,
+  preview as rootPreview,
 } from "@officedk/pptxdk";
 import {
   createImporter,
@@ -478,14 +479,38 @@ describe("preview schemas", () => {
         async () => paint(resolution, badOptions as never),
         TypeError,
       );
-      await assert.rejects(() => preview(doc, badOptions as never), TypeError);
     }
+    for (const badPreviewOptions of [null, [], { signal: "bad" }]) {
+      await assert.rejects(
+        () => preview(doc, badPreviewOptions as never),
+        TypeError,
+      );
+    }
+    await assert.rejects(
+      () => preview(doc, { unknown: true } as never),
+      (error: unknown) =>
+        error instanceof BuildError &&
+        error.diagnostics[0]?.path === "resolve" &&
+        error.diagnostics[0]?.code === "unknown-prop" &&
+        error.diagnostics[0]?.prop === "unknown",
+    );
 
     const emptyPaint = await paint(resolution, { pages: [] });
     assert.equal(emptyPaint.pages.length, 0);
 
     const emptyPreview = await preview(doc, { pages: [] });
     assert.equal(emptyPreview.pages.length, 0);
+
+    const inheritedEmpty = await preview(
+      doc,
+      Object.create({ pages: [] }) as never,
+    );
+    assert.equal(inheritedEmpty.pages.length, 0);
+    const nonEnumEmpty = await preview(
+      doc,
+      Object.defineProperty({}, "pages", { value: [] }) as never,
+    );
+    assert.equal(nonEnumEmpty.pages.length, 0);
   });
 });
 
@@ -607,7 +632,11 @@ describe("@officedk/pptxdk and @officedk/pptxdk/node schemas", () => {
     );
     await assert.rejects(
       () => preview(doc, { useSystemFonts: true } as never),
-      TypeError,
+      (error: unknown) =>
+        error instanceof BuildError &&
+        error.diagnostics[0]?.path === "resolve" &&
+        error.diagnostics[0]?.code === "unknown-prop" &&
+        error.diagnostics[0]?.prop === "useSystemFonts",
     );
     await assert.rejects(
       () => build(doc, null as never),
@@ -652,6 +681,71 @@ describe("@officedk/pptxdk and @officedk/pptxdk/node schemas", () => {
         error.diagnostics[0]?.path === "build" &&
         error.diagnostics[0]?.code === "unknown-prop",
     );
+    for (const runPreviewFn of [preview, rootPreview]) {
+      await assert.rejects(
+        () => runPreviewFn(doc, Object.create({ extra: 1 }) as never),
+        (error: unknown) =>
+          error instanceof BuildError &&
+          error.diagnostics[0]?.path === "resolve" &&
+          error.diagnostics[0]?.code === "unknown-prop" &&
+          error.diagnostics[0]?.prop === "extra",
+      );
+      await assert.rejects(
+        () => runPreviewFn(doc, Object.create({ pages: [0] }) as never),
+        RangeError,
+      );
+      await assert.rejects(
+        () =>
+          runPreviewFn(
+            doc,
+            Object.defineProperty({}, "pages", { value: [0] }) as never,
+          ),
+        RangeError,
+      );
+      await assert.rejects(
+        () => runPreviewFn(doc, Object.create({ signal: "bad" }) as never),
+        TypeError,
+      );
+      await assert.rejects(
+        () =>
+          runPreviewFn(
+            doc,
+            Object.defineProperty({}, "signal", { value: "bad" }) as never,
+          ),
+        TypeError,
+      );
+      await assert.rejects(
+        () => runPreviewFn(doc, Object.create({ fonts: "bad" }) as never),
+        (error: unknown) =>
+          error instanceof BuildError &&
+          error.diagnostics[0]?.path === "resolve.fonts" &&
+          error.diagnostics[0]?.code === "invalid-options",
+      );
+      await assert.rejects(
+        () =>
+          runPreviewFn(
+            doc,
+            Object.defineProperty({}, "referenceDate", {
+              value: "bad",
+            }) as never,
+          ),
+        (error: unknown) =>
+          error instanceof BuildError &&
+          error.diagnostics[0]?.path === "resolve.referenceDate" &&
+          error.diagnostics[0]?.code === "invalid-options",
+      );
+      await assert.rejects(
+        () =>
+          runPreviewFn(
+            doc,
+            Object.create({ capabilities: ["unknown"] }) as never,
+          ),
+        (error: unknown) =>
+          error instanceof BuildError &&
+          error.diagnostics[0]?.path === "build.capabilities[0]" &&
+          error.diagnostics[0]?.code === "missing-capability",
+      );
+    }
   });
 
   it("exposes and validates node entry option schemas without loading preview on import", async () => {

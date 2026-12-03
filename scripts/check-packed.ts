@@ -208,6 +208,7 @@ function checkConsumer(spec: string, registryIntegrity?: string): void {
 type ReadmeSnippets = {
   readonly reactSource: string;
   readonly vanillaSource: string;
+  readonly crossRuntimeScript: string;
   readonly workflow: string;
   readonly apiScript: string;
 };
@@ -241,7 +242,7 @@ function extractReadmeSnippets(
   const ts = byLang.get("ts") ?? [];
   const [reactSource] = tsx;
   const [workflow] = sh;
-  const [vanillaSource, apiScript] = ts;
+  const [vanillaSource, crossRuntimeScript, apiScript] = ts;
   assert(
     tsx.length === 1 && reactSource !== undefined,
     `Expected 1 tsx block in ${label}`,
@@ -251,10 +252,19 @@ function extractReadmeSnippets(
     `Expected 1 sh block in ${label}`,
   );
   assert(
-    ts.length === 2 && vanillaSource !== undefined && apiScript !== undefined,
-    `Expected 2 ts blocks in ${label}`,
+    ts.length === 3 &&
+      vanillaSource !== undefined &&
+      crossRuntimeScript !== undefined &&
+      apiScript !== undefined,
+    `Expected 3 ts blocks in ${label}`,
   );
-  return { reactSource, vanillaSource, workflow, apiScript };
+  return {
+    reactSource,
+    vanillaSource,
+    crossRuntimeScript,
+    workflow,
+    apiScript,
+  };
 }
 
 // pnpm pack ignores symlinks, and package.json repository.directory resolves relative

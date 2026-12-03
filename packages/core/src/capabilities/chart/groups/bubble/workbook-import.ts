@@ -1,58 +1,13 @@
-import { strFromU8, unzipSync } from "fflate";
-
-import {
-  C_NS,
-  R_NS,
-  type XmlElementCursor,
-  parseXmlPart,
-  parseRelationshipsXml,
-  relsPathFor,
-  resolvePartPath,
-} from "#/kernel/pptx-read/index.ts";
+import { C_NS, type XmlElementCursor } from "#/kernel/pptx-read/index.ts";
 
 import { directElementChild } from "../../chart-import-fields.ts";
+import {
+  SPREADSHEET_NS,
+  type EmbeddedWorkbook,
+} from "../../workbook-import.ts";
 import { columnName, plottedBubbleSizeFormula } from "../../workbook.ts";
 
-const spreadsheet = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 type Element = XmlElementCursor["element"];
-
-function readSheet(bytes: Uint8Array) {
-  const workbookPath = "xl/workbook.xml";
-  const parts = unzipSync(bytes);
-  const workbook = parts[workbookPath];
-  const rels = parts[relsPathFor(workbookPath)];
-  if (!workbook || !rels) return undefined;
-  const root = parseXmlPart(workbookPath, strFromU8(workbook));
-  const sheets = directElementChild(root, spreadsheet, "sheets");
-  const sheet = sheets && directElementChild(sheets, spreadsheet, "sheet");
-  if (sheet?.getAttribute("name") !== "Sheet1") return undefined;
-  const id = sheet.getAttributeNS(R_NS, "id");
-  const relationship = parseRelationshipsXml(
-    relsPathFor(workbookPath),
-    strFromU8(rels),
-  ).entries.find(
-    (rel) =>
-      rel.Id === id &&
-      rel.Type === `${R_NS}/worksheet` &&
-      rel.TargetMode === "Internal",
-  );
-  const path =
-    relationship && resolvePartPath(workbookPath, relationship.Target);
-  const data = path && parts[path];
-  if (!path || !data) return undefined;
-  const worksheet = parseXmlPart(path, strFromU8(data));
-  const cells = new Map<string, Element>();
-  for (const cell of Array.from(
-    worksheet.getElementsByTagNameNS(spreadsheet, "c"),
-  )) {
-    const ref = cell.getAttribute("r");
-    if (ref) cells.set(ref, cell);
-  }
-  const hidden = Array.from(
-    worksheet.getElementsByTagNameNS(spreadsheet, "col"),
-  ).filter((col) => ["1", "true"].includes(col.getAttribute("hidden") ?? ""));
-  return { cells, hidden };
-}
 
 function range(series: Element, dimension: string) {
   const source = directElementChild(series, C_NS, dimension);
@@ -69,8 +24,7 @@ function range(series: Element, dimension: string) {
 
 /** Recover the editable size only from the hidden formula range the writer uses.
  * Ordinary bubble caches and unavailable workbook parts still import on their own. */
-export function bubbleSizeReader(getWorkbook: () => Uint8Array | undefined) {
-  let worksheet: ReturnType<typeof readSheet> | null;
+export function bubbleSizeReader(workbook: EmbeddedWorkbook) {
   return (series: Element, sizes: readonly (number | null)[]) => {
     if (!sizes.includes(null)) return sizes;
     const x = range(series, "xVal");
@@ -85,18 +39,9 @@ export function bubbleSizeReader(getWorkbook: () => Uint8Array | undefined) {
       [x, y, plotted].some((r) => r.lastRow !== sizes.length + 1)
     )
       return sizes;
-    if (worksheet === undefined) {
-      try {
-        const bytes = getWorkbook();
-        worksheet = bytes ? (readSheet(bytes) ?? null) : null;
-      } catch {
-        // A damaged embedded workbook must not discard the independently usable chart cache.
-        worksheet = null;
-      }
-    }
-    const sheet = worksheet;
+    const sheet = workbook.getWorksheet("Sheet1");
     if (
-      !sheet?.hidden.some(
+      !sheet?.hiddenCols.some(
         (col) =>
           Number(col.getAttribute("min")) <= plotted.column &&
           Number(col.getAttribute("max")) >= plotted.column,
@@ -111,7 +56,7 @@ export function bubbleSizeReader(getWorkbook: () => Uint8Array | undefined) {
       const row = i + 2;
       const cell = sheet.cells.get(`${plottedName}${row}`);
       const formula =
-        cell && directElementChild(cell, spreadsheet, "f")?.textContent;
+        cell && directElementChild(cell, SPREADSHEET_NS, "f")?.textContent;
       if (formula !== plottedBubbleSizeFormula(xName, sizeName, row))
         return null;
       const input = sheet.cells.get(`${sizeName}${row}`);
@@ -119,7 +64,7 @@ export function bubbleSizeReader(getWorkbook: () => Uint8Array | undefined) {
         return null;
       const raw = directElementChild(
         input,
-        spreadsheet,
+        SPREADSHEET_NS,
         "v",
       )?.textContent?.trim();
       const value = raw ? Number(raw) : NaN;

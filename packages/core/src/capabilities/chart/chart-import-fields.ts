@@ -492,6 +492,9 @@ export type ChartImportContext = {
     series: XmlElement,
     sizes: readonly (number | null)[],
   ) => readonly (number | null)[];
+  readonly readWorkbookNumericRange?: (
+    formula: string,
+  ) => readonly string[] | undefined;
   readonly dateOffset: number;
   readonly reportedLabelFallbacks: Set<string>;
   readonly location: ImportLocation;
@@ -901,9 +904,14 @@ export function readStringDataSource(
     const f = numRef.child(C_NS, "f");
     const formula = f?.textContent;
     const numCache = numRef.child(C_NS, "numCache");
-    const values =
+    const cachedValues =
       numCache === undefined ? [] : readNumericCacheOrLitAsStrings(numCache);
     consumeSubtree(numRef);
+    const values =
+      formula !== undefined &&
+      cachedValues.every((value) => value.trim() === "")
+        ? (ctx.readWorkbookNumericRange?.(formula) ?? cachedValues)
+        : cachedValues;
     return { ...(formula === undefined ? {} : { formula }), values };
   }
   const numLit = sourceCursor.child(C_NS, "numLit");

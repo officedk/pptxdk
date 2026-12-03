@@ -1,19 +1,16 @@
 import assert from "node:assert/strict";
 import { execFileSync, execSync } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import {
-  createServer,
-  type IncomingMessage,
-  type ServerResponse,
-} from "node:http";
 import { tmpdir } from "node:os";
-import { delimiter, join, resolve } from "node:path";
+import { delimiter, join } from "node:path";
 import { text } from "node:stream/consumers";
 import { pathToFileURL } from "node:url";
 
 import { decodePng } from "@pptxdk/preview/png";
 import { validatePptx } from "@pptxdk/validation";
 import { z } from "zod";
+
+import { startStaticHttpServer } from "./static-http-server.ts";
 
 const tarball = process.argv[2];
 assert(tarball, "Expected a candidate SDK tarball");
@@ -27,50 +24,6 @@ const { reactSource, vanillaSource, crossRuntimeScript, workflow, apiScript } =
       apiScript: z.string(),
     })
     .parse(JSON.parse(await text(process.stdin)));
-
-async function startFontServer(fontsDir: string): Promise<{
-  readonly url: string;
-  readonly close: () => Promise<void>;
-}> {
-  const root = resolve(fontsDir);
-  const server = createServer(
-    async (req: IncomingMessage, res: ServerResponse) => {
-      try {
-        const rawPath = new URL(req.url ?? "/", "http://127.0.0.1").pathname;
-        const relPath = decodeURIComponent(rawPath).replace(/^\/+/u, "");
-        const target = resolve(root, relPath);
-        if (!target.startsWith(`${root}/`)) {
-          res.statusCode = 403;
-          res.end("Forbidden");
-          return;
-        }
-        const bytes = await readFile(target);
-        res.statusCode = 200;
-        res.setHeader("Content-Type", "font/ttf");
-        res.end(bytes);
-      } catch {
-        res.statusCode = 404;
-        res.end("Not found");
-      }
-    },
-  );
-  await new Promise<void>((resolveListen, rejectListen) => {
-    server.once("error", rejectListen);
-    server.listen(0, "127.0.0.1", () => resolveListen());
-  });
-  const address = server.address();
-  assert(address !== null && typeof address === "object");
-  return {
-    url: `http://127.0.0.1:${String(address.port)}`,
-    close: () =>
-      new Promise<void>((resolveClose, rejectClose) => {
-        server.close((error) => {
-          if (error) rejectClose(error);
-          else resolveClose();
-        });
-      }),
-  };
-}
 
 const consumer = await mkdtemp(join(tmpdir(), "pptxdk-readme-"));
 try {
@@ -131,6 +84,7 @@ try {
         moduleResolution: "bundler",
         allowImportingTsExtensions: true,
         strict: true,
+        exactOptionalPropertyTypes: true,
         noEmit: true,
         skipLibCheck: false,
       },
@@ -143,7 +97,7 @@ try {
     { cwd: webApi, stdio: "inherit" },
   );
 
-  const fontServer = await startFontServer(
+  const fontServer = await startStaticHttpServer(
     join(consumer, "node_modules/@officedk/pptxdk/fonts"),
   );
   try {

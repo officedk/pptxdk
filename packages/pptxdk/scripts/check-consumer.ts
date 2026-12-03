@@ -10,14 +10,9 @@ import {
   rm,
   writeFile,
 } from "node:fs/promises";
-import {
-  createServer,
-  type IncomingMessage,
-  type ServerResponse,
-} from "node:http";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { delimiter, dirname, extname, join, resolve } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 
 import { validatePptx } from "@pptxdk/validation";
 import { unzipSync } from "fflate";
@@ -33,6 +28,7 @@ import {
 import { z } from "zod";
 
 import { buildTestTtc } from "../test/acceptance/sfnt-test-helpers.ts";
+import { startStaticHttpServer } from "./static-http-server.ts";
 
 async function collectDtsFiles(directory: string): Promise<readonly string[]> {
   const entries = await readdir(directory, { withFileTypes: true });
@@ -434,72 +430,6 @@ async function checkConsumer(consumer: string, node: string, spec: string) {
   ]);
 }
 
-const staticMimeTypes: Readonly<Record<string, string>> = {
-  ".html": "text/html; charset=utf-8",
-  ".js": "application/javascript; charset=utf-8",
-  ".mjs": "application/javascript; charset=utf-8",
-  ".css": "text/css; charset=utf-8",
-  ".json": "application/json; charset=utf-8",
-  ".png": "image/png",
-  ".jpg": "image/jpeg",
-  ".jpeg": "image/jpeg",
-  ".gif": "image/gif",
-  ".svg": "image/svg+xml",
-  ".ttf": "font/ttf",
-  ".woff2": "font/woff2",
-  ".wasm": "application/wasm",
-};
-
-async function startStaticDistServer(distDir: string): Promise<{
-  readonly url: string;
-  readonly close: () => Promise<void>;
-}> {
-  const root = resolve(distDir);
-  const server = createServer(
-    async (req: IncomingMessage, res: ServerResponse) => {
-      try {
-        const rawPath = new URL(req.url ?? "/", "http://127.0.0.1").pathname;
-        const relPath = decodeURIComponent(rawPath).replace(/^\/+/u, "");
-        const target = resolve(root, relPath === "" ? "index.html" : relPath);
-        if (target !== root && !target.startsWith(`${root}/`)) {
-          res.statusCode = 403;
-          res.end("Forbidden");
-          return;
-        }
-        const bytes = await readFile(target);
-        res.statusCode = 200;
-        res.setHeader(
-          "Content-Type",
-          staticMimeTypes[extname(target)] ?? "application/octet-stream",
-        );
-        res.end(bytes);
-      } catch {
-        res.statusCode = 404;
-        res.end("Not found");
-      }
-    },
-  );
-  await new Promise<void>((resolveListen, rejectListen) => {
-    server.once("error", rejectListen);
-    server.listen(0, "127.0.0.1", () => resolveListen());
-  });
-  const address = server.address();
-  assert(
-    address !== null && typeof address === "object",
-    "Expected local HTTP server address",
-  );
-  return {
-    url: `http://127.0.0.1:${String(address.port)}`,
-    close: () =>
-      new Promise<void>((resolveClose, rejectClose) => {
-        server.close((error) => {
-          if (error) rejectClose(error);
-          else resolveClose();
-        });
-      }),
-  };
-}
-
 type ViteBrowserOutput = {
   readonly cases: Readonly<
     Record<
@@ -603,6 +533,23 @@ for (const [target, dir] of [
 `;
   run(node, ["--input-type=module", "--eval", seedScript]);
 
+  await writeFile(
+    join(viteConsumer, "tsconfig.json"),
+    JSON.stringify({
+      compilerOptions: {
+        target: "es2024",
+        lib: ["es2024", "dom", "dom.iterable"],
+        module: "esnext",
+        moduleResolution: "bundler",
+        jsx: "react-jsx",
+        jsxImportSource: "react",
+        allowImportingTsExtensions: true,
+        strict: true,
+        noEmit: true,
+      },
+      include: ["src"],
+    }),
+  );
   await writeFile(
     join(viteConsumer, "vite.config.mjs"),
     `export default {
@@ -743,11 +690,20 @@ window.__pptxdkViteResult = main();
   const viteBin = join(import.meta.dirname, "../node_modules/vite/bin/vite.js");
   run(node, [viteBin, "build"]);
 
-  const server = await startStaticDistServer(join(viteConsumer, "dist"));
+  const server = await startStaticHttpServer(join(viteConsumer, "dist"), {
+    indexFile: "index.html",
+  });
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage();
     const browserErrors: string[] = [];
+    const assertNoBrowserErrors = () => {
+      assert.deepEqual(
+        browserErrors,
+        [],
+        `Unexpected browser console/page errors:\n${browserErrors.join("\n")}`,
+      );
+    };
     page.on("pageerror", (error) => {
       browserErrors.push(`pageerror: ${error.message}`);
     });
@@ -757,21 +713,24 @@ window.__pptxdkViteResult = main();
       }
     });
     await page.goto(`${server.url}/index.html`, { waitUntil: "networkidle" });
-    const output = (await page.evaluate(async () => {
-      const pending = (window as { __pptxdkViteResult?: Promise<unknown> })
-        .__pptxdkViteResult;
-      if (!pending) {
-        throw new Error(
-          "Vite consumer app did not initialize __pptxdkViteResult",
-        );
-      }
-      return pending;
-    })) as ViteBrowserOutput;
-    assert.deepEqual(
-      browserErrors,
-      [],
-      `Unexpected browser console/page errors:\n${browserErrors.join("\n")}`,
-    );
+    assertNoBrowserErrors();
+    let output: ViteBrowserOutput;
+    try {
+      output = (await page.evaluate(async () => {
+        const pending = (window as { __pptxdkViteResult?: Promise<unknown> })
+          .__pptxdkViteResult;
+        if (!pending) {
+          throw new Error(
+            "Vite consumer app did not initialize __pptxdkViteResult",
+          );
+        }
+        return pending;
+      })) as ViteBrowserOutput;
+    } catch (error) {
+      assertNoBrowserErrors();
+      throw error;
+    }
+    assertNoBrowserErrors();
 
     assert(output.directCodegenFiles.includes("deck.tsx"));
     assert(output.directCodegenFiles.includes("assets.ts"));

@@ -1725,7 +1725,12 @@ it("rejects media in a layout Box under a native group or a motion container", a
 it("keeps a media Box in its slide host when a custom canvas container is available", async () => {
   const resolvePanel = createResolver([
     ...(await selectCapabilities(["audio", "box", "shape", "video"])),
-    { declaration: "panel", bind: boxCapability.bind },
+    {
+      declaration: "panel",
+      bind(input, context) {
+        return boxCapability.bind(input, context);
+      },
+    },
   ]);
   const panel = () => new CommonContainer("panel", "panel", {});
   const videoProps = {

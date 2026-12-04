@@ -1,6 +1,6 @@
 /**
  * Static ECMA-376 Part 1 DrawingML preset shape definitions (`ST_ShapeType`, 187 shapes),
- * including guide formulas, default adjust values, geometry paths, and inscribed text rectangles.
+ * including guide formulas, geometry paths, and inscribed text rectangles.
  */
 
 import type { PresetGeometryName } from "#/kernel/capability.ts";
@@ -31,7 +31,6 @@ export type PresetPathDefinition = {
 };
 
 export type PresetShapeDefinition = {
-  readonly av?: readonly (readonly [string, string])[];
   readonly gd?: readonly (readonly [string, string])[];
   readonly cxn?: readonly (readonly [string, string])[];
   readonly rect?: readonly [string, string, string, string];
@@ -78,7 +77,6 @@ export const presetDefinitions: Readonly<
       ["r", "b"],
       ["x3", "vc"],
     ],
-    av: [["adj", "val 50000"]],
     gd: [
       ["a", "pin 0 adj 100000"],
       ["x1", "*/ w a 200000"],
@@ -150,7 +148,6 @@ export const presetDefinitions: Readonly<
       ["hc", "y1"],
       ["x1", "vc"],
     ],
-    av: [["adj", "val 25000"]],
     gd: [
       ["maxAdj", "*/ 100000 w ss"],
       ["a", "pin 0 adj maxAdj"],
@@ -191,7 +188,6 @@ export const presetDefinitions: Readonly<
       ["hc", "b"],
       ["x4", "vc"],
     ],
-    av: [["adj", "val 25000"]],
     gd: [
       ["maxAdj", "*/ 50000 w ss"],
       ["a", "pin 0 adj maxAdj"],
@@ -222,10 +218,6 @@ export const presetDefinitions: Readonly<
       ["hc", "b"],
       ["x1", "vc"],
       ["hc", "t"],
-    ],
-    av: [
-      ["adj1", "val 25000"],
-      ["adj2", "val 25000"],
     ],
     gd: [
       ["maxAdj", "*/ 50000 w ss"],
@@ -263,10 +255,6 @@ export const presetDefinitions: Readonly<
       ["hc", "b"],
       ["x3", "y2"],
       ["x4", "y1"],
-    ],
-    av: [
-      ["hf", "val 105146"],
-      ["vf", "val 110557"],
     ],
     gd: [
       ["swd2", "*/ wd2 hf 100000"],
@@ -306,10 +294,6 @@ export const presetDefinitions: Readonly<
       ["l", "vc"],
       ["x1", "y1"],
       ["x2", "y1"],
-    ],
-    av: [
-      ["adj", "val 25000"],
-      ["vf", "val 115470"],
     ],
     gd: [
       ["maxAdj", "*/ 50000 w ss"],
@@ -357,10 +341,6 @@ export const presetDefinitions: Readonly<
       ["x1", "y2"],
       ["x2", "y1"],
       ["hc", "t"],
-    ],
-    av: [
-      ["hf", "val 102572"],
-      ["vf", "val 105210"],
     ],
     gd: [
       ["swd2", "*/ wd2 hf 100000"],
@@ -410,7 +390,6 @@ export const presetDefinitions: Readonly<
       ["x1", "t"],
       ["x2", "t"],
     ],
-    av: [["adj", "val 29289"]],
     gd: [
       ["a", "pin 0 adj 50000"],
       ["x1", "*/ ss a 100000"],
@@ -450,7 +429,6 @@ export const presetDefinitions: Readonly<
       ["x2", "y1"],
       ["x3", "y1"],
     ],
-    av: [["vf", "val 105146"]],
     gd: [
       ["shd2", "*/ hd2 vf 100000"],
       ["dx1", "cos wd2 2160000"],
@@ -532,7 +510,6 @@ export const presetDefinitions: Readonly<
     ],
   },
   star4: {
-    av: [["adj", "val 12500"]],
     gd: [
       ["a", "pin 0 adj 50000"],
       ["iwd2", "*/ wd2 a 50000"],
@@ -569,11 +546,6 @@ export const presetDefinitions: Readonly<
       ["x2", "y2"],
       ["x3", "y2"],
       ["x4", "y1"],
-    ],
-    av: [
-      ["adj", "val 19098"],
-      ["hf", "val 105146"],
-      ["vf", "val 110557"],
     ],
     gd: [
       ["a", "pin 0 adj 50000"],
@@ -633,10 +605,6 @@ export const presetDefinitions: Readonly<
       ["x1", "hd4"],
       ["hc", "t"],
     ],
-    av: [
-      ["adj", "val 28868"],
-      ["hf", "val 115470"],
-    ],
     gd: [
       ["a", "pin 0 adj 50000"],
       ["swd2", "*/ wd2 hf 100000"],
@@ -686,11 +654,6 @@ export const presetDefinitions: Readonly<
       ["x1", "y2"],
       ["x2", "y1"],
       ["hc", "t"],
-    ],
-    av: [
-      ["adj", "val 34601"],
-      ["hf", "val 102572"],
-      ["vf", "val 105210"],
     ],
     gd: [
       ["a", "pin 0 adj 50000"],
@@ -766,7 +729,6 @@ export const presetDefinitions: Readonly<
       ["hc", "t"],
       ["x2", "y1"],
     ],
-    av: [["adj", "val 37500"]],
     gd: [
       ["a", "pin 0 adj 50000"],
       ["dx1", "cos wd2 2700000"],
@@ -828,10 +790,6 @@ export const presetDefinitions: Readonly<
       ["x2", "y1"],
       ["hc", "t"],
       ["x3", "y1"],
-    ],
-    av: [
-      ["adj", "val 42533"],
-      ["hf", "val 105146"],
     ],
     gd: [
       ["a", "pin 0 adj 50000"],
@@ -910,7 +868,6 @@ export const presetDefinitions: Readonly<
       ["hc", "t"],
       ["x3", "y1"],
     ],
-    av: [["adj", "val 37500"]],
     gd: [
       ["a", "pin 0 adj 50000"],
       ["dx1", "cos wd2 1800000"],
@@ -995,7 +952,6 @@ export const presetDefinitions: Readonly<
       ["hc", "t"],
       ["x4", "y1"],
     ],
-    av: [["adj", "val 37500"]],
     gd: [
       ["a", "pin 0 adj 50000"],
       ["dx1", "*/ wd2 92388 100000"],
@@ -1092,7 +1048,6 @@ export const presetDefinitions: Readonly<
     ],
   },
   star24: {
-    av: [["adj", "val 37500"]],
     gd: [
       ["a", "pin 0 adj 50000"],
       ["dx1", "cos wd2 900000"],
@@ -1229,7 +1184,6 @@ export const presetDefinitions: Readonly<
     ],
   },
   star32: {
-    av: [["adj", "val 37500"]],
     gd: [
       ["a", "pin 0 adj 50000"],
       ["dx1", "*/ wd2 98079 100000"],
@@ -1406,7 +1360,6 @@ export const presetDefinitions: Readonly<
     ],
   },
   roundRect: {
-    av: [["adj", "val 16667"]],
     gd: [
       ["a", "pin 0 adj 50000"],
       ["x1", "*/ ss a 100000"],
@@ -1434,7 +1387,6 @@ export const presetDefinitions: Readonly<
     ],
   },
   round1Rect: {
-    av: [["adj", "val 16667"]],
     gd: [
       ["a", "pin 0 adj 50000"],
       ["dx1", "*/ ss a 100000"],
@@ -1462,10 +1414,6 @@ export const presetDefinitions: Readonly<
       ["hc", "b"],
       ["l", "vc"],
       ["hc", "t"],
-    ],
-    av: [
-      ["adj1", "val 16667"],
-      ["adj2", "val 0"],
     ],
     gd: [
       ["a1", "pin 0 adj1 50000"],
@@ -1507,10 +1455,6 @@ export const presetDefinitions: Readonly<
       ["l", "vc"],
       ["hc", "t"],
     ],
-    av: [
-      ["adj1", "val 16667"],
-      ["adj2", "val 0"],
-    ],
     gd: [
       ["a1", "pin 0 adj1 50000"],
       ["a2", "pin 0 adj2 50000"],
@@ -1551,10 +1495,6 @@ export const presetDefinitions: Readonly<
       ["l", "vc"],
       ["hc", "t"],
     ],
-    av: [
-      ["adj1", "val 16667"],
-      ["adj2", "val 16667"],
-    ],
     gd: [
       ["a1", "pin 0 adj1 50000"],
       ["a2", "pin 0 adj2 50000"],
@@ -1587,7 +1527,6 @@ export const presetDefinitions: Readonly<
       ["l", "vc"],
       ["hc", "t"],
     ],
-    av: [["adj", "val 16667"]],
     gd: [
       ["a", "pin 0 adj 50000"],
       ["dx1", "*/ ss a 100000"],
@@ -1615,10 +1554,6 @@ export const presetDefinitions: Readonly<
       ["hc", "b"],
       ["l", "vc"],
       ["hc", "t"],
-    ],
-    av: [
-      ["adj1", "val 16667"],
-      ["adj2", "val 0"],
     ],
     gd: [
       ["a1", "pin 0 adj1 50000"],
@@ -1659,10 +1594,6 @@ export const presetDefinitions: Readonly<
       ["l", "vc"],
       ["hc", "t"],
     ],
-    av: [
-      ["adj1", "val 0"],
-      ["adj2", "val 16667"],
-    ],
     gd: [
       ["a1", "pin 0 adj1 50000"],
       ["a2", "pin 0 adj2 50000"],
@@ -1696,7 +1627,6 @@ export const presetDefinitions: Readonly<
     ],
   },
   plaque: {
-    av: [["adj", "val 16667"]],
     gd: [
       ["a", "pin 0 adj 50000"],
       ["x1", "*/ ss a 100000"],
@@ -1767,7 +1697,6 @@ export const presetDefinitions: Readonly<
       ["hc", "t"],
       ["x1", "y1"],
     ],
-    av: [["adj", "val 100000"]],
     gd: [
       ["a", "pin 0 adj 200000"],
       ["r2", "sqrt 2"],
@@ -1810,7 +1739,6 @@ export const presetDefinitions: Readonly<
       ["x1", "b"],
       ["r", "vc"],
     ],
-    av: [["adj", "val 50000"]],
     gd: [
       ["maxAdj", "*/ 100000 w ss"],
       ["a", "pin 0 adj maxAdj"],
@@ -1840,7 +1768,6 @@ export const presetDefinitions: Readonly<
       ["x3", "b"],
       ["r", "vc"],
     ],
-    av: [["adj", "val 50000"]],
     gd: [
       ["maxAdj", "*/ 100000 w ss"],
       ["a", "pin 0 adj maxAdj"],
@@ -1896,10 +1823,6 @@ export const presetDefinitions: Readonly<
       ["l", "vc"],
       ["hc", "t"],
     ],
-    av: [
-      ["adj1", "val 0"],
-      ["adj2", "val 16200000"],
-    ],
     gd: [
       ["stAng", "pin 0 adj1 21599999"],
       ["enAng", "pin 0 adj2 21599999"],
@@ -1942,11 +1865,6 @@ export const presetDefinitions: Readonly<
       ["x5", "y5"],
       ["x6", "y6"],
       ["hc", "vc"],
-    ],
-    av: [
-      ["adj1", "val 10800000"],
-      ["adj2", "val 0"],
-      ["adj3", "val 25000"],
     ],
     gd: [
       ["stAng", "pin 0 adj1 21599999"],
@@ -2045,7 +1963,6 @@ export const presetDefinitions: Readonly<
       ["r", "vc"],
       ["ir", "it"],
     ],
-    av: [["adj", "val 25000"]],
     gd: [
       ["a", "pin 0 adj 50000"],
       ["dr", "*/ ss a 100000"],
@@ -2089,7 +2006,6 @@ export const presetDefinitions: Readonly<
       ["r", "vc"],
       ["ir", "it"],
     ],
-    av: [["adj", "val 18750"]],
     gd: [
       ["a", "pin 0 adj 50000"],
       ["dr", "*/ ss a 100000"],
@@ -2151,10 +2067,6 @@ export const presetDefinitions: Readonly<
       ["x1", "b"],
       ["r", "vc"],
     ],
-    av: [
-      ["adj1", "val 50000"],
-      ["adj2", "val 50000"],
-    ],
     gd: [
       ["maxAdj2", "*/ 100000 w ss"],
       ["a1", "pin 0 adj1 100000"],
@@ -2189,10 +2101,6 @@ export const presetDefinitions: Readonly<
       ["l", "vc"],
       ["x2", "b"],
       ["r", "vc"],
-    ],
-    av: [
-      ["adj1", "val 50000"],
-      ["adj2", "val 50000"],
     ],
     gd: [
       ["maxAdj2", "*/ 100000 w ss"],
@@ -2229,10 +2137,6 @@ export const presetDefinitions: Readonly<
       ["hc", "b"],
       ["r", "y2"],
     ],
-    av: [
-      ["adj1", "val 50000"],
-      ["adj2", "val 50000"],
-    ],
     gd: [
       ["maxAdj2", "*/ 100000 h ss"],
       ["a1", "pin 0 adj1 100000"],
@@ -2268,10 +2172,6 @@ export const presetDefinitions: Readonly<
       ["hc", "b"],
       ["r", "y1"],
     ],
-    av: [
-      ["adj1", "val 50000"],
-      ["adj2", "val 50000"],
-    ],
     gd: [
       ["maxAdj2", "*/ 100000 h ss"],
       ["a1", "pin 0 adj1 100000"],
@@ -2306,10 +2206,6 @@ export const presetDefinitions: Readonly<
       ["l", "vc"],
       ["x5", "b"],
       ["r", "vc"],
-    ],
-    av: [
-      ["adj1", "val 50000"],
-      ["adj2", "val 50000"],
     ],
     gd: [
       ["maxAdj2", "*/ 84375 w ss"],
@@ -2357,10 +2253,6 @@ export const presetDefinitions: Readonly<
       ["x2", "b"],
       ["r", "vc"],
     ],
-    av: [
-      ["adj1", "val 50000"],
-      ["adj2", "val 50000"],
-    ],
     gd: [
       ["maxAdj2", "*/ 100000 w ss"],
       ["a1", "pin 0 adj1 100000"],
@@ -2398,11 +2290,6 @@ export const presetDefinitions: Readonly<
       ["x0", "b"],
       ["x4", "y15"],
       ["r", "y1"],
-    ],
-    av: [
-      ["adj1", "val 25000"],
-      ["adj2", "val 25000"],
-      ["adj3", "val 25000"],
     ],
     gd: [
       ["a1", "pin 0 adj1 50000"],
@@ -2449,10 +2336,6 @@ export const presetDefinitions: Readonly<
       ["x2", "t"],
       ["x3", "t"],
     ],
-    av: [
-      ["adj1", "val 50000"],
-      ["adj2", "val 50000"],
-    ],
     gd: [
       ["maxAdj2", "*/ 50000 w ss"],
       ["a1", "pin 0 adj1 100000"],
@@ -2496,10 +2379,6 @@ export const presetDefinitions: Readonly<
       ["x2", "vc"],
       ["r", "y2"],
     ],
-    av: [
-      ["adj1", "val 50000"],
-      ["adj2", "val 50000"],
-    ],
     gd: [
       ["maxAdj2", "*/ 50000 h ss"],
       ["a1", "pin 0 adj1 100000"],
@@ -2542,11 +2421,6 @@ export const presetDefinitions: Readonly<
       ["cx1", "y5"],
       ["x5", "cy1"],
       ["r", "x1"],
-    ],
-    av: [
-      ["adj1", "val 25000"],
-      ["adj2", "val 25000"],
-      ["adj3", "val 25000"],
     ],
     gd: [
       ["a2", "pin 0 adj2 50000"],
@@ -2598,11 +2472,6 @@ export const presetDefinitions: Readonly<
       ["hc", "y5"],
       ["r", "y4"],
     ],
-    av: [
-      ["adj1", "val 25000"],
-      ["adj2", "val 25000"],
-      ["adj3", "val 25000"],
-    ],
     gd: [
       ["a2", "pin 0 adj2 50000"],
       ["maxAdj1", "*/ a2 2 1"],
@@ -2653,11 +2522,6 @@ export const presetDefinitions: Readonly<
     ],
   },
   quadArrow: {
-    av: [
-      ["adj1", "val 22500"],
-      ["adj2", "val 22500"],
-      ["adj3", "val 22500"],
-    ],
     gd: [
       ["a2", "pin 0 adj2 50000"],
       ["maxAdj1", "*/ a2 2 1"],
@@ -2721,12 +2585,6 @@ export const presetDefinitions: Readonly<
       ["x3", "b"],
       ["r", "vc"],
     ],
-    av: [
-      ["adj1", "val 25000"],
-      ["adj2", "val 25000"],
-      ["adj3", "val 25000"],
-      ["adj4", "val 64977"],
-    ],
     gd: [
       ["maxAdj2", "*/ 50000 h ss"],
       ["a2", "pin 0 adj2 maxAdj2"],
@@ -2774,12 +2632,6 @@ export const presetDefinitions: Readonly<
       ["l", "vc"],
       ["x1", "b"],
       ["r", "vc"],
-    ],
-    av: [
-      ["adj1", "val 25000"],
-      ["adj2", "val 25000"],
-      ["adj3", "val 25000"],
-      ["adj4", "val 64977"],
     ],
     gd: [
       ["maxAdj2", "*/ 50000 h ss"],
@@ -2829,12 +2681,6 @@ export const presetDefinitions: Readonly<
       ["hc", "b"],
       ["r", "y2"],
     ],
-    av: [
-      ["adj1", "val 25000"],
-      ["adj2", "val 25000"],
-      ["adj3", "val 25000"],
-      ["adj4", "val 64977"],
-    ],
     gd: [
       ["maxAdj2", "*/ 50000 w ss"],
       ["a2", "pin 0 adj2 maxAdj2"],
@@ -2883,12 +2729,6 @@ export const presetDefinitions: Readonly<
       ["hc", "b"],
       ["r", "y1"],
     ],
-    av: [
-      ["adj1", "val 25000"],
-      ["adj2", "val 25000"],
-      ["adj3", "val 25000"],
-      ["adj4", "val 64977"],
-    ],
     gd: [
       ["maxAdj2", "*/ 50000 w ss"],
       ["a2", "pin 0 adj2 maxAdj2"],
@@ -2931,12 +2771,6 @@ export const presetDefinitions: Readonly<
     ],
   },
   leftRightArrowCallout: {
-    av: [
-      ["adj1", "val 25000"],
-      ["adj2", "val 25000"],
-      ["adj3", "val 25000"],
-      ["adj4", "val 48123"],
-    ],
     gd: [
       ["maxAdj2", "*/ 50000 h ss"],
       ["a2", "pin 0 adj2 maxAdj2"],
@@ -2987,12 +2821,6 @@ export const presetDefinitions: Readonly<
     ],
   },
   upDownArrowCallout: {
-    av: [
-      ["adj1", "val 25000"],
-      ["adj2", "val 25000"],
-      ["adj3", "val 25000"],
-      ["adj4", "val 48123"],
-    ],
     gd: [
       ["maxAdj2", "*/ 50000 w ss"],
       ["a2", "pin 0 adj2 maxAdj2"],
@@ -3043,12 +2871,6 @@ export const presetDefinitions: Readonly<
     ],
   },
   quadArrowCallout: {
-    av: [
-      ["adj1", "val 18515"],
-      ["adj2", "val 18515"],
-      ["adj3", "val 18515"],
-      ["adj4", "val 48123"],
-    ],
     gd: [
       ["a2", "pin 0 adj2 50000"],
       ["maxAdj1", "*/ a2 2 1"],
@@ -3126,12 +2948,6 @@ export const presetDefinitions: Readonly<
       ["th2", "b"],
       ["r", "aw2"],
     ],
-    av: [
-      ["adj1", "val 25000"],
-      ["adj2", "val 25000"],
-      ["adj3", "val 25000"],
-      ["adj4", "val 43750"],
-    ],
     gd: [
       ["a2", "pin 0 adj2 50000"],
       ["maxAdj1", "*/ a2 2 1"],
@@ -3184,13 +3000,6 @@ export const presetDefinitions: Readonly<
       ["r", "y4"],
       ["cx", "t"],
       ["th2", "b"],
-    ],
-    av: [
-      ["adj1", "val 25000"],
-      ["adj2", "val 25000"],
-      ["adj3", "val 25000"],
-      ["adj4", "val 43750"],
-      ["adj5", "val 75000"],
     ],
     gd: [
       ["a2", "pin 0 adj2 25000"],
@@ -3256,13 +3065,6 @@ export const presetDefinitions: Readonly<
       ["xGp", "yGp"],
       ["xA", "yA"],
       ["xBp", "yBp"],
-    ],
-    av: [
-      ["adj1", "val 12500"],
-      ["adj2", "val 1142319"],
-      ["adj3", "val 20457681"],
-      ["adj4", "val 10800000"],
-      ["adj5", "val 12500"],
     ],
     gd: [
       ["a5", "pin 0 adj5 25000"],
@@ -3480,13 +3282,6 @@ export const presetDefinitions: Readonly<
       ["xGp", "yGp"],
       ["xA", "yA"],
       ["xBp", "yBp"],
-    ],
-    av: [
-      ["adj1", "val 12500"],
-      ["adj2", "val -1142319"],
-      ["adj3", "val 1142319"],
-      ["adj4", "val 10800000"],
-      ["adj5", "val 12500"],
     ],
     gd: [
       ["a5", "pin 0 adj5 25000"],
@@ -3720,13 +3515,6 @@ export const presetDefinitions: Readonly<
       ["xA", "yA"],
       ["xBp", "yBp"],
       ["xJp", "yJp"],
-    ],
-    av: [
-      ["adj1", "val 12500"],
-      ["adj2", "val 1142319"],
-      ["adj3", "val 20457681"],
-      ["adj4", "val 11942319"],
-      ["adj5", "val 12500"],
     ],
     gd: [
       ["a5", "pin 0 adj5 25000"],
@@ -3987,11 +3775,6 @@ export const presetDefinitions: Readonly<
       ["x1", "y4"],
       ["r", "q12"],
     ],
-    av: [
-      ["adj1", "val 25000"],
-      ["adj2", "val 50000"],
-      ["adj3", "val 25000"],
-    ],
     gd: [
       ["maxAdj2", "*/ 50000 h ss"],
       ["a2", "pin 0 adj2 maxAdj2"],
@@ -4086,11 +3869,6 @@ export const presetDefinitions: Readonly<
       ["x1", "y8"],
       ["r", "iy"],
     ],
-    av: [
-      ["adj1", "val 25000"],
-      ["adj2", "val 50000"],
-      ["adj3", "val 25000"],
-    ],
     gd: [
       ["maxAdj2", "*/ 50000 h ss"],
       ["a2", "pin 0 adj2 maxAdj2"],
@@ -4183,11 +3961,6 @@ export const presetDefinitions: Readonly<
       ["q12", "t"],
       ["ix", "b"],
       ["x8", "y1"],
-    ],
-    av: [
-      ["adj1", "val 25000"],
-      ["adj2", "val 50000"],
-      ["adj3", "val 25000"],
     ],
     gd: [
       ["maxAdj2", "*/ 50000 w ss"],
@@ -4284,11 +4057,6 @@ export const presetDefinitions: Readonly<
       ["x6", "b"],
       ["x8", "y1"],
     ],
-    av: [
-      ["adj1", "val 25000"],
-      ["adj2", "val 50000"],
-      ["adj3", "val 25000"],
-    ],
     gd: [
       ["maxAdj2", "*/ 50000 w ss"],
       ["a2", "pin 0 adj2 maxAdj2"],
@@ -4383,10 +4151,6 @@ export const presetDefinitions: Readonly<
       ["r", "yD"],
       ["xE", "yE"],
     ],
-    av: [
-      ["adj1", "val 25000"],
-      ["adj2", "val 16667"],
-    ],
     gd: [
       ["a1", "pin 1 adj1 75000"],
       ["maxAdj2", "*/ 70000 w ss"],
@@ -4439,7 +4203,6 @@ export const presetDefinitions: Readonly<
       ["x4", "y3"],
       ["r", "y2"],
     ],
-    av: [["adj", "val 25000"]],
     gd: [
       ["a", "pin 0 adj 100000"],
       ["y1", "*/ ss a 100000"],
@@ -4511,7 +4274,6 @@ export const presetDefinitions: Readonly<
       ["hc", "b"],
       ["r", "vc"],
     ],
-    av: [["adj", "val 25000"]],
     gd: [
       ["maxAdj", "*/ 50000 h ss"],
       ["a", "pin 0 adj maxAdj"],
@@ -4632,7 +4394,6 @@ export const presetDefinitions: Readonly<
     ],
   },
   sun: {
-    av: [["adj", "val 25000"]],
     gd: [
       ["a", "pin 12500 adj 46875"],
       ["g0", "+- 50000 0 a"],
@@ -4732,7 +4493,6 @@ export const presetDefinitions: Readonly<
       ["r", "b"],
       ["g0w", "vc"],
     ],
-    av: [["adj", "val 50000"]],
     gd: [
       ["a", "pin 0 adj 87500"],
       ["g0", "*/ ss a 100000"],
@@ -4792,7 +4552,6 @@ export const presetDefinitions: Readonly<
       ["r", "vc"],
       ["ir", "it"],
     ],
-    av: [["adj", "val 4653"]],
     gd: [
       ["a", "pin -4653 adj 4653"],
       ["x1", "*/ w 4969 21699"],
@@ -4955,7 +4714,6 @@ export const presetDefinitions: Readonly<
     ],
   },
   foldedCorner: {
-    av: [["adj", "val 16667"]],
     gd: [
       ["a", "pin 0 adj 50000"],
       ["dy2", "*/ ss a 100000"],
@@ -5009,7 +4767,6 @@ export const presetDefinitions: Readonly<
       ["hc", "t"],
       ["hc", "x1"],
     ],
-    av: [["adj", "val 12500"]],
     gd: [
       ["a", "pin 0 adj 50000"],
       ["x1", "*/ ss a 100000"],
@@ -5098,7 +4855,6 @@ export const presetDefinitions: Readonly<
     ],
   },
   frame: {
-    av: [["adj1", "val 12500"]],
     gd: [
       ["a1", "pin 0 adj1 50000"],
       ["x1", "*/ ss a1 100000"],
@@ -5129,10 +4885,6 @@ export const presetDefinitions: Readonly<
       ["cx1", "cy1"],
       ["l", "vc"],
       ["hc", "t"],
-    ],
-    av: [
-      ["adj1", "val 33333"],
-      ["adj2", "val 33333"],
     ],
     gd: [
       ["maxAdj2", "*/ 100000 w ss"],
@@ -5174,10 +4926,6 @@ export const presetDefinitions: Readonly<
       ["l", "vc"],
       ["cx1", "t"],
     ],
-    av: [
-      ["adj1", "val 50000"],
-      ["adj2", "val 50000"],
-    ],
     gd: [
       ["maxAdj1", "*/ 100000 h ss"],
       ["maxAdj2", "*/ 100000 w ss"],
@@ -5214,7 +4962,6 @@ export const presetDefinitions: Readonly<
       ["x1", "y1"],
       ["x3", "t"],
     ],
-    av: [["adj", "val 50000"]],
     gd: [
       ["a", "pin 0 adj 100000"],
       ["x2", "*/ w a 100000"],
@@ -5242,10 +4989,6 @@ export const presetDefinitions: Readonly<
       ["x1", "y1"],
       ["x2", "y2"],
       ["x3", "y3"],
-    ],
-    av: [
-      ["adj1", "val 2700000"],
-      ["adj2", "val 16200000"],
     ],
     gd: [
       ["stAng", "pin 0 adj1 21599999"],
@@ -5288,10 +5031,6 @@ export const presetDefinitions: Readonly<
       ["x1", "y1"],
       ["hc", "vc"],
       ["x2", "y2"],
-    ],
-    av: [
-      ["adj1", "val 16200000"],
-      ["adj2", "val 0"],
     ],
     gd: [
       ["stAng", "pin 0 adj1 21599999"],
@@ -5363,7 +5102,6 @@ export const presetDefinitions: Readonly<
       ["l", "vc"],
       ["r", "b"],
     ],
-    av: [["adj", "val 8333"]],
     gd: [
       ["maxAdj", "*/ 50000 h ss"],
       ["a", "pin 0 adj maxAdj"],
@@ -5404,7 +5142,6 @@ export const presetDefinitions: Readonly<
       ["l", "b"],
       ["r", "vc"],
     ],
-    av: [["adj", "val 8333"]],
     gd: [
       ["maxAdj", "*/ 50000 h ss"],
       ["a", "pin 0 adj maxAdj"],
@@ -5444,10 +5181,6 @@ export const presetDefinitions: Readonly<
       ["r", "t"],
       ["l", "y3"],
       ["r", "b"],
-    ],
-    av: [
-      ["adj1", "val 8333"],
-      ["adj2", "val 50000"],
     ],
     gd: [
       ["a2", "pin 0 adj2 100000"],
@@ -5500,10 +5233,6 @@ export const presetDefinitions: Readonly<
       ["r", "y3"],
       ["l", "b"],
     ],
-    av: [
-      ["adj1", "val 8333"],
-      ["adj2", "val 50000"],
-    ],
     gd: [
       ["a2", "pin 0 adj2 100000"],
       ["q1", "+- 100000 0 a2"],
@@ -5551,7 +5280,6 @@ export const presetDefinitions: Readonly<
     ],
   },
   bracketPair: {
-    av: [["adj", "val 16667"]],
     gd: [
       ["a", "pin 0 adj 50000"],
       ["x1", "*/ ss a 100000"],
@@ -5593,7 +5321,6 @@ export const presetDefinitions: Readonly<
     ],
   },
   bracePair: {
-    av: [["adj", "val 8333"]],
     gd: [
       ["a", "pin 0 adj 25000"],
       ["x1", "*/ ss a 100000"],
@@ -5680,7 +5407,6 @@ export const presetDefinitions: Readonly<
   },
   bentConnector3: {
     cxn: [],
-    av: [["adj1", "val 50000"]],
     gd: [["x1", "*/ w adj1 100000"]],
     rect: ["l", "t", "r", "b"],
     paths: [
@@ -5697,10 +5423,6 @@ export const presetDefinitions: Readonly<
   },
   bentConnector4: {
     cxn: [],
-    av: [
-      ["adj1", "val 50000"],
-      ["adj2", "val 50000"],
-    ],
     gd: [
       ["x1", "*/ w adj1 100000"],
       ["x2", "+/ x1 r 2"],
@@ -5723,11 +5445,6 @@ export const presetDefinitions: Readonly<
   },
   bentConnector5: {
     cxn: [],
-    av: [
-      ["adj1", "val 50000"],
-      ["adj2", "val 50000"],
-      ["adj3", "val 50000"],
-    ],
     gd: [
       ["x1", "*/ w adj1 100000"],
       ["x3", "*/ w adj3 100000"],
@@ -5766,7 +5483,6 @@ export const presetDefinitions: Readonly<
   },
   curvedConnector3: {
     cxn: [],
-    av: [["adj1", "val 50000"]],
     gd: [
       ["x2", "*/ w adj1 100000"],
       ["x1", "+/ l x2 2"],
@@ -5787,10 +5503,6 @@ export const presetDefinitions: Readonly<
   },
   curvedConnector4: {
     cxn: [],
-    av: [
-      ["adj1", "val 50000"],
-      ["adj2", "val 50000"],
-    ],
     gd: [
       ["x2", "*/ w adj1 100000"],
       ["x1", "+/ l x2 2"],
@@ -5818,11 +5530,6 @@ export const presetDefinitions: Readonly<
   },
   curvedConnector5: {
     cxn: [],
-    av: [
-      ["adj1", "val 50000"],
-      ["adj2", "val 50000"],
-      ["adj3", "val 50000"],
-    ],
     gd: [
       ["x3", "*/ w adj1 100000"],
       ["x6", "*/ w adj3 100000"],
@@ -5860,12 +5567,6 @@ export const presetDefinitions: Readonly<
       ["l", "vc"],
       ["hc", "t"],
     ],
-    av: [
-      ["adj1", "val 18750"],
-      ["adj2", "val -8333"],
-      ["adj3", "val 112500"],
-      ["adj4", "val -38333"],
-    ],
     gd: [
       ["y1", "*/ h adj1 100000"],
       ["x1", "*/ w adj2 100000"],
@@ -5899,14 +5600,6 @@ export const presetDefinitions: Readonly<
       ["hc", "b"],
       ["l", "vc"],
       ["hc", "t"],
-    ],
-    av: [
-      ["adj1", "val 18750"],
-      ["adj2", "val -8333"],
-      ["adj3", "val 18750"],
-      ["adj4", "val -16667"],
-      ["adj5", "val 112500"],
-      ["adj6", "val -46667"],
     ],
     gd: [
       ["y1", "*/ h adj1 100000"],
@@ -5944,16 +5637,6 @@ export const presetDefinitions: Readonly<
       ["hc", "b"],
       ["l", "vc"],
       ["hc", "t"],
-    ],
-    av: [
-      ["adj1", "val 18750"],
-      ["adj2", "val -8333"],
-      ["adj3", "val 18750"],
-      ["adj4", "val -16667"],
-      ["adj5", "val 100000"],
-      ["adj6", "val -16667"],
-      ["adj7", "val 112963"],
-      ["adj8", "val -8333"],
     ],
     gd: [
       ["y1", "*/ h adj1 100000"],
@@ -5995,12 +5678,6 @@ export const presetDefinitions: Readonly<
       ["l", "vc"],
       ["hc", "t"],
     ],
-    av: [
-      ["adj1", "val 18750"],
-      ["adj2", "val -8333"],
-      ["adj3", "val 112500"],
-      ["adj4", "val -38333"],
-    ],
     gd: [
       ["y1", "*/ h adj1 100000"],
       ["x1", "*/ w adj2 100000"],
@@ -6035,14 +5712,6 @@ export const presetDefinitions: Readonly<
       ["hc", "b"],
       ["l", "vc"],
       ["hc", "t"],
-    ],
-    av: [
-      ["adj1", "val 18750"],
-      ["adj2", "val -8333"],
-      ["adj3", "val 18750"],
-      ["adj4", "val -16667"],
-      ["adj5", "val 112500"],
-      ["adj6", "val -46667"],
     ],
     gd: [
       ["y1", "*/ h adj1 100000"],
@@ -6081,16 +5750,6 @@ export const presetDefinitions: Readonly<
       ["hc", "b"],
       ["l", "vc"],
       ["hc", "t"],
-    ],
-    av: [
-      ["adj1", "val 18750"],
-      ["adj2", "val -8333"],
-      ["adj3", "val 18750"],
-      ["adj4", "val -16667"],
-      ["adj5", "val 100000"],
-      ["adj6", "val -16667"],
-      ["adj7", "val 112963"],
-      ["adj8", "val -8333"],
     ],
     gd: [
       ["y1", "*/ h adj1 100000"],
@@ -6133,12 +5792,6 @@ export const presetDefinitions: Readonly<
       ["l", "vc"],
       ["hc", "t"],
     ],
-    av: [
-      ["adj1", "val 18750"],
-      ["adj2", "val -8333"],
-      ["adj3", "val 112500"],
-      ["adj4", "val -38333"],
-    ],
     gd: [
       ["y1", "*/ h adj1 100000"],
       ["x1", "*/ w adj2 100000"],
@@ -6171,14 +5824,6 @@ export const presetDefinitions: Readonly<
       ["hc", "b"],
       ["l", "vc"],
       ["hc", "t"],
-    ],
-    av: [
-      ["adj1", "val 18750"],
-      ["adj2", "val -8333"],
-      ["adj3", "val 18750"],
-      ["adj4", "val -16667"],
-      ["adj5", "val 112500"],
-      ["adj6", "val -46667"],
     ],
     gd: [
       ["y1", "*/ h adj1 100000"],
@@ -6215,16 +5860,6 @@ export const presetDefinitions: Readonly<
       ["hc", "b"],
       ["l", "vc"],
       ["hc", "t"],
-    ],
-    av: [
-      ["adj1", "val 18750"],
-      ["adj2", "val -8333"],
-      ["adj3", "val 18750"],
-      ["adj4", "val -16667"],
-      ["adj5", "val 100000"],
-      ["adj6", "val -16667"],
-      ["adj7", "val 112963"],
-      ["adj8", "val -8333"],
     ],
     gd: [
       ["y1", "*/ h adj1 100000"],
@@ -6265,12 +5900,6 @@ export const presetDefinitions: Readonly<
       ["l", "vc"],
       ["hc", "t"],
     ],
-    av: [
-      ["adj1", "val 18750"],
-      ["adj2", "val -8333"],
-      ["adj3", "val 112500"],
-      ["adj4", "val -38333"],
-    ],
     gd: [
       ["y1", "*/ h adj1 100000"],
       ["x1", "*/ w adj2 100000"],
@@ -6304,14 +5933,6 @@ export const presetDefinitions: Readonly<
       ["hc", "b"],
       ["l", "vc"],
       ["hc", "t"],
-    ],
-    av: [
-      ["adj1", "val 18750"],
-      ["adj2", "val -8333"],
-      ["adj3", "val 18750"],
-      ["adj4", "val -16667"],
-      ["adj5", "val 112500"],
-      ["adj6", "val -46667"],
     ],
     gd: [
       ["y1", "*/ h adj1 100000"],
@@ -6349,16 +5970,6 @@ export const presetDefinitions: Readonly<
       ["hc", "b"],
       ["l", "vc"],
       ["hc", "t"],
-    ],
-    av: [
-      ["adj1", "val 18750"],
-      ["adj2", "val -8333"],
-      ["adj3", "val 18750"],
-      ["adj4", "val -16667"],
-      ["adj5", "val 100000"],
-      ["adj6", "val -16667"],
-      ["adj7", "val 112963"],
-      ["adj8", "val -8333"],
     ],
     gd: [
       ["y1", "*/ h adj1 100000"],
@@ -6400,10 +6011,6 @@ export const presetDefinitions: Readonly<
       ["hc", "b"],
       ["r", "vc"],
       ["xPos", "yPos"],
-    ],
-    av: [
-      ["adj1", "val -20833"],
-      ["adj2", "val 62500"],
     ],
     gd: [
       ["dxPos", "*/ w adj1 100000"],
@@ -6473,11 +6080,6 @@ export const presetDefinitions: Readonly<
       ["hc", "b"],
       ["r", "vc"],
       ["xPos", "yPos"],
-    ],
-    av: [
-      ["adj1", "val -20833"],
-      ["adj2", "val 62500"],
-      ["adj3", "val 16667"],
     ],
     gd: [
       ["dxPos", "*/ w adj1 100000"],
@@ -6559,10 +6161,6 @@ export const presetDefinitions: Readonly<
       ["ir", "it"],
       ["xPos", "yPos"],
     ],
-    av: [
-      ["adj1", "val -20833"],
-      ["adj2", "val 62500"],
-    ],
     gd: [
       ["dxPos", "*/ w adj1 100000"],
       ["dyPos", "*/ h adj2 100000"],
@@ -6612,10 +6210,6 @@ export const presetDefinitions: Readonly<
       ["g29", "vc"],
       ["hc", "g30"],
       ["xPos", "yPos"],
-    ],
-    av: [
-      ["adj1", "val -20833"],
-      ["adj2", "val 62500"],
     ],
     gd: [
       ["dxPos", "*/ w adj1 100000"],
@@ -6811,10 +6405,6 @@ export const presetDefinitions: Readonly<
       ["hc", "b"],
       ["x10", "y3"],
     ],
-    av: [
-      ["adj1", "val 16667"],
-      ["adj2", "val 50000"],
-    ],
     gd: [
       ["a1", "pin 0 adj1 33333"],
       ["a2", "pin 25000 adj2 75000"],
@@ -6924,10 +6514,6 @@ export const presetDefinitions: Readonly<
       ["wd8", "y3"],
       ["hc", "y2"],
       ["x10", "y3"],
-    ],
-    av: [
-      ["adj1", "val 16667"],
-      ["adj2", "val 50000"],
     ],
     gd: [
       ["a1", "pin 0 adj1 33333"],
@@ -7041,11 +6627,6 @@ export const presetDefinitions: Readonly<
       ["wd8", "y2"],
       ["hc", "b"],
       ["x6", "y2"],
-    ],
-    av: [
-      ["adj1", "val 25000"],
-      ["adj2", "val 50000"],
-      ["adj3", "val 12500"],
     ],
     gd: [
       ["a1", "pin 0 adj1 100000"],
@@ -7164,11 +6745,6 @@ export const presetDefinitions: Readonly<
       ["wd8", "y2"],
       ["hc", "rh"],
       ["x6", "y2"],
-    ],
-    av: [
-      ["adj1", "val 25000"],
-      ["adj2", "val 50000"],
-      ["adj3", "val 12500"],
     ],
     gd: [
       ["a1", "pin 0 adj1 100000"],
@@ -7301,11 +6877,6 @@ export const presetDefinitions: Readonly<
       ["x1", "t"],
       ["x4", "ry1"],
     ],
-    av: [
-      ["adj1", "val 50000"],
-      ["adj2", "val 50000"],
-      ["adj3", "val 16667"],
-    ],
     gd: [
       ["a3", "pin 0 adj3 33333"],
       ["maxAdj1", "+- 100000 0 a3"],
@@ -7401,7 +6972,6 @@ export const presetDefinitions: Readonly<
       ["hc", "b"],
       ["x6", "vc"],
     ],
-    av: [["adj", "val 12500"]],
     gd: [
       ["a", "pin 0 adj 25000"],
       ["ch", "*/ ss a 100000"],
@@ -7490,7 +7060,6 @@ export const presetDefinitions: Readonly<
       ["hc", "y6"],
       ["r", "vc"],
     ],
-    av: [["adj", "val 12500"]],
     gd: [
       ["a", "pin 0 adj 25000"],
       ["ch", "*/ ss a 100000"],
@@ -7579,10 +7148,6 @@ export const presetDefinitions: Readonly<
       ["xAdj", "y4"],
       ["x9", "vc"],
     ],
-    av: [
-      ["adj1", "val 12500"],
-      ["adj2", "val 0"],
-    ],
     gd: [
       ["a1", "pin 0 adj1 20000"],
       ["a2", "pin -10000 adj2 10000"],
@@ -7634,10 +7199,6 @@ export const presetDefinitions: Readonly<
       ["x1", "vc"],
       ["x5", "y4"],
       ["x16", "vc"],
-    ],
-    av: [
-      ["adj1", "val 6250"],
-      ["adj2", "val 0"],
     ],
     gd: [
       ["a1", "pin 0 adj1 12500"],
@@ -7693,7 +7254,6 @@ export const presetDefinitions: Readonly<
     ],
   },
   plus: {
-    av: [["adj", "val 25000"]],
     gd: [
       ["a", "pin 0 adj 50000"],
       ["x1", "*/ ss a 100000"],
@@ -9727,10 +9287,6 @@ export const presetDefinitions: Readonly<
       ["xCxn4", "yCxn1"],
       ["hc", "yC6"],
     ],
-    av: [
-      ["adj1", "val 15000"],
-      ["adj2", "val 3526"],
-    ],
     gd: [
       ["a1", "pin 0 adj1 20000"],
       ["a2", "pin 0 adj2 5358"],
@@ -9885,10 +9441,6 @@ export const presetDefinitions: Readonly<
       ["xCxn7", "yCxn2"],
       ["xCxn8", "yCxn1"],
       ["hc", "yC9"],
-    ],
-    av: [
-      ["adj1", "val 10000"],
-      ["adj2", "val 1763"],
     ],
     gd: [
       ["a1", "pin 0 adj1 20000"],
@@ -10238,7 +9790,6 @@ export const presetDefinitions: Readonly<
       ["x1", "vc"],
       ["hc", "y1"],
     ],
-    av: [["adj1", "val 23520"]],
     gd: [
       ["a1", "pin 0 adj1 73490"],
       ["dx1", "*/ w 73490 200000"],
@@ -10281,7 +9832,6 @@ export const presetDefinitions: Readonly<
       ["x1", "vc"],
       ["hc", "y1"],
     ],
-    av: [["adj1", "val 23520"]],
     gd: [
       ["a1", "pin 0 adj1 100000"],
       ["dy1", "*/ h a1 200000"],
@@ -10311,7 +9861,6 @@ export const presetDefinitions: Readonly<
       ["xC2", "yC3"],
       ["xM", "yC3"],
     ],
-    av: [["adj1", "val 23520"]],
     gd: [
       ["a1", "pin 0 adj1 51965"],
       ["th", "*/ ss a1 100000"],
@@ -10373,11 +9922,6 @@ export const presetDefinitions: Readonly<
       ["x1", "vc"],
       ["hc", "y1"],
     ],
-    av: [
-      ["adj1", "val 23520"],
-      ["adj2", "val 5880"],
-      ["adj3", "val 11760"],
-    ],
     gd: [
       ["a1", "pin 1000 adj1 36745"],
       ["ma1", "+- 0 0 a1"],
@@ -10430,10 +9974,6 @@ export const presetDefinitions: Readonly<
       ["x1", "yC2"],
       ["hc", "y1"],
     ],
-    av: [
-      ["adj1", "val 23520"],
-      ["adj2", "val 11760"],
-    ],
     gd: [
       ["a1", "pin 0 adj1 36745"],
       ["2a1", "*/ a1 2 1"],
@@ -10477,11 +10017,6 @@ export const presetDefinitions: Readonly<
       ["x1", "yC2"],
       ["x1", "yC3"],
       ["xC1", "yC1"],
-    ],
-    av: [
-      ["adj1", "val 23520"],
-      ["adj2", "val 6600000"],
-      ["adj3", "val 11760"],
     ],
     gd: [
       ["a1", "pin 0 adj1 50000"],

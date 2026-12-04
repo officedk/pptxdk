@@ -21,6 +21,7 @@ import {
   type PresetGeometryName,
   type ScreenPoint,
 } from "#/kernel/capability.ts";
+import { geometryAdjustValueSchema } from "#/kernel/geometry-schemas.ts";
 import {
   A_NS,
   emuToPx,
@@ -33,6 +34,10 @@ import {
 } from "#/kernel/pptx-read/index.ts";
 import { pxToEmu } from "#/kernel/pptx-write/xml.ts";
 
+import {
+  presetAdjustGuides,
+  type PresetGeometryAdjust,
+} from "./preset-adjust-guides.ts";
 import {
   presetDefinitions,
   type PresetPathFillMode,
@@ -172,9 +177,40 @@ function invalidGeometry(message: string, field = "geometry"): never {
   throw new CapabilityError("invalid-geometry", message, undefined, { field });
 }
 
-export function preset(
+function parsePresetAdjust(
   name: PresetGeometryName,
-  adjust?: Readonly<Record<string, number>>,
+  adjust: unknown,
+): Readonly<Record<string, number>> {
+  if (isRecord(adjust)) {
+    const guides = presetAdjustGuides(name);
+    // Zod drops __proto__ keys from record output, so check the original keys.
+    for (const key of Object.keys(adjust)) {
+      if (!guides.some(([guide]) => guide === key)) {
+        invalidGeometry(
+          `Preset ${name} has no adjustment handle ${key}`,
+          `geometry.adjust.${key}`,
+        );
+      }
+    }
+  }
+  const parsed = geometryAdjustSchema.safeParse(adjust);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    invalidGeometry(
+      issue?.message ?? "Invalid preset adjustment",
+      zodIssueField(issue, "geometry.adjust"),
+    );
+  }
+  return parsed.data;
+}
+
+/**
+ * Creates a DrawingML preset with optional overrides for its adjustment handles.
+ * Overrides must be signed 32-bit integers. Native guide formulas apply shape-specific limits.
+ */
+export function preset<Name extends PresetGeometryName>(
+  name: Name,
+  adjust?: PresetGeometryAdjust<NoInfer<Name>>,
 ): PresetGeometry {
   if (!presetGeometryNameSchema.safeParse(name).success) {
     throw new CapabilityError(
@@ -182,16 +218,13 @@ export function preset(
       `Unsupported preset geometry ${String(name)}`,
     );
   }
-  if (adjust !== undefined) {
-    const parsedAdjust = geometryAdjustSchema.safeParse(adjust);
-    if (!parsedAdjust.success) {
-      const key = String(parsedAdjust.error.issues[0]?.path[0] ?? "adjust");
-      invalidGeometry(
-        `Geometry adjust ${key} must be an integer DrawingML parameter`,
-      );
-    }
-  }
-  return { type: "preset", name, ...(adjust !== undefined && { adjust }) };
+  return {
+    type: "preset",
+    name,
+    ...(adjust === undefined
+      ? {}
+      : { adjust: parsePresetAdjust(name, adjust) }),
+  };
 }
 
 type AssertExact<A, B> =
@@ -893,7 +926,7 @@ export function resolveGeometry(options: {
   }
 
   let rawName: string;
-  const adjust: Record<string, number> = {};
+  let rawAdjust: unknown;
   if (value === undefined) {
     rawName = radius !== undefined && radius > 0 ? "roundRect" : "rect";
   } else if (typeof value === "string") {
@@ -906,20 +939,7 @@ export function resolveGeometry(options: {
       );
     }
     rawName = value["name"];
-    if (value["adjust"] !== undefined) {
-      if (!isRecord(value["adjust"])) {
-        invalidGeometry("preset.adjust must be an object", "geometry.adjust");
-      }
-      const parsedAdjust = geometryAdjustSchema.safeParse(value["adjust"]);
-      if (!parsedAdjust.success) {
-        const key = String(parsedAdjust.error.issues[0]?.path[0] ?? "adjust");
-        invalidGeometry(
-          `preset.adjust.${key} must be a finite integer`,
-          zodIssueField(parsedAdjust.error.issues[0], "geometry.adjust"),
-        );
-      }
-      Object.assign(adjust, parsedAdjust.data);
-    }
+    rawAdjust = value["adjust"];
   } else {
     invalidGeometry(
       "geometry must be a preset name, preset(...), or custom path",
@@ -937,6 +957,8 @@ export function resolveGeometry(options: {
     );
   }
   let name = parsedPresetName.data;
+  const adjust =
+    rawAdjust === undefined ? {} : { ...parsePresetAdjust(name, rawAdjust) };
 
   if (radius !== undefined && radius > 0) {
     if (name !== "rect" && name !== "roundRect") {
@@ -1003,13 +1025,21 @@ function clampPresetAdjustValue(
 export function resolvedGeometryXml(geometry: ResolvedGeometry): string {
   switch (geometry.kind) {
     case "preset": {
-      const values = Object.entries(geometry.adjust)
-        .map(
-          ([key, amount]) =>
-            `<a:gd name="${key}" fmla="val ${clampPresetAdjustValue(geometry.name, key, amount)}"/>`,
-        )
+      if (Object.keys(geometry.adjust).length === 0) {
+        return `<a:prstGeom prst="${geometry.name}"><a:avLst/></a:prstGeom>`;
+      }
+      // PowerPoint expects a complete avLst once any adjustment is specified.
+      const guides = presetAdjustGuides(geometry.name)
+        .map(([key, defaultFormula]) => {
+          const amount = geometry.adjust[key];
+          const formula =
+            amount === undefined
+              ? defaultFormula
+              : `val ${clampPresetAdjustValue(geometry.name, key, amount)}`;
+          return `<a:gd name="${key}" fmla="${formula}"/>`;
+        })
         .join("");
-      return `<a:prstGeom prst="${geometry.name}"><a:avLst>${values}</a:avLst></a:prstGeom>`;
+      return `<a:prstGeom prst="${geometry.name}"><a:avLst>${guides}</a:avLst></a:prstGeom>`;
     }
     case "custom": {
       const widthUnits = pointUnit(geometry.width, "geometry.width");
@@ -1342,13 +1372,8 @@ function evaluatePresetGeometry(
     return evaluated;
   };
 
-  if (def.av !== undefined) {
-    for (const [key, formula] of def.av) {
-      evaluator.setGuide(key, evalFormula(formula));
-    }
-  }
-  for (const [key, value] of Object.entries(adjust)) {
-    evaluator.setGuide(key, value);
+  for (const [key, formula] of presetAdjustGuides(name)) {
+    evaluator.setGuide(key, adjust[key] ?? evalFormula(formula));
   }
   if (def.gd !== undefined) {
     for (const [key, formula] of def.gd) {
@@ -1629,7 +1654,11 @@ const PresetGeomAttrSchema = z.object({
 
 const AdjustGuideXmlSchema = z.object({
   name: z.string().min(1),
-  fmla: z.string().regex(/^val\s+(-?\d+)$/u),
+  fmla: z
+    .string()
+    .regex(/^val\s+-?\d+$/u)
+    .transform((formula) => Number(formula.slice(4)))
+    .pipe(geometryAdjustValueSchema),
 });
 
 const ooxmlInt32Schema = ooxmlIntSchema.refine(
@@ -1698,6 +1727,7 @@ export function readPresetGeometryXml(
   }
 
   const adjust: Record<string, number> = {};
+  const guides = presetAdjustGuides(parsedName.data);
   const avLst = prstGeomCursor.child(A_NS, "avLst");
   if (avLst !== undefined) {
     for (const gd of avLst.children(A_NS, "gd")) {
@@ -1714,7 +1744,16 @@ export function readPresetGeometryXml(
         });
         continue;
       }
-      if (!geometryAdjustKeySchema.safeParse(parsedXml.data.name).success) {
+      const { name, fmla: value } = parsedXml.data;
+      const guide = guides.find(([key]) => key === name);
+      if (guide?.[1] === `val ${value}`) {
+        delete adjust[name];
+        continue;
+      }
+      if (
+        guide === undefined ||
+        !geometryAdjustKeySchema.safeParse(name).success
+      ) {
         diagnostics.push({
           code: "unsupported-mechanism",
           category: "unsupported",
@@ -1722,17 +1761,11 @@ export function readPresetGeometryXml(
           location: { ...location, xpath: gd.xpath },
           namespaceUri: A_NS,
           localName: "gd",
-          mechanismHint: `geometry-adjust:${parsedXml.data.name}`,
+          mechanismHint: `geometry-adjust:${name}`,
         });
         continue;
       }
-      const match = /^val\s+(-?\d+)$/u.exec(parsedXml.data.fmla);
-      if (match !== null) {
-        const value = Number(match[1]);
-        if (Number.isSafeInteger(value)) {
-          adjust[parsedXml.data.name] = value;
-        }
-      }
+      adjust[name] = value;
     }
   }
 

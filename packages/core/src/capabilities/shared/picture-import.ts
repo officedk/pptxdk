@@ -4,13 +4,11 @@ import {
   arePathCommandsBounded,
   isValidPathUnit,
   isValidPositivePathExtent,
-  preset,
-  presetGeometryNames,
+  readPresetGeometryXml,
   type CustomGeometry,
   type Geometry,
   type GeometryPath,
   type PathCommand,
-  type PresetGeometryName,
 } from "#/capabilities/shared/geometry.ts";
 import {
   readClickLink,
@@ -21,14 +19,12 @@ import {
   alphaModFixFragmentSchema,
   customPathAttributesSchema,
   customPathPointSchema,
-  geomGuideFragmentSchema,
   imageStyleSchema,
   imageVisualStyleKeys,
   lineAttributesFragmentSchema,
   nonVisualPicIdSchema,
   outerShadowFragmentSchema,
   presetDashFragmentSchema,
-  presetGeomFragmentSchema,
   softEdgeFragmentSchema,
   srcRectFragmentSchema,
 } from "#/capabilities/shared/image-schemas.ts";
@@ -480,47 +476,12 @@ function readPictureGeometry(
 ): Geometry | undefined {
   const prstGeom = spPr.child(A_NS, "prstGeom");
   if (prstGeom !== undefined) {
-    const rawGeom = prstGeom.attrsObject(["prst"]);
-    const parsedGeom = presetGeomFragmentSchema.safeParse(rawGeom);
-    const avLst = prstGeom.child(A_NS, "avLst");
-    const adjust: Record<string, number> = {};
-    if (avLst !== undefined) {
-      for (const gd of avLst.children(A_NS, "gd")) {
-        const rawGd = gd.attrsObject(["name", "fmla"]);
-        const parsedGd = geomGuideFragmentSchema.safeParse(rawGd);
-        if (!parsedGd.success) {
-          diagnostics.push({
-            code: "invalid-xml-value",
-            category: "corrupt-input",
-            disposition: "recovered",
-            location: { part, xpath: gd.xpath, slideIndex },
-            attributeOrElement: "a:gd",
-            rawValue: JSON.stringify(rawGd),
-          });
-          continue;
-        }
-        const match = /^val (-?\d+)$/u.exec(parsedGd.data.fmla);
-        if (match !== null) {
-          adjust[parsedGd.data.name] = Number(match[1]);
-        }
-      }
-    }
-    if (!parsedGeom.success || !presetGeometryNames.has(parsedGeom.data.prst)) {
-      diagnostics.push({
-        code: "invalid-xml-value",
-        category: "corrupt-input",
-        disposition: "recovered",
-        location: { part, xpath: prstGeom.xpath, slideIndex },
-        attributeOrElement: "a:prstGeom/@prst",
-        rawValue: rawGeom["prst"] ?? "",
-      });
-      return undefined;
-    }
-    const prstName = parsedGeom.data.prst as PresetGeometryName;
-    if (Object.keys(adjust).length > 0) {
-      return preset(prstName, adjust);
-    }
-    return prstName === "rect" ? undefined : prstName;
+    const geometry = readPresetGeometryXml(
+      prstGeom,
+      { part, slideIndex, xpath: prstGeom.xpath },
+      diagnostics,
+    );
+    return geometry === "rect" ? undefined : geometry;
   }
 
   const custGeom = spPr.child(A_NS, "custGeom");

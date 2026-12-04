@@ -254,15 +254,6 @@ export const alphaModFixFragmentSchema = z.object({
   amt: OoxmlCropFractionSchema,
 });
 
-export const presetGeomFragmentSchema = z.object({
-  prst: z.string().min(1),
-});
-
-export const geomGuideFragmentSchema = z.object({
-  name: z.string().min(1),
-  fmla: z.string().regex(/^val (-?\d+)$/u),
-});
-
 export const customPathAttributesSchema = z.object({
   w: ooxmlPositiveIntSchema.refine((v) => v <= 2_147_483_647).optional(),
   h: ooxmlPositiveIntSchema.refine((v) => v <= 2_147_483_647).optional(),

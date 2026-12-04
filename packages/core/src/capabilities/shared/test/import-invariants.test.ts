@@ -727,6 +727,14 @@ describe("importPptx postcondition invariants", () => {
           top: 28.8,
           width: 192,
           height: 96,
+          ...(node.props["placeholder"] === undefined
+            ? {
+                paddingLeft: 9.6,
+                paddingRight: 9.6,
+                paddingTop: 4.8,
+                paddingBottom: 4.8,
+              }
+            : {}),
           border: { color: "#334155", width: 1 },
           boxShadow: { color: "#000000", blur: 2, distance: 3, angle: 90 },
         },
@@ -1821,7 +1829,7 @@ describe("importPptx postcondition invariants", () => {
           <a:ln w="20116800"><a:solidFill><a:srgbClr val="1D4ED8"/></a:solidFill></a:ln>
           <a:effectLst><a:softEdge rad="2147483647"/></a:effectLst>
         </p:spPr>
-        <p:txBody><a:bodyPr lIns="2147483647"/><a:lstStyle/><a:p><a:r><a:t>MaxBound</a:t></a:r></a:p></p:txBody>
+        <p:txBody><a:bodyPr lIns="2147483647" rIns="0"/><a:lstStyle/><a:p><a:r><a:t>MaxBound</a:t></a:r></a:p></p:txBody>
       </p:sp>
     </p:spTree>
   </p:cSld>

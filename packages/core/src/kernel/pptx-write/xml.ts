@@ -12,6 +12,7 @@ import type {
   PlaceholderLevelStyle,
   PlaceholderListStyles,
 } from "#/kernel/index.ts";
+import { expandedSpacing } from "#/kernel/layout-protocol.ts";
 import { shapeTreeXml } from "#/kernel/pptx-write/shape-tree.ts";
 import {
   defaultColorMap,
@@ -688,50 +689,26 @@ function styleAsLevel1(
   return Object.keys(lvl).length === 0 ? undefined : lvl;
 }
 
-function placeholderBodyPrXml(style: LayoutPlaceholderSpec["style"]): string {
-  if (style === undefined) return "<a:bodyPr/>";
+function placeholderBodyPrXml(
+  style: LayoutPlaceholderSpec["style"],
+  isMaster: boolean,
+): string {
   const attrs: string[] = [];
-  if (style.textWrap !== undefined) {
+  if (style?.textWrap !== undefined) {
     attrs.push(`wrap="${style.textWrap === "nowrap" ? "none" : "square"}"`);
   }
-  const rawPad = style.padding;
-  const padTop =
-    style.paddingTop ??
-    (typeof rawPad === "number"
-      ? rawPad
-      : Array.isArray(rawPad)
-        ? rawPad[0]
-        : undefined);
-  const padRight =
-    style.paddingRight ??
-    (typeof rawPad === "number"
-      ? rawPad
-      : Array.isArray(rawPad)
-        ? rawPad[1]
-        : undefined);
-  const padBottom =
-    style.paddingBottom ??
-    (typeof rawPad === "number"
-      ? rawPad
-      : Array.isArray(rawPad)
-        ? rawPad.length === 2
-          ? rawPad[0]
-          : rawPad[2]
-        : undefined);
-  const padLeft =
-    style.paddingLeft ??
-    (typeof rawPad === "number"
-      ? rawPad
-      : Array.isArray(rawPad)
-        ? rawPad.length === 2
-          ? rawPad[1]
-          : rawPad[3]
-        : undefined);
-  if (padLeft !== undefined) attrs.push(`lIns="${pxToEmu(padLeft)}"`);
-  if (padTop !== undefined) attrs.push(`tIns="${pxToEmu(padTop)}"`);
-  if (padRight !== undefined) attrs.push(`rIns="${pxToEmu(padRight)}"`);
-  if (padBottom !== undefined) attrs.push(`bIns="${pxToEmu(padBottom)}"`);
-  if (style.verticalAlign !== undefined) {
+  const padding = expandedSpacing(style ?? {}, "padding");
+  // A master defines the initial insets. Layout overrides leave inherited sides absent.
+  const writeAllInsets = isMaster || style?.padding !== undefined;
+  if (writeAllInsets || style?.paddingLeft !== undefined)
+    attrs.push(`lIns="${pxToEmu(padding.left)}"`);
+  if (writeAllInsets || style?.paddingTop !== undefined)
+    attrs.push(`tIns="${pxToEmu(padding.top)}"`);
+  if (writeAllInsets || style?.paddingRight !== undefined)
+    attrs.push(`rIns="${pxToEmu(padding.right)}"`);
+  if (writeAllInsets || style?.paddingBottom !== undefined)
+    attrs.push(`bIns="${pxToEmu(padding.bottom)}"`);
+  if (style?.verticalAlign !== undefined) {
     attrs.push(`anchor="${ooxmlAnchor(style.verticalAlign)}"`);
   }
   return attrs.length === 0 ? "<a:bodyPr/>" : `<a:bodyPr ${attrs.join(" ")}/>`;
@@ -740,6 +717,7 @@ function placeholderBodyPrXml(style: LayoutPlaceholderSpec["style"]): string {
 function placeholderShapesXml(
   placeholders: Readonly<Record<string, LayoutPlaceholderSpec>> | undefined,
   themeContext: ThemeContext,
+  isMaster: boolean,
   placeholderSpPrByKey?: Readonly<Record<string, string>>,
 ): string {
   if (placeholders === undefined) return "";
@@ -779,7 +757,7 @@ function placeholderShapesXml(
         lstStyleInner === ""
           ? "<a:lstStyle/>"
           : `<a:lstStyle>${lstStyleInner}</a:lstStyle>`;
-      const bodyPr = placeholderBodyPrXml(spec.style);
+      const bodyPr = placeholderBodyPrXml(spec.style, isMaster);
       const p =
         spec.promptText === undefined
           ? "<a:p><a:endParaRPr/></a:p>"
@@ -948,7 +926,7 @@ export function masterXml(
       ({ id, rId }) => `<p:sldLayoutId id="${id}" r:id="${xmlEscape(rId)}"/>`,
     )
     .join("");
-  const shapes = `${placeholderShapesXml(spec.placeholders, themeContext, spec.placeholderSpPrByKey)}${spec.shapeXml ?? ""}`;
+  const shapes = `${placeholderShapesXml(spec.placeholders, themeContext, true, spec.placeholderSpPrByKey)}${spec.shapeXml ?? ""}`;
   const txStyles = masterTextStylesXml(spec.textStyles, themeContext);
   return xmlDocument(
     `<p:sldMaster xmlns:a="${namespaces.a}" xmlns:r="${namespaces.r}" xmlns:p="${namespaces.p}"${preserveAttr}><p:cSld${nameAttr}>${spec.backgroundXml ?? ""}${shapeTreeXml(shapes)}</p:cSld>${colorMapXml}<p:sldLayoutIdLst>${layoutIdList}</p:sldLayoutIdLst>${spec.transitionXml ?? ""}${spec.timingXml ?? ""}${headerFooterXml(spec.headerFooter)}${txStyles}</p:sldMaster>`,
@@ -982,7 +960,7 @@ export function layoutXml(
       : ` showMasterPhAnim="${spec.showMasterPlaceholderAnimations ? "1" : "0"}"`;
   const nameAttr =
     spec.name === undefined ? "" : ` name="${xmlEscape(spec.name)}"`;
-  const shapes = `${placeholderShapesXml(spec.placeholders, themeContext, spec.placeholderSpPrByKey)}${spec.shapeXml ?? ""}`;
+  const shapes = `${placeholderShapesXml(spec.placeholders, themeContext, false, spec.placeholderSpPrByKey)}${spec.shapeXml ?? ""}`;
   return xmlDocument(
     `<p:sldLayout xmlns:a="${namespaces.a}" xmlns:r="${namespaces.r}" xmlns:p="${namespaces.p}"${typeAttr}${preserveAttr}${matchingNameAttr}${userDrawnAttr}${showMasterSpAttr}${showMasterPhAnimAttr}><p:cSld${nameAttr}>${spec.backgroundXml ?? ""}${shapeTreeXml(shapes)}</p:cSld>${colorMapOvrXml}${spec.transitionXml ?? ""}${spec.timingXml ?? ""}${headerFooterXml(spec.headerFooter)}</p:sldLayout>`,
   );

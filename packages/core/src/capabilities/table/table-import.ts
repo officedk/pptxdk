@@ -159,21 +159,30 @@ function readCellBorderSide(
 
 function readCellProperties(
   tcPr: XmlElementCursor | undefined,
-  cellLocation: ImportLocation,
+  cellLocation: ImportLocation & { readonly xpath: string },
   diagnostics: ImportDiagnostic[],
 ): Partial<TableCellStyle> {
-  if (tcPr === undefined) return {};
+  const rawAttrs =
+    tcPr?.attrsObject([
+      "marL",
+      "marR",
+      "marT",
+      "marB",
+      "anchor",
+      "vert",
+      "horzOverflow",
+      "anchorCtr",
+    ]) ?? {};
+  const insets = readOoxmlBoxInsets({
+    rawAttrs,
+    useDrawingDefaults: true,
+    attrNames: { left: "marL", top: "marT", right: "marR", bottom: "marB" },
+    elementXpath: tcPr?.xpath ?? cellLocation.xpath,
+    location: cellLocation,
+    diagnostics,
+  });
+  if (tcPr === undefined) return insets;
 
-  const rawAttrs = tcPr.attrsObject([
-    "marL",
-    "marR",
-    "marT",
-    "marB",
-    "anchor",
-    "vert",
-    "horzOverflow",
-    "anchorCtr",
-  ]);
   const parsedAttrs = tblCellPrXmlSchema.safeParse(rawAttrs);
   let verticalAlign: TableVerticalAlign | undefined;
 
@@ -203,20 +212,6 @@ function readCellProperties(
       });
     }
   }
-
-  const { paddingTop, paddingRight, paddingBottom, paddingLeft } =
-    readOoxmlBoxInsets({
-      rawAttrs,
-      attrNames: {
-        left: "marL",
-        top: "marT",
-        right: "marR",
-        bottom: "marB",
-      },
-      elementXpath: tcPr.xpath,
-      location: cellLocation,
-      diagnostics,
-    });
 
   const borderLeft = readCellBorderSide(tcPr, "lnL", cellLocation, diagnostics);
   const borderRight = readCellBorderSide(
@@ -274,10 +269,7 @@ function readCellProperties(
             ...(borderBottom === undefined ? {} : { borderBottom }),
           }
         : {}),
-    ...(paddingTop === undefined ? {} : { paddingTop }),
-    ...(paddingRight === undefined ? {} : { paddingRight }),
-    ...(paddingBottom === undefined ? {} : { paddingBottom }),
-    ...(paddingLeft === undefined ? {} : { paddingLeft }),
+    ...insets,
     ...(verticalAlign === undefined ? {} : { verticalAlign }),
   };
 }
@@ -286,7 +278,10 @@ function readAnchorCell(
   tcCursor: XmlElementCursor,
   colSpan: number,
   rowSpan: number,
-  cellLocation: ImportLocation & { readonly slideIndex: number },
+  cellLocation: ImportLocation & {
+    readonly slideIndex: number;
+    readonly xpath: string;
+  },
   diagnostics: ImportDiagnostic[],
 ): CellNode {
   const txBody = tcCursor.child(A_NS, "txBody");

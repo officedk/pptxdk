@@ -462,6 +462,10 @@ describe("SlideMaster and SlideLayout import", () => {
       top: 48,
       width: 192,
       height: 96,
+      paddingLeft: 9.6,
+      paddingRight: 9.6,
+      paddingTop: 4.8,
+      paddingBottom: 4.8,
       background: "#112233",
       border: { color: "#AABBCC", width: 2, style: "dashed" },
       flipH: true,
@@ -519,7 +523,7 @@ describe("SlideMaster and SlideLayout import", () => {
     );
   });
 
-  it("reads orthogonal eastAsianFontFamily and differential <a:ea>-only slots in master defRPr without polluting equal single-script styles", async () => {
+  it("reads orthogonal eastAsianFontFamily and differential <a:ea>-only slots in master defRPr including equal Latin and East Asian theme slots", async () => {
     const pptx = zipSync({
       "_rels/.rels": strToU8(
         `<Relationships xmlns="${OPC_REL_NS}"><Relationship Id="rId1" Type="${REL_OFFICE_DOCUMENT}" Target="ppt/presentation.xml"/></Relationships>`,
@@ -558,7 +562,7 @@ describe("SlideMaster and SlideLayout import", () => {
       >;
     };
     assert.equal(textStyles.titleStyle?.[1]?.fontFamily, "major");
-    assert.equal(textStyles.titleStyle?.[1]?.eastAsianFontFamily, undefined);
+    assert.equal(textStyles.titleStyle?.[1]?.eastAsianFontFamily, "major");
     assert.equal(textStyles.bodyStyle?.[1]?.fontFamily, "Jost");
     assert.equal(
       textStyles.bodyStyle?.[1]?.eastAsianFontFamily,

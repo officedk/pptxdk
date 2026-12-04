@@ -461,7 +461,7 @@ function normalizeRunFontSlotTypeface(typeface: string): string {
 
 /**
  * Reads `<a:latin>`, `<a:ea>`, and `<a:cs>` font slots under `<a:rPr>` or `<a:defRPr>`,
- * preserving orthogonal `eastAsianFontFamily` when `<a:ea>` differs from `<a:latin>` or appears alone.
+ * preserving an explicit East Asian override even when both slots name the same font.
  */
 export function readRunFontSlots(rPrCursor: XmlElementCursor): {
   readonly fontFamily?: string;
@@ -484,13 +484,11 @@ export function readRunFontSlots(rPrCursor: XmlElementCursor): {
   };
 
   const latinToken = readSlot(rPrCursor.child(A_NS, "latin"));
-  const eaToken = readSlot(rPrCursor.child(A_NS, "ea"));
+  const eastAsianFontFamily = readSlot(rPrCursor.child(A_NS, "ea"));
   const csToken = readSlot(rPrCursor.child(A_NS, "cs"));
 
   const fontFamily =
-    latinToken ?? (eaToken === undefined ? csToken : undefined);
-  const eastAsianFontFamily =
-    eaToken !== undefined && eaToken !== fontFamily ? eaToken : undefined;
+    latinToken ?? (eastAsianFontFamily === undefined ? csToken : undefined);
 
   return {
     ...(fontFamily === undefined ? {} : { fontFamily }),

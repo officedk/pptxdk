@@ -267,6 +267,17 @@ function paintShapeModel(
     case "none":
       return visualPaint;
     case "body": {
+      // Retain empty text bodies in OOXML without measuring a font to paint them.
+      const paragraphs = model.text.body.paragraphs;
+      if (
+        !paragraphs.some(
+          (paragraph) =>
+            paragraph.style.list !== undefined ||
+            paragraph.runs.some((run) => run.text.length > 0),
+        )
+      ) {
+        return visualPaint;
+      }
       const { box, flipH, flipV, rotate, geometry } = model.visual;
       const paintBox = paintContext.box ?? box;
       const evaluated = evaluateGeometry(geometry, paintBox);
@@ -282,7 +293,7 @@ function paintShapeModel(
         height: textRect.height,
       };
       const glyphsSvg = renderTextOutlinesSvg({
-        paragraphs: model.text.body.paragraphs,
+        paragraphs,
         box: effectiveTextRect,
         insets: model.text.insets,
         verticalAlign: model.text.verticalAlign,

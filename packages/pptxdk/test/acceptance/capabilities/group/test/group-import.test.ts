@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 
 import { createMorphScope, documentCapabilities } from "@pptxdk/core";
 import type { ChartProps } from "@pptxdk/core/capabilities/chart";
@@ -7,6 +8,7 @@ import {
   cell,
   chart,
   deck,
+  font,
   group,
   row,
   shape,
@@ -309,7 +311,11 @@ describe("Group OOXML import", () => {
   });
 
   it("round-trips editable table cells and scaled tracks through nested native groups", async () => {
-    const doc = deck({ width: 640, height: 360 }).append(
+    const doc = deck({
+      width: 640,
+      height: 360,
+      theme: { fonts: { minor: "Jost*" } },
+    }).append(
       slide({ id: "nested-table" }).append(
         table({
           name: "Nested Table",
@@ -397,7 +403,20 @@ describe("Group OOXML import", () => {
       );
       assert.doesNotMatch(rebuiltSlide, /<a:graphicFrameLocks[^>]*noGrp=/u);
     };
-    const resolution = await resolveDocument(imported.document);
+    const resolution = await resolveDocument(imported.document, {
+      fonts: [
+        font("Jost*", [
+          {
+            data: readFileSync(
+              new URL(
+                "../../../../assets/fonts/Jost-400-Book.ttf",
+                import.meta.url,
+              ),
+            ),
+          },
+        ]),
+      ],
+    });
     const preview = await paint(resolution);
     assert.deepEqual(preview.pages[0]?.errors, []);
     assert.match(

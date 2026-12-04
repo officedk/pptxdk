@@ -431,6 +431,8 @@ it("preserves an empty external shape text body's insets when text is added", as
   assert.ok(emptyBody && decoration);
   assert.deepEqual(emptyBody.children, []);
   assert.deepEqual(decoration.children, []);
+  const preview = await paint(await resolve(imported.document));
+  assert.deepEqual(preview.pages[0]?.errors, []);
 
   emptyBody.content("Add text");
   decoration.content("Add label");

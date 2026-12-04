@@ -510,11 +510,12 @@ export type OoxmlBoxInsetsResult = {
 /**
  * Parses box inset/margin attributes (`lIns/tIns/rIns/bIns` or `marL/marT/marR/marB`) independently
  * Supply DrawingML defaults only for hosts that cannot inherit the missing sides.
- * A full zero override on such hosts is equivalent to the authoring default.
+ * A full zero override on such hosts may be omitted when the emitter supplies the authoring default.
  */
 export function readOoxmlBoxInsets(args: {
   readonly rawAttrs: Readonly<Record<string, string | undefined>>;
   readonly useDrawingDefaults?: boolean;
+  readonly preserveZeroInsets?: boolean;
   readonly attrNames: {
     readonly left: "lIns" | "marL";
     readonly top: "tIns" | "marT";
@@ -532,6 +533,7 @@ export function readOoxmlBoxInsets(args: {
     location,
     diagnostics,
     useDrawingDefaults,
+    preserveZeroInsets,
   } = args;
   const parseEdge = (
     attrName: string,
@@ -593,6 +595,7 @@ export function readOoxmlBoxInsets(args: {
 
   if (
     useDrawingDefaults &&
+    !preserveZeroInsets &&
     leftEmu === 0 &&
     rightEmu === 0 &&
     topEmu === 0 &&

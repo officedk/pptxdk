@@ -498,7 +498,7 @@ function directPlaceholderChild(el: XmlElementCursor["element"]): boolean {
 function readPlaceholderSpList(
   spTree: XmlElementCursor | undefined,
   clrMap: Readonly<Record<string, NativeColorSlot>>,
-  isMaster: boolean,
+  master: CommonNode | undefined,
   readsFooterPlaceholders: boolean,
   pkg: PptxPackage,
   partPath: string,
@@ -514,6 +514,14 @@ function readPlaceholderSpList(
   const placeholderKeyBySpid = new Map<number, string>();
   if (spTree === undefined)
     return { placeholderKeyBySpid, nativeLevels: inheritedTextLevels };
+  const isMaster = master === undefined;
+  const masterProps = master?.props;
+  const masterPlaceholders = masterProps?.["placeholders"] as
+    | MasterPlaceholderMap
+    | undefined;
+  const masterDateTime = (
+    masterProps?.["footerPlaceholders"] as FooterPlaceholders | undefined
+  )?.dateTime;
   const rawSpecs: LayoutPlaceholderSpec[] = [];
   let footerPlaceholders: FooterPlaceholders | undefined;
   const textLevelsBySpec = new Map<
@@ -608,11 +616,17 @@ function readPlaceholderSpList(
         "numCol",
         "spcCol",
       ]) ?? {};
+    const isFooter = phType === "dt" || phType === "ftr" || phType === "sldNum";
+    const inheritsFooterInsets =
+      isFooter &&
+      (matchMasterPlaceholderSpec(masterPlaceholders, phType) !== undefined ||
+        (phType === "dt" && masterDateTime !== undefined));
     Object.assign(
       styleProps,
       readOoxmlBoxInsets({
         rawAttrs: bodyAttrs,
-        useDrawingDefaults: isMaster,
+        useDrawingDefaults: isMaster || (isFooter && !inheritsFooterInsets),
+        preserveZeroInsets: !isMaster,
         attrNames: { left: "lIns", top: "tIns", right: "rIns", bottom: "bIns" },
         elementXpath: bodyPr?.xpath ?? sp.xpath,
         location: {
@@ -1570,7 +1584,7 @@ function readSlideLayoutPart(
     const placeholderRead = readPlaceholderSpList(
       spTree,
       masterClrMap,
-      false,
+      masterNode,
       readsFooterPlaceholders,
       pkg,
       layoutPartPath,
@@ -1831,7 +1845,7 @@ function readSlideMasterPart(
     const placeholderRead = readPlaceholderSpList(
       spTree,
       masterClrMap,
-      true,
+      undefined,
       readsFooterPlaceholders,
       pkg,
       masterPartPath,

@@ -1645,6 +1645,26 @@ describe("typed stage errors & schemas — BuildDiagnostic discriminated union",
   });
 });
 
+it("directs a Row in a grouped Box to its Table", async () => {
+  const misplaced = deck().append(
+    slide({ id: "row-placement" }).append(
+      group().append(
+        // @ts-expect-error -- A Row needs a Table as its direct parent.
+        box().append(row()),
+      ),
+    ),
+  );
+  await expect(resolve(misplaced)).rejects.toMatchObject({
+    diagnostics: [
+      {
+        code: "invalid-structure",
+        message: "Row must be a direct child of Table.",
+        path: "deck/slide[row-placement]/group[1]/box[1]/row[1]",
+      },
+    ],
+  });
+});
+
 it("rejects media in a layout Box under a native group or a motion container", async () => {
   const videoProps = {
     src: { externalUrl: "https://example.com/clip.mp4" },

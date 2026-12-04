@@ -3733,10 +3733,17 @@ function buildResolvedPlaceholders(
   return result;
 }
 
-function deriveFooterPlaceholdersFromMap(
-  placeholders: PlaceholderMap | undefined,
+function effectiveFooterPlaceholders(
+  owner:
+    | {
+        readonly placeholders?: PlaceholderMap | undefined;
+        readonly footerPlaceholders?: FooterPlaceholders | undefined;
+      }
+    | undefined,
 ): FooterPlaceholders | undefined {
-  if (placeholders === undefined) return undefined;
+  const placeholders = owner?.placeholders;
+  const declared = owner?.footerPlaceholders;
+  if (placeholders === undefined) return declared;
   const result: {
     dateTime?: FooterPlaceholderSpec;
     footer?: FooterPlaceholderSpec;
@@ -3769,8 +3776,8 @@ function deriveFooterPlaceholdersFromMap(
     result[slot] = candidate;
   }
   const parsed = footerPlaceholdersSchema.safeParse(result);
-  if (!parsed.success) return undefined;
-  return Object.keys(parsed.data).length > 0 ? parsed.data : undefined;
+  if (!parsed.success || Object.keys(parsed.data).length === 0) return declared;
+  return { ...parsed.data, ...declared };
 }
 
 function* resolveDocument(
@@ -4108,6 +4115,7 @@ function* resolveDocument(
       }
       let layoutFooterPlaceholders: ResolvedSlideCapabilityRecord | undefined;
       if (parsedLayout.footerPlaceholders !== undefined) {
+        const masterFooter = effectiveFooterPlaceholders(parsedMaster);
         if (footerModule === undefined) {
           throw new BuildError([
             diagnostic(
@@ -4121,12 +4129,12 @@ function* resolveDocument(
           module: footerModule,
           targetType: "slide-layout",
           props: { footerPlaceholders: parsedLayout.footerPlaceholders },
-          ...(parsedMaster.footerPlaceholders === undefined
+          ...(masterFooter === undefined
             ? {}
             : {
                 inheritance: {
                   master: {
-                    footerPlaceholders: parsedMaster.footerPlaceholders,
+                    footerPlaceholders: masterFooter,
                   },
                 },
               }),
@@ -4347,12 +4355,8 @@ function* resolveDocument(
       }
     }
 
-    const masterFooter =
-      parsedMaster?.footerPlaceholders ??
-      deriveFooterPlaceholdersFromMap(parsedMaster?.placeholders);
-    const layoutFooter =
-      parsedLayout?.footerPlaceholders ??
-      deriveFooterPlaceholdersFromMap(parsedLayout?.placeholders);
+    const masterFooter = effectiveFooterPlaceholders(parsedMaster);
+    const layoutFooter = effectiveFooterPlaceholders(parsedLayout);
     const inheritance: SlideMasterInheritanceContext | undefined =
       parsedMaster !== undefined || parsedLayout !== undefined
         ? {

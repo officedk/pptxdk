@@ -85,7 +85,7 @@ describe("Shape OOXML import", () => {
     assert.deepEqual(decoration.children, []);
     assert.equal(
       (decoration.props["style"] as Record<string, unknown>)["paddingTop"],
-      undefined,
+      10,
     );
     assert.equal(
       (decoration.props["style"] as Record<string, unknown>)["align"],

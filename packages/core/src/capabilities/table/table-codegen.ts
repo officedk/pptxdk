@@ -15,6 +15,7 @@ import {
   tableCellStyleSchema,
   tableColumnSchema,
   tableDeclarationAllowedPropKeys,
+  tableFrameSizeSchema,
   tableRowStyleSchema,
   tableStyleKeys,
   tableStyleSchema,
@@ -85,8 +86,20 @@ function validateTableLayerStyle(
   }
 }
 
-function validateTableColumns(node: CommonNode, ctx: CodegenContext): void {
-  const columns = readInternalDeclarationProps(node)["columns"];
+function validateTableGeometry(node: CommonNode, ctx: CodegenContext): void {
+  const props = readInternalDeclarationProps(node);
+  const frameSize = props["frameSize"];
+  if (
+    frameSize !== undefined &&
+    !tableFrameSizeSchema.safeParse(frameSize).success
+  ) {
+    ctx.fail(
+      "invalid-document",
+      "Table.frameSize must contain positive writable width and height",
+      "@frameSize",
+    );
+  }
+  const columns = props["columns"];
   if (!Array.isArray(columns) || columns.length === 0) {
     ctx.fail(
       "invalid-document",
@@ -168,7 +181,7 @@ export const tableCodegen = defineObjectCodegen({
   declarations: {
     table: {
       emitVanilla(node, ctx) {
-        validateTableColumns(node, ctx);
+        validateTableGeometry(node, ctx);
         const callee = ctx.useImport("table");
         const propsEntries = collectRichTextNodeProps(
           node,
@@ -190,7 +203,7 @@ export const tableCodegen = defineObjectCodegen({
         );
       },
       emitReact(node, ctx) {
-        validateTableColumns(node, ctx);
+        validateTableGeometry(node, ctx);
         const tag = ctx.useImport("Table");
         const propsEntries = collectRichTextNodeProps(
           node,

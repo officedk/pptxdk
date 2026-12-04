@@ -137,7 +137,10 @@ export function createPlacementValidator(catalog: Catalog) {
       relevant = inherited;
     }
     if (relevant.some((position) => accepts(position, child))) return undefined;
-    if (relevant.length > 0 && relevant.length < positions.length) {
+    if (
+      relevant.length > 0 &&
+      positions.some((position) => accepts(position, child))
+    ) {
       const allowed = Object.keys(catalog).filter((kind) =>
         relevant.some((position) => accepts(position, kind)),
       );
@@ -152,7 +155,18 @@ export function createPlacementValidator(catalog: Catalog) {
         .join(" in ");
       const message = `${label(child)} is inside ${label(parent)} in ${container}. This slot accepts ${allowed.map(label).join(", ")}.`;
       if (parent !== "box") return message;
-      const hosts = parentsFor(child).filter((kind) => kind !== parent);
+      const compatibleSlots = positions
+        .filter((position) => accepts(position, child))
+        .map(({ slot }) => slot);
+      const hosts = parentsFor(child).filter(
+        (kind) =>
+          kind !== parent &&
+          variants(kind).some(
+            (position) =>
+              accepts(position, child) &&
+              compatibleSlots.some((slot) => position.accepts.includes(slot)),
+          ),
+      );
       if (hosts.length === 0) return message;
       return `${message} Place ${label(child)} under ${hosts.map(label).join(" or ")}, either directly or in ${label(parent)}.`;
     }

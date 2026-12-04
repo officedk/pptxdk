@@ -425,12 +425,13 @@ export function readTableGraphicFrame(
   if (frameBox === undefined) {
     return { diagnostics };
   }
+  const insideGroup = context.mapBox !== undefined;
   const transform = context.mapBox?.(frameBox) ?? frameBox;
+  const frameWidthEmu = pxToEmu(transform.width);
+  const frameHeightEmu = pxToEmu(transform.height);
   // The same group transform that moves the frame also scales its native tracks.
-  const scaleX =
-    context.mapBox === undefined ? 1 : transform.width / frameBox.width;
-  const scaleY =
-    context.mapBox === undefined ? 1 : transform.height / frameBox.height;
+  const scaleX = insideGroup ? transform.width / frameBox.width : 1;
+  const scaleY = insideGroup ? transform.height / frameBox.height : 1;
 
   const graphic = cursor.child(A_NS, "graphic");
   const graphicData = graphic?.child(A_NS, "graphicData");
@@ -532,7 +533,7 @@ export function readTableGraphicFrame(
       return { diagnostics };
     }
     totalWidthEmu += widthEmu;
-    columnWidths.push(width);
+    columnWidths.push(emuToPx(widthEmu));
   }
   if (totalWidthEmu > MAXIMUM_WRITABLE_EMU) {
     diagnostics.push({
@@ -580,7 +581,7 @@ export function readTableGraphicFrame(
       return { diagnostics };
     }
     totalHeightEmu += heightEmu;
-    rowHeights.push(height);
+    rowHeights.push(emuToPx(heightEmu));
 
     if (totalHeightEmu > MAXIMUM_WRITABLE_EMU) {
       diagnostics.push({
@@ -734,18 +735,29 @@ export function readTableGraphicFrame(
   }
 
   const columns = columnWidths as unknown as readonly [number, ...number[]];
+  const frameSize =
+    insideGroup &&
+    (frameWidthEmu !== totalWidthEmu || frameHeightEmu !== totalHeightEmu)
+      ? { width: transform.width, height: transform.height }
+      : undefined;
   const tableStyle: TableStyle = {
     position: "absolute",
     left: transform.x,
     top: transform.y,
-    width: transform.width,
-    height: transform.height,
+    // The mapped frame can differ from the sum of its native tracks.
+    width: insideGroup
+      ? columnWidths.reduce((sum, width) => sum + width, 0)
+      : transform.width,
+    height: insideGroup
+      ? rowHeights.reduce((sum, height) => sum + height, 0)
+      : transform.height,
   };
   const tableProps: TableDeclarationProps = {
     ...(objectName === undefined ? {} : { name: objectName }),
     ...(matchedKey === undefined ? {} : { placeholder: matchedKey }),
     ...(clickResult?.link === undefined ? {} : { link: clickResult.link }),
     columns,
+    ...(frameSize === undefined ? {} : { frameSize }),
     style: tableStyle,
   };
   if (unboundPlaceholder) {
@@ -771,7 +783,11 @@ export function readTableGraphicFrame(
     });
   }
 
-  return { node: tableNode, diagnostics };
+  return {
+    node: tableNode,
+    ...(insideGroup ? { bounds: transform } : {}),
+    diagnostics,
+  };
 }
 
 /** Shape-tree import handler wired into `tableMechanism` for free DrawingML `<a:tbl>` graphicFrames. */

@@ -106,6 +106,8 @@ export type ShapeTreeImportContext = {
 
 export type ShapeTreeImportOutcome = {
   readonly node?: CommonNode;
+  /** Mapped native bounds when they differ from the declaration's layout box. */
+  readonly bounds?: ReturnType<BoxCoordinateMapper>;
   readonly diagnostics?: readonly ImportDiagnostic[];
 };
 

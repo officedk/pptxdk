@@ -1414,6 +1414,10 @@ it("locates misplaced SDK elements while compiling TSX, before evaluating the mo
   try {
     for (const [file, element] of [
       ["invalid-row.tsx", "<Page><R /></Page>"],
+      [
+        "invalid-group-row.tsx",
+        "<SDK.Slide><SDK.Group><SDK.Box><SDK.Row /></SDK.Box></SDK.Group></SDK.Slide>",
+      ],
       ["invalid-cell.tsx", "<SDK.Table><SDK.Cell /></SDK.Table>"],
       [
         "invalid-step.tsx",
@@ -1474,6 +1478,7 @@ import { resolveFromSource } from "@officedk/pptxdk/node";
 import { resolve } from "node:path";
 for (const [file, column, message] of [
   ["invalid-row.tsx", 22, "Row must be a direct child of Table."],
+  ["invalid-group-row.tsx", 47, "Row must be a direct child of Table."],
   ["invalid-cell.tsx", 27, "Cell must be a direct child of Row."],
   ["invalid-step.tsx", 36, "Shape is inside Step in Text. This slot accepts Paragraph."],
   ["invalid-expr.tsx", 23, "Row must be a direct child of Table."],

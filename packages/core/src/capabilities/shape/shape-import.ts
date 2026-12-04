@@ -162,7 +162,7 @@ export function readShapeSp(
       : readRichTextBody(txBody, location, diagnostics, "shape");
   const paragraphs = importedText?.importedParagraphs ?? [];
   const promoted = promoteSingleParagraph(paragraphs);
-  // Office adds a single empty paragraph with alignment and insets to decorative shapes.
+  // An empty text body can retain its insets for future edits without creating a text run.
   const hasTextBody =
     promoted === undefined
       ? paragraphs.length > 0
@@ -186,6 +186,11 @@ export function readShapeSp(
   const effectiveVisualStyle =
     rawBorder === "none" ? restVisualStyle : visuals.style;
 
+  const {
+    textWrap: _textWrap,
+    verticalAlign: _verticalAlign,
+    ...insets
+  } = importedText?.boxStyle ?? {};
   const shapeStyle: NonNullable<ShapeDeclarationProps["style"]> = {
     position: "absolute",
     left: mappedBox.x,
@@ -193,7 +198,7 @@ export function readShapeSp(
     width: mappedBox.width,
     height: mappedBox.height,
     ...effectiveVisualStyle,
-    ...(hasTextBody ? importedText?.boxStyle : {}),
+    ...(hasTextBody ? importedText?.boxStyle : insets),
     ...(hasTextBody ? promoted?.style : {}),
   };
 

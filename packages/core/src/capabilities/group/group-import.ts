@@ -74,28 +74,15 @@ function readNodeStyleBox(node: CommonNode): PxBox | undefined {
   return undefined;
 }
 
-function nodeBoundsPx(node: CommonNode): PxBox | undefined {
-  const styleBox = readNodeStyleBox(node);
-  if (styleBox !== undefined) {
-    return styleBox;
-  }
-  if (node.type === "group") {
-    const childNodes = node.children.filter(
-      (child): child is CommonNode => child instanceof CommonNode,
-    );
-    return memberUnionPx(childNodes);
-  }
-  return undefined;
-}
-
-function memberUnionPx(members: readonly CommonNode[]): PxBox | undefined {
+function memberUnionPx(
+  members: readonly { readonly box: PxBox | undefined }[],
+): PxBox | undefined {
   if (members.length === 0) return undefined;
   let minX = Number.POSITIVE_INFINITY;
   let minY = Number.POSITIVE_INFINITY;
   let maxRight = Number.NEGATIVE_INFINITY;
   let maxBottom = Number.NEGATIVE_INFINITY;
-  for (const member of members) {
-    const box = nodeBoundsPx(member);
+  for (const { box } of members) {
     if (box === undefined) return undefined;
     minX = Math.min(minX, box.x);
     minY = Math.min(minY, box.y);
@@ -337,7 +324,7 @@ function readGroupSpSlideSpace(
       height: box.height * scaleY,
     });
 
-  const members: CommonNode[] = [];
+  const members: { node: CommonNode; box: PxBox | undefined }[] = [];
   const groupObjectsBySpid = new Map<number, CommonNode>();
   const groupOmittedSpids = new Map<number, OmittedSlideObjectInfo>();
   const groupUsedAuthorIds = new Set<string>();
@@ -361,8 +348,9 @@ function readGroupSpSlideSpace(
     memberName: string | undefined,
     memberNode: CommonNode,
     memberXpath: string,
+    nativeBounds: PxBox | undefined,
   ): void => {
-    const memberBox = nodeBoundsPx(memberNode);
+    const memberBox = nativeBounds ?? readNodeStyleBox(memberNode);
     if (
       memberBox !== undefined &&
       !isValidMappedBox(memberBox, memberNode.type === "line")
@@ -385,7 +373,7 @@ function readGroupSpSlideSpace(
     if (typeof authorId === "string" && authorId.length > 0) {
       groupUsedAuthorIds.add(authorId);
     }
-    members.push(memberNode);
+    members.push({ node: memberNode, box: memberBox });
   };
 
   for (const childCursor of cursor.remainingElementChildren()) {
@@ -447,6 +435,7 @@ function readGroupSpSlideSpace(
       identity.objectName,
       outcome.node,
       childCursor.xpath,
+      outcome.bounds,
     );
   }
 
@@ -538,9 +527,10 @@ function readGroupSpSlideSpace(
   };
 
   const node = createGroupNode(props);
-  node.append(...members);
+  node.append(...members.map((member) => member.node));
   attachDeferredSlideLink(node, deferredSlideLink, context);
-  return { node, diagnostics };
+  const bounds = isPositionedGroup ? mappedGroupBox : unionPx;
+  return { node, ...(bounds === undefined ? {} : { bounds }), diagnostics };
 }
 
 /**

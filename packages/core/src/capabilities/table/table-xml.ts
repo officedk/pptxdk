@@ -83,12 +83,19 @@ export function emptyTableCellXml(lang?: string): string {
   return `<a:txBody><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr${langAttr}/></a:p></a:txBody><a:tcPr/>`;
 }
 
+export type TableFrame = {
+  readonly x: number;
+  readonly y: number;
+  readonly size?:
+    | { readonly width: number; readonly height: number }
+    | undefined;
+};
+
 /** Writes the native graphicFrame and a:tbl once the capability has resolved tracks and cell bodies. */
 export function tableFrameXml(
   id: number,
   escapedName: string,
-  x: number,
-  y: number,
+  frame: TableFrame,
   widths: readonly number[],
   heights: readonly number[],
   rows: readonly string[],
@@ -101,8 +108,14 @@ export function tableFrameXml(
   const rowXml = rows
     .map((cells, row) => `<a:tr h="${pxToEmu(heights[row]!)}">${cells}</a:tr>`)
     .join("");
-  const width = widths.reduce((sum, value) => sum + pxToEmu(value), 0);
-  const height = heights.reduce((sum, value) => sum + pxToEmu(value), 0);
+  const width =
+    frame.size === undefined
+      ? widths.reduce((sum, value) => sum + pxToEmu(value), 0)
+      : pxToEmu(frame.size.width);
+  const height =
+    frame.size === undefined
+      ? heights.reduce((sum, value) => sum + pxToEmu(value), 0)
+      : pxToEmu(frame.size.height);
   const cNvGraphicFramePr =
     placeholder === undefined
       ? "<p:cNvGraphicFramePr/>"
@@ -111,5 +124,5 @@ export function tableFrameXml(
     placeholder === undefined
       ? "<p:nvPr/>"
       : `<p:nvPr>${placeholderRefXml(placeholder)}</p:nvPr>`;
-  return `<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="${id}" name="${escapedName}">${linkXml}</p:cNvPr>${cNvGraphicFramePr}${nvPr}</p:nvGraphicFramePr><p:xfrm><a:off x="${pxToEmu(x)}" y="${pxToEmu(y)}"/><a:ext cx="${width}" cy="${height}"/></p:xfrm><a:graphic><a:graphicData uri="${tableUri}"><a:tbl><a:tblPr/><a:tblGrid>${columnXml}</a:tblGrid>${rowXml}</a:tbl></a:graphicData></a:graphic></p:graphicFrame>`;
+  return `<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="${id}" name="${escapedName}">${linkXml}</p:cNvPr>${cNvGraphicFramePr}${nvPr}</p:nvGraphicFramePr><p:xfrm><a:off x="${pxToEmu(frame.x)}" y="${pxToEmu(frame.y)}"/><a:ext cx="${width}" cy="${height}"/></p:xfrm><a:graphic><a:graphicData uri="${tableUri}"><a:tbl><a:tblPr/><a:tblGrid>${columnXml}</a:tblGrid>${rowXml}</a:tbl></a:graphicData></a:graphic></p:graphicFrame>`;
 }

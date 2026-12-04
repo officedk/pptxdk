@@ -94,7 +94,7 @@ describe("Group OOXML import", () => {
     );
   });
 
-  it("maps external nested <p:grpSp> (chOff, chExt) -> (off, ext) affine transforms and ignores blank txBody", async () => {
+  it("maps external nested <p:grpSp> (chOff, chExt) -> (off, ext) affine transforms and keeps empty shape text editable", async () => {
     const base = deck({ width: 640, height: 360 }).append(
       slide({ id: "external-group" }).append(
         shape({
@@ -154,7 +154,8 @@ describe("Group OOXML import", () => {
 
     const card = outer.members[0]!;
     assert.equal(card.geometry, "roundRect");
-    assert.equal(card.text, undefined);
+    assert.equal(card.text?.text, "");
+    assert.deepEqual(card.text?.paragraphs[0]?.runs, []);
     assert.deepEqual(card.boxEmu, {
       x: 120 * emuPerPx,
       y: 70 * emuPerPx,
@@ -315,12 +316,23 @@ describe("Group OOXML import", () => {
           columns: [30, 70],
           style: { position: "absolute", left: 20, top: 30, width: 100 },
         }).append(
-          row({ style: { height: 30 } }).append(cell("East"), cell("1")),
+          row({ style: { height: 30 } }).append(
+            cell("East", { style: { background: "#D11B72" } }),
+            cell("1"),
+          ),
           row({ style: { height: 50 } }).append(cell("West"), cell("3")),
         ),
       ),
     );
     const initial = (await emit(await resolveDocument(doc))).pptx;
+    const initialValidation = await validatePptx(initial);
+    assert.deepEqual(initialValidation.errors, []);
+    assert.deepEqual(initialValidation.slides[0]?.objects[0]?.boxEmu, {
+      x: 20 * emuPerPx,
+      y: 30 * emuPerPx,
+      width: 100 * emuPerPx,
+      height: 80 * emuPerPx,
+    });
     const slideXml = strFromU8(unzipSync(initial)["ppt/slides/slide1.xml"]!);
     const frame = slideXml.match(
       /<p:graphicFrame>[\s\S]*?<\/p:graphicFrame>/u,
@@ -328,13 +340,20 @@ describe("Group OOXML import", () => {
     assert.ok(frame);
     assert.doesNotMatch(frame, /noGrp=/u);
 
+    const independentFrame = frame.replace(
+      `<a:ext cx="${100 * emuPerPx}" cy="${80 * emuPerPx}"/>`,
+      `<a:ext cx="${120 * emuPerPx}" cy="${50 * emuPerPx}"/>`,
+    );
+    assert.notEqual(independentFrame, frame);
     const outer = `<p:grpSp><p:nvGrpSpPr><p:cNvPr id="10" name="Outer"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>
       <p:grpSpPr><a:xfrm><a:off x="${100 * emuPerPx}" y="${50 * emuPerPx}"/><a:ext cx="${400 * emuPerPx}" cy="${100 * emuPerPx}"/><a:chOff x="0" y="0"/><a:chExt cx="${200 * emuPerPx}" cy="${100 * emuPerPx}"/></a:xfrm></p:grpSpPr>
       <p:grpSp><p:nvGrpSpPr><p:cNvPr id="11" name="Inner"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>
-        <p:grpSpPr><a:xfrm><a:off x="${25 * emuPerPx}" y="${10 * emuPerPx}"/><a:ext cx="${120 * emuPerPx}" cy="${160 * emuPerPx}"/><a:chOff x="${10 * emuPerPx}" y="${20 * emuPerPx}"/><a:chExt cx="${120 * emuPerPx}" cy="${80 * emuPerPx}"/></a:xfrm></p:grpSpPr>
-        ${frame}
+        <p:grpSpPr><a:xfrm><a:off x="${35 * emuPerPx}" y="${30 * emuPerPx}"/><a:ext cx="${120 * emuPerPx}" cy="${100 * emuPerPx}"/><a:chOff x="${20 * emuPerPx}" y="${30 * emuPerPx}"/><a:chExt cx="${120 * emuPerPx}" cy="${50 * emuPerPx}"/></a:xfrm></p:grpSpPr>
+        ${independentFrame}
       </p:grpSp></p:grpSp>`;
-    const imported = await importDocument(replaceSlide1Xml(initial, outer));
+    const external = replaceSlide1Xml(initial, outer);
+    assert.deepEqual((await validatePptx(external)).errors, []);
+    const imported = await importDocument(external);
     assert.deepEqual(imported.report.diagnostics, []);
     const node = findNodesByType(imported.document, "table")[0]!;
     const editableRow = node.children[1];
@@ -357,9 +376,10 @@ describe("Group OOXML import", () => {
       assert.deepEqual(restored?.boxEmu, {
         x: 170 * emuPerPx,
         y: 80 * emuPerPx,
-        width: 200 * emuPerPx,
-        height: 160 * emuPerPx,
+        width: 240 * emuPerPx,
+        height: 100 * emuPerPx,
       });
+      assert.deepEqual(innerGroup?.boxEmu, restored?.boxEmu);
       assert.deepEqual(restored?.table?.columnWidthsEmu, [
         60 * emuPerPx,
         140 * emuPerPx,
@@ -377,7 +397,14 @@ describe("Group OOXML import", () => {
       );
       assert.doesNotMatch(rebuiltSlide, /<a:graphicFrameLocks[^>]*noGrp=/u);
     };
-    const rebuilt = (await emit(await resolveDocument(imported.document))).pptx;
+    const resolution = await resolveDocument(imported.document);
+    const preview = await paint(resolution);
+    assert.deepEqual(preview.pages[0]?.errors, []);
+    assert.match(
+      preview.pages[0]?.svg ?? "",
+      /<rect x="170" y="80" width="60" height="60" fill="#D11B72"/u,
+    );
+    const rebuilt = (await emit(resolution)).pptx;
     assertRebuilt(await validatePptx(rebuilt), rebuilt);
     const scenarioId = "nested-group-table";
     const batch = await verifyBatchGeneratedSourcesAndRelocatedRebuilds(

@@ -257,6 +257,13 @@ export const tableCellStyleSchema: z.ZodType<TableCellStyle> =
 
 export const tableMergeSpanSchema = z.number().int().min(1);
 
+export const tableFrameSizeSchema = z
+  .strictObject({
+    width: textPositiveSizeSchema,
+    height: textPositiveSizeSchema,
+  })
+  .readonly();
+
 export type TableDeclarationProps = MotionProps & {
   readonly id?: string | undefined;
   /** Selection pane name. Supply either this name or `morphKey` because both write the same OOXML `<p:cNvPr name>` attribute. */
@@ -266,6 +273,10 @@ export type TableDeclarationProps = MotionProps & {
   readonly morphKey?: MorphKey | undefined;
   readonly link?: LinkTarget | undefined;
   readonly columns: readonly TableColumn[];
+  /** Native frame dimensions in pixels. The column and row tracks keep their layout sizes. */
+  readonly frameSize?:
+    | { readonly width: number; readonly height: number }
+    | undefined;
   readonly style?: TableStyle | undefined;
 };
 
@@ -276,6 +287,7 @@ const tableDeclarationPropsObjectSchema = z.strictObject({
   morphKey: morphKeySchema.optional(),
   link: linkTargetSchema.optional(),
   columns: z.array(rawTableColumnSchema).nonempty().readonly(),
+  frameSize: tableFrameSizeSchema.optional(),
   style: rawTableStyleSchema.optional(),
   ...motionPropsShape,
 });

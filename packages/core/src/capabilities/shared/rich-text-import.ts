@@ -42,7 +42,6 @@ import {
   createSubNode,
   createSupNode,
   type SpanDeclarationProps,
-  type TextDeclarationProps,
 } from "./text-declaration.ts";
 
 const BodyPrFragmentSchema = z.object({
@@ -599,8 +598,11 @@ function readRichTextListStyles(
   );
 }
 
+type ImportedTextBoxStyle = ReturnType<typeof readOoxmlBoxInsets> &
+  Pick<TextStyle, "textWrap" | "verticalAlign">;
+
 export type ImportedRichTextBody = {
-  readonly boxStyle: NonNullable<TextDeclarationProps["style"]>;
+  readonly boxStyle: ImportedTextBoxStyle;
   readonly importedParagraphs: readonly ImportedParagraph[];
 };
 
@@ -676,7 +678,7 @@ export function readRichTextBody(
       ),
     );
 
-  const boxStyle: NonNullable<TextDeclarationProps["style"]> = {
+  const boxStyle: ImportedTextBoxStyle = {
     ...readOoxmlBoxInsets({
       rawAttrs: rawBodyPr,
       useDrawingDefaults,

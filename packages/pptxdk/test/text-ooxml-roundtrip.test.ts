@@ -10,6 +10,7 @@ import {
   font,
   importPptx,
   resolve,
+  RichTextContainer,
 } from "@officedk/pptxdk";
 import { paint } from "@officedk/pptxdk/preview";
 import {
@@ -331,4 +332,116 @@ it("preserves zero and inherited sides of a footer linked to master and layout s
     const slideXml = strFromU8(parts["ppt/slides/slide1.xml"]!);
     assert.match(slideXml, /<a:bodyPr wrap="square" tIns="0" anchor="ctr">/u);
   }
+});
+
+it("inherits each footer inset from a generic master slot through a dedicated layout slot", async () => {
+  const layout = defineSlideLayout({ name: "Mixed Footer Layout" });
+  const authored = deck({ width: 640, height: 360 }).append(
+    slideMaster({
+      id: "mixed-footer",
+      footerPlaceholders: { slideNumber: { visible: false } },
+      placeholders: {
+        foot: { type: "ftr", idx: 11, style: { padding: 16 } },
+      },
+    }).append(
+      slideLayout(layout).set({
+        footerPlaceholders: { footer: { idx: 11, style: { paddingLeft: 0 } } },
+      }),
+    ),
+    slide({ id: "footer-slide", layout, footer: "Footer" }),
+  );
+  const { pptx } = await build(authored);
+  const imported = await importPptx(pptx);
+  assert.deepEqual(imported.report.diagnostics, []);
+  const rebuilt = await build(imported.document);
+  for (const archive of [pptx, rebuilt.pptx]) {
+    const parts = unzipSync(archive);
+    const layoutXml = strFromU8(parts["ppt/slideLayouts/slideLayout1.xml"]!);
+    const bodyPr = layoutXml.match(/<a:bodyPr[^>]*>/u)?.[0];
+    assert.ok(bodyPr);
+    assert.match(bodyPr, /lIns="0"/u);
+    assert.doesNotMatch(bodyPr, /[trb]Ins=/u);
+  }
+});
+
+it("materializes missing insets of an external layout footer without a matching master slot", async () => {
+  const layout = defineSlideLayout({ name: "External Footer Layout" });
+  const authored = deck({ width: 640, height: 360 }).append(
+    slideMaster({
+      id: "external-footer",
+      placeholders: {
+        date: { type: "dt", idx: 11, style: { padding: 16 } },
+      },
+    }).append(
+      slideLayout(layout).set({
+        footerPlaceholders: { footer: { idx: 11, style: { paddingLeft: 0 } } },
+      }),
+    ),
+    slide({ id: "footer-slide", layout, footer: "Footer" }),
+  );
+  const layoutPart = "ppt/slideLayouts/slideLayout1.xml";
+  const parts = unzipSync((await build(authored)).pptx);
+  const xml = strFromU8(parts[layoutPart]!);
+  const bodyPr = /<a:bodyPr\b[^>]*?(?:\/>|>[\s\S]*?<\/a:bodyPr>)/u;
+  assert.match(xml, bodyPr);
+  parts[layoutPart] = strToU8(xml.replace(bodyPr, '<a:bodyPr lIns="0"/>'));
+  const imported = await importPptx(zipSync(parts));
+  assert.deepEqual(imported.report.diagnostics, []);
+  for (const target of ["vanilla", "react"] as const) {
+    const generated = codegen(imported.document, { target });
+    const source = String(generated.files[generated.entry]);
+    assert.match(source, /paddingLeft: 0\b/u);
+    assert.match(source, /paddingTop: 4\.8\b/u);
+    assert.match(source, /paddingRight: 9\.6\b/u);
+    assert.match(source, /paddingBottom: 4\.8\b/u);
+  }
+  const rebuilt = unzipSync((await build(imported.document)).pptx);
+  assert.match(
+    strFromU8(rebuilt[layoutPart]!),
+    /<a:bodyPr[^>]* lIns="0" tIns="45720" rIns="91440" bIns="45720"/u,
+  );
+  const slideBodyPr = strFromU8(rebuilt["ppt/slides/slide1.xml"]!).match(
+    /<a:bodyPr[^>]*>/u,
+  )?.[0];
+  assert.ok(slideBodyPr);
+  assert.doesNotMatch(slideBodyPr, /[ltrb]Ins=/u);
+});
+
+it("preserves an empty external shape text body's insets when text is added", async () => {
+  const authored = deck().append(
+    slide({ id: "empty-shapes" }).append(
+      shape("Remove me", { style: { width: 160, height: 60 } }),
+      shape({ style: { width: 160, height: 60 } }),
+    ),
+  );
+  const slidePart = "ppt/slides/slide1.xml";
+  const parts = unzipSync((await build(authored)).pptx);
+  const slideXml = strFromU8(parts[slidePart]!);
+  parts[slidePart] = strToU8(
+    slideXml.replace(
+      /<p:txBody>[\s\S]*?<\/p:txBody>/u,
+      '<p:txBody><a:bodyPr lIns="0"/><a:lstStyle/><a:p/></p:txBody>',
+    ),
+  );
+  const imported = await importPptx(zipSync(parts));
+  assert.deepEqual(imported.report.diagnostics, []);
+  const [emptyBody, decoration] = imported.document.query
+    .get("empty-shapes")
+    .node.children.filter((child) => child instanceof RichTextContainer);
+  assert.ok(emptyBody && decoration);
+  assert.deepEqual(emptyBody.children, []);
+  assert.deepEqual(decoration.children, []);
+
+  emptyBody.content("Add text");
+  decoration.content("Add label");
+  const rebuilt = unzipSync((await build(imported.document)).pptx);
+  const bodyPrs = [
+    ...strFromU8(rebuilt[slidePart]!).matchAll(/<a:bodyPr[^>]*>/gu),
+  ];
+  assert.equal(bodyPrs.length, 2);
+  assert.match(
+    bodyPrs[0]![0],
+    /lIns="0" tIns="45720" rIns="91440" bIns="45720"/u,
+  );
+  assert.match(bodyPrs[1]![0], /lIns="0" tIns="0" rIns="0" bIns="0"/u);
 });

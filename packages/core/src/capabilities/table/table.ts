@@ -35,6 +35,7 @@ import {
   assertValidLang,
   CapabilityError,
   parseCapabilityLayoutContract,
+  zodIssueField,
   type BoundObjectCapability,
   type BoundObjectNativeCollaboration,
   type CapabilityInput,
@@ -86,6 +87,7 @@ import {
   rowAllowedParameters,
   rowStyleKeys,
   tableAllowedParameters,
+  tableFrameSizeSchema,
   tableStyleKeys,
   tableTextStyleKeys,
   type TableTrack,
@@ -97,6 +99,7 @@ import {
   type TableCellBorder,
   type TableCellBorders,
   type TableCellPadding,
+  type TableFrame,
 } from "./table-xml.ts";
 
 export {
@@ -530,8 +533,7 @@ type ResolvedTableCell = {
 
 /** Closed resolved table model produced in resolve() and exhaustively consumed by emit and paint. */
 type ResolvedTableModel = {
-  readonly x: number;
-  readonly y: number;
+  readonly frame: TableFrame;
   readonly widths: readonly number[];
   readonly heights: readonly number[];
   readonly rows: readonly ParsedRow[];
@@ -571,8 +573,7 @@ function emitTableModel(
   emitContext: EmitContext,
 ): EmitOutput {
   const {
-    x,
-    y,
+    frame,
     widths,
     heights,
     rows,
@@ -657,8 +658,7 @@ function emitTableModel(
     xml: tableFrameXml(
       emitContext.id,
       xmlEscape(name),
-      x,
-      y,
+      frame,
       widths,
       heights,
       rowsXml,
@@ -1140,6 +1140,19 @@ export const tableCapability: ObjectCapabilityModule<
     const requestedName = parseOptionalName(input.props["name"]);
     const morphKey = parseMorphKey(input.props["morphKey"]);
     const link = parseLinkTarget(input.props["link"]);
+    const parsedFrameSize = tableFrameSizeSchema
+      .optional()
+      .safeParse(input.props["frameSize"]);
+    if (!parsedFrameSize.success) {
+      const issue = parsedFrameSize.error.issues[0];
+      fail(
+        "invalid-table-geometry",
+        issue?.message ?? "Invalid Table.frameSize",
+        context.path,
+        { field: zodIssueField(issue, "frameSize") },
+      );
+    }
+    const frameSize = parsedFrameSize.data;
 
     const allowedStyleKeys = new Set<string>(tableStyleKeys);
 
@@ -1333,7 +1346,7 @@ export const tableCapability: ObjectCapabilityModule<
           heights.reduce((sum, value) => sum + value, 0),
           "style.height",
         );
-        const box: Rect = { x, y, width, height };
+        const box: Rect = { x, y, ...(frameSize ?? { width, height }) };
         const columnOffsets: number[] = [];
         let offsetX = x;
         for (const w of widths) {
@@ -1559,8 +1572,7 @@ export const tableCapability: ObjectCapabilityModule<
           ),
         });
         const resolvedModel: ResolvedTableModel = {
-          x,
-          y,
+          frame: { x, y, size: frameSize },
           widths,
           heights,
           rows,

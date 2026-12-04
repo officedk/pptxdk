@@ -270,6 +270,12 @@ export type BuildDiagnostic =
       expected?: string | undefined;
     }
   | {
+      code: "invalid-geometry";
+      path: string;
+      message: string;
+      field?: string | undefined;
+    }
+  | {
       code: "invalid-style";
       path: string;
       message: string;
@@ -424,6 +430,12 @@ const rawBuildDiagnosticSchema = z.discriminatedUnion("code", [
     message: z.string(),
     field: z.string().optional(),
     expected: z.string().optional(),
+  }),
+  z.strictObject({
+    code: z.literal("invalid-geometry"),
+    path: z.string(),
+    message: z.string(),
+    field: z.string().optional(),
   }),
   z.strictObject({
     code: z.literal("invalid-style"),

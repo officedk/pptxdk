@@ -253,16 +253,10 @@ export const geometryAdjustKeySchema: z.ZodType<string> = z
   .string()
   .regex(/^adj(?:[1-9]\d*)?$/u, "Geometry adjust key must match adj or adjN");
 
+export const geometryAdjustValueSchema = z.int32();
+
 const rawGeometryAdjustSchema = z
-  .record(
-    geometryAdjustKeySchema,
-    z
-      .number()
-      .refine(
-        Number.isSafeInteger,
-        "Geometry adjust must be an integer DrawingML parameter",
-      ),
-  )
+  .record(geometryAdjustKeySchema, geometryAdjustValueSchema)
   .readonly();
 export const geometryAdjustSchema: z.ZodType<Readonly<Record<string, number>>> =
   rawGeometryAdjustSchema;

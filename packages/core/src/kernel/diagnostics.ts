@@ -674,6 +674,13 @@ export function toBuildDiagnostic(
     };
   }
 
+  if (
+    code === "invalid-geometry" &&
+    (field === "geometry.adjust" || field?.startsWith("geometry.adjust."))
+  ) {
+    return { code, path, message, field };
+  }
+
   // 14. invalid-prop (covers all remaining prop/author parameter errors)
   const resolvedField =
     field ??

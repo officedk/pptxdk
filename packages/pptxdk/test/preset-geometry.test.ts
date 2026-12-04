@@ -201,11 +201,12 @@ describe("DrawingML preset adjustments", () => {
       recovered.report.diagnostics
         .flatMap((diagnostic) =>
           diagnostic.code === "unsupported-mechanism" &&
-          diagnostic.localName === "gd"
+          diagnostic.localName === "gd" &&
+          diagnostic.mechanismHint !== undefined
             ? [diagnostic.mechanismHint]
             : [],
         )
-        .toSorted(),
+        .toSorted((left, right) => left.localeCompare(right)),
       [
         "geometry-adjust:adj4",
         "geometry-adjust:adj4",

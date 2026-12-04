@@ -205,13 +205,15 @@ describe("pptxdk import -> edit -> resolve/preview/emit/build roundtrip", () => 
         <Slide id="second" />
       </Deck>,
     );
+    // Load the handlers before timing cancellation of the running import.
+    await importPptx(input.pptx);
     const controller = new AbortController();
     const reason = new Error("cancelled while importing bytes");
 
     const pending = importPptx(Buffer.from(input.pptx), {
       signal: controller.signal,
     });
-    setImmediate(() => controller.abort(reason));
+    setTimeout(() => controller.abort(reason), 0);
 
     await assert.rejects(pending, (error: unknown) => error === reason);
   });

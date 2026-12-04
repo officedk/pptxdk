@@ -25,6 +25,7 @@ type CapabilitySelection = {
 export type ResolveOptions = CoreResolveOptions & CapabilitySelection;
 export type BuildOptions = CoreBuildOptions & CapabilitySelection;
 export type PreviewOptions = CorePreviewOptions & CapabilitySelection;
+export const previewDpiSchema = z.number().positive();
 export const resolveOptionsShape = {
   ...coreResolveOptionsShape,
   capabilities: capabilitiesSelectionSchema.optional(),

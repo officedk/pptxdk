@@ -54,6 +54,7 @@ import {
   buildOptionsShape,
   isOptionRecord,
   parseCoreBuildOptions,
+  previewDpiSchema,
   resolveOptionsShape,
   throwBuildOptionsError,
 } from "./options.ts";
@@ -164,15 +165,30 @@ export const buildFromSourceOptionsSchema: z.ZodType<BuildFromSourceOptions> =
       : never
   >;
 
-export type NodePreviewOptions = PreviewOptions & {
-  /** Allow host font queries for exact installed font faces (Linux Fontconfig, Windows DirectWrite, macOS Core Text) without substituting missing families or glyphs. Defaults to false. */
-  readonly useSystemFonts?: boolean | undefined;
+type PngRasterOptions = {
+  /** Positive, finite PNG raster DPI. Defaults to 96, the density of slide layout pixels. */
+  readonly dpi?: number | undefined;
 };
+
+export type PngPaintOptions = PaintOptions & PngRasterOptions;
+
+const pngPaintOptionsShape = {
+  pages: previewPagesSchema.optional(),
+  signal: resolveOptionsShape.signal,
+  dpi: previewDpiSchema.optional(),
+};
+const pngPaintOptionsSchema = z.strictObject(pngPaintOptionsShape).readonly();
+
+export type NodePreviewOptions = PreviewOptions &
+  PngRasterOptions & {
+    /** Allow host font queries for exact installed font faces (Linux Fontconfig, Windows DirectWrite, macOS Core Text) without substituting missing families or glyphs. Defaults to false. */
+    readonly useSystemFonts?: boolean | undefined;
+  };
 
 const nodePreviewOptionsShape = {
   ...resolveOptionsShape,
+  ...pngPaintOptionsShape,
   ...nodeFontOptionsShape,
-  pages: previewPagesSchema.optional(),
 };
 const rawNodePreviewOptionsSchema = z
   .strictObject(nodePreviewOptionsShape)
@@ -187,9 +203,7 @@ export const nodePreviewOptionsSchema: z.ZodType<NodePreviewOptions> =
       : never
   >;
 
-export type PreviewFromSourceOptions = PreviewOptions & {
-  /** Allow host font queries for exact installed font faces (Linux Fontconfig, Windows DirectWrite, macOS Core Text) without substituting missing families or glyphs. Defaults to false. */
-  readonly useSystemFonts?: boolean | undefined;
+export type PreviewFromSourceOptions = NodePreviewOptions & {
   /** Use the named export of the entry module as the deck; defaults to "default". */
   readonly exportName?: string | undefined;
 };
@@ -771,12 +785,22 @@ function parseNodePreviewOptions(
       includeExportName,
       true,
     );
-    if (parsed.error.issues[0]?.path[0] === "pages") {
-      throw invalidPaintOptionsError(parsed.error);
+    const field = parsed.error.issues[0]?.path[0];
+    if (field === "pages" || field === "dpi") {
+      throw invalidPngPaintOptionsError(parsed.error);
     }
     throw invalidResolveOptionsError(parsed.error);
   }
   return parsed.data;
+}
+
+function invalidPngPaintOptionsError(
+  error: z.ZodError,
+): RangeError | TypeError {
+  if (error.issues[0]?.path[0] === "dpi") {
+    return new RangeError("Preview DPI must be a positive finite number");
+  }
+  return invalidPaintOptionsError(error);
 }
 
 /**
@@ -785,10 +809,13 @@ function parseNodePreviewOptions(
  */
 export async function paintPng(
   resolution: Resolution,
-  options: PaintOptions = {},
+  options: PngPaintOptions = {},
 ): Promise<PngPaintResult> {
   const { paint } = await import("./preview.ts");
-  const painted = await paint(resolution, options);
+  const parsed = pngPaintOptionsSchema.safeParse(options);
+  if (!parsed.success) throw invalidPngPaintOptionsError(parsed.error);
+  const { dpi, signal, pages: requestedPages } = parsed.data;
+  const painted = await paint(resolution, { pages: requestedPages, signal });
   const hasRenderablePage = painted.pages.some(
     (page) => page.errors.length === 0 && page.svg !== undefined,
   );
@@ -798,7 +825,6 @@ export async function paintPng(
     });
   }
 
-  const signal = options.signal;
   signal?.throwIfAborted();
   const { renderAsync } = await import("@resvg/resvg-js");
   signal?.throwIfAborted();
@@ -819,6 +845,10 @@ export async function paintPng(
     try {
       const image = await renderAsync(page.svg, {
         font: { loadSystemFonts: false },
+        // Zoom samples the SVG at the output density while preserving its logical canvas.
+        ...(dpi === undefined
+          ? {}
+          : { fitTo: { mode: "zoom", value: dpi / 96 } }),
       });
       png = new Uint8Array(image.asPng());
     } finally {

@@ -60,6 +60,8 @@ import { previewErrorOptionSchemas } from "@pptxdk/core/kernel";
 import { strToU8, zipSync } from "fflate";
 import { z } from "zod";
 
+import { previewDpiSchema } from "./options.ts";
+
 /**
  * Runtime seam for programmatic CLI execution.
  *
@@ -163,12 +165,24 @@ const pagesOptionSchema = z.codec(
   },
 );
 
+const dpiOptionSchema = z.codec(
+  z
+    .string()
+    .regex(
+      /^\+?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$/u,
+      "DPI must be a positive finite number",
+    ),
+  previewDpiSchema,
+  { decode: Number, encode: String },
+);
+
 export const previewInputSchema = z.object({
   useSystemFonts: z.boolean().optional(),
   entry: z.string().min(1),
   outDir: z.string().min(1).optional(),
   export: z.string().min(1).optional(),
   pages: pagesOptionSchema.optional(),
+  dpi: dpiOptionSchema.optional(),
 });
 export type PreviewInput = z.infer<typeof previewInputSchema>;
 
@@ -794,6 +808,11 @@ const previewCommand = define.command("preview")({
       description:
         "1-based page numbers or closed ranges to preview (for example, 1,3-5)",
     },
+    dpi: {
+      kind: "valueOption",
+      longOption: "--dpi",
+      description: "PNG raster resolution in dots per inch (defaults to 96)",
+    },
     useSystemFonts: {
       kind: "flag",
       longOption: "--use-system-fonts",
@@ -877,6 +896,7 @@ const previewCommand = define.command("preview")({
         try {
           result = await previewFromSource(entry, {
             useSystemFonts: input.useSystemFonts,
+            dpi: input.dpi,
             ...(input.export !== undefined && { exportName: input.export }),
             ...(input.pages !== undefined && { pages: input.pages }),
             ...(dependencies.signal !== undefined && {

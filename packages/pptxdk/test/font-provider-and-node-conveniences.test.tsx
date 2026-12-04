@@ -33,6 +33,7 @@ import {
 import { preview } from "@officedk/pptxdk/preview";
 import { deck, shape, slide, text } from "@officedk/pptxdk/vanilla";
 import { decodePng } from "@pptxdk/preview/png";
+import { renderAsync } from "@resvg/resvg-js";
 import { describe, it } from "vitest";
 
 const jostBook = new Uint8Array(
@@ -50,6 +51,68 @@ const missingFontDoc = () =>
   );
 
 describe("root zero-font boundary and @officedk/pptxdk/node font conveniences", () => {
+  it("rasterizes a selected slide from its original SVG at the requested DPI", async () => {
+    const document = deck().append(
+      slide({ id: "first" }),
+      slide({ id: "second" }).append(
+        shape({
+          style: {
+            width: 23,
+            height: 15,
+            background: "#2563EB",
+            borderRadius: 5,
+          },
+        }),
+      ),
+    );
+    const resolution = await nodeResolve(document);
+    const defaults = await paintPng(resolution);
+    assert.deepEqual(
+      defaults.pages.map(({ png }) => {
+        const { width, height } = decodePng(png!);
+        return [width, height];
+      }),
+      [
+        [1280, 720],
+        [1280, 720],
+      ],
+    );
+
+    const selected = await paintPng(resolution, { pages: [2], dpi: 150 });
+    assert.deepEqual(
+      selected.pages.map(({ page }) => page),
+      [2],
+    );
+    const [page] = selected.pages;
+    assert.equal(page!.svg, defaults.pages[1]!.svg);
+    const { width, height } = decodePng(page!.png!);
+    assert.deepEqual([width, height], [2000, 1125]);
+    const reference = await renderAsync(defaults.pages[1]!.svg!, {
+      font: { loadSystemFonts: false },
+      fitTo: { mode: "zoom", value: 1.5625 },
+    });
+    assert.deepEqual(page!.png, new Uint8Array(reference.asPng()));
+    const previewed = await previewPng(document, { pages: [2], dpi: 150 });
+    assert.deepEqual(previewed.pages, selected.pages);
+  });
+
+  it("rejects invalid DPI before loading a deck or painting pages", async () => {
+    const document = deck().append(slide({ id: "first" }));
+    const resolution = await nodeResolve(document);
+    for (const dpi of [0, -150, Infinity, NaN, "150" as unknown as number]) {
+      for (const run of [
+        () => paintPng(resolution, { pages: [], dpi }),
+        () => previewPng(document, { dpi }),
+        () => previewFromSource("./missing.tsx", { dpi }),
+      ]) {
+        await assert.rejects(run, {
+          name: "RangeError",
+          message: "Preview DPI must be a positive finite number",
+        });
+      }
+    }
+  });
+
   it("keeps root entrypoints and createResolver free of default fonts and surfaces guidance in font-unavailable", async () => {
     const doc = missingFontDoc();
     const customResolve = createResolver(await selectCapabilities(["text"]));

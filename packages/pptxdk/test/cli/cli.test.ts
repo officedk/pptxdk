@@ -1054,6 +1054,63 @@ describe("pptxdk CLI build", () => {
 });
 
 describe("pptxdk CLI preview", () => {
+  it("writes the requested page at the requested --dpi", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "pptxdk preview-dpi "));
+    try {
+      const source = fixture("multi-slide.ts");
+      const result = await runInMemory(
+        [
+          "preview",
+          source,
+          "-e",
+          "SixPageDeck",
+          "--dpi",
+          "150",
+          "--pages",
+          "2",
+        ],
+        directory,
+      );
+      expect(result.stderr).toBe("");
+      expect(result.code).toBe(0);
+      const output = join(directory, "multi-slide-preview");
+      expect(await readdir(output)).toEqual(["page-02.png"]);
+      const png = await readFile(join(output, "page-02.png"));
+      expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([188, 150]);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects invalid --dpi values before loading source or creating output", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "pptxdk invalid-dpi "));
+    try {
+      for (const dpi of [
+        "",
+        "0",
+        "-150",
+        "Infinity",
+        "1e999",
+        "150px",
+        "0x96",
+      ]) {
+        const result = await runInMemory(
+          ["preview", "missing.tsx", `--dpi=${dpi}`],
+          directory,
+        );
+        expect(result.code).toBe(2);
+        expect(result.stdout).toBe("");
+        expect(JSON.parse(result.stderr)).toMatchObject({
+          command: "preview",
+          kind: "usageFailure",
+        });
+      }
+      expect(await readdir(directory)).toEqual([]);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
   it("exposes preview in CLI help and schema contract and writes all pages by default or to --out-dir", async () => {
     const rootHelp = await runInMemory(["--help"], import.meta.dirname);
     expect(rootHelp.code).toBe(0);
@@ -1082,6 +1139,7 @@ describe("pptxdk CLI preview", () => {
     );
     expect(previewHelp.stdout).toContain("--out-dir");
     expect(previewHelp.stdout).toContain("--export");
+    expect(previewHelp.stdout).toContain("--dpi");
     expect(previewHelp.stdout).toContain("--output");
 
     const previewSchema = await runInMemory(

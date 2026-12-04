@@ -74,6 +74,7 @@ export function measureChartText(options: {
   readonly slideNumber: number;
   readonly labelPath: string;
   readonly availableWidth?: number;
+  readonly rotationDegrees?: number | undefined;
 }): MeasuredChartText {
   const { paragraphs, style: resolvedStyle } = parseTextContent(
     [{ type: "#text", text: options.text }],
@@ -86,7 +87,7 @@ export function measureChartText(options: {
     {
       paragraphs,
       resolvedStyle,
-      rotation: options.style?.rotation,
+      rotation: options.style?.rotation ?? options.rotationDegrees,
     },
     options.availableWidth,
   );

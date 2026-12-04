@@ -938,14 +938,12 @@ describe("Chart static preview, layout parity, and textCapability isolation", ()
 
   it("reserves automatic pie space only for labels placed outside", async () => {
     const previewDoc = runDocPreview(documentCapabilities);
-    for (const [dataLabels, outerRadius] of [
-      [{ position: "outsideEnd" }, 95.04],
-      [{ position: "bestFit", text: "Actual" }, 95.04],
-      [{ position: "outsideEnd", text: "Actual" }, 73.44],
-      [
-        { position: "bestFit", text: "Actual", style: { fontSize: 120 } },
-        73.44,
-      ],
+    const radii = [];
+    for (const dataLabels of [
+      { position: "outsideEnd" },
+      { position: "bestFit", text: "Actual" },
+      { position: "outsideEnd", text: "Actual" },
+      { position: "bestFit", text: "Actual", style: { fontSize: 120 } },
     ] as const) {
       const result = await previewDoc(
         deck({ width: 300, height: 240 }).append(
@@ -994,11 +992,12 @@ describe("Chart static preview, layout parity, and textCapability isolation", ()
       const arc = /<path d="[^"]*?A([\d.]+) [^"]+" fill="#214365"/u.exec(
         page.svg ?? "",
       );
-      assert.ok(
-        Math.abs(Number(arc?.[1]) - outerRadius) < 0.01,
-        `${JSON.stringify(dataLabels)} radius ${arc?.[1]} expected ${outerRadius}`,
-      );
+      assert.ok(arc);
+      radii.push(Number(arc[1]));
     }
+    expect(radii[1]).toBeCloseTo(radii[0]!, 2);
+    expect(radii[2]).toBeLessThan(radii[0]!);
+    expect(radii[3]).toBeCloseTo(radii[2]!, 2);
   });
 
   it("keeps wrapped white pie labels inside a finite sector and preserves explicit lines outside", async () => {

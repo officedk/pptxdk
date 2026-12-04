@@ -5,17 +5,22 @@ import {
   dateTimeFormatSchema,
   type DateTimeFormat,
 } from "#/capabilities/shared/date-time.ts";
+import { localDeclaredKeySet } from "#/capabilities/shared/style-inheritance.ts";
 import {
   emitTextBody,
   prepareParagraphFonts,
   parseTextContent,
   renderTextOutlinesSvg,
   resolveTextBody,
+  textInsets,
   type ResolvedTextBody,
 } from "#/capabilities/shared/text-service.ts";
 import {
   zodIssueField,
   CapabilityError,
+  paddingStyleKeys,
+  matchMasterPlaceholderSpec,
+  type MasterPlaceholderMap,
   type BoundSlideCapability,
   type CapabilityInput,
   type ColorValue,
@@ -179,6 +184,12 @@ function mergeFooterStyle(
   const merged: Record<string, unknown> = {};
   for (const style of styles) {
     if (style === undefined) continue;
+    if (style["padding"] !== undefined) {
+      delete merged["paddingTop"];
+      delete merged["paddingRight"];
+      delete merged["paddingBottom"];
+      delete merged["paddingLeft"];
+    }
     for (const [key, value] of Object.entries(style)) {
       if (value !== undefined) {
         merged[key] = value;
@@ -226,6 +237,7 @@ function* buildFooterTextBody(args: {
   readonly format: DateTimeFormat | undefined;
   readonly referenceDate: Date | string | undefined;
   readonly style: Readonly<Record<string, unknown>> | undefined;
+  readonly localInsets?: Readonly<Record<string, unknown>>;
   readonly box: Rect;
   readonly theme: ThemeContext;
   readonly slideNumber: number;
@@ -236,6 +248,7 @@ function* buildFooterTextBody(args: {
     format,
     referenceDate,
     style,
+    localInsets,
     box,
     theme,
     slideNumber,
@@ -256,17 +269,23 @@ function* buildFooterTextBody(args: {
     `footerPlaceholders.${slot}.style`,
   );
   yield* prepareParagraphFonts(theme, parsed.paragraphs);
+  const insets = textInsets(style);
   return resolveTextBody(
     parsed.paragraphs,
     parsed.style,
     theme,
     parsed.style.verticalAlign ?? "middle",
     {
-      width: box.width,
-      height: box.height,
-      insets: { top: 0, right: 0, bottom: 0, left: 0 },
+      width: Math.max(0, box.width - insets.left - insets.right),
+      height: Math.max(0, box.height - insets.top - insets.bottom),
+      insets,
     },
     "text-box",
+    localInsets === undefined
+      ? undefined
+      : {
+          localBodyDeclared: localDeclaredKeySet(localInsets, paddingStyleKeys),
+        },
   );
 }
 
@@ -329,7 +348,7 @@ function paintFooterPlaceholderModel(
     const glyphs = renderTextOutlinesSvg({
       paragraphs: item.text.paragraphs,
       box: item.box,
-      insets: { top: 0, right: 0, bottom: 0, left: 0 },
+      insets: item.text.layout!.insets!,
       verticalAlign: item.text.verticalAlign,
       theme: paintContext.theme,
       measuredLayout: item.text.measuredLayout,
@@ -515,6 +534,13 @@ function* resolveSlideFooterModel(args: {
       format,
       referenceDate,
       style,
+      ...(masterSpec === undefined && layoutSpec === undefined
+        ? {}
+        : {
+            localInsets: slideOverride.explicit
+              ? (slideOverride.style ?? {})
+              : {},
+          }),
       box,
       theme,
       slideNumber,
@@ -539,18 +565,26 @@ function* resolveSlideFooterModel(args: {
 function* resolveContainerFooterModel(args: {
   readonly targetType: "slide-master" | "slide-layout";
   readonly footerPlaceholders: FooterPlaceholders;
+  readonly inheritedPlaceholders?: FooterPlaceholders;
   readonly dimensions: { readonly width: number; readonly height: number };
   readonly theme: ThemeContext;
   readonly referenceDate: Date | string | undefined;
 }): ResolveWork<ResolvedFooterPlaceholderModel> {
-  const { targetType, footerPlaceholders, dimensions, theme, referenceDate } =
-    args;
+  const {
+    targetType,
+    footerPlaceholders,
+    inheritedPlaceholders,
+    dimensions,
+    theme,
+    referenceDate,
+  } = args;
   const items: ResolvedFooterItem[] = [];
   for (const slot of slotOrder) {
     const spec = footerPlaceholders[slot];
     if (spec === undefined) continue;
     const defaults = slotDefaultMeta[slot];
-    const box = resolveBoxFromSpecs(slot, dimensions, spec);
+    const inherited = inheritedPlaceholders?.[slot];
+    const box = resolveBoxFromSpecs(slot, dimensions, inherited, spec);
     const idx = spec.idx ?? defaults.idx;
     const size = spec.size ?? defaults.size;
     const format =
@@ -560,7 +594,8 @@ function* resolveContainerFooterModel(args: {
       content: spec.text,
       format,
       referenceDate,
-      style: spec.style,
+      style: mergeFooterStyle(inherited?.style, spec.style),
+      ...(inherited === undefined ? {} : { localInsets: spec.style ?? {} }),
       box,
       theme,
       slideNumber: 1,
@@ -875,42 +910,53 @@ function readFooterPlaceholderImport(
       ? undefined
       : readSpPrTransformBox(spPr, location, diagnostics);
 
-  let style: TextStyle | undefined;
+  let style: FooterPlaceholderSpec["style"];
   let format: DateTimeFormat | undefined;
   const textParts: string[] = [];
 
   const txBody = cursor.child(P_NS, "txBody");
+  const bodyPr = txBody?.child(A_NS, "bodyPr");
+  const rawBody =
+    bodyPr?.attrsObject([
+      "vert",
+      "wrap",
+      "rtlCol",
+      "lIns",
+      "tIns",
+      "rIns",
+      "bIns",
+      "anchor",
+    ]) ?? {};
+  const inheritedSlot = [
+    context.parentContainer,
+    context.parentContainer?.parent,
+  ].some(
+    (container) =>
+      footerPlaceholdersSchema.safeParse(container?.props["footerPlaceholders"])
+        .data?.[slot] !== undefined ||
+      matchMasterPlaceholderSpec(
+        container?.props["placeholders"] as MasterPlaceholderMap | undefined,
+        parsedPh.data.type,
+      ) !== undefined,
+  );
+  style = mergeFooterStyle(
+    readOoxmlBoxInsets({
+      rawAttrs: rawBody,
+      useDrawingDefaults: !inheritedSlot,
+      attrNames: { left: "lIns", top: "tIns", right: "rIns", bottom: "bIns" },
+      elementXpath: bodyPr?.xpath ?? cursor.xpath,
+      location,
+      diagnostics,
+    }),
+  );
   if (txBody !== undefined) {
-    const bodyPr = txBody.child(A_NS, "bodyPr");
     if (bodyPr !== undefined) {
-      const rawBody = bodyPr.attrsObject([
-        "vert",
-        "wrap",
-        "rtlCol",
-        "lIns",
-        "tIns",
-        "rIns",
-        "bIns",
-        "anchor",
-      ]);
       const parsedBody = BodyPrAttrSchema.safeParse(rawBody);
       if (parsedBody.success && parsedBody.data.anchor !== undefined) {
         style = mergeFooterStyle(style, {
           verticalAlign: anchorMap[parsedBody.data.anchor],
         });
       }
-      readOoxmlBoxInsets({
-        rawAttrs: rawBody,
-        attrNames: {
-          left: "lIns",
-          top: "tIns",
-          right: "rIns",
-          bottom: "bIns",
-        },
-        elementXpath: bodyPr.xpath,
-        location,
-        diagnostics,
-      });
       bodyPr.ignoreEmptyChild(A_NS, "noAutofit");
       bodyPr.ignoreEmptyChild(A_NS, "normAutofit");
       bodyPr.ignoreEmptyChild(A_NS, "spAutoFit");
@@ -1175,6 +1221,12 @@ export const footerPlaceholderCapability: SlideCapabilityModule<
             footerPlaceholders: footerPlaceholdersSchema.parse(
               input.props["footerPlaceholders"] ?? {},
             ),
+            ...(context.inheritance?.master?.footerPlaceholders === undefined
+              ? {}
+              : {
+                  inheritedPlaceholders:
+                    context.inheritance.master.footerPlaceholders,
+                }),
             dimensions: context.dimensions,
             theme: context.theme,
             referenceDate: context.options.referenceDate,

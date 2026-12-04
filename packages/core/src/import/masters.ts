@@ -594,45 +594,45 @@ function readPlaceholderSpList(
     let dateTimeFormat: DateTimeFormat | undefined;
     let dateFieldStyle: Partial<PlaceholderLevelStyle> | undefined;
     const txBody = sp.child(P_NS, "txBody");
+    const bodyPr = txBody?.child(A_NS, "bodyPr");
+    const bodyAttrs =
+      bodyPr?.attrsObject([
+        "wrap",
+        "rtlCol",
+        "lIns",
+        "tIns",
+        "rIns",
+        "bIns",
+        "anchor",
+        "anchorCtr",
+        "numCol",
+        "spcCol",
+      ]) ?? {};
+    Object.assign(
+      styleProps,
+      readOoxmlBoxInsets({
+        rawAttrs: bodyAttrs,
+        useDrawingDefaults: isMaster,
+        attrNames: { left: "lIns", top: "tIns", right: "rIns", bottom: "bIns" },
+        elementXpath: bodyPr?.xpath ?? sp.xpath,
+        location: {
+          part: partPath,
+          ...(spid === undefined ? {} : { objectId: spid }),
+          ...(name === undefined ? {} : { objectName: name }),
+        },
+        diagnostics,
+      }),
+    );
     if (txBody !== undefined) {
-      const bodyPr = txBody.child(A_NS, "bodyPr");
       if (bodyPr !== undefined) {
-        const b = bodyPr.attrsObject([
-          "wrap",
-          "rtlCol",
-          "lIns",
-          "tIns",
-          "rIns",
-          "bIns",
-          "anchor",
-          "anchorCtr",
-          "numCol",
-          "spcCol",
-        ]);
-        if (b["wrap"] === "none") styleProps["textWrap"] = "nowrap";
-        else if (b["wrap"] === "square") styleProps["textWrap"] = "normal";
-        if (b["anchor"] === "t") styleProps["verticalAlign"] = "top";
-        else if (b["anchor"] === "ctr") styleProps["verticalAlign"] = "middle";
-        else if (b["anchor"] === "b") styleProps["verticalAlign"] = "bottom";
-        Object.assign(
-          styleProps,
-          readOoxmlBoxInsets({
-            rawAttrs: b,
-            attrNames: {
-              left: "lIns",
-              top: "tIns",
-              right: "rIns",
-              bottom: "bIns",
-            },
-            elementXpath: bodyPr.xpath,
-            location: {
-              part: partPath,
-              ...(spid === undefined ? {} : { objectId: spid }),
-              ...(name === undefined ? {} : { objectName: name }),
-            },
-            diagnostics,
-          }),
-        );
+        if (bodyAttrs["wrap"] === "none") styleProps["textWrap"] = "nowrap";
+        else if (bodyAttrs["wrap"] === "square")
+          styleProps["textWrap"] = "normal";
+        if (bodyAttrs["anchor"] === "t") styleProps["verticalAlign"] = "top";
+        else if (bodyAttrs["anchor"] === "ctr")
+          styleProps["verticalAlign"] = "middle";
+        else if (bodyAttrs["anchor"] === "b")
+          styleProps["verticalAlign"] = "bottom";
         bodyPr.ignoreEmptyChild(A_NS, "noAutofit");
         bodyPr.ignoreEmptyChild(A_NS, "spAutoFit");
         const normAutofit = bodyPr.child(A_NS, "normAutofit");
@@ -1081,6 +1081,7 @@ function readSingleShapeTreeItem(
   claimedPlaceholderKeys?: Set<string>,
   mediaTiming?: ShapeTreeImportContext["mediaTiming"],
   placeholderTextLevels?: PlaceholderTextLevelReader,
+  parentContainer?: CommonNode,
 ): CommonNode | undefined {
   const backgroundFillDiagnostic = readShapeUseBgFill(itemCursor, slideIndex);
   if (backgroundFillDiagnostic !== undefined)
@@ -1174,6 +1175,7 @@ function readSingleShapeTreeItem(
     slideIndex: slideIndex ?? 0,
     package: pkg,
     ...(containerNode === undefined ? {} : { containerNode }),
+    ...(parentContainer === undefined ? {} : { parentContainer }),
     ...(mediaTiming === undefined ? {} : { mediaTiming }),
     ...(placeholderTextLevels === undefined ? {} : { placeholderTextLevels }),
     relationships: relIndex.byId,
@@ -1232,6 +1234,7 @@ export function readShapeTreeItems(args: {
   readonly appendNode: (node: CommonNode) => void;
   readonly diagnostics: ImportDiagnostic[];
   readonly containerNode?: CommonNode;
+  readonly parentContainer?: CommonNode;
   readonly layoutPlaceholders?: PlaceholderMap;
   readonly masterPlaceholders?: MasterPlaceholderMap;
   readonly masterTextStyles?: MasterTextStyles;
@@ -1257,6 +1260,7 @@ export function readShapeTreeItems(args: {
     appendNode,
     diagnostics,
     containerNode,
+    parentContainer,
     layoutPlaceholders,
     masterPlaceholders,
     masterTextStyles,
@@ -1312,6 +1316,7 @@ export function readShapeTreeItems(args: {
             claimedPlaceholderKeys,
             mediaTiming,
             placeholderTextLevels,
+            parentContainer,
           );
           if (node !== undefined) appendNode(node);
         }
@@ -1345,6 +1350,7 @@ export function readShapeTreeItems(args: {
             claimedPlaceholderKeys,
             mediaTiming,
             placeholderTextLevels,
+            parentContainer,
           );
           if (node !== undefined) {
             adoptedFallback = true;
@@ -1413,6 +1419,7 @@ export function readShapeTreeItems(args: {
       claimedPlaceholderKeys,
       mediaTiming,
       placeholderTextLevels,
+      parentContainer,
     );
     if (node !== undefined) appendNode(node);
   }
@@ -1436,6 +1443,7 @@ function readSlideLayoutPart(
   pkg: PptxPackage,
   layoutPartPath: string,
   ownerMasterPartPath: string,
+  masterNode: CommonNode,
   layoutOrder: number,
   usedLayoutIds: Set<string>,
   masterClrMap: Readonly<Record<string, NativeColorSlot>>,
@@ -1674,6 +1682,7 @@ function readSlideLayoutPart(
       appendNode: (node) => layoutNode.append(node),
       diagnostics,
       containerNode: layoutNode,
+      parentContainer: masterNode,
       clrMap: masterClrMap,
     });
   }
@@ -1999,6 +2008,7 @@ function readSlideMasterPart(
         pkg,
         layoutPart,
         masterPartPath,
+        masterNode,
         index + 1,
         usedLayoutIds,
         masterClrMap,

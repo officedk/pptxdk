@@ -3526,6 +3526,7 @@ function* resolveMasterOrLayoutSlideCapability(args: {
   readonly theme: ThemeContext;
   readonly options: ResolveOptions;
   readonly slideNumber: number;
+  readonly inheritance?: SlideMasterInheritanceContext;
   readonly document: DocumentResolveState;
 }): ResolveWork<ResolvedSlideCapabilityRecord> {
   const {
@@ -3537,6 +3538,7 @@ function* resolveMasterOrLayoutSlideCapability(args: {
     theme,
     options,
     slideNumber,
+    inheritance,
     document,
   } = args;
   try {
@@ -3554,6 +3556,7 @@ function* resolveMasterOrLayoutSlideCapability(args: {
           options,
           slideNumber,
           contributions: [],
+          ...(inheritance === undefined ? {} : { inheritance }),
         }),
       ),
     );
@@ -4118,6 +4121,15 @@ function* resolveDocument(
           module: footerModule,
           targetType: "slide-layout",
           props: { footerPlaceholders: parsedLayout.footerPlaceholders },
+          ...(parsedMaster.footerPlaceholders === undefined
+            ? {}
+            : {
+                inheritance: {
+                  master: {
+                    footerPlaceholders: parsedMaster.footerPlaceholders,
+                  },
+                },
+              }),
           path: parsedLayout.path,
           dimensions: size,
           theme: layoutThemeBase,

@@ -2111,6 +2111,25 @@ export type ParsedParagraphMotion = {
   readonly step?: StepDeclaration;
 };
 
+/** Carries solver-selected faces across the native minor East Asian fallback. */
+function withEastAsianFallback(
+  resolved: RunStyle,
+  local: RunStyle = {},
+): RunStyle {
+  if (local.eastAsianFontFamily !== undefined) return local;
+
+  const eastAsianThemeFont =
+    resolved.eastAsianFontFamily === undefined
+      ? resolved.themeFont
+      : resolved.eastAsianThemeFont;
+  if (eastAsianThemeFont === "minor") return local;
+  return {
+    ...local,
+    eastAsianFontFamily: resolved.eastAsianFontFamily ?? resolved.fontFamily,
+    eastAsianThemeFont,
+  };
+}
+
 function normalizeParagraphs(
   children: readonly unknown[],
   textStyle: ResolvedTextStyle,
@@ -2180,6 +2199,11 @@ function normalizeParagraphs(
             : {}),
         };
 
+  const baseHasEastAsianSlot =
+    placeholder !== undefined &&
+    resolvePlaceholderBaseTextStyle(placeholder, localSlideDeclaredStyle)[
+      "eastAsianFontFamily"
+    ] !== undefined;
   const paragraphs: Paragraph[] = [];
   const paragraphMotions: ParsedParagraphMotion[] = [];
   let inline: Run[] = [];
@@ -2193,20 +2217,48 @@ function normalizeParagraphs(
       : { spacingAfter: textStyle.spacingAfter }),
     ...(textStyle.lang === undefined ? {} : { lang: textStyle.lang }),
   };
+  const appendParagraph = (
+    paragraph: Paragraph,
+    hasEastAsianSlot: boolean,
+  ): void => {
+    // Preserve a native cascade with an explicit East Asian slot. Otherwise carry any
+    // non-default fallback from the same resolved runs that paint consumes.
+    paragraphs.push(
+      placeholder === undefined || hasEastAsianSlot
+        ? paragraph
+        : {
+            ...paragraph,
+            runs: paragraph.runs.map((run) => ({
+              ...run,
+              localDeclared: withEastAsianFallback(
+                run.style,
+                run.localDeclared,
+              ),
+            })),
+            localEndStyle: withEastAsianFallback(
+              paragraph.endStyle,
+              paragraph.localEndStyle,
+            ),
+          },
+    );
+  };
   const flushInline = (): void => {
     if (inline.length > 0) {
-      paragraphs.push({
-        runs: inline,
-        style: baseParagraphStyle,
-        ...(localSlidePStyle === undefined
-          ? {}
-          : { localStyle: localSlidePStyle }),
-        endStyle: baseRunStyle,
-        ...(localSlideRunDeclared === undefined
-          ? {}
-          : { localEndStyle: localSlideRunDeclared }),
-        wrap: textStyle.textWrap ?? "normal",
-      });
+      appendParagraph(
+        {
+          runs: inline,
+          style: baseParagraphStyle,
+          ...(localSlidePStyle === undefined
+            ? {}
+            : { localStyle: localSlidePStyle }),
+          endStyle: baseRunStyle,
+          ...(localSlideRunDeclared === undefined
+            ? {}
+            : { localEndStyle: localSlideRunDeclared }),
+          wrap: textStyle.textWrap ?? "normal",
+        },
+        baseHasEastAsianSlot,
+      );
       inline = [];
     }
   };
@@ -2328,18 +2380,22 @@ function normalizeParagraphs(
       path,
       localPRunDeclared,
     );
-    paragraphs.push({
-      runs,
-      style,
-      ...(mergedLocalPStyle === undefined
-        ? {}
-        : { localStyle: mergedLocalPStyle }),
-      endStyle: paragraphRunStyle,
-      ...(localPRunDeclared === undefined
-        ? {}
-        : { localEndStyle: localPRunDeclared }),
-      wrap: textStyle.textWrap ?? "normal",
-    });
+    appendParagraph(
+      {
+        runs,
+        style,
+        ...(mergedLocalPStyle === undefined
+          ? {}
+          : { localStyle: mergedLocalPStyle }),
+        endStyle: paragraphRunStyle,
+        ...(localPRunDeclared === undefined
+          ? {}
+          : { localEndStyle: localPRunDeclared }),
+        wrap: textStyle.textWrap ?? "normal",
+      },
+      levelBase?.eastAsianFontFamily !== undefined ||
+        localPStyle.eastAsianFontFamily !== undefined,
+    );
   };
 
   for (const [index, child] of children.entries()) {
@@ -2401,18 +2457,21 @@ function normalizeParagraphs(
   }
   flushInline();
   if (paragraphs.length === 0) {
-    paragraphs.push({
-      runs: [],
-      style: baseParagraphStyle,
-      ...(localSlidePStyle === undefined
-        ? {}
-        : { localStyle: localSlidePStyle }),
-      endStyle: baseRunStyle,
-      ...(localSlideRunDeclared === undefined
-        ? {}
-        : { localEndStyle: localSlideRunDeclared }),
-      wrap: textStyle.textWrap ?? "normal",
-    });
+    appendParagraph(
+      {
+        runs: [],
+        style: baseParagraphStyle,
+        ...(localSlidePStyle === undefined
+          ? {}
+          : { localStyle: localSlidePStyle }),
+        endStyle: baseRunStyle,
+        ...(localSlideRunDeclared === undefined
+          ? {}
+          : { localEndStyle: localSlideRunDeclared }),
+        wrap: textStyle.textWrap ?? "normal",
+      },
+      baseHasEastAsianSlot,
+    );
   }
   return { paragraphs, paragraphMotions };
 }
@@ -4815,29 +4874,41 @@ export function emitTextBody(
           ),
         }))
       : resolved.paragraphs;
-  const { style, verticalAlign, layout, destination, isPlaceholder } = resolved;
+  const {
+    style,
+    verticalAlign,
+    layout,
+    destination,
+    isPlaceholder,
+    localBodyDeclared,
+  } = resolved;
+  const insetAttrs: string[] = [];
+  for (const [side, key, attribute] of [
+    ["left", "paddingLeft", "lIns"],
+    ["top", "paddingTop", "tIns"],
+    ["right", "paddingRight", "rIns"],
+    ["bottom", "paddingBottom", "bIns"],
+  ] as const) {
+    if (
+      localBodyDeclared === undefined ||
+      localBodyDeclared.has("padding") ||
+      localBodyDeclared.has(key)
+    ) {
+      insetAttrs.push(`${attribute}="${pxToEmu(layout?.insets?.[side] ?? 0)}"`);
+    }
+  }
   let xml: string;
   if (destination === "table-cell") {
     xml = `<a:txBody><a:bodyPr/><a:lstStyle/>${emittedParagraphs.map((paragraph) => paragraphXml(paragraph, theme)).join("")}</a:txBody>`;
   } else if (isPlaceholder) {
-    const localBody = resolved.localBodyDeclared ?? new Set<string>();
+    const localBody = localBodyDeclared ?? new Set<string>();
     const bodyAttrs: string[] = [];
     if (localBody.has("textWrap")) {
       bodyAttrs.push(
         `wrap="${style.textWrap === "nowrap" ? "none" : "square"}"`,
       );
     }
-    if (
-      paddingStyleKeys.some((key) => localBody.has(key)) &&
-      layout?.insets !== undefined
-    ) {
-      bodyAttrs.push(
-        `lIns="${pxToEmu(layout.insets.left)}"`,
-        `tIns="${pxToEmu(layout.insets.top)}"`,
-        `rIns="${pxToEmu(layout.insets.right)}"`,
-        `bIns="${pxToEmu(layout.insets.bottom)}"`,
-      );
-    }
+    bodyAttrs.push(...insetAttrs);
     if (localBody.has("verticalAlign")) {
       bodyAttrs.push(
         `anchor="${bodyAnchor(style.verticalAlign ?? verticalAlign)}"`,
@@ -4849,7 +4920,8 @@ export function emitTextBody(
         : `<a:bodyPr ${bodyAttrs.join(" ")}/>`;
     xml = `<p:txBody>${bodyPr}<a:lstStyle/>${emittedParagraphs.map((paragraph) => paragraphXml(paragraph, theme, true)).join("")}</p:txBody>`;
   } else {
-    xml = `<p:txBody><a:bodyPr wrap="${style.textWrap === "nowrap" ? "none" : "square"}" lIns="${pxToEmu(layout?.insets?.left ?? 0)}" tIns="${pxToEmu(layout?.insets?.top ?? 0)}" rIns="${pxToEmu(layout?.insets?.right ?? 0)}" bIns="${pxToEmu(layout?.insets?.bottom ?? 0)}" anchor="${bodyAnchor(style.verticalAlign ?? verticalAlign)}"><a:noAutofit/></a:bodyPr><a:lstStyle/>${emittedParagraphs.map((paragraph) => paragraphXml(paragraph, theme)).join("")}</p:txBody>`;
+    const insetXml = insetAttrs.map((attr) => ` ${attr}`).join("");
+    xml = `<p:txBody><a:bodyPr wrap="${style.textWrap === "nowrap" ? "none" : "square"}"${insetXml} anchor="${bodyAnchor(style.verticalAlign ?? verticalAlign)}"><a:noAutofit/></a:bodyPr><a:lstStyle/>${emittedParagraphs.map((paragraph) => paragraphXml(paragraph, theme)).join("")}</p:txBody>`;
   }
   return {
     xml,

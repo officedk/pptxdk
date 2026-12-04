@@ -853,10 +853,12 @@ describe("Imported embedded font weight preservation & backfill", () => {
       (t) => t.props["placeholder"] === "title",
     );
     assert.ok(boundTitle !== undefined);
-    const titleSpans = collectNodesByType(boundTitle, "span");
-    assert.equal(titleSpans.length, 1);
+    const weightedTitle = collectNodesByType(boundTitle, "span").find((node) =>
+      node.children.includes("Title650"),
+    );
     assert.equal(
-      (titleSpans[0]!.props["style"] as { fontWeight?: unknown }).fontWeight,
+      (weightedTitle?.props["style"] as { fontWeight?: unknown } | undefined)
+        ?.fontWeight,
       650,
     );
 

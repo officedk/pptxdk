@@ -1443,7 +1443,7 @@ function readSlideLayoutPart(
   pkg: PptxPackage,
   layoutPartPath: string,
   ownerMasterPartPath: string,
-  masterNode: SlideMasterContainer,
+  masterNode: CommonNode,
   layoutOrder: number,
   usedLayoutIds: Set<string>,
   masterClrMap: Readonly<Record<string, NativeColorSlot>>,

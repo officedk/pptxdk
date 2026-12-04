@@ -5,7 +5,11 @@ import { formatAxisValue } from "#chart/chart-number-format.ts";
 import type { ChartTextStyle } from "#chart/chart-schemas.ts";
 import type { ChartLine, ChartTickMark } from "#chart/chart-types.ts";
 
-import { resolveAxisLabelSide, type ComputedChartLayout } from "./layout.ts";
+import {
+  resolveAxisLabelGap,
+  resolveAxisLabelSide,
+  type ComputedChartLayout,
+} from "./layout.ts";
 import { resolveAxisCrossingScreen } from "./scales.ts";
 import {
   resolveChartLineStroke,
@@ -370,20 +374,15 @@ export function renderAxesSvg(options: AxisPaintOptions): string {
       baseChartTextStyle,
       axis.spec.style,
     );
-    const axisFontPx =
-      axisTextStyle?.fontSize !== undefined
-        ? resolveChartFontSizePixels(axisTextStyle.fontSize)
-        : baseFontSizePx;
+    const axisFontPx = resolveChartFontSizePixels(
+      axisTextStyle?.fontSize ?? baseFontSizePx,
+    );
     const labelSide = resolveAxisLabelSide(axis, crossScale);
     const tickProtrusion =
       axis.spec.majorTickMark === "out" || axis.spec.majorTickMark === "cross"
         ? 4
         : 0;
-    const labelGap =
-      4 *
-      (axis.spec.kind === "category"
-        ? (axis.spec.labelOffset ?? 100) / 100
-        : 1);
+    const labelGap = resolveAxisLabelGap(axis, axisFontPx);
 
     if (labelSide !== "none") {
       if (axis.direction === "horizontal") {
@@ -402,7 +401,7 @@ export function renderAxesSvg(options: AxisPaintOptions): string {
                 labelGap +
                 tickProtrusion +
                 zoneOffset
-              : crossCoord + 4;
+              : crossCoord + labelGap;
 
         if (scale.kind === "category") {
           const slotW = scale.dateTicks
@@ -504,13 +503,13 @@ export function renderAxesSvg(options: AxisPaintOptions): string {
           boxW = Math.max(6, rightEdge - leftBound);
           align = "right";
         } else {
-          const leftRoom = crossCoord - plotRect.x - 4;
+          const leftRoom = crossCoord - plotRect.x - labelGap;
           if (leftRoom >= 16) {
             boxW = Math.min(56, leftRoom);
-            boxX = crossCoord - 4 - boxW;
+            boxX = crossCoord - labelGap - boxW;
             align = "right";
           } else {
-            boxX = crossCoord + 4;
+            boxX = crossCoord + labelGap;
             boxW = Math.max(
               6,
               Math.min(56, plotRect.x + plotRect.width - boxX),

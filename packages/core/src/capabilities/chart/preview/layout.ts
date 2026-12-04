@@ -6,6 +6,7 @@ import { formatAxisValue } from "#chart/chart-number-format.ts";
 import type { ChartTextStyle, ChartFrameLayout } from "#chart/chart-schemas.ts";
 import type { ChartDataLabelPosition } from "#chart/chart-types.ts";
 
+import { measureOutsideEndColumnLabels } from "./data-labels.ts";
 import {
   collectLegendEntries,
   measureLegend,
@@ -68,18 +69,24 @@ export function resolveAxisTitleSide(
   return axis.position;
 }
 
-function hasOutsideEndBarLabels(parsed: ParsedChart): {
-  readonly columnPos: boolean;
-  readonly columnNeg: boolean;
+/** Distance from the axis or protruding major tick to the tick label. */
+export function resolveAxisLabelGap(
+  axis: ParsedChartAxis,
+  fontSizePx: number,
+): number {
+  const offset =
+    axis.spec.kind === "category" ? (axis.spec.labelOffset ?? 100) / 100 : 1;
+  return (fontSizePx / 4) * offset;
+}
+
+function hasOutsideEndHorizontalBarLabels(parsed: ParsedChart): {
   readonly barPos: boolean;
   readonly barNeg: boolean;
 } {
-  let columnPos = false;
-  let columnNeg = false;
   let barPos = false;
   let barNeg = false;
   for (const group of parsed.groups) {
-    if (group.kind !== "column" && group.kind !== "bar") continue;
+    if (group.kind !== "bar") continue;
     for (const series of group.series) {
       const serLabels = mergeDataLabels(group.dataLabels, series.dataLabels);
       for (let i = 0; i < series.values.length; i += 1) {
@@ -93,17 +100,12 @@ function hasOutsideEndBarLabels(parsed: ParsedChart): {
           eff.position ??
           (group.stacking === "clustered" ? "outsideEnd" : "center");
         if (pos !== "outsideEnd") continue;
-        if (group.kind === "column") {
-          if (val < 0) columnNeg = true;
-          else columnPos = true;
-        } else {
-          if (val < 0) barNeg = true;
-          else barPos = true;
-        }
+        if (val < 0) barNeg = true;
+        else barPos = true;
       }
     }
   }
-  return { columnPos, columnNeg, barPos, barNeg };
+  return { barPos, barNeg };
 }
 
 function hasPointDataLabels(parsed: ParsedChart): {
@@ -437,8 +439,8 @@ export function computeChartLayout(options: {
   }
 
   // Automatic layout
-  const padX = Math.min(8, box.width * 0.025);
-  const padY = Math.min(8, box.height * 0.025);
+  const padX = Math.min(baseFontSizePx / 3, box.width * 0.025);
+  const padY = Math.min(baseFontSizePx / 3, box.height * 0.025);
   const avail = {
     x: box.x + padX,
     y: box.y + padY,
@@ -602,11 +604,10 @@ export function computeChartLayout(options: {
       axis.spec.majorTickMark === "out" || axis.spec.majorTickMark === "cross"
         ? 4
         : 0;
-    const labelGap =
-      4 *
-      (axis.spec.kind === "category"
-        ? (axis.spec.labelOffset ?? 100) / 100
-        : 1);
+    const labelGap = resolveAxisLabelGap(
+      axis,
+      resolveChartFontSizePixels(axisTextStyle?.fontSize ?? baseFontSizePx),
+    );
 
     if (labelSide !== "none" && labelSide !== "interior") {
       if (scale.kind === "value") {
@@ -802,20 +803,21 @@ export function computeChartLayout(options: {
         avail.height - estEdges.top - estEdges.bottom,
       );
       const nextSpecs = pendingTitles.map((item) => {
-        const availableWidth =
-          item.side === "top" || item.side === "bottom" ? estPlotW : estPlotH;
+        const horizontalSide = item.side === "top" || item.side === "bottom";
         const m = measureChartText({
           text: item.text,
           style: item.style,
           theme,
           slideNumber,
           labelPath: `Chart.axes.${item.axis.name}.title`,
-          availableWidth,
+          availableWidth: horizontalSide ? estPlotW : estPlotH,
+          rotationDegrees: item.axis.titleRotationDegrees,
         });
         return {
           axis: item.axis,
           side: item.side,
-          thickness: Math.ceil(m.height) + AXIS_TITLE_BOX_PAD,
+          thickness:
+            Math.ceil(horizontalSide ? m.height : m.width) + AXIS_TITLE_BOX_PAD,
         };
       });
       const nextEdges = { ...titleEdgeOffset };
@@ -836,16 +838,16 @@ export function computeChartLayout(options: {
     }
   }
 
-  // Reserve space for outsideEnd bar labels and edge-adjacent point data labels.
-  const outside = hasOutsideEndBarLabels(parsed);
+  // Reserve space for outside labels on horizontal bars and edge-adjacent data points.
+  const outside = hasOutsideEndHorizontalBarLabels(parsed);
   const pointLabels = hasPointDataLabels(parsed);
-  if (outside.columnPos || pointLabels.top) {
+  if (pointLabels.top) {
     edges.top = Math.max(
       edges.top,
       Math.min(baseFontSizePx * 1.4, avail.height * 0.16),
     );
   }
-  if (outside.columnNeg || pointLabels.bottom) {
+  if (pointLabels.bottom) {
     edges.bottom = Math.max(
       edges.bottom,
       Math.min(baseFontSizePx * 1.4, avail.height * 0.16),
@@ -874,6 +876,17 @@ export function computeChartLayout(options: {
       );
     }
   }
+
+  const columnLabelMargins = measureOutsideEndColumnLabels({
+    parsed,
+    scales,
+    plotHeight: Math.max(4, avail.height - edges.top - edges.bottom),
+    baseChartTextStyle,
+    theme,
+    slideNumber,
+  });
+  edges.top = Math.max(edges.top, columnLabelMargins.top);
+  edges.bottom = Math.max(edges.bottom, columnLabelMargins.bottom);
 
   // Proportional safety cap for compact frames so plotRect always has positive dimensions.
   const maxHorizSum = Math.max(0, avail.width - 4);

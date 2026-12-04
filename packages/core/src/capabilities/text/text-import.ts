@@ -461,6 +461,7 @@ export function readTextPlaceholderSp(
           diagnostics,
           claim.bound ? "placeholder" : "unbound-placeholder",
           textLevels?.map((level) => level.decoration),
+          layoutPlaceholder === undefined && masterPlaceholder === undefined,
         );
 
   if (!claim.bound) {

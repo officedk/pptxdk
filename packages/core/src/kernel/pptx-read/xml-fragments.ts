@@ -509,10 +509,12 @@ export type OoxmlBoxInsetsResult = {
 
 /**
  * Parses box inset/margin attributes (`lIns/tIns/rIns/bIns` or `marL/marT/marR/marB`) independently
- * within DrawingML `0 .. 2_147_483_647` EMU bounds and enforces opposing-pair sums `<= 2_147_483_647` EMU.
+ * Supply DrawingML defaults only for hosts that cannot inherit the missing sides.
+ * A full zero override on such hosts is equivalent to the authoring default.
  */
 export function readOoxmlBoxInsets(args: {
   readonly rawAttrs: Readonly<Record<string, string | undefined>>;
+  readonly useDrawingDefaults?: boolean;
   readonly attrNames: {
     readonly left: "lIns" | "marL";
     readonly top: "tIns" | "marT";
@@ -523,10 +525,20 @@ export function readOoxmlBoxInsets(args: {
   readonly location: ImportLocation;
   readonly diagnostics: ImportDiagnostic[];
 }): OoxmlBoxInsetsResult {
-  const { rawAttrs, attrNames, elementXpath, location, diagnostics } = args;
-  const parseEdge = (attrName: string): number | undefined => {
+  const {
+    rawAttrs,
+    attrNames,
+    elementXpath,
+    location,
+    diagnostics,
+    useDrawingDefaults,
+  } = args;
+  const parseEdge = (
+    attrName: string,
+    defaultEmu: number,
+  ): number | undefined => {
     const raw = rawAttrs[attrName];
-    if (raw === undefined) return undefined;
+    if (raw === undefined) return useDrawingDefaults ? defaultEmu : undefined;
     const parsed = ooxmlWritableExtentEmuSchema.safeParse(raw);
     if (!parsed.success) {
       pushInvalidXmlAttrDiagnostic(
@@ -541,10 +553,10 @@ export function readOoxmlBoxInsets(args: {
     return parsed.data;
   };
 
-  let leftEmu = parseEdge(attrNames.left);
-  let rightEmu = parseEdge(attrNames.right);
-  let topEmu = parseEdge(attrNames.top);
-  let bottomEmu = parseEdge(attrNames.bottom);
+  let leftEmu = parseEdge(attrNames.left, 91440);
+  let rightEmu = parseEdge(attrNames.right, 91440);
+  let topEmu = parseEdge(attrNames.top, 45720);
+  let bottomEmu = parseEdge(attrNames.bottom, 45720);
 
   if (
     leftEmu !== undefined &&
@@ -579,19 +591,19 @@ export function readOoxmlBoxInsets(args: {
     bottomEmu = undefined;
   }
 
+  if (
+    useDrawingDefaults &&
+    leftEmu === 0 &&
+    rightEmu === 0 &&
+    topEmu === 0 &&
+    bottomEmu === 0
+  )
+    return {};
   return {
-    ...(topEmu !== undefined && topEmu !== 0
-      ? { paddingTop: emuToPx(topEmu) }
-      : {}),
-    ...(rightEmu !== undefined && rightEmu !== 0
-      ? { paddingRight: emuToPx(rightEmu) }
-      : {}),
-    ...(bottomEmu !== undefined && bottomEmu !== 0
-      ? { paddingBottom: emuToPx(bottomEmu) }
-      : {}),
-    ...(leftEmu !== undefined && leftEmu !== 0
-      ? { paddingLeft: emuToPx(leftEmu) }
-      : {}),
+    ...(topEmu === undefined ? {} : { paddingTop: emuToPx(topEmu) }),
+    ...(rightEmu === undefined ? {} : { paddingRight: emuToPx(rightEmu) }),
+    ...(bottomEmu === undefined ? {} : { paddingBottom: emuToPx(bottomEmu) }),
+    ...(leftEmu === undefined ? {} : { paddingLeft: emuToPx(leftEmu) }),
   };
 }
 

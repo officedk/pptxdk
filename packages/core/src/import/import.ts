@@ -509,6 +509,7 @@ function readSlidePart(
       },
       diagnostics,
       containerNode: slideNode,
+      ...(layoutNode === undefined ? {} : { parentContainer: layoutNode }),
       mediaTiming: mediaTiming.bySpid,
       slideDimensions,
       claimedPlaceholderKeys,

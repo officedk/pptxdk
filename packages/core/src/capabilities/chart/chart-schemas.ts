@@ -215,6 +215,7 @@ export type ChartFrameLayout = Pick<ChartManualRect, "left" | "top"> & {
   readonly height?: number | undefined;
 };
 export type ChartFloatingFrame = ChartFrameStyle & {
+  /** Whether the title or legend overlaps the plot area. Defaults to false. */
   readonly overlay?: boolean | undefined;
   readonly layout?: ChartFrameLayout | undefined;
 };

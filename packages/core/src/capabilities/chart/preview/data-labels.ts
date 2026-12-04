@@ -33,6 +33,7 @@ import {
   type MeasuredChartText,
 } from "./text-render.ts";
 import type {
+  AxisScale,
   PlottedBarAnchor,
   PlottedCartesianPointAnchor,
   PlottedPointAnchor,
@@ -46,6 +47,19 @@ type LabelPlacement = {
 };
 
 type BarLabelPosition = "center" | "insideEnd" | "insideBase" | "outsideEnd";
+
+const BAR_LABEL_GAP = 3;
+const BAR_LABEL_MIN_HEIGHT = 10;
+
+function dataLabelTextHeight(
+  measured: MeasuredChartText,
+  style: TextStyle | undefined,
+): number {
+  return Math.max(
+    measured.height,
+    resolveChartFontSizePixels(style?.fontSize) * 1.15,
+  );
+}
 
 const barLabelPositions = {
   center: "center",
@@ -66,8 +80,8 @@ function barLabelBox(
   textHeight: number,
 ): LabelPlacement {
   const position = barLabelPositions[requestedPosition];
-  const pad = 3;
-  const labelH = Math.max(textHeight, 10);
+  const pad = BAR_LABEL_GAP;
+  const labelH = Math.max(textHeight, BAR_LABEL_MIN_HEIGHT);
 
   if (!anchor.horizontal) {
     const colW = Math.max(anchor.width, textWidth + 2);
@@ -440,19 +454,22 @@ function sliceLabelBox(options: {
 function getDataLabelText(
   pointMerged: ChartDataLabelSettings,
   kind: ChartKind,
-  anchor: PlottedPointAnchor,
+  point: {
+    readonly seriesName: string;
+    readonly category?: string;
+    readonly xValue?: number;
+    readonly value: number;
+    readonly percent?: number;
+  },
 ): string | undefined {
   if (pointMerged.text !== undefined) return pointMerged.text;
   const fields = {
-    seriesName: anchor.seriesName,
+    seriesName: point.seriesName,
     category:
-      kind === "scatter" || kind === "bubble" ? undefined : anchor.category,
-    xValue:
-      (kind === "scatter" || kind === "bubble") && anchor.kind === "point"
-        ? anchor.xValue
-        : undefined,
-    value: anchor.value,
-    percent: anchor.percent,
+      kind === "scatter" || kind === "bubble" ? undefined : point.category,
+    xValue: kind === "scatter" || kind === "bubble" ? point.xValue : undefined,
+    value: point.value,
+    percent: point.percent,
   };
   const labelSegments = chartDataLabelFieldOrder.flatMap((field) => {
     const value = fields[field];
@@ -466,6 +483,69 @@ function getDataLabelText(
     : labelSegments.join(
         pointMerged.separator ?? defaultChartDataLabelSeparator,
       );
+}
+
+/** Measures the extra top and bottom space needed by the column labels at the candidate plot height. */
+export function measureOutsideEndColumnLabels(options: {
+  readonly parsed: ParsedChart;
+  readonly scales: ReadonlyMap<string, AxisScale>;
+  readonly plotHeight: number;
+  readonly baseChartTextStyle: TextStyle | undefined;
+  readonly theme: ThemeContext;
+  readonly slideNumber: number;
+}): { readonly top: number; readonly bottom: number } {
+  const { parsed, scales, plotHeight, baseChartTextStyle, theme, slideNumber } =
+    options;
+  const margins = { top: 0, bottom: 0 };
+  for (const [groupIndex, group] of parsed.groups.entries()) {
+    if (group.kind !== "column" || group.stacking !== "clustered") continue;
+    const scale = scales.get(group.axes.value.name);
+    if (scale?.kind !== "value") continue;
+    const baseline = scale.mapValue(scale.zeroValue());
+    for (const series of group.series) {
+      const seriesLabels = mergeDataLabels(group.dataLabels, series.dataLabels);
+      for (const [index, value] of series.values.entries()) {
+        if (
+          value === null ||
+          !Number.isFinite(value) ||
+          (scale.logBase !== undefined && value <= 0)
+        )
+          continue;
+        const label = mergeDataLabels(
+          seriesLabels,
+          series.points?.[index]?.dataLabels,
+        );
+        if (!label || (label.position ?? "outsideEnd") !== "outsideEnd")
+          continue;
+        const text = getDataLabelText(label, group.kind, {
+          value,
+          seriesName: series.name,
+          category: group.data.categories[index] ?? "",
+        });
+        if (text === undefined || text === "") continue;
+        const style = mergeChartTextStyle(baseChartTextStyle, label.style);
+        const measured = measureChartText({
+          text,
+          style,
+          theme,
+          slideNumber,
+          labelPath: `Chart.groups[${groupIndex}].dataLabels`,
+        });
+        const end = scale.mapValue(value);
+        const side = end >= baseline ? "top" : "bottom";
+        const room = Math.max(0, side === "top" ? 1 - end : end) * plotHeight;
+        const labelHeight = Math.max(
+          dataLabelTextHeight(measured, style),
+          BAR_LABEL_MIN_HEIGHT,
+        );
+        margins[side] = Math.max(
+          margins[side],
+          labelHeight + BAR_LABEL_GAP - room,
+        );
+      }
+    }
+  }
+  return margins;
 }
 
 export type PlacedDataLabel = {
@@ -663,8 +743,7 @@ export function renderDataLabelsSvg(options: {
       slideNumber,
       labelPath: `Chart.groups[${anchor.groupIndex}].dataLabels`,
     });
-    const fontPx = resolveChartFontSizePixels(style?.fontSize);
-    const textH = Math.max(measured.height, fontPx * 1.15);
+    const textH = dataLabelTextHeight(measured, style);
 
     let placement: LabelPlacement;
     if (anchor.kind === "bar") {

@@ -244,17 +244,27 @@ function readFrameLayout(
     ...(height.value === undefined ? {} : { height: height.value }),
   };
 }
+type FloatingFrameDefaults = {
+  readonly width: number;
+  readonly height: number;
+  readonly omittedOverlay: boolean;
+};
+
 function readFloatingFrame(
   host: XmlElementCursor,
-  box: { width: number; height: number },
+  defaults: FloatingFrameDefaults,
   ctx: ChartImportContext,
 ) {
-  const layout = readFrameLayout(host, box);
-  const overlay = readBoolVal(host.child(C_NS, "overlay"), true);
+  const layout = readFrameLayout(host, defaults);
+  const overlayEl = host.child(C_NS, "overlay");
+  const overlay =
+    overlayEl === undefined
+      ? defaults.omittedOverlay
+      : readBoolVal(overlayEl, true);
   return {
     ...readFrameShape(host, ctx),
     ...(layout === undefined ? {} : { layout }),
-    ...(overlay === undefined ? {} : { overlay }),
+    ...(overlay === true ? { overlay } : {}),
   };
 }
 
@@ -262,11 +272,11 @@ function readChartTitle(
   titleCursor: XmlElementCursor,
   inheritedStyle: NativeChartTextStyle | undefined,
   ctx: ChartImportContext,
-  box?: { width: number; height: number },
+  defaults?: FloatingFrameDefaults,
 ): ChartTitle | undefined {
   const frame =
-    box === undefined ? {} : readFloatingFrame(titleCursor, box, ctx);
-  if (box === undefined) {
+    defaults === undefined ? {} : readFloatingFrame(titleCursor, defaults, ctx);
+  if (defaults === undefined) {
     const spPr = readChartSpPr(titleCursor, ctx);
     if (spPr !== undefined) consumeBenignChartSpPr(spPr);
   }
@@ -1133,19 +1143,29 @@ const unsupportedChartGroups: ReadonlySet<string> = new Set([
   "surface3DChart",
 ]);
 
-function consumeChartAlternateContent(ac: XmlElementCursor): boolean {
-  const choice = ac.child(MC_NS, "Choice");
-  const fallback = ac.child(MC_NS, "Fallback");
-  if (choice !== undefined) {
-    choice.consumeAttr("Requires");
-    const c14Style = choice.child(C14_NS, "style");
-    if (c14Style !== undefined) {
-      consumeSubtree(c14Style);
-      if (fallback !== undefined) consumeSubtree(fallback);
-      return true;
+function readChartStyleNumber(host: XmlElementCursor): number | undefined {
+  const style = host.child(C14_NS, "style");
+  if (style === undefined) return undefined;
+  const number = readIntVal(style) ?? 0;
+  consumeSubtree(style);
+  return number;
+}
+
+function hasModernChartStyle(chartSpace: XmlElementCursor): boolean {
+  let modern = (readChartStyleNumber(chartSpace) ?? 0) >= 101;
+  for (const content of chartSpace.children(MC_NS, "AlternateContent")) {
+    let hasStyleChoice = false;
+    for (const choice of content.children(MC_NS, "Choice")) {
+      choice.consumeAttr("Requires");
+      const number = readChartStyleNumber(choice);
+      if (number === undefined) continue;
+      hasStyleChoice = true;
+      if (number >= 101) modern = true;
     }
+    const fallback = content.child(MC_NS, "Fallback");
+    if (hasStyleChoice && fallback !== undefined) consumeSubtree(fallback);
   }
-  return false;
+  return modern;
 }
 
 /**
@@ -1394,9 +1414,12 @@ export function readChartGraphicFrame(
     const el = chartSpace.child(C_NS, tag);
     if (el !== undefined) consumeSubtree(el);
   }
-  for (const ac of chartSpace.children(MC_NS, "AlternateContent")) {
-    consumeChartAlternateContent(ac);
-  }
+  // Legacy charts and modern Office styles use different defaults for an absent overlay element.
+  const floatingFrameDefaults: FloatingFrameDefaults = {
+    width: boxWidth,
+    height: boxHeight,
+    omittedOverlay: !hasModernChartStyle(chartSpace),
+  };
   const chartRels = pkg.readRelationships(chartPartPath);
   diagnostics.push(...chartRels.diagnostics);
   const externalData = chartSpace.child(C_NS, "externalData");
@@ -1489,10 +1512,7 @@ export function readChartGraphicFrame(
   const title =
     titleEl === undefined
       ? undefined
-      : readChartTitle(titleEl, rawChartStyle, chartCtx, {
-          width: boxWidth,
-          height: boxHeight,
-        });
+      : readChartTitle(titleEl, rawChartStyle, chartCtx, floatingFrameDefaults);
   const autoTitleDeleted = chartEl.child(C_NS, "autoTitleDeleted");
   if (autoTitleDeleted !== undefined) consumeSubtree(autoTitleDeleted);
   const pivotFmts = chartEl.child(C_NS, "pivotFmts");
@@ -1507,11 +1527,7 @@ export function readChartGraphicFrame(
       (posVal === undefined
         ? undefined
         : chartLegendPositionFromNative[posVal]) ?? "right";
-    const frame = readFloatingFrame(
-      legendEl,
-      { width: boxWidth, height: boxHeight },
-      chartCtx,
-    );
+    const frame = readFloatingFrame(legendEl, floatingFrameDefaults, chartCtx);
     const txPr = legendEl.child(C_NS, "txPr");
     const textStyle =
       txPr === undefined ? undefined : readChartTextProperties(txPr, chartCtx);

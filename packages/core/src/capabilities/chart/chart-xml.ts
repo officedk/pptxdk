@@ -214,9 +214,7 @@ export function chartPartXml(
               title?.layout === undefined
                 ? undefined
                 : manualLayout(title.layout, box),
-              title?.overlay === undefined
-                ? undefined
-                : el("c:overlay", { val: title.overlay }),
+              el("c:overlay", { val: title?.overlay ?? false }),
               frameShape(title, theme),
               raw(textStyles.title.properties),
             ),
@@ -263,9 +261,7 @@ export function chartPartXml(
               parsed.legend.layout === undefined
                 ? undefined
                 : manualLayout(parsed.legend.layout, box),
-              parsed.legend.overlay === undefined
-                ? undefined
-                : el("c:overlay", { val: parsed.legend.overlay }),
+              el("c:overlay", { val: parsed.legend.overlay ?? false }),
               frameShape(parsed.legend, theme),
               raw(textStyles.legend),
             ),

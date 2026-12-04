@@ -65,6 +65,17 @@ describe("DrawingML preset adjustments", () => {
     assert.throws(() => fromSource("rect", { adj: 0 }), {
       code: "invalid-geometry",
     });
+    assert.throws(
+      () =>
+        fromSource(
+          "rect",
+          Object.defineProperty({}, "__proto__", {
+            value: 0,
+            enumerable: true,
+          }),
+        ),
+      { code: "invalid-geometry" },
+    );
     for (const adj of [-2_147_483_649, 2_147_483_648, 0.5, Infinity, NaN]) {
       assert.throws(() => fromSource("hexagon", { adj }), {
         code: "invalid-geometry",

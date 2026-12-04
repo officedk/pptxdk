@@ -181,6 +181,18 @@ function parsePresetAdjust(
   name: PresetGeometryName,
   adjust: unknown,
 ): Readonly<Record<string, number>> {
+  if (isRecord(adjust)) {
+    const guides = presetAdjustGuides(name);
+    // Zod drops __proto__ keys from record output, so check the original keys.
+    for (const key of Object.keys(adjust)) {
+      if (!guides.some(([guide]) => guide === key)) {
+        invalidGeometry(
+          `Preset ${name} has no adjustment handle ${key}`,
+          `geometry.adjust.${key}`,
+        );
+      }
+    }
+  }
   const parsed = geometryAdjustSchema.safeParse(adjust);
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
@@ -188,15 +200,6 @@ function parsePresetAdjust(
       issue?.message ?? "Invalid preset adjustment",
       zodIssueField(issue, "geometry.adjust"),
     );
-  }
-  const guides = presetAdjustGuides(name);
-  for (const key of Object.keys(parsed.data)) {
-    if (!guides.some(([guide]) => guide === key)) {
-      invalidGeometry(
-        `Preset ${name} has no adjustment handle ${key}`,
-        `geometry.adjust.${key}`,
-      );
-    }
   }
   return parsed.data;
 }

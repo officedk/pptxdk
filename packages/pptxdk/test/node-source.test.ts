@@ -1478,8 +1478,8 @@ for (const [file, column, message] of [
   ["invalid-step.tsx", 36, "Shape is inside Step in Text. This slot accepts Paragraph."],
   ["invalid-expr.tsx", 23, "Row must be a direct child of Table."],
   ["invalid-alias.tsx", 22, "Row must be a direct child of Table."],
-  ["invalid-group-video.tsx", 36, /^Video is inside Box in Group\\./],
-  ["invalid-group-audio.tsx", 45, /^Audio is inside Box in .*Group\\./],
+  ["invalid-group-video.tsx", 36, /^Video is inside Box in Group\\. .*Place Video under Slide, either directly or in Box\\.$/],
+  ["invalid-group-audio.tsx", 45, /^Audio is inside Box in .*Group\\. .*Place Audio under Slide, either directly or in Box\\.$/],
   ["invalid-step-video.tsx", 46, /^Video is inside Box in Step\\./],
   ["invalid-scope-audio.tsx", 53, /^Audio is inside Box in MotionScope\\./],
 ]) {

@@ -8,6 +8,7 @@ import {
   resolve,
   BuildError,
   CodegenError,
+  CommonContainer,
   CommonNode,
   build,
   buildDiagnosticSchema,
@@ -80,6 +81,7 @@ import {
   video,
   type BuildDiagnostic as VanillaSubpathDiagnostic,
 } from "@officedk/pptxdk/vanilla";
+import { boxCapability } from "@pptxdk/core/capabilities/box";
 import { strFromU8, unzipSync } from "fflate";
 import { describe, expect, it } from "vitest";
 
@@ -1694,7 +1696,11 @@ it("rejects media in a layout Box under a native group or a motion container", a
       diagnostics: [
         {
           code: "invalid-structure",
-          message: expect.stringMatching(/ is inside Box in /u),
+          message: expect.stringMatching(
+            index % 2 === 0
+              ? /Place Video under Slide, either directly or in Box\.$/u
+              : /Place Audio under Slide, either directly or in Box\.$/u,
+          ),
           path: expect.stringMatching(
             index % 2 === 0 ? /\/video\[1\]$/u : /\/audio\[1\]$/u,
           ),
@@ -1714,4 +1720,45 @@ it("rejects media in a layout Box under a native group or a motion container", a
     ),
   );
   await expect(resolve(supported)).resolves.toBeDefined();
+});
+
+it("keeps a media Box in its slide host when a custom canvas container is available", async () => {
+  const resolvePanel = createResolver([
+    ...(await selectCapabilities(["audio", "box", "shape", "video"])),
+    { declaration: "panel", bind: boxCapability.bind },
+  ]);
+  const panel = () => new CommonContainer("panel", "panel", {});
+  const videoProps = {
+    src: { externalUrl: "https://example.com/clip.mp4" },
+    style: { width: 40, height: 20 },
+  };
+  const invalid = deck().append(
+    slide({ id: "panel" }).append(
+      panel().append(
+        // @ts-expect-error -- A media Box needs a Slide or another media Box.
+        box().append(video(videoProps)),
+      ),
+    ),
+  );
+  await expect(resolvePanel(invalid)).rejects.toMatchObject({
+    diagnostics: [
+      {
+        code: "invalid-structure",
+        message: expect.stringMatching(
+          /Place Video under Slide, either directly or in Box\.$/u,
+        ),
+        path: "deck/slide[panel]/panel[1]/box[1]/video[1]",
+      },
+    ],
+  });
+
+  const valid = deck().append(
+    slide({ id: "panel" }).append(
+      panel().append(
+        audio({ src: { externalUrl: "https://example.com/clip.mp3" } }),
+        box().append(shape({ style: { width: 40, height: 20 } })),
+      ),
+    ),
+  );
+  await expect(resolvePanel(valid)).resolves.toBeDefined();
 });

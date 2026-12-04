@@ -1,7 +1,12 @@
 export const corePlacements = {
   deck: [{ slot: "root", accepts: ["page", "master", "section"] }],
   section: [{ slot: "section", accepts: ["page"] }],
-  slide: [{ slot: "page", accepts: ["canvas", "media", "page-affiliated"] }],
+  slide: [
+    {
+      slot: "page",
+      accepts: ["canvas", "media", "media-box", "page-affiliated"],
+    },
+  ],
   "#text": [{ slot: "literal", label: "Literal text", accepts: [] }],
 } as const;
 
@@ -107,6 +112,11 @@ export function createPlacementValidator(catalog: Catalog) {
   function accepts(parent: Placement, child: string): boolean {
     return variants(child).some(({ slot }) => parent.accepts.includes(slot));
   }
+  function parentsFor(child: string): string[] {
+    return Object.keys(catalog).filter((kind) =>
+      variants(kind).some((position) => accepts(position, child)),
+    );
+  }
   return (
     parent: string,
     child: string,
@@ -140,11 +150,13 @@ export function createPlacementValidator(catalog: Catalog) {
         .reverse()
         .map(label)
         .join(" in ");
-      return `${label(child)} is inside ${label(parent)} in ${container}. This slot accepts ${allowed.map(label).join(", ")}.`;
+      const message = `${label(child)} is inside ${label(parent)} in ${container}. This slot accepts ${allowed.map(label).join(", ")}.`;
+      if (parent !== "box") return message;
+      const hosts = parentsFor(child).filter((kind) => kind !== parent);
+      if (hosts.length === 0) return message;
+      return `${message} Place ${label(child)} under ${hosts.map(label).join(" or ")}, either directly or in ${label(parent)}.`;
     }
-    const parents = Object.keys(catalog).filter((kind) =>
-      variants(kind).some((position) => accepts(position, child)),
-    );
+    const parents = parentsFor(child);
     if (parents.length === 0)
       return `${label(child)} belongs at the document root.`;
     return `${label(child)} must be a direct child of ${parents.map(label).join(", ")}.`;

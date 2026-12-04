@@ -472,9 +472,24 @@ describe("Group OOXML import", () => {
         '<p:cNvPr id="25" name="Placeholder Table"',
       )
       .replace(/<p:nvPr\/>/u, '<p:nvPr><p:ph type="tbl" idx="11"/></p:nvPr>');
+    const collapsedTableFrame = tableFrame
+      .replace(
+        /<p:cNvPr id="\d+" name="Valid Table"/u,
+        '<p:cNvPr id="26" name="Collapsed Table Frame"',
+      )
+      .replace(/<a:ext cx="\d+"/u, '<a:ext cx="1"');
+    const overflowingTableFrame = tableFrame
+      .replace(
+        /<p:cNvPr id="\d+" name="Valid Table"/u,
+        '<p:cNvPr id="27" name="Overflowing Table Frame"',
+      )
+      .replace(
+        /(<a:ext cx="\d+" cy=")\d+"/u,
+        (_match, prefix: string) => `${prefix}1500000000"`,
+      );
     const groupedXml = `<p:grpSp><p:nvGrpSpPr><p:cNvPr id="10" name="Scaled"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>
       <p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${20 * emuPerPx}" cy="${200 * emuPerPx}"/><a:chOff x="0" y="0"/><a:chExt cx="${200 * emuPerPx}" cy="${100 * emuPerPx}"/></a:xfrm></p:grpSpPr>
-      ${collapsedFrame}${tableFrame}${frame}${placeholderFrame}${overflowingFrame}${collapsedColumn}${overflowingRow}${placeholderTable}
+      ${collapsedFrame}${tableFrame}${frame}${placeholderFrame}${overflowingFrame}${collapsedColumn}${overflowingRow}${placeholderTable}${collapsedTableFrame}${overflowingTableFrame}
       </p:grpSp>`;
 
     const imported = await importDocument(replaceSlide1Xml(pptx, groupedXml));
@@ -490,6 +505,8 @@ describe("Group OOXML import", () => {
         ["invalid-xml-value", "omitted"],
         ["invalid-xml-value", "omitted"],
         ["unsupported-mechanism", "omitted"],
+        ["invalid-xml-value", "omitted"],
+        ["invalid-xml-value", "omitted"],
       ],
     );
     const groupNode = findNodesByType(imported.document, "group")[0]!;

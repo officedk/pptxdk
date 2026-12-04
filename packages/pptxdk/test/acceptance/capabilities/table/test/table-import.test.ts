@@ -309,38 +309,12 @@ describe("native table import and editing roundtrip", () => {
       fontSize: "16pt",
     });
 
-    // Attach Jost* for remaining unembedded cells on page 1 so preview renders PNG cleanly.
     imported.document.set({
       theme: defineTheme({ fonts: { major: jostFont, minor: jostFont } }),
     });
-    const attachFonts = (node: CommonNode): void => {
-      const style = node.props["style"] as
-        | Readonly<Record<string, unknown>>
-        | undefined;
-      if (style?.["fontFamily"] === "Jost*") {
-        (
-          node as CommonNode<
-            string,
-            Record<string, unknown>,
-            Record<string, unknown>
-          >
-        ).style({ fontFamily: jostFont });
-      } else if (style?.["fontFamily"] === "Noto Sans CJK SC") {
-        (
-          node as CommonNode<
-            string,
-            Record<string, unknown>,
-            Record<string, unknown>
-          >
-        ).style({ fontFamily: notoFont });
-      }
-      for (const child of node.children) {
-        if (child instanceof CommonNode) attachFonts(child);
-      }
-    };
-    attachFonts(importedSlide);
-
-    const editedResolution = await resolveDocument(imported.document);
+    const editedResolution = await resolveDocument(imported.document, {
+      fonts: [jostFont, notoFont],
+    });
     const editedEmitted = await emit(editedResolution);
     const editedPainted = await paint(editedResolution, { pages: [1] });
     assert.deepEqual(editedPainted.pages[0]?.errors, []);

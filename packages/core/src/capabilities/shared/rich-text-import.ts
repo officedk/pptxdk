@@ -613,17 +613,14 @@ export function readRichTextBody(
   diagnostics: ImportDiagnostic[],
   host: BodyHost = "free",
   ancestorDecorations?: readonly (OoxmlTextDecoration | undefined)[],
+  useDrawingDefaults = host === "free" || host === "shape",
 ): ImportedRichTextBody {
-  let paddingTop: number | undefined;
-  let paddingRight: number | undefined;
-  let paddingBottom: number | undefined;
-  let paddingLeft: number | undefined;
   let verticalAlign: NonNullable<TextStyle["verticalAlign"]> | undefined;
   let textWrap: NonNullable<TextStyle["textWrap"]> | undefined;
 
   const bodyPr = txBody.child(A_NS, "bodyPr");
-  if (bodyPr !== undefined) {
-    const rawBodyPr = bodyPr.attrsObject([
+  const rawBodyPr =
+    bodyPr?.attrsObject([
       "wrap",
       "rtlCol",
       "lIns",
@@ -635,7 +632,8 @@ export function readRichTextBody(
       "spcFirstLastPara",
       "numCol",
       "spcCol",
-    ]);
+    ]) ?? {};
+  if (bodyPr !== undefined) {
     const parsedBodyPr = BodyPrFragmentSchema.safeParse(rawBodyPr);
     if (!parsedBodyPr.success) {
       diagnostics.push({
@@ -654,22 +652,6 @@ export function readRichTextBody(
         verticalAlign = anchorToVerticalAlign[b.anchor];
       }
     }
-    const insets = readOoxmlBoxInsets({
-      rawAttrs: rawBodyPr,
-      attrNames: {
-        left: "lIns",
-        top: "tIns",
-        right: "rIns",
-        bottom: "bIns",
-      },
-      elementXpath: bodyPr.xpath,
-      location,
-      diagnostics,
-    });
-    paddingLeft = insets.paddingLeft;
-    paddingTop = insets.paddingTop;
-    paddingRight = insets.paddingRight;
-    paddingBottom = insets.paddingBottom;
     bodyPr.ignoreEmptyChild(A_NS, "noAutofit");
     bodyPr.ignoreEmptyChild(A_NS, "spAutoFit");
     const normAutofit = bodyPr.child(A_NS, "normAutofit");
@@ -695,10 +677,14 @@ export function readRichTextBody(
     );
 
   const boxStyle: NonNullable<TextDeclarationProps["style"]> = {
-    ...(paddingTop === undefined ? {} : { paddingTop }),
-    ...(paddingRight === undefined ? {} : { paddingRight }),
-    ...(paddingBottom === undefined ? {} : { paddingBottom }),
-    ...(paddingLeft === undefined ? {} : { paddingLeft }),
+    ...readOoxmlBoxInsets({
+      rawAttrs: rawBodyPr,
+      useDrawingDefaults,
+      attrNames: { left: "lIns", top: "tIns", right: "rIns", bottom: "bIns" },
+      elementXpath: bodyPr?.xpath ?? txBody.xpath,
+      location,
+      diagnostics,
+    }),
     ...(verticalAlign === undefined ? {} : { verticalAlign }),
     ...(textWrap === undefined ? {} : { textWrap }),
   };

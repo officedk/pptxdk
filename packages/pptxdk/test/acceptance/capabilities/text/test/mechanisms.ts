@@ -922,7 +922,7 @@ export const textMechanismVerifications = {
       const chartXml = strFromU8(archive["ppt/charts/chart1.xml"]!);
       assert.match(
         slideXml,
-        /<a:rPr[^>]*><a:ln><a:noFill\/><\/a:ln><\/a:rPr><a:t[^>]*>Inherited Gradient<\/a:t>/u,
+        /<a:rPr[^>]*><a:ln><a:noFill\/><\/a:ln>(?:<a:ea[^>]*\/>)?<\/a:rPr><a:t[^>]*>Inherited Gradient<\/a:t>/u,
       );
       assert.match(
         slideXml,

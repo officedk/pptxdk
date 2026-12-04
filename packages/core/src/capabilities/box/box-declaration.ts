@@ -22,7 +22,7 @@ import {
   type TextStyle,
   type VisualStyle,
 } from "#/kernel/capability.ts";
-import { CommonContainer } from "#/kernel/document.ts";
+import { ContextualContainer } from "#/kernel/document.ts";
 
 type AssertExact<A, B> =
   (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2
@@ -82,12 +82,12 @@ export const boxDeclarationPropsSchema: z.ZodType<BoxDeclarationProps> =
 /** Creates the editable layout container shared by the command factory and the Box JSX element. */
 export function createBoxNode(
   props: BoxDeclarationProps,
-): CommonContainer<
+): ContextualContainer<
   "box",
   BoxDeclarationProps,
   NonNullable<BoxDeclarationProps["style"]>
 > {
-  return new CommonContainer<
+  return new ContextualContainer<
     "box",
     BoxDeclarationProps,
     NonNullable<BoxDeclarationProps["style"]>

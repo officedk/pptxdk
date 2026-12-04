@@ -99,11 +99,18 @@ export function validateSourcePlacement(source: string, file: string): void {
     JSXElement(path) {
       const parent = elementKind(path);
       if (parent === undefined) return;
-      const grandparent = elementKind(
-        path.parentPath.isJSXExpressionContainer()
-          ? path.parentPath.parentPath
-          : path.parentPath,
-      );
+      const ancestors: string[] = [];
+      let enclosing: NodePath | null = path.parentPath;
+      while (enclosing !== null) {
+        if (enclosing.isJSXExpressionContainer()) {
+          enclosing = enclosing.parentPath;
+          continue;
+        }
+        const kind = elementKind(enclosing);
+        if (kind === undefined) break;
+        ancestors.unshift(kind);
+        enclosing = enclosing.parentPath;
+      }
       for (const slot of path.get("children")) {
         const child = slot.isJSXExpressionContainer()
           ? slot.get("expression")
@@ -116,7 +123,7 @@ export function validateSourcePlacement(source: string, file: string): void {
         // Comment stores its plain text as a property, not a document child.
         if (kind === undefined || (parent === "comment" && kind === "#text"))
           continue;
-        const message = nodePlacementError(parent, kind, grandparent);
+        const message = nodePlacementError(parent, kind, ancestors);
         const location = child.node.loc?.start;
         if (message !== undefined && location !== undefined) {
           throw new SourcePlacementError([

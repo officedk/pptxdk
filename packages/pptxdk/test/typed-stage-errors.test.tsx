@@ -14,6 +14,7 @@ import {
   codegen,
   codegenDiagnosticSchema,
   createMorphScope,
+  createMotionScopeHandle,
   font,
   preset,
   previewErrorSchema,
@@ -53,6 +54,7 @@ import {
   type BuildDiagnostic as ReactSubpathDiagnostic,
 } from "@officedk/pptxdk/react";
 import {
+  audio,
   box,
   buildDiagnosticSchema as vanillaBuildDiagnosticSchema,
   cell,
@@ -62,6 +64,7 @@ import {
   group,
   image,
   line,
+  motionScope,
   paragraph,
   notes,
   placeholder,
@@ -71,8 +74,10 @@ import {
   slide,
   slideLayout,
   slideMaster,
+  step,
   table,
   text,
+  video,
   type BuildDiagnostic as VanillaSubpathDiagnostic,
 } from "@officedk/pptxdk/vanilla";
 import { strFromU8, unzipSync } from "fflate";
@@ -1636,4 +1641,77 @@ describe("typed stage errors & schemas — BuildDiagnostic discriminated union",
       expect.unreachable(`Expected render-failed, got ${appendFailDiag.code}`);
     }
   });
+});
+
+it("rejects media in a layout Box under a native group or a motion container", async () => {
+  const videoProps = {
+    src: { externalUrl: "https://example.com/clip.mp4" },
+    style: { width: 40, height: 20 },
+  };
+  const audioProps = { src: { externalUrl: "https://example.com/clip.mp3" } };
+  const docs = [
+    deck().append(
+      slide({ id: "media-placement" }).append(
+        group().append(
+          // @ts-expect-error -- A Box containing Video needs a slide.
+          box().append(video(videoProps)),
+        ),
+      ),
+    ),
+    deck().append(
+      slide({ id: "media-placement" }).append(
+        group().append(
+          // @ts-expect-error -- The inner Box constrains its outer Box to a slide.
+          box()
+            .append(box().append(audio(audioProps)))
+            .append(shape()),
+        ),
+      ),
+    ),
+    deck().append(
+      slide({ id: "media-placement" }).append(
+        group().append(
+          step().append(
+            // @ts-expect-error -- A Step accepts only canvas objects.
+            box().append(video(videoProps)),
+          ),
+        ),
+      ),
+    ),
+    deck().append(
+      slide({ id: "media-placement" }).append(
+        group().append(
+          motionScope(createMotionScopeHandle()).append(
+            // @ts-expect-error -- A MotionScope accepts only canvas objects.
+            box().append(audio(audioProps)),
+          ),
+        ),
+      ),
+    ),
+  ];
+  for (const [index, doc] of docs.entries()) {
+    await expect(resolve(doc)).rejects.toMatchObject({
+      diagnostics: [
+        {
+          code: "invalid-structure",
+          message: expect.stringMatching(/ is inside Box in /u),
+          path: expect.stringMatching(
+            index % 2 === 0 ? /\/video\[1\]$/u : /\/audio\[1\]$/u,
+          ),
+        },
+      ],
+    });
+  }
+
+  const supported = deck().append(
+    slide({ id: "media-placement" }).append(
+      box()
+        .append(shape({ style: { width: 40, height: 20 } }))
+        .append(box().append(video(videoProps), audio(audioProps))),
+      group().append(
+        box().append(box().append(shape({ style: { width: 40, height: 20 } }))),
+      ),
+    ),
+  );
+  await expect(resolve(supported)).resolves.toBeDefined();
 });

@@ -22,6 +22,7 @@ import {
   type ColorValue,
   type NativePlaceholderRef,
 } from "#/kernel/capability.ts";
+import { pxToEmu } from "#/kernel/drawing-units.ts";
 import {
   A_NS,
   MAXIMUM_WRITABLE_EMU,
@@ -420,15 +421,21 @@ export function readTableGraphicFrame(
   const matchedKey = claim?.bound === true ? claim.key : undefined;
   const unboundPlaceholder = claim !== undefined && !claim.bound;
 
-  const transform = readPlaceholderFrameBox(
+  const frameBox = readPlaceholderFrameBox(
     cursor.child(P_NS, "xfrm") ?? cursor.child(A_NS, "xfrm"),
     claim,
     tableLocation,
     diagnostics,
   );
-  if (transform === undefined) {
+  if (frameBox === undefined) {
     return { diagnostics };
   }
+  const transform = context.mapBox?.(frameBox) ?? frameBox;
+  // The same group transform that moves the frame also scales its native tracks.
+  const scaleX =
+    context.mapBox === undefined ? 1 : transform.width / frameBox.width;
+  const scaleY =
+    context.mapBox === undefined ? 1 : transform.height / frameBox.height;
 
   const graphic = cursor.child(A_NS, "graphic");
   const graphicData = graphic?.child(A_NS, "graphicData");
@@ -512,7 +519,9 @@ export function readTableGraphicFrame(
   for (const gridCol of gridCols) {
     const rawCol = gridCol.attrsObject(["w"]);
     const parsedCol = tblGridColXmlSchema.safeParse(rawCol);
-    if (!parsedCol.success) {
+    const width = parsedCol.success ? emuToPx(parsedCol.data.w) * scaleX : NaN;
+    const widthEmu = pxToEmu(width);
+    if (!(widthEmu >= 1 && widthEmu <= MAXIMUM_WRITABLE_EMU)) {
       diagnostics.push({
         code: "invalid-xml-value",
         category: "corrupt-input",
@@ -521,10 +530,14 @@ export function readTableGraphicFrame(
         attributeOrElement: "a:gridCol/@w",
         rawValue: rawCol["w"] ?? "",
       });
+      if (context.mapBox !== undefined) {
+        tbl.suppressUnconsumed();
+        for (const column of gridCols) column.suppressUnconsumed();
+      }
       return { diagnostics };
     }
-    totalWidthEmu += parsedCol.data.w;
-    columnWidths.push(emuToPx(parsedCol.data.w));
+    totalWidthEmu += widthEmu;
+    columnWidths.push(width);
   }
   if (totalWidthEmu > MAXIMUM_WRITABLE_EMU) {
     diagnostics.push({
@@ -535,6 +548,7 @@ export function readTableGraphicFrame(
       attributeOrElement: "a:tblGrid",
       rawValue: String(totalWidthEmu),
     });
+    if (context.mapBox !== undefined) tbl.suppressUnconsumed();
     return { diagnostics };
   }
 
@@ -551,11 +565,12 @@ export function readTableGraphicFrame(
 
   const rowHeights: number[] = [];
   let totalHeightEmu = 0;
-  const rawGrid: RawGridCell[][] = [];
   for (const trCursor of trCursors) {
     const rawRow = trCursor.attrsObject(["h"]);
     const parsedRow = tblRowXmlSchema.safeParse(rawRow);
-    if (!parsedRow.success) {
+    const height = parsedRow.success ? emuToPx(parsedRow.data.h) * scaleY : NaN;
+    const heightEmu = pxToEmu(height);
+    if (!(heightEmu >= 1 && heightEmu <= MAXIMUM_WRITABLE_EMU)) {
       diagnostics.push({
         code: "invalid-xml-value",
         category: "corrupt-input",
@@ -564,10 +579,13 @@ export function readTableGraphicFrame(
         attributeOrElement: "a:tr/@h",
         rawValue: rawRow["h"] ?? "",
       });
+      if (context.mapBox !== undefined) {
+        for (const row of trCursors) row.suppressUnconsumed();
+      }
       return { diagnostics };
     }
-    totalHeightEmu += parsedRow.data.h;
-    rowHeights.push(emuToPx(parsedRow.data.h));
+    totalHeightEmu += heightEmu;
+    rowHeights.push(height);
 
     if (totalHeightEmu > MAXIMUM_WRITABLE_EMU) {
       diagnostics.push({
@@ -578,9 +596,15 @@ export function readTableGraphicFrame(
         attributeOrElement: "a:tbl",
         rawValue: String(totalHeightEmu),
       });
+      if (context.mapBox !== undefined) {
+        for (const row of trCursors) row.suppressUnconsumed();
+      }
       return { diagnostics };
     }
+  }
 
+  const rawGrid: RawGridCell[][] = [];
+  for (const trCursor of trCursors) {
     const tcCursors = trCursor.children(A_NS, "tc");
     if (tcCursors.length !== columnWidths.length) {
       diagnostics.push({
@@ -762,6 +786,7 @@ export const tableImportHandler: ShapeTreeImportHandler = {
   matches: (cursor) =>
     isTableGraphicFrame(cursor) && !isPlaceholderGraphicFrameElement(cursor),
   read: readTableGraphicFrame,
+  groupMember: true,
 };
 
 /** Shape-tree import handler wired into `tablePlaceholderMechanism` for placeholder-bound `<a:tbl>` graphicFrames. */

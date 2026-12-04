@@ -1421,6 +1421,22 @@ it("locates misplaced SDK elements while compiling TSX, before evaluating the mo
       ],
       ["invalid-expr.tsx", "<Page>{<R />}</Page>"],
       ["invalid-alias.tsx", "<Page><LocalRow /></Page>"],
+      [
+        "invalid-group-video.tsx",
+        "<SDK.Group><SDK.Box><SDK.Video /></SDK.Box></SDK.Group>",
+      ],
+      [
+        "invalid-group-audio.tsx",
+        "<SDK.Group><SDK.Box><SDK.Box><SDK.Audio /></SDK.Box></SDK.Box></SDK.Group>",
+      ],
+      [
+        "invalid-step-video.tsx",
+        "<SDK.Group><SDK.Step><SDK.Box><SDK.Video /></SDK.Box></SDK.Step></SDK.Group>",
+      ],
+      [
+        "invalid-scope-audio.tsx",
+        "<SDK.Group><SDK.MotionScope><SDK.Box><SDK.Audio /></SDK.Box></SDK.MotionScope></SDK.Group>",
+      ],
     ] as const) {
       await writeFile(
         join(root, file),
@@ -1432,6 +1448,25 @@ it("locates misplaced SDK elements while compiling TSX, before evaluating the mo
         ].join("\n"),
       );
     }
+    const mediaSource = `
+import { Audio, Box, Deck, Group, Slide, Video } from "@officedk/pptxdk/react";
+function Media() {
+  return <Box><Box>
+    <Video src={{ externalUrl: "https://example.com/clip.mp4" }} style={{ width: 40, height: 20 }} />
+    <Audio src={{ externalUrl: "https://example.com/clip.mp3" }} />
+  </Box></Box>;
+}
+`;
+    await writeFile(
+      join(root, "slide-media.tsx"),
+      mediaSource +
+        'export default <Deck><Slide id="media"><Media /></Slide></Deck>;',
+    );
+    await writeFile(
+      join(root, "dynamic-group-media.tsx"),
+      mediaSource +
+        'export default <Deck><Slide id="media"><Group><Media /></Group></Slide></Deck>;',
+    );
     const script = `
 import assert from "node:assert/strict";
 import { BuildError } from "@officedk/pptxdk";
@@ -1443,15 +1478,30 @@ for (const [file, column, message] of [
   ["invalid-step.tsx", 36, "Shape is inside Step in Text. This slot accepts Paragraph."],
   ["invalid-expr.tsx", 23, "Row must be a direct child of Table."],
   ["invalid-alias.tsx", 22, "Row must be a direct child of Table."],
+  ["invalid-group-video.tsx", 36, /^Video is inside Box in Group\\./],
+  ["invalid-group-audio.tsx", 45, /^Audio is inside Box in .*Group\\./],
+  ["invalid-step-video.tsx", 46, /^Video is inside Box in Step\\./],
+  ["invalid-scope-audio.tsx", 53, /^Audio is inside Box in MotionScope\\./],
 ]) {
   await assert.rejects(resolveFromSource(file), error => {
     assert(error instanceof BuildError, String(error));
-    assert.deepEqual(error.diagnostics, [{
-      code: "invalid-structure", path: resolve(file) + ":4:" + column, message,
-    }]);
+    assert.equal(error.diagnostics.length, 1);
+    assert.equal(error.diagnostics[0].code, "invalid-structure");
+    assert.equal(error.diagnostics[0].path, resolve(file) + ":4:" + column);
+    if (message instanceof RegExp) assert.match(error.diagnostics[0].message, message);
+    else assert.equal(error.diagnostics[0].message, message);
     return true;
   });
 }
+assert((await resolveFromSource("slide-media.tsx")).slide("media"));
+await assert.rejects(resolveFromSource("dynamic-group-media.tsx"), error => {
+  assert(error instanceof BuildError, String(error));
+  assert.equal(error.diagnostics.length, 1);
+  assert.equal(error.diagnostics[0].code, "invalid-structure");
+  assert.equal(error.diagnostics[0].path, "deck/slide[media]/group[1]/box[1]/box[1]/video[1]");
+  assert.match(error.diagnostics[0].message, /^Video is inside Box in Box in Group\\./);
+  return true;
+});
 process.stdout.write("ok");
 `;
     for (const conditions of [["--conditions=source"], []] as const) {

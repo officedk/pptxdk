@@ -424,7 +424,7 @@ export type SlideLayoutNode<P extends PlaceholderMap = PlaceholderMap> =
   SlideLayoutContainer<P, SlideLayoutProps<P>>;
 export type SlideNode = SlideContainer<SlideAuthorProps, SlideStyle>;
 export type SectionNode = CommonContainer<"section", SectionAuthorProps>;
-export type BoxNode = CommonContainer<
+export type BoxNode = ContextualContainer<
   "box",
   BoxAuthorProps,
   NonNullable<BoxDeclarationProps["style"]>
@@ -607,7 +607,7 @@ export function section(props: SectionAuthorProps): SectionNode {
   return createSectionNode(props);
 }
 
-/** Creates a layout Box for canvas objects, nested containers, and motion declarations. Video and Audio can be direct children. */
+/** Creates a layout Box for canvas objects and motion declarations. A Box containing Video or Audio belongs on a Slide, possibly inside other Boxes. */
 export function box(props: BoxAuthorProps = {}): BoxNode {
   return createBoxNode(props);
 }

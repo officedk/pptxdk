@@ -1357,6 +1357,7 @@ export const chartMechanismVerifications: Pick<
       });
       const slideXml = strFromU8(unzipSync(pptx)["ppt/slides/slide1.xml"]!);
       assert.match(slideXml, /<p:ph type="chart" idx="12"\/>/u);
+      assert.match(slideXml, /<a:graphicFrameLocks noGrp="1"\/>/u);
     },
     assertPaint({ initial, roundtrip }) {
       assert.equal(initial.pages.length, 1);

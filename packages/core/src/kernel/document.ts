@@ -2,6 +2,7 @@ import type {
   AllowedChild,
   ChildKindAt,
   PlacementAt,
+  PlacementAfterAppend,
   SlotsAfterAppend,
   PlacedIn,
 } from "#/kernel/node-placement.ts";
@@ -499,14 +500,18 @@ export class CommonContainer<
 export class ContextualContainer<
   Kind extends string,
   Props extends object,
-> extends CommonContainer<Kind, Props> {
-  override append(): this;
-  override append<const Children extends readonly string[]>(
-    this: this & PlacedIn<SlotsAfterAppend<Kind, Children>>,
-    ...children: {
-      readonly [I in keyof Children]: ChildNodeAt<Kind, Children[I]>;
+  Style extends object = DocumentStyle,
+> extends CommonContainer<Kind, Props, Style> {
+  override append<const Current extends this>(this: Current): Current;
+  override append<
+    const Current extends this,
+    const Children extends readonly CommonNode[],
+  >(
+    this: Current & PlacementAfterAppend<Kind, Children>,
+    ...children: Children & {
+      readonly [I in keyof Children]: ChildNodeAt<Kind, Children[I]["kind"]>;
     } & ([SlotsAfterAppend<Kind, Children>] extends [never] ? never : unknown)
-  ): this & PlacedIn<SlotsAfterAppend<Kind, Children>>;
+  ): Current & PlacementAfterAppend<Kind, Children>;
   override append(...children: readonly CommonNode[]): CommonNode {
     return super.append(...children);
   }

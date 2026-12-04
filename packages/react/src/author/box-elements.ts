@@ -8,7 +8,7 @@ export type BoxProps = BoxDeclarationProps & {
 };
 
 /**
- * Layout container for canvas objects, including Audio and Video.
+ * Layout container for canvas objects. A Box containing Video or Audio belongs on a Slide, possibly inside other Boxes.
  * Visible Box backgrounds and descendants inherit its entrance only when they do not declare one.
  *
  * The local `enter` and `motion` values stay on the editable node. Inheritance is derived by the next

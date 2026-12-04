@@ -584,6 +584,7 @@ export const tableMechanismVerifications = {
       assert.deepEqual(tbl?.table?.columnWidthsEmu, [150 * 9525, 150 * 9525]);
       const slideXml = strFromU8(unzipSync(pptx)["ppt/slides/slide1.xml"]!);
       assert.match(slideXml, /<p:ph type="tbl" idx="11"\/>/u);
+      assert.match(slideXml, /<a:graphicFrameLocks noGrp="1"\/>/u);
     },
     assertPaint({ initial, roundtrip }) {
       for (const preview of [initial, roundtrip]) {

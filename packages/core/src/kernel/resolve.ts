@@ -629,7 +629,7 @@ function validateNodeChildren(
   parent: DeclarationNode,
   path: string,
   placementError: ReturnType<typeof createPlacementValidator>,
-  grandparent?: string,
+  ancestors: readonly string[] = [],
 ): void {
   for (const [index, child] of parent.children.entries()) {
     const node = isDeclarationNode(child);
@@ -638,14 +638,17 @@ function validateNodeChildren(
     const message =
       node && child.pageAffiliated === true && parent.type !== "slide"
         ? `${child.type} must be a direct child of Slide.`
-        : placementError(parent.type, child.type, grandparent);
+        : placementError(parent.type, child.type, ancestors);
     if (message !== undefined) {
       throw new BuildError([
         diagnostic(childPath, "invalid-structure", message),
       ]);
     }
     if (node)
-      validateNodeChildren(child, childPath, placementError, parent.type);
+      validateNodeChildren(child, childPath, placementError, [
+        ...ancestors,
+        parent.type,
+      ]);
   }
 }
 

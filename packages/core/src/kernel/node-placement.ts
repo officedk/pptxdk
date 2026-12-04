@@ -52,17 +52,26 @@ declare const placementSlot: unique symbol;
 export type PlacementAt<Parent extends string> = {
   readonly [placementSlot]?: string extends Parent ? string : Accepted<Parent>;
 };
+type PlacementChild = string | { readonly kind: string };
+type ChildSlot<Child extends PlacementChild> = Child extends string
+  ? Incoming<Child>
+  : Child extends { readonly kind: infer Kind extends string }
+    ? typeof placementSlot extends keyof Child
+      ? Extract<Incoming<Kind>, Child[typeof placementSlot]>
+      : Incoming<Kind>
+    : never;
+
 type IncompatibleChild<
   V extends Placement,
-  Child extends string,
-> = Child extends string
-  ? Extract<Incoming<Child>, V["accepts"][number]> extends never
+  Child extends PlacementChild,
+> = Child extends PlacementChild
+  ? Extract<ChildSlot<Child>, V["accepts"][number]> extends never
     ? Child
     : never
   : never;
 type SlotsForChildren<
   V extends Placement,
-  Child extends string,
+  Child extends PlacementChild,
 > = V extends Placement
   ? [IncompatibleChild<V, Child>] extends [never]
     ? V["slot"]
@@ -70,9 +79,17 @@ type SlotsForChildren<
   : never;
 export type SlotsAfterAppend<
   Kind extends string,
-  Children extends readonly string[],
+  Children extends readonly PlacementChild[],
 > = SlotsForChildren<Variant<Kind>, Children[number]>;
 export type PlacedIn<Slot extends string> = { readonly [placementSlot]?: Slot };
+
+/** A container that still fits all of its slots needs no placement constraint. */
+export type PlacementAfterAppend<
+  Kind extends string,
+  Children extends readonly PlacementChild[],
+> = [Incoming<Kind>] extends [SlotsAfterAppend<Kind, Children>]
+  ? unknown
+  : PlacedIn<SlotsAfterAppend<Kind, Children>>;
 
 function defaultLabel(kind: string): string {
   return kind.replace(
@@ -93,23 +110,37 @@ export function createPlacementValidator(catalog: Catalog) {
   return (
     parent: string,
     child: string,
-    grandparent?: string,
+    ancestors: readonly string[] = [],
   ): string | undefined => {
     const positions = variants(parent);
-    const relevant =
-      grandparent === undefined
-        ? positions
-        : positions.filter((position) =>
-            variants(grandparent).some((ancestor) =>
-              ancestor.accepts.includes(position.slot),
-            ),
-          );
+    let relevant = positions;
+    if (positions.length > 1 && ancestors.length > 0) {
+      // Narrow each container before consulting its accepted slots, so nested Boxes
+      // retain the page or canvas restriction of their enclosing host.
+      let inherited = variants(ancestors[0]!);
+      for (const kind of [...ancestors.slice(1), parent]) {
+        const outer = inherited;
+        inherited = variants(kind).filter(({ slot }) =>
+          outer.some(({ accepts }) => accepts.includes(slot)),
+        );
+      }
+      relevant = inherited;
+    }
     if (relevant.some((position) => accepts(position, child))) return undefined;
     if (relevant.length > 0 && relevant.length < positions.length) {
       const allowed = Object.keys(catalog).filter((kind) =>
         relevant.some((position) => accepts(position, kind)),
       );
-      return `${label(child)} is inside ${label(parent)} in ${label(grandparent!)}. This slot accepts ${allowed.map(label).join(", ")}.`;
+      const first = Math.max(
+        0,
+        ancestors.findLastIndex((kind) => kind !== parent),
+      );
+      const container = ancestors
+        .slice(first)
+        .reverse()
+        .map(label)
+        .join(" in ");
+      return `${label(child)} is inside ${label(parent)} in ${container}. This slot accepts ${allowed.map(label).join(", ")}.`;
     }
     const parents = Object.keys(catalog).filter((kind) =>
       variants(kind).some((position) => accepts(position, child)),

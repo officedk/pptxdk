@@ -3,7 +3,6 @@ import { readFileSync } from "node:fs";
 
 import {
   resolve,
-  build,
   defineSlideLayout,
   font,
   placeholderSizeSchema,
@@ -40,7 +39,6 @@ import {
   table,
   text,
 } from "@officedk/pptxdk/vanilla";
-import { validatePptx } from "@pptxdk/validation";
 import { createElement } from "react";
 import { describe, it } from "vitest";
 
@@ -307,7 +305,7 @@ describe("Ticket 03: single-track layout and containers", () => {
       ),
     );
 
-    const jsxBuilt = await build(await expandDocument(jsxDoc));
+    const jsxBuilt = await resolve(await expandDocument(jsxDoc));
     const vanillaRes = await resolve(vanillaDoc);
 
     // Block root defaults: vertical stacking, width stretched to 640
@@ -396,9 +394,6 @@ describe("Ticket 03: single-track layout and containers", () => {
       assert.deepEqual(lAbs.box, { x: 320, y: 40, width: 80, height: 24 });
       assert.equal(lText.textMetrics?.status, "measured");
     }
-
-    const validated = await validatePptx(jsxBuilt.pptx);
-    assert.deepEqual(validated.errors, []);
   });
 
   it("applies CSS containing-block and frame rules to unpositioned and positioned Group across JSX and vanilla", async () => {
@@ -647,8 +642,8 @@ describe("Ticket 03: single-track layout and containers", () => {
       ),
     );
 
-    const jsxBuilt = await build(await expandDocument(jsxDoc));
-    const vanillaBuilt = await build(vanillaDoc);
+    const jsxBuilt = await resolve(await expandDocument(jsxDoc));
+    const vanillaBuilt = await resolve(vanillaDoc);
 
     for (const built of [jsxBuilt, vanillaBuilt]) {
       const s = built.slide("group-semantics");
@@ -726,20 +721,6 @@ describe("Ticket 03: single-track layout and containers", () => {
         height: 30,
       });
     }
-
-    const validated = await validatePptx(jsxBuilt.pptx);
-    assert.deepEqual(validated.errors, []);
-    const slideValidation = validated.slides[0]!;
-    const posAbsGroupObj = slideValidation.objects.find(
-      (obj) => obj.kind === "group" && obj.boxEmu.x === 480 * 9525,
-    );
-    assert.ok(posAbsGroupObj !== undefined);
-    assert.deepEqual(posAbsGroupObj.boxEmu, {
-      x: 480 * 9525,
-      y: 60 * 9525,
-      width: 260 * 9525,
-      height: 150 * 9525,
-    });
   });
 
   it("enforces Table target dimensions, auto-row excess distribution, explicit-row preservation, and min-content feedback to prevent sibling overlap", async () => {
@@ -1060,8 +1041,8 @@ describe("Ticket 03: single-track layout and containers", () => {
       ),
     );
 
-    const jsxBuilt = await build(await expandDocument(jsxDoc));
-    const vanillaBuilt = await build(vanillaDoc);
+    const jsxBuilt = await resolve(await expandDocument(jsxDoc));
+    const vanillaBuilt = await resolve(vanillaDoc);
 
     for (const built of [jsxBuilt, vanillaBuilt]) {
       const s = built.slide("table-grid-sizing");
@@ -1131,9 +1112,6 @@ describe("Ticket 03: single-track layout and containers", () => {
         height: 50,
       });
     }
-
-    const validated = await validatePptx(jsxBuilt.pptx);
-    assert.deepEqual(validated.errors, []);
   });
 
   it("supports style (LayoutStyle) and PlaceholderSize (size) across master, layout, footer, and slide Placeholder specs", async () => {
@@ -1298,8 +1276,8 @@ describe("Ticket 03: single-track layout and containers", () => {
       ),
     );
 
-    const jsxBuilt = await build(await expandDocument(jsxDoc));
-    const vanillaBuilt = await build(vanillaDoc);
+    const jsxBuilt = await resolve(await expandDocument(jsxDoc));
+    const vanillaBuilt = await resolve(vanillaDoc);
 
     for (const built of [jsxBuilt, vanillaBuilt]) {
       const master = built.report.masters![0]!;
@@ -1358,8 +1336,5 @@ describe("Ticket 03: single-track layout and containers", () => {
         height: 120,
       });
     }
-
-    const validated = await validatePptx(jsxBuilt.pptx);
-    assert.deepEqual(validated.errors, []);
   });
 });

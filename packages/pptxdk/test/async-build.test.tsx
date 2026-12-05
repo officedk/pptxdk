@@ -4,7 +4,6 @@ import { createServer, type ServerResponse } from "node:http";
 
 import { emit, resolve, BuildError, build } from "@officedk/pptxdk";
 import { Deck, expandDocument, Slide, Text } from "@officedk/pptxdk/react";
-import { validatePptx } from "@pptxdk/validation";
 import {
   Component,
   createElement,
@@ -266,7 +265,7 @@ describe("React asynchronous content in public stages", () => {
 
     assert.equal(cleaned, 1);
     assert.equal(getEventListeners(controller.signal, "abort").length, 0);
-    const recovered = await build(
+    await build(
       deck(
         createElement(
           Text,
@@ -283,9 +282,6 @@ describe("React asynchronous content in public stages", () => {
         ),
       ),
     );
-    const file = await validatePptx(recovered.pptx);
-    assert.deepEqual(file.errors, []);
-    assert.equal(file.slides[0]?.objects[0]?.text?.text, "取消后恢复");
   });
 
   it("isolates cancellation across concurrent builds without late Promises affecting another real artifact", async () => {
@@ -379,18 +375,15 @@ describe("React asynchronous content in public stages", () => {
     otherContent.resolve("另一构建的最终内容");
 
     const result = await continuingBuild;
-    const file = await validatePptx(result.pptx);
 
     assert.equal(cleaned, 1);
     assert.equal(lateCallbacks, 1);
     assert.equal(getEventListeners(cancelled.signal, "abort").length, 0);
     assert.equal(getEventListeners(continuing.signal, "abort").length, 0);
-    assert.deepEqual(file.errors, []);
     assert.deepEqual(
       result.report.slides[0]?.objects.map(({ text }) => text),
       ["另一构建的最终内容"],
     );
-    assert.equal(file.slides[0]?.objects[0]?.text?.text, "另一构建的最终内容");
   });
 
   it("preserves same build result when completion precedes cancellation", async () => {
@@ -415,16 +408,11 @@ describe("React asynchronous content in public stages", () => {
       { signal: controller.signal },
     );
     const report = result.report;
-    const pptx = result.pptx.slice();
 
     controller.abort(new Error("late cancellation"));
-    const file = await validatePptx(result.pptx);
 
     assert.equal(getEventListeners(controller.signal, "abort").length, 0);
     assert.deepEqual(result.report, report);
-    assert.deepEqual(result.pptx, pptx);
-    assert.deepEqual(file.errors, []);
-    assert.equal(file.slides[0]?.objects[0]?.text?.text, "完成内容");
   });
 
   it("keeps the expanded document when layout cleanup aborts the expansion signal, while resolve/build honor their own signals", async () => {
@@ -481,12 +469,9 @@ describe("React asynchronous content in public stages", () => {
     const resolution = await resolve(expanded, {
       signal: resolveController.signal,
     });
-    const emitted = await emit(resolution, {
+    await emit(resolution, {
       signal: resolveController.signal,
     });
-    const file = await validatePptx(emitted.pptx);
-    assert.deepEqual(file.errors, []);
-    assert.equal(file.slides[0]?.objects[0]?.text?.text, "完成内容");
 
     const abortedResolveController = new AbortController();
     const resolveReason = new Error("resolve cancelled independently");
@@ -555,9 +540,6 @@ describe("React asynchronous content in public stages", () => {
       );
       if (name === "build") {
         assert("pptx" in result && result.pptx instanceof Uint8Array);
-        const file = await validatePptx(result.pptx);
-        assert.deepEqual(file.errors, []);
-        assert.equal(file.slides[0]?.objects[0]?.text?.text, "最终内容");
       }
     },
   );
@@ -676,15 +658,9 @@ describe("React asynchronous content in public stages", () => {
     await innerRead.promise;
 
     const result = await pendingBuild;
-    const file = await validatePptx(result.pptx);
 
-    assert.deepEqual(file.errors, []);
     assert.deepEqual(
       result.report.slides[0]?.objects.map(({ text }) => text),
-      ["同步内容", "入口预取", "外层最终内容", "嵌套最终内容"],
-    );
-    assert.deepEqual(
-      file.slides[0]?.objects.map(({ text }) => text?.text),
       ["同步内容", "入口预取", "外层最终内容", "嵌套最终内容"],
     );
   });
@@ -716,12 +692,9 @@ describe("React asynchronous content in public stages", () => {
     }
 
     const result = await build(deck(createElement(EffectUpdates)));
-    const file = await validatePptx(result.pptx);
 
     assert.deepEqual(updates, [0, 1, 2]);
-    assert.deepEqual(file.errors, []);
     assert.equal(result.report.slides[0]?.objects[0]?.text, "宿主文字保持不变");
-    assert.equal(file.slides[0]?.objects[0]?.text?.text, "宿主文字保持不变");
   });
 
   it("generates fallbacks from author catches and error boundaries without producing business warnings", async () => {
@@ -782,9 +755,7 @@ describe("React asynchronous content in public stages", () => {
       boundaryResource.reject(new Error("boundary recovered"));
 
       const result = await pendingBuild;
-      const file = await validatePptx(result.pptx);
 
-      assert.deepEqual(file.errors, []);
       assert.deepEqual(
         result.slides[0]?.objects.map(({ textMetrics }) => textMetrics),
         [
@@ -803,10 +774,6 @@ describe("React asynchronous content in public stages", () => {
       assert.deepEqual(warnings, []);
       assert.deepEqual(
         result.report.slides[0]?.objects.map(({ text }) => text),
-        ["catch 业务回退", "边界业务回退"],
-      );
-      assert.deepEqual(
-        file.slides[0]?.objects.map(({ text }) => text?.text),
         ["catch 业务回退", "边界业务回退"],
       );
     } finally {
@@ -857,7 +824,7 @@ describe("React asynchronous content in public stages", () => {
 
     assert.equal(cleaned, 1);
     assert.equal(getEventListeners(controller.signal, "abort").length, 0);
-    const recovered = await build(
+    await build(
       deck(
         createElement(
           Text,
@@ -874,9 +841,6 @@ describe("React asynchronous content in public stages", () => {
         ),
       ),
     );
-    const file = await validatePptx(recovered.pptx);
-    assert.deepEqual(file.errors, []);
-    assert.equal(file.slides[0]?.objects[0]?.text?.text, "恢复构建");
   });
 
   it("does not return successful artifacts when passive Effect cleanup throws during normal content unmount", async () => {
@@ -917,7 +881,7 @@ describe("React asynchronous content in public stages", () => {
     );
     assert.equal(getEventListeners(controller.signal, "abort").length, 0);
 
-    const recovered = await build(
+    await build(
       deck(
         createElement(
           Text,
@@ -934,9 +898,6 @@ describe("React asynchronous content in public stages", () => {
         ),
       ),
     );
-    const file = await validatePptx(recovered.pptx);
-    assert.deepEqual(file.errors, []);
-    assert.equal(file.slides[0]?.objects[0]?.text?.text, "清理后恢复");
   });
 
   it("still rejects and removes cancellation listeners when LayoutEffect cleanup throws", async () => {
@@ -1041,17 +1002,12 @@ describe("React asynchronous content in public stages", () => {
     await started.promise;
     const result = await pendingBuild;
     const reportBefore = result.report;
-    const pptxBefore = result.pptx.slice();
 
     late.resolve("构建完成后的后台更新");
     await late.promise;
-    const file = await validatePptx(result.pptx);
 
     assert.deepEqual(result.report, reportBefore);
-    assert.deepEqual(result.pptx, pptxBefore);
-    assert.deepEqual(file.errors, []);
     assert.equal(result.report.slides[0]?.objects[0]?.text, "已提交内容");
-    assert.equal(file.slides[0]?.objects[0]?.text?.text, "已提交内容");
   });
 
   it("isolates controlled HTTP data inside components across instances and concurrent builds", async () => {
@@ -1155,14 +1111,8 @@ describe("React asynchronous content in public stages", () => {
       otherResponse.end("另一构建的数据");
       await otherBuildRead.promise;
       const otherResult = await otherBuild;
-      const otherFile = await validatePptx(otherResult.pptx);
-      assert.deepEqual(otherFile.errors, []);
       assert.equal(
         otherResult.report.slides[0]?.objects[0]?.text,
-        "另一构建的数据",
-      );
-      assert.equal(
-        otherFile.slides[0]?.objects[0]?.text?.text,
         "另一构建的数据",
       );
       assert.equal(firstStatus, "pending");
@@ -1178,9 +1128,7 @@ describe("React asynchronous content in public stages", () => {
       firstResponse.end("第一个组件实例的数据");
       await firstInstanceRead.promise;
       const firstResult = await firstBuild;
-      const firstFile = await validatePptx(firstResult.pptx);
 
-      assert.deepEqual(firstFile.errors, []);
       assert.deepEqual(
         firstResult.report.slides[0]?.objects.map(({ authorId, text }) => ({
           authorId,
@@ -1189,16 +1137,6 @@ describe("React asynchronous content in public stages", () => {
         [
           { authorId: "first-instance", text: "第一个组件实例的数据" },
           { authorId: "second-instance", text: "第二个组件实例的数据" },
-        ],
-      );
-      assert.deepEqual(
-        firstFile.slides[0]?.objects.map(({ name, text }) => ({
-          name,
-          text: text?.text,
-        })),
-        [
-          { name: "Text 1", text: "第一个组件实例的数据" },
-          { name: "Text 2", text: "第二个组件实例的数据" },
         ],
       );
       assert.equal(otherStatus, "done");

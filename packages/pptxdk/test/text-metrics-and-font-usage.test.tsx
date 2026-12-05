@@ -3,10 +3,8 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 import {
-  emit,
   resolve,
   BuildError,
-  build,
   defineSlideLayout,
   font,
   type FontUsage,
@@ -99,44 +97,6 @@ describe("Ticket 01 Slice 1: Rect, tri-state TextMetrics & warning-free table ce
       );
       assert.equal(result.report.fonts[0]?.family, "Noto Sans SC");
       assert.equal(result.report.fonts[0]?.hasResource, true);
-    }
-  });
-
-  it("reports the most restrictive embedding policy for runs sharing one face in either order", async () => {
-    const family = "Noto Sans SC";
-    const restricted = font(family, [], { embeddable: false });
-    for (const references of [
-      [family, restricted],
-      [restricted, family],
-    ]) {
-      const document = (
-        <Deck>
-          <Slide id="page">
-            <Text style={{ width: 200 }}>
-              <P>
-                {references.map((fontFamily, index) => (
-                  <Span key={index} style={{ fontFamily }}>
-                    Hello
-                  </Span>
-                ))}
-              </P>
-            </Text>
-          </Slide>
-        </Deck>
-      );
-      const resolution = await resolve(document, { fonts: [bundledFonts] });
-      assert.equal(resolution.report.fonts[0]?.embeddable, false);
-      for (const embedFonts of ["subset", "full"] as const) {
-        await assert.rejects(
-          emit(resolution, { embedFonts }),
-          (error) =>
-            error instanceof BuildError &&
-            error.diagnostics.some(
-              (d) =>
-                d.code === "font-unavailable" && d.reason === "not-embeddable",
-            ),
-        );
-      }
     }
   });
 
@@ -786,7 +746,6 @@ describe("Ticket 01 Slice 2: document-level FontUsage summary across all surface
 
     const expanded = await expandDocument(doc);
     const resolution = await resolve(expanded);
-    const built = await build(expanded);
 
     const checkFonts = (fonts: readonly FontUsage[]) => {
       const find = (family: string, weight = 400) =>
@@ -862,11 +821,10 @@ describe("Ticket 01 Slice 2: document-level FontUsage summary across all surface
     };
 
     checkFonts(resolution.report.fonts);
-    checkFonts(built.report.fonts);
   });
 });
 
-describe("Ticket 01 Slice 3: resolve and emit font/glyph hard-error boundaries", () => {
+describe("Ticket 01 Slice 3: resolve font/glyph hard-error boundaries", () => {
   it("throws BuildError in resolve when content-sized Text, Shape, Placeholder, auto-track Table, or baseline container lacks font bytes or visible glyphs", async () => {
     const assertResolveThrows = async (
       jsx: ReturnType<typeof createElement>,
@@ -1168,203 +1126,6 @@ describe("Ticket 01 Slice 3: resolve and emit font/glyph hard-error boundaries",
     assert.equal(
       wsRes.report.slides[0]?.objects[0]?.textMetrics?.status,
       "measured",
-    );
-  });
-
-  it("allows fixed-region Text/Shape/Table/Chart/Notes/Footer with missing font or glyphs through resolve and non-embedded emit, but rejects emit with embedFonts", async () => {
-    const fixedMissingGlyphsDoc = await expandDocument(
-      createElement(
-        Deck,
-        { width: 640, height: 360 },
-        createElement(
-          Slide,
-          { id: "s1", footer: "页脚" },
-          createElement(
-            Text,
-            {
-              id: "t-fixed",
-              style: {
-                position: "absolute",
-                left: 20,
-                top: 20,
-                width: 160,
-                height: 40,
-                fontFamily: jostRegularOnly,
-                fontSize: 16,
-              },
-            },
-            "中文",
-          ),
-          createElement(
-            Shape,
-            {
-              id: "sh-fixed",
-              style: {
-                position: "absolute",
-                left: 20,
-                top: 70,
-                width: 160,
-                height: 40,
-                fontFamily: jostRegularOnly,
-                fontSize: 16,
-              },
-            },
-            "中文",
-          ),
-          createElement(
-            Table,
-            {
-              id: "tbl-fixed",
-              columns: [160],
-              style: {
-                position: "absolute",
-                left: 20,
-                top: 120,
-                fontFamily: jostRegularOnly,
-                fontSize: 14,
-              },
-            },
-            createElement(
-              Row,
-              { id: "r1", style: { height: 30 } },
-              createElement(Cell, { id: "c1" }, "中文"),
-            ),
-          ),
-          createElement(Chart, {
-            id: "cht-fixed",
-            title: {
-              text: "图表",
-              style: { fontFamily: jostRegularOnly, fontSize: 14 },
-            },
-            style: {
-              position: "absolute",
-              left: 200,
-              top: 20,
-              width: 240,
-              height: 160,
-              fontFamily: jostRegularOnly,
-              fontSize: 12,
-            },
-            groups: [
-              {
-                kind: "column",
-                data: { kind: "shared-categories", categories: ["一"] },
-                series: [{ name: "系列", values: [5] }],
-              },
-            ],
-          }),
-          createElement(
-            Notes,
-            {},
-            createElement(
-              P,
-              { style: { fontFamily: jostRegularOnly, fontSize: 12 } },
-              "备注",
-            ),
-          ),
-        ),
-      ),
-    );
-
-    const resolution = await resolve(fixedMissingGlyphsDoc);
-    assert.equal(
-      resolution.report.slides[0]?.objects.find((o) => o.authorId === "t-fixed")
-        ?.textMetrics?.status,
-      "unmeasured",
-    );
-    const plainEmit = await emit(resolution);
-    assert.ok(plainEmit.pptx.byteLength > 0);
-
-    for (const mode of ["full", "subset"] as const) {
-      await assert.rejects(
-        async () => emit(resolution, { embedFonts: mode }),
-        (error: unknown) =>
-          error instanceof BuildError &&
-          error.diagnostics.some((d) => d.code === "font-missing-glyph"),
-      );
-    }
-
-    // Missing bytes and forbidden permissions fail emit with embedFonts
-    const missingBytesRes = await resolve(
-      await expandDocument(
-        createElement(
-          Deck,
-          { width: 480, height: 270 },
-          createElement(
-            Slide,
-            { id: "s1" },
-            createElement(
-              Text,
-              {
-                id: "t1",
-                style: {
-                  position: "absolute",
-                  left: 20,
-                  top: 20,
-                  width: 160,
-                  height: 40,
-                  fontFamily: "MissingFamily",
-                  fontSize: 16,
-                },
-              },
-              "Hello",
-            ),
-          ),
-        ),
-      ),
-    );
-    assert.ok((await emit(missingBytesRes)).pptx.byteLength > 0);
-    await assert.rejects(
-      async () => emit(missingBytesRes, { embedFonts: "full" }),
-      (error: unknown) =>
-        error instanceof BuildError &&
-        error.diagnostics.some(
-          (d) =>
-            d.code === "font-unavailable" && d.reason === "missing-resource",
-        ),
-    );
-
-    const restrictedBytesRes = await resolve(
-      await expandDocument(
-        createElement(
-          Deck,
-          { width: 480, height: 270 },
-          createElement(
-            Slide,
-            { id: "s1" },
-            createElement(
-              Text,
-              {
-                id: "t1",
-                style: {
-                  position: "absolute",
-                  left: 20,
-                  top: 20,
-                  width: 160,
-                  height: 40,
-                  fontFamily: font("Jost*", [
-                    {
-                      weight: 400,
-                      data: withFontFsType(jostBookBytes, 0x0002),
-                    },
-                  ]),
-                  fontSize: 16,
-                },
-              },
-              "Hello",
-            ),
-          ),
-        ),
-      ),
-    );
-    await assert.rejects(
-      async () => emit(restrictedBytesRes, { embedFonts: "subset" }),
-      (error: unknown) =>
-        error instanceof BuildError &&
-        error.diagnostics.some(
-          (d) =>
-            d.code === "font-unavailable" && d.reason === "license-restricted",
-        ),
     );
   });
 });

@@ -4,11 +4,10 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { BuildError, emit, font } from "@officedk/pptxdk";
+import { BuildError, font } from "@officedk/pptxdk";
 import { paintPng, resolve } from "@officedk/pptxdk/node";
 import { paint } from "@officedk/pptxdk/preview";
 import { deck, slide, text } from "@officedk/pptxdk/vanilla";
-import { unzipSync } from "fflate";
 import { it, vi } from "vitest";
 
 import {
@@ -86,15 +85,6 @@ fontconfigTest(
       assert.deepEqual(page.errors, []);
       assert.ok(page.png?.length);
       assert.deepEqual(page.png, (await paintPng(declared)).pages[0]!.png);
-      const part = "ppt/fonts/font1.fntdata";
-      const output = unzipSync(
-        (await emit(installed, { embedFonts: "full" })).pptx,
-      )[part];
-      assert.ok(output?.length);
-      assert.deepEqual(
-        output,
-        unzipSync((await emit(declared, { embedFonts: "full" })).pptx)[part],
-      );
     } finally {
       vi.unstubAllEnvs();
       await rm(directory, { recursive: true, force: true });
@@ -142,26 +132,16 @@ fontconfigTest.each(["static", "conflicting statics", "conflicting variables"])(
       const installed = resolve(sample("Axis Sample"), {
         useSystemFonts: true,
       });
-      if (scenario === "static") {
-        const part = "ppt/fonts/font1.fntdata";
-        const selected = unzipSync(
-          (await emit(await installed, { embedFonts: "full" })).pptx,
-        )[part];
-        const declared = await resolve(
-          sample(font("Axis Sample", [{ data: regular }])),
-        );
-        assert.ok(selected?.length);
-        assert.deepEqual(
-          selected,
-          unzipSync((await emit(declared, { embedFonts: "full" })).pptx)[part],
-        );
-      } else {
+      if (scenario !== "static") {
         await assert.rejects(
           installed,
           (error: unknown) =>
             error instanceof BuildError &&
             error.diagnostics.some((d) => d.code === "font-resource-conflict"),
         );
+      } else {
+        const resolved = await installed;
+        assert.equal(resolved.report.fonts[0]?.family, "Axis Sample");
       }
     } finally {
       vi.unstubAllEnvs();

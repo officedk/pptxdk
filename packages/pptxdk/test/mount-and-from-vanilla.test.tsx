@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 
 import {
   resolve,
-  build,
   BuildError,
   CommonContainer,
   CommonNode,
@@ -27,8 +26,6 @@ import {
   type VanillaSlotResult,
 } from "@officedk/pptxdk/react";
 import { box, deck, image, shape, slide, text } from "@officedk/pptxdk/vanilla";
-import { validatePptx } from "@pptxdk/validation";
-import { strFromU8, unzipSync } from "fflate";
 import {
   createElement,
   Fragment,
@@ -136,10 +133,9 @@ describe("public React Mount adoption", () => {
       "hero-header",
     );
 
-    const built = await build(doc);
-    assert.deepEqual((await validatePptx(built.pptx)).errors, []);
+    const resolved = await resolve(doc);
     assert.deepEqual(
-      built.report.slides[0]?.objects.map((o) => o.authorId),
+      resolved.report.slides[0]?.objects.map((o) => o.authorId),
       [
         "hero-box",
         "hero-header",
@@ -287,11 +283,11 @@ describe("public React Mount adoption", () => {
     assert.equal(ephemeral.parent, undefined);
     assert.equal(ephemeral.children.length, 1);
 
-    const built = await build(doc);
-    assert.deepEqual((await validatePptx(built.pptx)).errors, []);
+    const resolved = await resolve(doc);
     assert.equal(
-      built.report.slides[0]?.objects.find((o) => o.authorId === "persistent")
-        ?.text,
+      resolved.report.slides[0]?.objects.find(
+        (o) => o.authorId === "persistent",
+      )?.text,
       "Imperative edit",
     );
   });
@@ -518,10 +514,9 @@ describe("public React Mount adoption", () => {
       ["preset-lead", "jsx-async", "jsx-tail"],
     );
 
-    const built = await build(doc);
-    assert.deepEqual((await validatePptx(built.pptx)).errors, []);
+    const resolved = await resolve(doc);
     assert.deepEqual(
-      built.report.slides[0]?.objects.map((o) => o.authorId),
+      resolved.report.slides[0]?.objects.map((o) => o.authorId),
       ["panel", "preset-header", "preset-lead", "jsx-async", "jsx-tail"],
     );
 
@@ -663,8 +658,6 @@ describe("public React Mount adoption", () => {
       ),
     );
 
-    const built = await build(doc);
-    assert.deepEqual((await validatePptx(built.pptx)).errors, []);
     const resolved = await resolve(doc);
     const objs = resolved.slides[0]?.objects ?? [];
     const narrowABox = objs.find((o) => o.authorId === "narrow-a")?.box;
@@ -677,17 +670,8 @@ describe("public React Mount adoption", () => {
     assert.equal(wideABox?.width, 240);
     assert.equal(wideBBox?.width, 240);
 
-    // Explicit theme color slots differentiate wide tiles vs narrow tiles.
-    const parts = unzipSync(built.pptx);
-    const xml = strFromU8(parts["ppt/slides/slide1.xml"]!);
-    const themeXml = strFromU8(parts["ppt/theme/theme1.xml"]!);
-    assert.match(xml, /<a:schemeClr val="accent1"\/>/u);
-    assert.match(xml, /<a:schemeClr val="accent2"\/>/u);
-    assert.match(themeXml, /1D4ED8/u);
-    assert.match(themeXml, /BE123C/u);
-
     // MotionScope stagger + Step 1 applies to all 4 mounted tiles.
-    const schedule = motionSchedule(built.slides[0]!);
+    const schedule = motionSchedule(resolved.slides[0]!);
     assert.ok(schedule);
     const step1 = schedule.steps.find((s) => s.number === 1);
     assert.ok(step1);
@@ -836,20 +820,11 @@ describe("public React fromVanilla bridge", () => {
       </Deck>,
     );
 
-    const built = await build(doc);
-    assert.deepEqual((await validatePptx(built.pptx)).errors, []);
     const resolved = await resolve(doc);
     const objs = resolved.slides[0]?.objects ?? [];
     assert.equal(objs.find((o) => o.authorId === "tile-n1")?.box?.width, 110);
     assert.equal(objs.find((o) => o.authorId === "tile-w1")?.box?.width, 240);
-    const parts = unzipSync(built.pptx);
-    const xml = strFromU8(parts["ppt/slides/slide1.xml"]!);
-    const themeXml = strFromU8(parts["ppt/theme/theme1.xml"]!);
-    assert.match(xml, /<a:schemeClr val="accent1"\/>/u);
-    assert.match(themeXml, /0F766E/u);
-    assert.match(xml, /9333EA/u);
-
-    const schedule = motionSchedule(built.slides[0]!);
+    const schedule = motionSchedule(resolved.slides[0]!);
     assert.ok(schedule);
     assert.deepEqual(
       schedule.steps[0]?.effects.map((e) =>

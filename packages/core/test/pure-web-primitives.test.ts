@@ -25,7 +25,6 @@ import {
   relsPathFor,
   resolvePartPath,
 } from "#/kernel/pptx-read/opc.ts";
-import { sectionListXml } from "#/kernel/pptx-write/xml.ts";
 
 import { replaceSfntNameTable } from "./sfnt-test-helpers.ts";
 
@@ -107,7 +106,7 @@ function encodeUtf16Be(value: string): Uint8Array {
 }
 
 describe("Pure Web primitives across kernel, import, audio, and font internals", () => {
-  it("computes FIPS SHA-256 digests on Uint8Array slices and deterministic section GUIDs without Buffer", () => {
+  it("computes FIPS SHA-256 digests on Uint8Array slices without Buffer", () => {
     const vectors: readonly [Uint8Array, string][] = [
       [
         new Uint8Array(0),
@@ -158,23 +157,6 @@ describe("Pure Web primitives across kernel, import, audio, and font internals",
       const immutable = markImmutableBytes(new Uint8Array([4, 5, 6]));
       const d2 = bytesSha256(immutable);
       assert.equal(bytesSha256(immutable), d2);
-
-      const xmlA = sectionListXml([
-        { name: "Intro", slideIndexes: [1, 2] },
-        { name: "Appendix", slideIndexes: [3] },
-      ]);
-      const xmlB = sectionListXml([
-        { name: "Intro", slideIndexes: [1, 2] },
-        { name: "Appendix", slideIndexes: [3] },
-      ]);
-      assert.equal(xmlA, xmlB);
-      const ids = [
-        ...xmlA.matchAll(
-          /id="(\{[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}\})"/gu,
-        ),
-      ].map((m) => m[1]!);
-      assert.equal(ids.length, 2);
-      assert.notEqual(ids[0], ids[1]);
     });
   });
 

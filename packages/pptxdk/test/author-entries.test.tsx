@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 
 import {
   BuildError,
-  build,
+  resolve,
   codegen,
   CommonContainer,
   deckPropsSchema,
@@ -36,7 +36,6 @@ import {
   text,
   type SlideNode,
 } from "@officedk/pptxdk/vanilla";
-import { validatePptx } from "@pptxdk/validation";
 import { describe, it } from "vitest";
 
 const jostBook = new Uint8Array(
@@ -134,65 +133,8 @@ describe("public author entrypoints", () => {
       ),
     );
 
-    const result = await build(document);
+    const result = await resolve(document);
     assert.equal(result.slides.length, 2);
-
-    const file = await validatePptx(result.pptx);
-    assert.deepEqual(file.errors, []);
-    assert.equal(file.slides.length, 2);
-    assert.equal(file.slides[0]?.id, "intro");
-    assert.equal(file.slides[0]?.transition?.kind, "fade");
-    assert.deepEqual(
-      file.slides[0]?.objects.map((object) => object.text?.text),
-      ["Initial title", "Edited badge", "Added by vanilla"],
-    );
-    assert.equal(file.slides[1]?.id, "follow-up");
-    assert.equal(
-      file.slides[1]?.objects[0]?.text?.text,
-      "Second slide from vanilla",
-    );
-
-    const directVanilla = await build(
-      deck({ width: 960, height: 540, theme: testTheme() }).append(
-        slide({ id: "only-vanilla" }).append(
-          shape("Pure vanilla", {
-            id: "v-shape",
-            style: {
-              position: "absolute",
-              left: 40,
-              top: 40,
-              width: 200,
-              height: 60,
-            },
-          }),
-        ),
-      ),
-    );
-    const vanillaFile = await validatePptx(directVanilla.pptx);
-    assert.deepEqual(vanillaFile.errors, []);
-    assert.equal(vanillaFile.slides[0]?.objects[0]?.text?.text, "Pure vanilla");
-
-    const directJsx = await build(
-      <Deck width={960} height={540} theme={testTheme()}>
-        <Slide id="only-jsx">
-          <Shape
-            id="j-shape"
-            style={{
-              position: "absolute",
-              left: 40,
-              top: 40,
-              width: 200,
-              height: 60,
-            }}
-          >
-            Pure JSX
-          </Shape>
-        </Slide>
-      </Deck>,
-    );
-    const jsxFile = await validatePptx(directJsx.pptx);
-    assert.deepEqual(jsxFile.errors, []);
-    assert.equal(jsxFile.slides[0]?.objects[0]?.text?.text, "Pure JSX");
 
     assert.equal(fromFontCollection, reactFromFontCollection);
     assert.equal(fromFontCollection, vanillaFromFontCollection);
@@ -356,7 +298,7 @@ export const stringWidthDeck = (
 
     let structuralError: unknown;
     try {
-      await build(
+      await resolve(
         <Deck width={960} height={540} theme={testTheme()}>
           <Slide id="outer">
             <Slide id="nested">

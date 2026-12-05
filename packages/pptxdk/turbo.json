@@ -63,7 +63,6 @@
         "fonts/**",
         "native/**",
         "test/assets/**",
-        "test/fixtures/**",
         "package.json",
         "vitest.acceptance.config.ts",
         "tsconfig.node.json"
@@ -81,7 +80,6 @@
         "fonts/**",
         "native/**",
         "test/assets/**",
-        "test/fixtures/**",
         "package.json",
         "vitest.schema-coverage.config.ts",
         "tsconfig.node.json"

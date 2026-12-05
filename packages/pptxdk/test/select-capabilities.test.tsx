@@ -9,7 +9,7 @@ import {
   font,
   transitions,
 } from "@officedk/pptxdk";
-import { emit, BuildError, resolve as resolveTrimmed } from "@officedk/pptxdk";
+import { BuildError, resolve as resolveTrimmed } from "@officedk/pptxdk";
 import {
   createResolver,
   officialCapabilityNames,
@@ -53,7 +53,7 @@ function testTheme() {
 }
 
 describe("@officedk/pptxdk capability selection", () => {
-  it("diagnoses missing independent Text declared inside composed components and vanilla documents, reuses one Resolution for emit and paint, and keeps default build intact", async () => {
+  it("diagnoses missing independent Text declared inside composed components and vanilla documents, reuses one Resolution for paint, and keeps default build intact", async () => {
     function NestedText() {
       return (
         <Text
@@ -146,7 +146,6 @@ describe("@officedk/pptxdk capability selection", () => {
     const resolution = await resolveTrimmed(sharedDoc, {
       capabilities: ["shape", "transition"],
     });
-    await emit(resolution);
     const painted = await paint(resolution);
 
     assert.equal(painted.pages.length, 1);

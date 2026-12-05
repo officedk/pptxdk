@@ -943,7 +943,7 @@ const bubbleProps = {
   ],
 } as const;
 
-const bubbleScenario: CapabilityScenario = {
+export const bubbleScenario: CapabilityScenario = {
   id: "mechanism-chart-bubble-roundtrip",
   capability: "chart",
   description: "Bubble plot with signed sizes and XY analysis.",
@@ -1026,7 +1026,7 @@ const calendarProps = {
   ],
 } as const;
 
-const calendarScenario: CapabilityScenario = {
+export const calendarScenario: CapabilityScenario = {
   id: "mechanism-chart-date-axis-roundtrip",
   emitOptions: { embedFonts: "subset" },
   capability: "chart",
@@ -1116,7 +1116,7 @@ const analysisProps = {
     },
   ],
 } as const;
-const analysisScenario: CapabilityScenario = {
+export const analysisScenario: CapabilityScenario = {
   id: "mechanism-chart-data-table-and-analysis",
   capability: "chart",
   emitOptions: { embedFonts: "subset" },

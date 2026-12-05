@@ -219,6 +219,7 @@ export const chartPositiveScenario: CapabilityScenario = {
     expect(chart1Xml).toContain('<c:showVal val="1"/>');
     expect(chart1Xml).toContain('<c:legendPos val="b"/>');
     expect(chart1Xml).not.toContain("<c:manualLayout>");
+    expect(chart1Xml).not.toContain("<c:overlap");
 
     const chart2Xml = strFromU8(files["ppt/charts/chart2.xml"]!);
     expect(chart2Xml).toContain("<c:barChart>");
@@ -1740,6 +1741,8 @@ export const chartLineAreaParityScenario: CapabilityScenario = {
     );
     const chart6 = strFromU8(files["ppt/charts/chart6.xml"]!);
     expect(chart6).toContain("<c:areaChart>");
+    expect(chart6).toContain('<c:varyColors val="0"/>');
+    expect(chart6).toContain('<c:grouping val="standard"/>');
     expect(chart6).toContain('<c:crossBetween val="midCat"/>');
     expect(strFromU8(files["ppt/charts/chart7.xml"]!)).toContain(
       '<c:grouping val="percentStacked"/>',
@@ -3038,6 +3041,7 @@ export const chartTrendlinesAndErrorBarsParityScenario: CapabilityScenario = {
     expect(chart2).toContain('<c:trendlineType val="log"/>');
     expect(chart2).toContain('<c:trendlineType val="power"/>');
     expect(chart3).toContain('<c:noEndCap val="1"/>');
+    expect(chart3).toContain('<c:noEndCap val="0"/>');
     expect(chart4).toContain('<c:errValType val="stdDev"/>');
     expect(chart4).toContain('<c:errValType val="stdErr"/>');
     expect(chart5).toContain('<c:errValType val="cust"/>');

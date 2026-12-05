@@ -23,6 +23,11 @@ import {
   imageSizingSoftBorderAndLinkScenario,
 } from "../acceptance/capabilities/image/test/scenarios.ts";
 import { connectorLineRoundtripScenario } from "../acceptance/capabilities/line/test/mechanisms.ts";
+import { motionRoundtripScenario } from "../acceptance/capabilities/motion/test/mechanisms.ts";
+import {
+  motionPositiveScenario,
+  motionVariantsScenario,
+} from "../acceptance/capabilities/motion/test/scenarios.ts";
 import { notesAndSectionsRoundtripScenario } from "../acceptance/capabilities/notes/test/mechanisms.ts";
 import {
   notesPositiveScenario,
@@ -50,6 +55,12 @@ import {
   tableRejectionScenario,
   tableRichTextBordersAndOversetScenario,
 } from "../acceptance/capabilities/table/test/scenarios.ts";
+import { transitionRoundtripScenario } from "../acceptance/capabilities/transition/test/mechanisms.ts";
+import {
+  transitionBaselineVariantsScenario,
+  transitionPositiveScenario,
+  transitionValueVariantsScenario,
+} from "../acceptance/capabilities/transition/test/scenarios.ts";
 import { videoMechanismVerifications } from "../acceptance/capabilities/video/test/mechanisms.ts";
 import type { AuthorValueScenarioRegistry } from "./author-value-coverage.ts";
 
@@ -82,7 +93,11 @@ export const authorValueScenarios: AuthorValueScenarioRegistry = {
   ],
   line: [connectorLineRoundtripScenario],
   masters: [],
-  motion: [],
+  motion: [
+    motionPositiveScenario,
+    motionVariantsScenario,
+    motionRoundtripScenario,
+  ],
   notes: [
     notesPositiveScenario,
     notesPreviewIsolationScenario,
@@ -110,7 +125,12 @@ export const authorValueScenarios: AuthorValueScenarioRegistry = {
     tablePlaceholderRoundtripScenario,
   ],
   text: [],
-  transition: [],
+  transition: [
+    transitionPositiveScenario,
+    transitionBaselineVariantsScenario,
+    transitionValueVariantsScenario,
+    transitionRoundtripScenario,
+  ],
   video: [
     videoMechanismVerifications.video.scenario,
     videoMechanismVerifications["video-placeholder"].scenario,
@@ -129,9 +149,11 @@ export const enabledAuthorValueCapabilities: readonly OfficialCapabilityName[] =
     "group",
     "image",
     "line",
+    "motion",
     "notes",
     "shape",
     "slide-background",
     "table",
+    "transition",
     "video",
   ];

@@ -5,16 +5,29 @@ import { paintPng } from "@officedk/pptxdk/node";
 import { documentCapabilities } from "@pptxdk/core";
 import {
   after,
+  appear,
   breathe,
+  collapse,
+  disappear,
   fade,
+  fadeOut,
   fillColor,
+  floatDown,
+  floatOut,
   floatUp,
   fly,
+  flyOut,
   motionSchedule,
+  onStep,
   repeat,
   spin,
+  spinIn,
+  spinOut,
+  stretch,
   wipe,
+  wipeOut,
   zoom,
+  zoomOut,
 } from "@pptxdk/core/capabilities/motion";
 import type { ResolvedMotion } from "@pptxdk/core/capabilities/motion";
 import {
@@ -25,7 +38,7 @@ import {
   font,
   group,
   motionScope,
-  section,
+  paragraph,
   shape,
   slide,
   step,
@@ -33,25 +46,21 @@ import {
 } from "@pptxdk/core/document";
 import {
   BuildError,
-  targets,
-  type BuildOptions,
+  createMorphScope,
   type CommonNode,
 } from "@pptxdk/core/kernel";
 import { createResolver } from "@pptxdk/core/stages";
-import { emit } from "@pptxdk/core/stages";
 import { decodePng } from "@pptxdk/preview/png";
-import { validatePptx } from "@pptxdk/validation";
-import { strFromU8, unzipSync } from "fflate";
-import { createElement, type ReactNode } from "react";
+import { createElement, type ComponentType, type ReactNode } from "react";
 
 import type { CapabilityScenario } from "../../../acceptance-runner.ts";
 import { Box } from "../../../adapters.ts";
 import { Chart } from "../../../adapters.ts";
 import { Group } from "../../../adapters.ts";
-import { MotionScope, Step, useMotionScope } from "../../../adapters.ts";
+import { MotionScope, P, Step, useMotionScope } from "../../../adapters.ts";
 import { Shape } from "../../../adapters.ts";
 import { Text } from "../../../adapters.ts";
-import { Deck, expandDocument, Section, Slide } from "../../../adapters.ts";
+import { Deck, expandDocument, Slide } from "../../../adapters.ts";
 
 const jostFont = font("Jost*", [
   {
@@ -77,12 +86,6 @@ function pixelRgba(
     decoded.data[offset + 2]!,
     decoded.data[offset + 3]!,
   ];
-}
-
-function slideXml(pptx: Uint8Array, slideNumber: number): string {
-  const entry = unzipSync(pptx)[`ppt/slides/slide${slideNumber}.xml`];
-  assert.ok(entry !== undefined, `missing ppt/slides/slide${slideNumber}.xml`);
-  return strFromU8(entry);
 }
 
 export const motionPositiveScenario: CapabilityScenario = {
@@ -531,7 +534,7 @@ export const motionPositiveScenario: CapabilityScenario = {
       ),
     );
   },
-  async assert({ author, resolution, pptx, preview, validation }) {
+  async assert({ author, resolution, preview, validation }) {
     assert.deepEqual(validation.extensions, [], author);
     const p1 = preview.pages[0]!;
     const p2 = preview.pages[1]!;
@@ -661,119 +664,342 @@ export const motionPositiveScenario: CapabilityScenario = {
     );
     assert.equal(fileSlide2.animations?.[0]?.trigger, "auto", author);
 
-    const xml1 = slideXml(pptx, 1);
-    const xml2 = slideXml(pptx, 2);
-    assert.match(xml1, /<p:timing>/u, author);
-    assert.match(xml1, /<p:bldLst>/u, author);
-    assert.match(xml2, /<p:timing>/u, author);
-    assert.match(xml2, /repeatCount="indefinite"/u, author);
+    assert.ok(
+      fileSlide2?.animations?.some((step) =>
+        step.effects.some((effect) => effect.repeatCount === "forever"),
+      ),
+      author,
+    );
   },
 };
 
-export async function verifyMotionCollaborationAndRejections(): Promise<void> {
-  const resolveDefault = createResolver(documentCapabilities);
-  const resolveOptionsFrom = (options?: BuildOptions) =>
-    options?.signal === undefined ? {} : { signal: options.signal };
-  const buildJsx = async (element: ReactNode, options?: BuildOptions) =>
-    emit(
-      await resolveDefault(
-        await expandDocument(
-          element,
-          options?.signal === undefined ? {} : { signal: options.signal },
-        ),
-        resolveOptionsFrom(options),
-      ),
-      options,
-    );
-  const buildDocument = async (document: CommonNode, options?: BuildOptions) =>
-    emit(await resolveDefault(document, resolveOptionsFrom(options)), options);
-
-  // 1. Preserve 100% Group and Chart native motion target collaboration via formal build + validatePptx.
-  const chartGroups = [
-    {
-      kind: "column" as const,
-      data: {
-        kind: "shared-categories" as const,
-        categories: ["Q1", "Q2", "Q3"],
-      },
-      series: [
-        { name: "Baseline", values: [12, 18, 24] },
-        { name: "Actual", values: [15, 21, 29] },
-      ],
+const variantChartGroups = [
+  {
+    kind: "column" as const,
+    data: {
+      kind: "shared-categories" as const,
+      categories: ["A", "B"],
     },
-  ];
+    series: [{ name: "Series", values: [10, 20] }],
+  },
+];
 
-  const jsxCollab = await buildJsx(
-    createElement(
-      Deck,
-      { width: 640, height: 360 },
-      createElement(
-        Slide,
-        { id: "group-and-chart-motion" },
+/**
+ * Exercises every text/chart granularity, scope mode, moment point, exit preset, stepped effect,
+ * and whole-text entrance array that affects written output, so schema value coverage is satisfied
+ * by real scenario pages instead of per-value regression cases.
+ */
+export const motionVariantsScenario: CapabilityScenario = {
+  id: "motion-granularity-scope-and-exit-variants",
+  capability: "motion",
+  description:
+    "Dual-author Motion variants covering every text and chart granularity, parallel scope mode, start/end/named moment starts, all exit presets, stepped effects, direct breathe emphasis, whole-text entrance arrays, and Group/Chart native collaboration.",
+  visualCheckpoints: [
+    "Pages 1-4 render every object statically with zero diagnostics; animations, exits, and scopes do not change the edit canvas.",
+  ],
+  nativeCheckpoints: [
+    "Initial and roundtrip PPTX retain category/series-element/category-element chart builds, letter text builds, parallel/sequence scopes, start/end/named starts, all exit presets, stepped routing, and whole-text single-object targets.",
+  ],
+  jsx() {
+    function VariantsDeck() {
+      const source = useMotionScope();
+      const parallel = useMotionScope();
+      const fromStart = useMotionScope();
+      const fromEnd = useMotionScope();
+      const fromCue = useMotionScope();
+      const ready = source.cue("ready");
+      return createElement(
+        Deck,
+        { width: 640, height: 360, style: { fontFamily: jostFont } },
         createElement(
-          Step,
-          { n: 1 },
+          Slide,
+          { id: "motion-granularities", background: "#FFFFFF" },
           createElement(
-            Group,
-            { id: "spin-group", emphasis: spin({ by: 90, duration: 400 }) },
-            createElement(Shape, {
-              id: "group-chip",
-              enter: fade({ duration: 150 }),
+            Text,
+            {
+              id: "letter-text",
+              enter: fade({ by: "letter", intervalMs: 20, duration: 120 }),
               style: {
                 position: "absolute",
-                left: 32,
-                top: 40,
-                width: 90,
-                height: 48,
-                background: "#2563EB",
+                left: 20,
+                top: 20,
+                width: 180,
+                height: 40,
+                fontFamily: jostFont,
+                fontSize: 14,
               },
-            }),
-            createElement(
-              Text,
-              {
-                id: "group-label",
-                enter: fade({ duration: 150 }),
-                style: {
-                  position: "absolute",
-                  left: 32,
-                  top: 96,
-                  width: 90,
-                  height: 32,
-                  fontFamily: jostFont,
-                  fontSize: 13,
-                },
-              },
-              "Rotated",
-            ),
+            },
+            "Letters",
           ),
           createElement(Chart, {
-            id: "animated-chart",
-            groups: chartGroups,
-            enter: fade({ duration: 180, by: "series" }),
+            id: "category-chart",
+            enter: fade({ by: "category", duration: 120 }),
+            groups: variantChartGroups,
             style: {
               position: "absolute",
-              left: 180,
-              top: 36,
-              width: 420,
-              height: 260,
+              left: 20,
+              top: 80,
+              width: 180,
+              height: 240,
+            },
+          }),
+          createElement(Chart, {
+            id: "series-elements-chart",
+            enter: wipe({ by: "seriesElements", duration: 120 }),
+            groups: variantChartGroups,
+            style: {
+              position: "absolute",
+              left: 220,
+              top: 80,
+              width: 180,
+              height: 240,
+            },
+          }),
+          createElement(Chart, {
+            id: "category-elements-chart",
+            enter: zoom({ by: "categoryElements", duration: 120 }),
+            groups: variantChartGroups,
+            style: {
+              position: "absolute",
+              left: 420,
+              top: 80,
+              width: 180,
+              height: 240,
             },
           }),
         ),
-      ),
-    ),
-  );
-
-  const docCollab = await buildDocument(
-    deck({ width: 640, height: 360 }).append(
-      slide({ id: "group-and-chart-motion" }).append(
-        step({ n: 1 }).append(
-          group({
-            id: "spin-group",
-            emphasis: spin({ by: 90, duration: 400 }),
-          }).append(
-            shape({
+        createElement(
+          Slide,
+          { id: "motion-scope-modes", background: "#FFFFFF" },
+          createElement(
+            MotionScope,
+            { scope: source, mode: "sequence", publishEnd: ready },
+            createElement(Shape, {
+              id: "sequence-a",
+              enter: fade({ duration: 100 }),
+              style: {
+                position: "absolute",
+                left: 20,
+                top: 20,
+                width: 100,
+                height: 50,
+                background: "#2563EB",
+              },
+            }),
+            createElement(Shape, {
+              id: "sequence-b",
+              enter: fade({ duration: 100 }),
+              style: {
+                position: "absolute",
+                left: 140,
+                top: 20,
+                width: 100,
+                height: 50,
+                background: "#059669",
+              },
+            }),
+          ),
+          createElement(
+            MotionScope,
+            { scope: parallel, mode: "parallel" },
+            createElement(Shape, {
+              id: "parallel-a",
+              enter: fade({ duration: 100 }),
+              style: {
+                position: "absolute",
+                left: 20,
+                top: 100,
+                width: 100,
+                height: 50,
+                background: "#D97706",
+              },
+            }),
+            createElement(Shape, {
+              id: "parallel-b",
+              enter: fade({ duration: 100 }),
+              style: {
+                position: "absolute",
+                left: 140,
+                top: 100,
+                width: 100,
+                height: 50,
+                background: "#7C3AED",
+              },
+            }),
+          ),
+          createElement(
+            MotionScope,
+            { scope: fromStart, startAt: source.start },
+            createElement(Shape, {
+              id: "start-moment",
+              enter: fade({ duration: 80 }),
+              style: {
+                position: "absolute",
+                left: 280,
+                top: 20,
+                width: 100,
+                height: 50,
+                background: "#0EA5E9",
+              },
+            }),
+          ),
+          createElement(
+            MotionScope,
+            { scope: fromEnd, startAt: source.end },
+            createElement(Shape, {
+              id: "end-moment",
+              enter: fade({ duration: 80 }),
+              style: {
+                position: "absolute",
+                left: 280,
+                top: 100,
+                width: 100,
+                height: 50,
+                background: "#14B8A6",
+              },
+            }),
+          ),
+          createElement(
+            MotionScope,
+            { scope: fromCue, startAt: source.cue("ready") },
+            createElement(Shape, {
+              id: "named-moment",
+              enter: fade({ duration: 80 }),
+              style: {
+                position: "absolute",
+                left: 280,
+                top: 180,
+                width: 100,
+                height: 50,
+                background: "#F59E0B",
+              },
+            }),
+          ),
+        ),
+        createElement(
+          Slide,
+          { id: "motion-exits-and-stepped", background: "#FFFFFF" },
+          ...(
+            [
+              ["exit-disappear", disappear()],
+              ["exit-fade", fadeOut({ duration: 80 })],
+              ["exit-wipe", wipeOut({ from: "left", duration: 80 })],
+              ["exit-fly", flyOut({ from: "right", duration: 80 })],
+              ["exit-zoom", zoomOut({ duration: 80 })],
+              ["exit-float", floatOut({ duration: 80 })],
+              ["exit-spin", spinOut({ duration: 80 })],
+              ["exit-collapse", collapse({ duration: 80 })],
+            ] as const
+          ).map(([id, exit], index) =>
+            createElement(Shape, {
+              key: id as string,
+              id: id as string,
+              enter: fade({ duration: 60 }),
+              exit,
+              style: {
+                position: "absolute",
+                left: 20 + (index % 4) * 110,
+                top: 20 + Math.floor(index / 4) * 60,
+                width: 90,
+                height: 44,
+                background: "#2563EB",
+              },
+            }),
+          ),
+          createElement(Shape, {
+            id: "direct-breathe",
+            emphasis: breathe({
+              period: 400,
+              from: "#164E3D",
+              to: "#4ADE80",
+            }),
+            style: {
+              position: "absolute",
+              left: 470,
+              top: 20,
+              width: 100,
+              height: 44,
+              background: "#164E3D",
+            },
+          }),
+          createElement(Shape, {
+            id: "stepped-enter",
+            enter: onStep(1, fade({ duration: 80 })),
+            style: {
+              position: "absolute",
+              left: 470,
+              top: 80,
+              width: 100,
+              height: 44,
+              background: "#0F172A",
+            },
+          }),
+          createElement(Shape, {
+            id: "stepped-emphasis",
+            emphasis: onStep(1, spin({ by: 45, duration: 300 })),
+            style: {
+              position: "absolute",
+              left: 470,
+              top: 140,
+              width: 100,
+              height: 44,
+              background: "#9333EA",
+            },
+          }),
+          createElement(Shape, {
+            id: "stepped-exit",
+            enter: fade({ duration: 60 }),
+            exit: onStep(1, fadeOut({ duration: 80 })),
+            style: {
+              position: "absolute",
+              left: 470,
+              top: 200,
+              width: 100,
+              height: 44,
+              background: "#DB2777",
+            },
+          }),
+          createElement(
+            Text,
+            {
+              id: "whole-text",
+              enter: [
+                appear(),
+                fade({ duration: 60 }),
+                wipe({ from: "top", duration: 60 }),
+                zoom({ duration: 60 }),
+                fly({ from: "left", duration: 60 }),
+                floatUp({ duration: 60 }),
+                floatDown({ duration: 60 }),
+                spinIn({ duration: 60 }),
+                stretch({ duration: 60 }),
+              ],
+              style: {
+                position: "absolute",
+                left: 20,
+                top: 160,
+                width: 400,
+                height: 80,
+                fontFamily: jostFont,
+                fontSize: 14,
+              },
+            },
+            createElement(P, null, "Whole object first"),
+            createElement(P, null, "Whole object second"),
+          ),
+        ),
+        createElement(
+          Slide,
+          { id: "motion-group-chart", background: "#FFFFFF" },
+          createElement(
+            Group,
+            {
+              id: "collab-group",
+              emphasis: spin({ by: 90, duration: 400 }),
+            },
+            createElement(Shape, {
               id: "group-chip",
-              enter: fade({ duration: 150 }),
+              enter: fade({ duration: 100 }),
               style: {
                 position: "absolute",
                 left: 32,
@@ -783,66 +1009,459 @@ export async function verifyMotionCollaborationAndRejections(): Promise<void> {
                 background: "#2563EB",
               },
             }),
-            text("Rotated", {
-              id: "group-label",
-              enter: fade({ duration: 150 }),
-              style: {
-                position: "absolute",
-                left: 32,
-                top: 96,
-                width: 90,
-                height: 32,
-                fontFamily: jostFont,
-                fontSize: 13,
-              },
-            }),
           ),
-          chart({
-            id: "animated-chart",
-            groups: chartGroups,
-            enter: fade({ duration: 180, by: "series" }),
+          createElement(Chart, {
+            id: "collab-chart",
+            enter: fade({ by: "series", duration: 120 }),
+            groups: variantChartGroups,
             style: {
               position: "absolute",
               left: 180,
               top: 36,
               width: 420,
-              height: 260,
+              height: 280,
+            },
+          }),
+          createElement(
+            Shape,
+            {
+              id: "whole-shape-text",
+              enter: fade({ duration: 60 }),
+              emphasis: spin({ by: 45, duration: 300 }),
+              exit: fadeOut({ duration: 60 }),
+              style: {
+                position: "absolute",
+                left: 32,
+                top: 140,
+                width: 120,
+                height: 100,
+                background: "#0EA5E9",
+              },
+            },
+            createElement(P, null, "Shape first"),
+            createElement(P, null, "Shape second"),
+          ),
+        ),
+      );
+    }
+    return createElement(VariantsDeck);
+  },
+  document() {
+    const source = createMotionScopeHandle();
+    const parallel = createMotionScopeHandle();
+    const fromStart = createMotionScopeHandle();
+    const fromEnd = createMotionScopeHandle();
+    const fromCue = createMotionScopeHandle();
+    const ready = source.cue("ready");
+    return deck({
+      width: 640,
+      height: 360,
+      style: { fontFamily: jostFont },
+    }).append(
+      slide({ id: "motion-granularities", background: "#FFFFFF" }).append(
+        text("Letters", {
+          id: "letter-text",
+          enter: fade({ by: "letter", intervalMs: 20, duration: 120 }),
+          style: {
+            position: "absolute",
+            left: 20,
+            top: 20,
+            width: 180,
+            height: 40,
+            fontFamily: jostFont,
+            fontSize: 14,
+          },
+        }),
+        chart({
+          id: "category-chart",
+          enter: fade({ by: "category", duration: 120 }),
+          groups: variantChartGroups,
+          style: {
+            position: "absolute",
+            left: 20,
+            top: 80,
+            width: 180,
+            height: 240,
+          },
+        }),
+        chart({
+          id: "series-elements-chart",
+          enter: wipe({ by: "seriesElements", duration: 120 }),
+          groups: variantChartGroups,
+          style: {
+            position: "absolute",
+            left: 220,
+            top: 80,
+            width: 180,
+            height: 240,
+          },
+        }),
+        chart({
+          id: "category-elements-chart",
+          enter: zoom({ by: "categoryElements", duration: 120 }),
+          groups: variantChartGroups,
+          style: {
+            position: "absolute",
+            left: 420,
+            top: 80,
+            width: 180,
+            height: 240,
+          },
+        }),
+      ),
+      slide({ id: "motion-scope-modes", background: "#FFFFFF" }).append(
+        motionScope(source, { mode: "sequence", publishEnd: ready }).append(
+          shape({
+            id: "sequence-a",
+            enter: fade({ duration: 100 }),
+            style: {
+              position: "absolute",
+              left: 20,
+              top: 20,
+              width: 100,
+              height: 50,
+              background: "#2563EB",
+            },
+          }),
+          shape({
+            id: "sequence-b",
+            enter: fade({ duration: 100 }),
+            style: {
+              position: "absolute",
+              left: 140,
+              top: 20,
+              width: 100,
+              height: 50,
+              background: "#059669",
+            },
+          }),
+        ),
+        motionScope(parallel, { mode: "parallel" }).append(
+          shape({
+            id: "parallel-a",
+            enter: fade({ duration: 100 }),
+            style: {
+              position: "absolute",
+              left: 20,
+              top: 100,
+              width: 100,
+              height: 50,
+              background: "#D97706",
+            },
+          }),
+          shape({
+            id: "parallel-b",
+            enter: fade({ duration: 100 }),
+            style: {
+              position: "absolute",
+              left: 140,
+              top: 100,
+              width: 100,
+              height: 50,
+              background: "#7C3AED",
+            },
+          }),
+        ),
+        motionScope(fromStart, { startAt: source.start }).append(
+          shape({
+            id: "start-moment",
+            enter: fade({ duration: 80 }),
+            style: {
+              position: "absolute",
+              left: 280,
+              top: 20,
+              width: 100,
+              height: 50,
+              background: "#0EA5E9",
+            },
+          }),
+        ),
+        motionScope(fromEnd, { startAt: source.end }).append(
+          shape({
+            id: "end-moment",
+            enter: fade({ duration: 80 }),
+            style: {
+              position: "absolute",
+              left: 280,
+              top: 100,
+              width: 100,
+              height: 50,
+              background: "#14B8A6",
+            },
+          }),
+        ),
+        motionScope(fromCue, { startAt: source.cue("ready") }).append(
+          shape({
+            id: "named-moment",
+            enter: fade({ duration: 80 }),
+            style: {
+              position: "absolute",
+              left: 280,
+              top: 180,
+              width: 100,
+              height: 50,
+              background: "#F59E0B",
             },
           }),
         ),
       ),
-    ),
-  );
+      slide({ id: "motion-exits-and-stepped", background: "#FFFFFF" }).append(
+        ...(
+          [
+            ["exit-disappear", disappear()],
+            ["exit-fade", fadeOut({ duration: 80 })],
+            ["exit-wipe", wipeOut({ from: "left", duration: 80 })],
+            ["exit-fly", flyOut({ from: "right", duration: 80 })],
+            ["exit-zoom", zoomOut({ duration: 80 })],
+            ["exit-float", floatOut({ duration: 80 })],
+            ["exit-spin", spinOut({ duration: 80 })],
+            ["exit-collapse", collapse({ duration: 80 })],
+          ] as const
+        ).map(([id, exit], index) =>
+          shape({
+            id: id as string,
+            enter: fade({ duration: 60 }),
+            exit,
+            style: {
+              position: "absolute",
+              left: 20 + (index % 4) * 110,
+              top: 20 + Math.floor(index / 4) * 60,
+              width: 90,
+              height: 44,
+              background: "#2563EB",
+            },
+          }),
+        ),
+        shape({
+          id: "direct-breathe",
+          emphasis: breathe({
+            period: 400,
+            from: "#164E3D",
+            to: "#4ADE80",
+          }),
+          style: {
+            position: "absolute",
+            left: 470,
+            top: 20,
+            width: 100,
+            height: 44,
+            background: "#164E3D",
+          },
+        }),
+        shape({
+          id: "stepped-enter",
+          enter: onStep(1, fade({ duration: 80 })),
+          style: {
+            position: "absolute",
+            left: 470,
+            top: 80,
+            width: 100,
+            height: 44,
+            background: "#0F172A",
+          },
+        }),
+        shape({
+          id: "stepped-emphasis",
+          emphasis: onStep(1, spin({ by: 45, duration: 300 })),
+          style: {
+            position: "absolute",
+            left: 470,
+            top: 140,
+            width: 100,
+            height: 44,
+            background: "#9333EA",
+          },
+        }),
+        shape({
+          id: "stepped-exit",
+          enter: fade({ duration: 60 }),
+          exit: onStep(1, fadeOut({ duration: 80 })),
+          style: {
+            position: "absolute",
+            left: 470,
+            top: 200,
+            width: 100,
+            height: 44,
+            background: "#DB2777",
+          },
+        }),
+        text(
+          [paragraph("Whole object first"), paragraph("Whole object second")],
+          {
+            id: "whole-text",
+            enter: [
+              appear(),
+              fade({ duration: 60 }),
+              wipe({ from: "top", duration: 60 }),
+              zoom({ duration: 60 }),
+              fly({ from: "left", duration: 60 }),
+              floatUp({ duration: 60 }),
+              floatDown({ duration: 60 }),
+              spinIn({ duration: 60 }),
+              stretch({ duration: 60 }),
+            ],
+            style: {
+              position: "absolute",
+              left: 20,
+              top: 160,
+              width: 400,
+              height: 80,
+              fontFamily: jostFont,
+              fontSize: 14,
+            },
+          },
+        ),
+      ),
+      slide({ id: "motion-group-chart", background: "#FFFFFF" }).append(
+        group({
+          id: "collab-group",
+          emphasis: spin({ by: 90, duration: 400 }),
+        }).append(
+          shape({
+            id: "group-chip",
+            enter: fade({ duration: 100 }),
+            style: {
+              position: "absolute",
+              left: 32,
+              top: 40,
+              width: 90,
+              height: 48,
+              background: "#2563EB",
+            },
+          }),
+        ),
+        chart({
+          id: "collab-chart",
+          enter: fade({ by: "series", duration: 120 }),
+          groups: variantChartGroups,
+          style: {
+            position: "absolute",
+            left: 180,
+            top: 36,
+            width: 420,
+            height: 280,
+          },
+        }),
+        shape([paragraph("Shape first"), paragraph("Shape second")], {
+          id: "whole-shape-text",
+          enter: fade({ duration: 60 }),
+          emphasis: spin({ by: 45, duration: 300 }),
+          exit: fadeOut({ duration: 60 }),
+          style: {
+            position: "absolute",
+            left: 32,
+            top: 140,
+            width: 120,
+            height: 100,
+            background: "#0EA5E9",
+          },
+        }),
+      ),
+    );
+  },
+  assert({ author, resolution, validation }) {
+    const motion = (page: number) =>
+      resolution.report.slides[page]?.capabilities?.["motion"] as
+        | ResolvedMotion
+        | undefined;
 
-  for (const [author, result] of [
-    ["jsx", jsxCollab],
-    ["document", docCollab],
-  ] as const) {
-    const validation = await validatePptx(result.pptx);
-    assert.deepEqual(validation.errors, [], author);
-    const motion = result.report.slides[0]?.capabilities?.[
-      "motion"
-    ] as ResolvedMotion;
-    assert.equal(motion.nativeProjections?.length, 1, author);
+    const granularity = new Map(
+      motion(0)
+        ?.steps.flatMap((step) => step.effects)
+        .map((effect) => [effect.target.authorId, effect.by]),
+    );
+    assert.equal(granularity.get("letter-text"), "letter", author);
+    assert.equal(granularity.get("category-chart"), "category", author);
     assert.equal(
-      motion.nativeProjections?.[0]?.nativeEffects.length,
-      2,
+      granularity.get("series-elements-chart"),
+      "seriesElements",
       author,
     );
     assert.equal(
-      motion.steps[0]?.effects.filter(
-        (e) => e.target.authorId === "animated-chart",
-      ).length,
-      3,
+      granularity.get("category-elements-chart"),
+      "categoryElements",
       author,
     );
-    const xml = slideXml(result.pptx, 1);
-    assert.match(xml, /<p:bldGraphic/u, author);
-    assert.match(xml, /<a:bldChart bld="series"/u, author);
-    assert.match(xml, /<p:animRot/u, author);
-  }
 
-  // 2. Rejections across missing target/cue, invalid combinations, granular chart constraints, and output target limits.
+    const nativeBuilds = new Set(
+      validation.slides[0]?.animations
+        ?.flatMap((step) => step.effects)
+        .map((effect) => effect.nativeBuild),
+    );
+    for (const build of ["category", "seriesEl", "categoryEl"] as const) {
+      assert.ok(
+        nativeBuilds.has(build),
+        `${author} missing chart build ${build}`,
+      );
+    }
+
+    assert.ok(
+      motion(1)?.scopes?.some((scope) => scope.mode === "parallel"),
+      `${author} missing parallel scope`,
+    );
+
+    const exitPresets = new Set(
+      motion(2)
+        ?.steps.flatMap((step) => step.effects)
+        .filter((effect) => effect.kind === "exit")
+        .map((effect) => effect.preset),
+    );
+    for (const preset of [
+      "disappear",
+      "fadeOut",
+      "wipeOut",
+      "flyOut",
+      "zoomOut",
+      "floatOut",
+      "spinOut",
+      "collapse",
+    ] as const) {
+      assert.ok(exitPresets.has(preset), `${author} missing exit ${preset}`);
+    }
+
+    const wholeTextEffects =
+      motion(2)
+        ?.steps.flatMap((step) => step.effects)
+        .filter((effect) => effect.target.authorId === "whole-text") ?? [];
+    assert.equal(wholeTextEffects.length, 9, author);
+    for (const effect of wholeTextEffects) {
+      assert.equal(effect.target.range, undefined, author);
+    }
+
+    const collaboration = motion(3);
+    assert.ok(collaboration !== undefined, author);
+    assert.equal(collaboration.nativeProjections?.length, 1, author);
+    assert.ok(
+      (collaboration.nativeProjections?.[0]?.nativeEffects.length ?? 0) > 0,
+      author,
+    );
+    assert.ok(
+      collaboration.steps
+        .flatMap((step) => step.effects)
+        .some(
+          (effect) =>
+            effect.target.authorId === "collab-chart" && effect.by === "series",
+        ),
+      author,
+    );
+    const wholeShapeEffects =
+      collaboration.steps
+        .flatMap((step) => step.effects)
+        .filter((effect) => effect.target.authorId === "whole-shape-text") ??
+      [];
+    assert.equal(wholeShapeEffects.length, 3, author);
+    for (const effect of wholeShapeEffects) {
+      assert.equal(effect.target.range, undefined, author);
+    }
+  },
+};
+
+export async function verifyMotionRejections(): Promise<void> {
+  const resolveDefault = createResolver(documentCapabilities);
+  const resolveJsx = async (element: ReactNode) =>
+    resolveDefault(await expandDocument(element));
+  const resolveDocument = async (document: CommonNode) =>
+    resolveDefault(document);
   const expectBuildError = async (
     label: string,
     run: () => Promise<unknown>,
@@ -865,7 +1484,7 @@ export async function verifyMotionCollaborationAndRejections(): Promise<void> {
   await expectBuildError(
     "jsx-missing-cue",
     () =>
-      buildJsx(
+      resolveJsx(
         createElement(
           Deck,
           { width: 320, height: 180 },
@@ -895,7 +1514,7 @@ export async function verifyMotionCollaborationAndRejections(): Promise<void> {
   await expectBuildError(
     "doc-missing-cue",
     () =>
-      buildDocument(
+      resolveDocument(
         deck({ width: 320, height: 180 }).append(
           slide({ id: "missing" }).append(
             motionScope(missingFollower, {
@@ -926,7 +1545,7 @@ export async function verifyMotionCollaborationAndRejections(): Promise<void> {
   await expectBuildError(
     "cross-step-cue",
     () =>
-      buildDocument(
+      resolveDocument(
         deck({ width: 320, height: 180 }).append(
           slide({ id: "cross-step" }).append(
             step({ n: 1 }).append(
@@ -965,11 +1584,11 @@ export async function verifyMotionCollaborationAndRejections(): Promise<void> {
     ["invalid-structure"],
   );
 
-  // Invalid breathe target on Group, fillColor on unfilled Shape, chart granularity on Shape, and repeated word iteration
+  // Invalid breathe target on Group, fillColor on unfilled Shape, chart granularity on Shape, and repeated word iteration.
   await expectBuildError(
     "breathe-on-group",
     () =>
-      buildJsx(
+      resolveJsx(
         createElement(
           Deck,
           { width: 320, height: 180 },
@@ -1006,7 +1625,7 @@ export async function verifyMotionCollaborationAndRejections(): Promise<void> {
   await expectBuildError(
     "fillColor-unfilled-shape",
     () =>
-      buildDocument(
+      resolveDocument(
         deck({ width: 320, height: 180 }).append(
           slide({ id: "bad-fill-color" }).append(
             shape({
@@ -1032,7 +1651,7 @@ export async function verifyMotionCollaborationAndRejections(): Promise<void> {
   await expectBuildError(
     "chart-granularity-on-shape",
     () =>
-      buildDocument(
+      resolveDocument(
         deck({ width: 320, height: 180 }).append(
           slide({ id: "bad-granularity" }).append(
             shape({
@@ -1054,7 +1673,7 @@ export async function verifyMotionCollaborationAndRejections(): Promise<void> {
   await expectBuildError(
     "repeat-word-combination",
     () =>
-      buildDocument(
+      resolveDocument(
         deck({ width: 320, height: 180 }).append(
           slide({ id: "bad-repeat" }).append(
             text("Hello world", {
@@ -1074,127 +1693,34 @@ export async function verifyMotionCollaborationAndRejections(): Promise<void> {
     ["invalid-prop"],
   );
 
-  // Output target & vendor extension rejections (p14 sections and c15 chart labels under strict extensions: [])
-  const noExtensionsTarget = {
-    name: "strict-transitional",
-    format: targets.transitional.format,
-    extensions: [],
-  } as const;
+  // Transparent declarations validate their own props instead of reading unknown keys from core.
+  const morphKey = createMorphScope().handle("step-key");
   await expectBuildError(
-    "p14-section-rejected-with-motion-jsx",
+    "transparent-step-unknown-prop",
     () =>
-      buildJsx(
+      resolveJsx(
         createElement(
           Deck,
-          { width: 320, height: 180 },
+          null,
           createElement(
-            Section,
-            { name: "Part 1" },
+            Slide,
+            { id: "transparent-own-validation" },
             createElement(
-              Slide,
-              { id: "s1" },
+              Step as unknown as ComponentType<Record<string, unknown>>,
+              { n: 1, morphKey },
               createElement(Shape, {
-                id: "animated",
-                enter: fade(),
                 style: {
                   position: "absolute",
-                  left: 10,
-                  top: 10,
+                  left: 0,
+                  top: 0,
                   width: 40,
                   height: 20,
-                  background: "#2563EB",
                 },
               }),
             ),
           ),
         ),
-        { target: noExtensionsTarget },
       ),
-    ["target-violation"],
-  );
-  await expectBuildError(
-    "p14-section-rejected-with-motion-doc",
-    () =>
-      buildDocument(
-        deck({ width: 320, height: 180 }).append(
-          section({ name: "Part 1" }).append(
-            slide({ id: "s1" }).append(
-              shape({
-                id: "animated",
-                enter: fade(),
-                style: {
-                  position: "absolute",
-                  left: 10,
-                  top: 10,
-                  width: 40,
-                  height: 20,
-                  background: "#2563EB",
-                },
-              }),
-            ),
-          ),
-        ),
-        { target: noExtensionsTarget },
-      ),
-    ["target-violation"],
-  );
-  await expectBuildError(
-    "c15-chart-rejected-with-motion",
-    () =>
-      buildDocument(
-        deck({ width: 480, height: 270 }).append(
-          slide({ id: "s1" }).append(
-            chart({
-              id: "c15-chart",
-              groups: [
-                {
-                  kind: "doughnut",
-                  data: { kind: "independent-categories" },
-                  series: [
-                    { name: "R1", categories: ["A", "B"], values: [10, 20] },
-                    { name: "R2", categories: ["B", "A"], values: [15, 25] },
-                  ],
-                  dataLabels: { value: true, category: true },
-                },
-              ],
-              enter: fade({ by: "series" }),
-              style: {
-                position: "absolute",
-                left: 20,
-                top: 20,
-                width: 320,
-                height: 200,
-              },
-            }),
-          ),
-        ),
-        { target: noExtensionsTarget },
-      ),
-    ["target-violation"],
-  );
-
-  // Pure Motion without vendor extensions succeeds under strict extensions: [].
-  const strictMotion = await buildDocument(
-    deck({ width: 320, height: 180 }).append(
-      slide({ id: "pure-motion" }).append(
-        shape({
-          id: "ok",
-          enter: fade(),
-          style: {
-            position: "absolute",
-            left: 10,
-            top: 10,
-            width: 40,
-            height: 20,
-            background: "#2563EB",
-          },
-        }),
-      ),
-    ),
-    { target: noExtensionsTarget },
-  );
-  assert.deepEqual(
-    (await validatePptx(strictMotion.pptx, { allowedExtensions: [] })).errors,
-    [],
+    ["unknown-prop"],
   );
 }

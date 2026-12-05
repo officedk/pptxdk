@@ -41,13 +41,23 @@ import {
   paragraph,
   shape,
   slide,
+  slideLayout,
+  slideMaster,
   step,
   text,
+  type EmphasisEffect,
+  type EntranceEffect,
+  type ExitEffect,
+  type MotionProps,
+  type OwnerMotion,
 } from "@pptxdk/core/document";
 import {
   BuildError,
   createMorphScope,
+  type BackgroundValue,
+  type BorderValue,
   type CommonNode,
+  type TextFillValue,
 } from "@pptxdk/core/kernel";
 import { createResolver } from "@pptxdk/core/stages";
 import { decodePng } from "@pptxdk/preview/png";
@@ -684,6 +694,174 @@ const variantChartGroups = [
   },
 ];
 
+type WholeTargetPreset =
+  | {
+      readonly name: string;
+      readonly property: "enter";
+      readonly effect: EntranceEffect;
+    }
+  | {
+      readonly name: string;
+      readonly property: "emphasis";
+      readonly effect: EmphasisEffect;
+    }
+  | {
+      readonly name: string;
+      readonly property: "exit";
+      readonly effect: ExitEffect;
+    };
+
+/**
+ * Every effect preset that can target an object as a whole. Each preset is written on its own
+ * object so the file-level assertion can prove that no untouched object splits into paragraph
+ * ranges, paragraph builds, or additive position writes.
+ */
+const wholeTargetPresets: readonly WholeTargetPreset[] = [
+  { name: "appear", property: "enter", effect: appear() },
+  { name: "fade", property: "enter", effect: fade() },
+  { name: "wipe", property: "enter", effect: wipe({ from: "left" }) },
+  { name: "zoom", property: "enter", effect: zoom() },
+  { name: "fly", property: "enter", effect: fly({ from: "top" }) },
+  { name: "floatUp", property: "enter", effect: floatUp() },
+  { name: "floatDown", property: "enter", effect: floatDown() },
+  { name: "spinIn", property: "enter", effect: spinIn() },
+  { name: "stretch", property: "enter", effect: stretch() },
+  { name: "spin", property: "emphasis", effect: spin({ from: 225 }) },
+  {
+    name: "breathe",
+    property: "emphasis",
+    effect: breathe({ period: 1000, from: "#0070C0", to: "#FFFFFF" }),
+  },
+  {
+    name: "fillColor",
+    property: "emphasis",
+    effect: fillColor({ from: "#0070C0", to: "#FFFFFF" }),
+  },
+  { name: "disappear", property: "exit", effect: disappear() },
+  { name: "fadeOut", property: "exit", effect: fadeOut() },
+  { name: "wipeOut", property: "exit", effect: wipeOut({ from: "left" }) },
+  { name: "zoomOut", property: "exit", effect: zoomOut() },
+  { name: "flyOut", property: "exit", effect: flyOut({ from: "top" }) },
+  { name: "floatOut", property: "exit", effect: floatOut() },
+  { name: "spinOut", property: "exit", effect: spinOut() },
+  { name: "collapse", property: "exit", effect: collapse() },
+];
+
+function wholeTargetMotionProps(preset: WholeTargetPreset): MotionProps {
+  switch (preset.property) {
+    case "enter":
+      return { enter: preset.effect };
+    case "emphasis":
+      return { emphasis: preset.effect };
+    case "exit":
+      return { exit: preset.effect };
+  }
+  const exhaustive: never = preset;
+  throw new Error(`Unsupported whole target preset: ${String(exhaustive)}`);
+}
+
+type WholeTargetVariantStyle = {
+  readonly color: TextFillValue;
+  readonly background?: BackgroundValue;
+  readonly border?: BorderValue;
+};
+
+type WholeTargetVariant = {
+  readonly id: string;
+  readonly kind: "text" | "shape";
+  readonly filled: boolean;
+  readonly padded: boolean;
+  readonly style: WholeTargetVariantStyle;
+};
+
+type WholeTargetStyle = WholeTargetVariantStyle & {
+  readonly position: "absolute";
+  readonly left: number;
+  readonly top: number;
+  readonly width: number;
+  readonly height: number;
+  readonly fontFamily: typeof jostFont;
+  readonly fontSize: number;
+  readonly verticalAlign: "middle";
+  readonly padding?: number;
+};
+
+// breathe/fillColor animate a native fill, so they only apply to filled shapes.
+const wholeTargetVariants: readonly WholeTargetVariant[] = [
+  {
+    id: "whole-target-text",
+    kind: "text",
+    filled: false,
+    padded: false,
+    style: { color: "#0F172A" },
+  },
+  {
+    id: "whole-target-text-fill",
+    kind: "text",
+    filled: true,
+    padded: true,
+    style: {
+      color: "#0F172A",
+      background: "#EFF6FF",
+      border: { color: "#3B82F6", width: 1 },
+    },
+  },
+  {
+    id: "whole-target-filled-shape",
+    kind: "shape",
+    filled: true,
+    padded: true,
+    style: { color: "#FFFFFF", background: "#0070C0" },
+  },
+  {
+    id: "whole-target-bordered-shape",
+    kind: "shape",
+    filled: false,
+    padded: true,
+    style: { color: "#0F172A", border: { color: "#0070C0", width: 1 } },
+  },
+];
+
+function wholeTargetPresetsFor(
+  variant: WholeTargetVariant,
+): readonly WholeTargetPreset[] {
+  return wholeTargetPresets.filter(({ name }) =>
+    variant.kind === "shape" && variant.filled
+      ? true
+      : name !== "breathe" && name !== "fillColor",
+  );
+}
+
+function wholeTargetBox(index: number): {
+  readonly left: number;
+  readonly top: number;
+  readonly width: number;
+  readonly height: number;
+} {
+  return {
+    left: 10 + (index % 5) * 124,
+    top: 10 + Math.floor(index / 5) * 84,
+    width: 118,
+    height: 74,
+  };
+}
+
+/** Slot style shared by both authoring entries so the files stay byte-identical. */
+function wholeTargetObjectStyle(
+  variant: WholeTargetVariant,
+  index: number,
+): WholeTargetStyle {
+  return {
+    position: "absolute",
+    ...wholeTargetBox(index),
+    fontFamily: jostFont,
+    fontSize: 10,
+    verticalAlign: "middle",
+    ...(variant.padded ? { padding: 4 } : {}),
+    ...variant.style,
+  };
+}
+
 /**
  * Exercises every text/chart granularity, scope mode, moment point, exit preset, stepped effect,
  * and whole-text entrance array that affects written output, so schema value coverage is satisfied
@@ -693,12 +871,14 @@ export const motionVariantsScenario: CapabilityScenario = {
   id: "motion-granularity-scope-and-exit-variants",
   capability: "motion",
   description:
-    "Dual-author Motion variants covering every text and chart granularity, parallel scope mode, start/end/named moment starts, all exit presets, stepped effects, direct breathe emphasis, whole-text entrance arrays, and Group/Chart native collaboration.",
+    "Dual-author Motion variants covering every text and chart granularity, parallel scope mode, start/end/named moment starts, all exit presets, stepped effects, direct breathe emphasis, whole-text entrance arrays, every effect preset on whole-object Text and Shape targets with and without fill or border, and Group/Chart native collaboration.",
   visualCheckpoints: [
     "Pages 1-4 render every object statically with zero diagnostics; animations, exits, and scopes do not change the edit canvas.",
+    "Pages 5-8 render every preset as a grid of small Text and Shape chips; fills and borders stay visible in the static canvas.",
   ],
   nativeCheckpoints: [
     "Initial and roundtrip PPTX retain category/series-element/category-element chart builds, letter text builds, parallel/sequence scopes, start/end/named starts, all exit presets, stepped routing, and whole-text single-object targets.",
+    "Whole-object Text and Shape targets with and without fill or border stay one native target: no paragraph range, no paragraph build, and no additive position sum.",
   ],
   jsx() {
     function VariantsDeck() {
@@ -1042,6 +1222,25 @@ export const motionVariantsScenario: CapabilityScenario = {
             createElement(P, null, "Shape second"),
           ),
         ),
+        ...wholeTargetVariants.map((variant) =>
+          createElement(
+            Slide,
+            { key: variant.id, id: variant.id, background: "#FFFFFF" },
+            ...wholeTargetPresetsFor(variant).map((preset, index) =>
+              createElement(
+                variant.kind === "text" ? Text : Shape,
+                {
+                  key: `${variant.id}-${preset.name}`,
+                  id: `${variant.id}-${preset.name}`,
+                  ...wholeTargetMotionProps(preset),
+                  style: wholeTargetObjectStyle(variant, index),
+                },
+                createElement(P, { key: "first" }, "First"),
+                createElement(P, { key: "second" }, "Second"),
+              ),
+            ),
+          ),
+        ),
       );
     }
     return createElement(VariantsDeck);
@@ -1357,6 +1556,20 @@ export const motionVariantsScenario: CapabilityScenario = {
           },
         }),
       ),
+      ...wholeTargetVariants.map((variant) =>
+        slide({ id: variant.id, background: "#FFFFFF" }).append(
+          ...wholeTargetPresetsFor(variant).map((preset, index) => {
+            const props = {
+              id: `${variant.id}-${preset.name}`,
+              ...wholeTargetMotionProps(preset),
+              style: wholeTargetObjectStyle(variant, index),
+            };
+            return variant.kind === "text"
+              ? text([paragraph("First"), paragraph("Second")], props)
+              : shape([paragraph("First"), paragraph("Second")], props);
+          }),
+        ),
+      ),
     );
   },
   assert({ author, resolution, validation }) {
@@ -1453,6 +1666,65 @@ export const motionVariantsScenario: CapabilityScenario = {
     for (const effect of wholeShapeEffects) {
       assert.equal(effect.target.range, undefined, author);
     }
+
+    // Whole-object targets must stay one native target on an unanimated-paragraph object:
+    // no paragraph behavior ranges, no paragraph build, and no additive position sum.
+    wholeTargetVariants.forEach((variant, offset) => {
+      const page = 4 + offset;
+      const slide = resolution.report.slides[page];
+      const fileSlide = validation.slides[page];
+      assert.ok(
+        slide !== undefined && fileSlide !== undefined,
+        `${author} ${variant.id} page`,
+      );
+      const targetIdByAuthor = new Map(
+        slide.objects.flatMap((object) =>
+          object.authorId === undefined
+            ? []
+            : [[object.authorId, object.id] as const],
+        ),
+      );
+      const effects =
+        fileSlide.animations?.flatMap((step) => step.effects) ?? [];
+      const expected = wholeTargetPresetsFor(variant);
+      assert.equal(
+        effects.length,
+        expected.length,
+        `${author} ${variant.id} effect count`,
+      );
+      for (const { name } of expected) {
+        const id = `${variant.id}-${name}`;
+        const targetId = targetIdByAuthor.get(id);
+        assert.ok(targetId !== undefined, `${author} ${id} target`);
+        const effect = effects.find(
+          (candidate) => candidate.targetId === targetId,
+        );
+        assert.ok(effect !== undefined, `${author} ${id} effect`);
+        assert.equal(effect.preset, name, `${author} ${id} preset`);
+        assert.equal(
+          effect.targetRange,
+          undefined,
+          `${author} ${id} whole target range`,
+        );
+        assert.notEqual(
+          effect.nativeBuild,
+          "paragraph",
+          `${author} ${id} paragraph build`,
+        );
+        for (const behavior of effect.nativeBehaviors ?? []) {
+          assert.notEqual(
+            behavior.targetRange?.type,
+            "paragraph",
+            `${author} ${id} behavior paragraph range`,
+          );
+          assert.notEqual(
+            behavior.additive,
+            "sum",
+            `${author} ${id} additive sum`,
+          );
+        }
+      }
+    });
   },
 };
 
@@ -1722,5 +1994,49 @@ export async function verifyMotionRejections(): Promise<void> {
         ),
       ),
     ["unknown-prop"],
+  );
+
+  // Owner motion targets whole objects only; granular ranges previously wrote invalid chart or
+  // paragraph targets, so they must fail as a typed build error during resolve.
+  const rangedOwnerMotion = {
+    steps: [
+      {
+        trigger: "auto",
+        effects: [
+          {
+            target: { placeholder: "title" },
+            effect: fade(),
+            range: { type: "paragraph", start: 0, end: 0 },
+          },
+        ],
+      },
+    ],
+  } as unknown as OwnerMotion;
+  const rangedOwnerLayout = slideLayout({
+    id: "ranged-owner-motion-layout",
+    name: "Ranged owner motion layout",
+    placeholders: {
+      title: {
+        type: "title",
+        style: {
+          position: "absolute",
+          left: 10,
+          top: 10,
+          width: 200,
+          height: 40,
+        },
+      },
+    },
+    motion: rangedOwnerMotion,
+  });
+  await expectBuildError(
+    "owner-motion-range",
+    () =>
+      resolveDocument(
+        deck({ width: 320, height: 180 }).append(
+          slideMaster({ id: "ranged-owner-motion" }).append(rangedOwnerLayout),
+        ),
+      ),
+    ["invalid-prop"],
   );
 }

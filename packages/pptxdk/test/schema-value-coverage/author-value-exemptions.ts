@@ -55,14 +55,4 @@ export const authorValueExemptions: readonly AuthorValueExemption[] = [
     reason:
       "The repeated-exit union branch is rejected during resolve because no exit preset supports repetition. The effect and stepped-effect branches are exercised by authored exits.",
   },
-  {
-    path: "motion.steps[].effects[].range.step",
-    reason:
-      "Owner-motion chart targets only accept the gridLegend sentinel range; series, category, and point ranges are rejected by validation for every owner target, so those schema values cannot reach written output.",
-  },
-  {
-    path: "motion.steps[].effects[].range.type",
-    reason:
-      "Owner-motion paragraph ranges require a native paragraph build that owner timing does not emit, and non-sentinel chart ranges are rejected by validation, so only the gridLegend sentinel is writable.",
-  },
 ];

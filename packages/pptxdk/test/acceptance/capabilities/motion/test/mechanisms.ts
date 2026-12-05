@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
+import type { ImportDiagnostic } from "@officedk/pptxdk";
 import {
   after,
   appear,
@@ -36,11 +37,17 @@ import {
   text,
 } from "@pptxdk/core/document";
 import { createMorphScope } from "@pptxdk/core/kernel";
+import type {
+  FileAnimationEffect,
+  FileAnimationStep,
+} from "@pptxdk/validation";
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { createElement } from "react";
 
-import type {
-  CapabilityScenario,
-  NativeRoundtripAssertContext,
+import {
+  runScenarioRoundtrip,
+  type CapabilityScenario,
+  type NativeRoundtripAssertContext,
 } from "../../../acceptance-runner.ts";
 import { Chart } from "../../../adapters.ts";
 import { Group } from "../../../adapters.ts";
@@ -659,6 +666,102 @@ export const motionRoundtripScenario: CapabilityScenario = {
   },
 };
 
+type FallbackImportDiagnostic = Extract<
+  ImportDiagnostic,
+  { readonly code: "compatibility-fallback" }
+>;
+
+/**
+ * Injects a paragraph range into master timing and a chart range into layout timing, then imports
+ * the mutated package. Both declarations are native builds a layout or master placeholder cannot
+ * carry, so importing must diagnose the fallback and keep each effect as a whole-object animation.
+ */
+async function assertOwnerRangeImportFallback(
+  context: NativeRoundtripAssertContext,
+): Promise<void> {
+  if (context.stage !== "initial") return;
+  const master = context.validation.masters?.[0];
+  const layout = master?.layouts[0];
+  assert.ok(master !== undefined && layout !== undefined, "owner timing parts");
+  const parts = unzipSync(context.pptx);
+  const injectRange = (part: string, rangeXml: string): void => {
+    const bytes = parts[part];
+    assert.ok(bytes !== undefined, `${part} exists`);
+    const xml = strFromU8(bytes);
+    const timingStart = xml.indexOf("<p:timing>");
+    const timingEnd = xml.indexOf("</p:timing>", timingStart);
+    assert.ok(
+      timingStart >= 0 && timingEnd > timingStart,
+      `${part} timing exists`,
+    );
+    const timing = xml.slice(timingStart, timingEnd);
+    const ranged = timing.replace(
+      /(<p:spTgt\b[^>]*>)(<\/p:spTgt>)/gu,
+      `$1${rangeXml}$2`,
+    );
+    assert.notEqual(ranged, timing, `${part} has an animated object target`);
+    parts[part] = strToU8(
+      xml.slice(0, timingStart) + ranged + xml.slice(timingEnd),
+    );
+  };
+  injectRange(master.part, '<p:txEl><p:pRg st="0" end="0"/></p:txEl>');
+  injectRange(
+    layout.part,
+    '<p:graphicEl><a:chart seriesIdx="0" categoryIdx="0" bldStep="category"/></p:graphicEl>',
+  );
+
+  const roundtrip = await runScenarioRoundtrip(zipSync(parts), { pages: [] });
+  const fallbacks = roundtrip.importReport.diagnostics.filter(
+    (diagnostic): diagnostic is FallbackImportDiagnostic =>
+      diagnostic.code === "compatibility-fallback",
+  );
+  assert.equal(
+    fallbacks.length,
+    2,
+    `owner range diagnostics: ${JSON.stringify(roundtrip.importReport.diagnostics)}`,
+  );
+  const fallbackFor = (part: string): FallbackImportDiagnostic => {
+    const diagnostic = fallbacks.find(
+      (candidate) => candidate.location.part === part,
+    );
+    assert.ok(diagnostic !== undefined, `${part} fallback diagnostic`);
+    return diagnostic;
+  };
+  const masterFallback = fallbackFor(master.part);
+  assert.equal(masterFallback.preferredMechanism, "paragraph-build");
+  const layoutFallback = fallbackFor(layout.part);
+  assert.equal(layoutFallback.preferredMechanism, "chart-build:category");
+  for (const fallback of [masterFallback, layoutFallback]) {
+    assert.equal(fallback.selectedFallback, "whole-object-animation");
+    assert.equal(fallback.loss.lost, "native-mechanism");
+    assert.equal(fallback.loss.retainedAs, "whole-object animation");
+  }
+
+  assert.deepEqual(
+    roundtrip.validation.errors,
+    [],
+    "owner range fallback rebuilt PPTX validation",
+  );
+  const effectsOf = (
+    animations: readonly FileAnimationStep[] | undefined,
+  ): readonly FileAnimationEffect[] =>
+    animations?.flatMap((step) => step.effects) ?? [];
+  const masterEffects = effectsOf(
+    roundtrip.validation.masters?.[0]?.animations,
+  );
+  assert.equal(masterEffects.length, 1);
+  assert.equal(masterEffects[0]?.preset, "wipe");
+  assert.equal(masterEffects[0]?.targetRange, undefined);
+  assert.equal(masterEffects[0]?.nativeBuild, undefined);
+  const layoutEffects = effectsOf(
+    roundtrip.validation.masters?.[0]?.layouts[0]?.animations,
+  );
+  assert.equal(layoutEffects.length, 1);
+  assert.equal(layoutEffects[0]?.preset, "fade");
+  assert.equal(layoutEffects[0]?.targetRange, undefined);
+  assert.equal(layoutEffects[0]?.nativeBuild, undefined);
+}
+
 type MotionMechanismKey =
   | "motion-appear"
   | "motion-fade"
@@ -812,7 +915,8 @@ export const motionMechanismVerifications: Pick<
   },
   "motion-choreography": {
     scenario: motionRoundtripScenario,
-    assertNative({ stage, validation }) {
+    async assertNative(context) {
+      const { stage, validation } = context;
       assert.equal(validation.errors.length, 0, `${stage} errors`);
       const s1 = validation.slides[0]!;
       assert.equal(s1.showMasterPlaceholderAnimations, true);
@@ -838,6 +942,7 @@ export const motionMechanismVerifications: Pick<
         validation.slides[0]?.objects.at(-1)?.name,
         validation.slides[1]?.objects[0]?.name,
       );
+      await assertOwnerRangeImportFallback(context);
     },
   },
 };

@@ -3156,7 +3156,6 @@ function buildOwnerMotionSteps(
         target: {
           id: spid,
           name: targetName,
-          ...(item.range === undefined ? {} : { range: item.range }),
         },
         kind: rawEffect.kind,
         preset: rawEffect.preset,

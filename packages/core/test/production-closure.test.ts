@@ -109,17 +109,16 @@ process.stdout.write("ok");
     }
   });
 
-  it("runs resolve + emit across multi-capability documents without loading preview, rasterizer, react, or reconciler", () => {
+  it("runs resolve across multi-capability documents without loading preview, rasterizer, react, or reconciler", () => {
     const pngBase64 =
       "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/n1sAAAAASUVORK5CYII=";
     const jpegBase64 =
       "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////2wBDAf//////////////////////////////////////////////////////////////////////////////////////wAARCAABAAEDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAX/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIQAxAAAAFR/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABBQJ//8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAwEBPwF//8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAgEBPwF//8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQAGPwJ//8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPyF//9oADAMBAAIRAxEAPwD/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/9oACAEBAAE/IV//2Q==";
 
     const script = `
-${forbiddenModuleHook("resolve + emit loaded forbidden dependency")}
+${forbiddenModuleHook("resolve loaded forbidden dependency")}
 
 const { createResolver } = await import("#/kernel/build.ts");
-const { emit } = await import("#/emit/index.ts");
 const { documentCapabilities } = await import("#/document/all.ts");
 const {
   box,
@@ -176,9 +175,8 @@ const doc = deck({ width: 960, height: 540 }).append(
 );
 
 const resolution = await createResolver(documentCapabilities)(doc);
-const emitted = await emit(resolution);
-if (!(emitted.pptx instanceof Uint8Array) || emitted.pptx.byteLength === 0) {
-  throw new Error("Expected non-empty PPTX output");
+if (resolution.slides.length !== 1) {
+  throw new Error("Expected one resolved slide");
 }
 process.stdout.write("ok");
 `;

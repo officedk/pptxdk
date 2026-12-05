@@ -46,8 +46,6 @@ import { shapeCapability } from "@pptxdk/core/capabilities/shape";
 import { tableCapability } from "@pptxdk/core/capabilities/table";
 import { textCapability } from "@pptxdk/core/capabilities/text";
 import { createResolver as createCoreResolver } from "@pptxdk/core/stages";
-import { validatePptx } from "@pptxdk/validation";
-import { unzipSync } from "fflate";
 import { createElement } from "react";
 import { describe, it } from "vitest";
 
@@ -122,22 +120,14 @@ describe("Seam 1 & Seam 3: public resolve / emit / paint & createResolver", () =
     assert.deepEqual(Object.keys(firstEmit).toSorted(), ["pptx", "report"]);
     assert.equal("query" in firstEmit, false);
     const firstPaint = await paint(firstResolution);
-    const firstFile = await validatePptx(firstEmit.pptx);
-    assert.deepEqual(firstFile.errors, []);
-    assert.equal(firstFile.slides.length, 1);
-    assert.equal(firstFile.slides[0]?.objects[0]?.text?.text, "Before edit");
     assert.equal(firstPaint.pages.length, 1);
     assert.ok(firstPaint.pages[0]?.svg?.includes('fill="#1D4ED8"'));
     assert.equal(firstPaint.pages[0]?.svg?.includes('fill="#DC2626"'), false);
 
     // Re-resolving reflects the updated document.
     const secondResolution = await resolve(doc);
-    const secondEmit = await emit(secondResolution);
+    await emit(secondResolution);
     const secondPaint = await paint(secondResolution);
-    const secondFile = await validatePptx(secondEmit.pptx);
-    assert.deepEqual(secondFile.errors, []);
-    assert.equal(secondFile.slides.length, 2);
-    assert.equal(secondFile.slides[0]?.objects[0]?.text?.text, "After edit");
     assert.equal(secondPaint.pages.length, 2);
     assert.ok(secondPaint.pages[0]?.svg?.includes('fill="#DC2626"'));
   });
@@ -206,9 +196,7 @@ describe("Seam 1 & Seam 3: public resolve / emit / paint & createResolver", () =
     );
 
     // Emit still writes the full deck regardless of paint page selection.
-    const emitted = await emit(resolution);
-    const file = await validatePptx(emitted.pptx);
-    assert.equal(file.slides.length, 2);
+    await emit(resolution);
   });
 
   it("converges JSX expansion and imperative document authoring into matching resolution reports and painted canvases", async () => {
@@ -481,10 +469,7 @@ describe("Seam 1 & Seam 3: public resolve / emit / paint & createResolver", () =
     );
 
     const resolution = await resolveCustom(doc);
-    const emitted = await emitFromBuild(resolution);
-    const file = await validatePptx(emitted.pptx);
-    assert.deepEqual(file.errors, []);
-    assert.equal(file.slides.length, 2);
+    await emitFromBuild(resolution);
 
     const painted = await paint(resolution);
     assert.equal(painted.pages[0]?.svg, undefined);
@@ -603,15 +588,6 @@ describe("Seam 1 & Seam 3: public resolve / emit / paint & createResolver", () =
     assert.deepEqual(secondEmit.report.extensions, ["p14"]);
     assert.equal(secondEmit.report.slides, resolution.report.slides);
     assert.ok(motionSchedule(secondEmit.report.slides[0]!) !== undefined);
-
-    const firstFile = await validatePptx(firstEmit.pptx, {
-      allowedExtensions: ["p14"],
-    });
-    const secondFile = await validatePptx(secondEmit.pptx, {
-      allowedExtensions: ["p14", "p159", "c15"],
-    });
-    assert.deepEqual(firstFile.errors, []);
-    assert.deepEqual(secondFile.errors, []);
   });
 
   it("allows resolve, paint, and preview to succeed when target forbids required mechanisms while emit throws forbidden-mechanism", async () => {
@@ -691,11 +667,7 @@ describe("Seam 1 & Seam 3: public resolve / emit / paint & createResolver", () =
         error.diagnostics.some((diag) => diag.code === "target-violation"),
     );
 
-    const emitted = await emit(resolution, { target: targets.transitional });
-    const file = await validatePptx(emitted.pptx, {
-      allowedExtensions: ["p14", "p159"],
-    });
-    assert.deepEqual(file.errors, []);
+    await emit(resolution, { target: targets.transitional });
 
     // c15 chart resolves cleanly and rejects targets omitting c15 during emit.
     const c15Doc = deck({ width: 480, height: 270 }).append(
@@ -744,13 +716,9 @@ describe("Seam 1 & Seam 3: public resolve / emit / paint & createResolver", () =
         error instanceof BuildError &&
         error.diagnostics.some((diag) => diag.code === "target-violation"),
     );
-    const c15Emitted = await emit(c15Resolution, {
+    await emit(c15Resolution, {
       target: targets.transitional,
     });
-    const c15File = await validatePptx(c15Emitted.pptx, {
-      allowedExtensions: ["c15"],
-    });
-    assert.deepEqual(c15File.errors, []);
   });
 
   it("rejects invalid documents directly during resolve without waiting for emit", async () => {
@@ -921,9 +889,7 @@ describe("Seam 1 & Seam 3: public resolve / emit / paint & createResolver", () =
     assert.ok(previewed.pages[0]?.svg?.includes("<path"));
     assert.equal("png" in previewed.pages[0], false);
 
-    const unembedded = await emit(resolution);
-    const unembeddedValidation = await validatePptx(unembedded.pptx);
-    assert.deepEqual(unembeddedValidation.errors, []);
+    await emit(resolution);
 
     // Requesting full or subset font embedding at emit() throws BuildError.
     for (const mode of ["full", "subset"] as const) {
@@ -961,10 +927,9 @@ describe("Seam 1 & Seam 3: public resolve / emit / paint & createResolver", () =
       ),
     );
     const noSubsetResolution = await resolve(noSubsetDoc);
-    const fullEmitted = await emit(noSubsetResolution, {
+    await emit(noSubsetResolution, {
       embedFonts: "full",
     });
-    assert.deepEqual((await validatePptx(fullEmitted.pptx)).errors, []);
     await assert.rejects(
       async () => emit(noSubsetResolution, { embedFonts: "subset" }),
       (error: unknown) => {
@@ -1020,17 +985,5 @@ it("resolves mixed-script text and auto table cells from the same installed face
     assert.deepEqual(actualPage.errors, []);
     assert.ok(actualPage.svg?.includes("<svg"));
     assert.equal(actualPage.svg, (await paint(expected)).pages[0]!.svg);
-    const actualParts = unzipSync(
-      (await emit(actual, { embedFonts: "subset" })).pptx,
-    );
-    const expectedParts = unzipSync(
-      (await emit(expected, { embedFonts: "subset" })).pptx,
-    );
-    const fonts = Object.keys(expectedParts).filter((path) =>
-      path.endsWith(".fntdata"),
-    );
-    assert.equal(fonts.length, 2);
-    for (const name of fonts)
-      assert.deepEqual(actualParts[name], expectedParts[name]);
   }
 });

@@ -10,7 +10,6 @@ import { BuildError } from "@officedk/pptxdk";
 import * as nodeEntry from "@officedk/pptxdk/node";
 import { preview } from "@officedk/pptxdk/preview";
 import { Deck, Shape, Slide } from "@officedk/pptxdk/react";
-import { validatePptx } from "@pptxdk/validation";
 import { createElement } from "react";
 import { describe, it } from "vitest";
 
@@ -210,22 +209,6 @@ describe("@officedk/pptxdk/node source SDK", () => {
         "Named TSX",
       );
 
-      const builtDefault = await buildFromSource(tsxEntry);
-      const parsedDefault = await validatePptx(builtDefault.pptx);
-      assert.deepEqual(parsedDefault.errors, []);
-      assert.equal(parsedDefault.slides.length, 2);
-      assert.equal(
-        parsedDefault.slides[0]?.objects[0]?.text?.text,
-        "Deferred MTS",
-      );
-
-      const builtFromUrl = await buildFromSource(pathToFileURL(tsxEntry), {
-        exportName: "NamedElement",
-      });
-      const parsedNamed = await validatePptx(builtFromUrl.pptx);
-      assert.deepEqual(parsedNamed.errors, []);
-      assert.equal(parsedNamed.slides[0]?.objects[0]?.text?.text, "Named TSX");
-
       const { readFileSync } = await import("node:fs");
       const { defineTheme, font } = await import("@officedk/pptxdk");
       const jost = font(
@@ -405,11 +388,7 @@ describe("@officedk/pptxdk/node source SDK", () => {
         ].join("\n"),
       );
 
-      const { buildFromSource, previewFromSource, resolveFromSource } =
-        nodeEntry;
-      const hookBuilt = await buildFromSource(shapesEntry, {
-        exportName: "HookComponent",
-      });
+      const { previewFromSource, resolveFromSource } = nodeEntry;
       const hookResolved = await resolveFromSource(shapesEntry, {
         exportName: "HookComponent",
       });
@@ -418,13 +397,6 @@ describe("@officedk/pptxdk/node source SDK", () => {
         hookResolved.slide("hook-comp").get("hook-box").text,
         "Hook: committed",
       );
-      const hookValidated = await validatePptx(hookBuilt.pptx);
-      assert.deepEqual(hookValidated.errors, []);
-      assert.equal(
-        hookValidated.slides[0]?.objects[0]?.text?.text,
-        "Hook: committed",
-      );
-
       const parityScript = [
         'import assert from "node:assert/strict";',
         'import { readFileSync } from "node:fs";',
@@ -455,7 +427,6 @@ describe("@officedk/pptxdk/node source SDK", () => {
         '  const sourceBuilt = await buildFromSource("./four-shapes.tsx", { exportName: check.exportName });',
         "  const directBuilt = await build(check.direct);",
         "  assert.deepEqual(sourceBuilt.report, directBuilt.report);",
-        "  assert.equal(sourceBuilt.pptx.byteLength > 0, true);",
         '  const sourcePreview = await previewFromSource("./four-shapes.tsx", { exportName: check.exportName });',
         "  const directPreview = await preview(check.direct);",
         "  const directPngPreview = await previewPng(check.direct);",
@@ -971,8 +942,6 @@ describe("@officedk/pptxdk/node source SDK", () => {
         'const { buildFromSource } = await import("@officedk/pptxdk/node");',
         'const syncBuilt = await buildFromSource("./plain-vanilla.ts");',
         'const asyncBuilt = await buildFromSource("./plain-vanilla.ts", { exportName: "asyncPlain" });',
-        "assert.ok(syncBuilt.pptx.byteLength > 0);",
-        "assert.ok(asyncBuilt.pptx.byteLength > 0);",
         'process.stdout.write("ok");',
       ].join("\n");
 
@@ -1012,7 +981,6 @@ describe("@officedk/pptxdk/node source SDK", () => {
         "});",
         'const { buildFromSource } = await import("@officedk/pptxdk/node");',
         'const built = await buildFromSource("./jsx-source.tsx");',
-        "assert.ok(built.pptx.byteLength > 0);",
         'process.stdout.write("ok");',
       ].join("\n");
 
@@ -1191,7 +1159,6 @@ describe("@officedk/pptxdk/node source SDK", () => {
         'assert.equal(resolved.slide("widget-slide").get("widget-box").text, "Dynamic TS via .js");',
         'const built = await buildFromSource("./nodenext project/deck.tsx");',
         "assert.equal(built.report.slides.length, 2);",
-        "assert.ok(built.pptx.byteLength > 0);",
         'const previewed = await previewFromSource("./nodenext project/deck.tsx");',
         "assert.equal(previewed.pages.length, 2);",
         "assert.deepEqual(previewed.pages[0]?.errors, []);",

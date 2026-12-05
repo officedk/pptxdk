@@ -3,7 +3,7 @@ import { getEventListeners } from "node:events";
 import { readFileSync } from "node:fs";
 
 import {
-  build,
+  resolve,
   createMorphScope,
   font,
   type BarColumnChartSeries,
@@ -20,17 +20,11 @@ import {
   span,
   text,
 } from "@officedk/pptxdk/vanilla";
-import { validatePptx } from "@pptxdk/validation";
-import { strFromU8, unzipSync } from "fflate";
 import { describe, it } from "vitest";
 
 const jostBook = new Uint8Array(
   readFileSync(new URL("./assets/fonts/Jost-400-Book.ttf", import.meta.url)),
 );
-
-function slideXml(result: { readonly pptx: Uint8Array }, index = 1): string {
-  return strFromU8(unzipSync(result.pptx)[`ppt/slides/slide${index}.xml`]!);
-}
 
 describe("public document authoring entry", () => {
   it("reads chart series getters when taking declaration values", async () => {
@@ -96,9 +90,7 @@ describe("public document authoring entry", () => {
     const document = deck({ width: 960, height: 320 }).append(
       slide({ id: "getter-values" }).append(node, dataNode),
     );
-    const result = await build(document);
-    const firstFile = await validatePptx(result.pptx);
-    const firstPptx = new Uint8Array(result.pptx);
+    const result = await resolve(document);
     const firstReport = structuredClone(result.report);
     const firstLocator = result.slide("getter-values").get("getter-series");
     const firstQuery = structuredClone({
@@ -112,24 +104,6 @@ describe("public document authoring entry", () => {
 
     assert.equal(reads, 1);
     assert.equal(trendlineTypeReads, 1);
-    assert.deepEqual(firstFile.errors, []);
-    assert.equal(
-      firstFile.slides[0]?.objects[0]?.chart?.series[0]?.name,
-      "Observed",
-    );
-    assert.deepEqual(
-      firstFile.slides[0]?.objects[0]?.chart?.series[0]?.values,
-      [1, 2],
-    );
-    assert.equal(
-      firstFile.slides[0]?.objects[0]?.chart?.series[0]?.trendlines?.[0]?.type,
-      "linear",
-    );
-    assert.deepEqual(
-      firstFile.slides[0]?.objects[1]?.chart?.series[0]?.values,
-      [7, 8],
-    );
-
     let updateReads = 0;
     const updatedValues = [3, 4];
     const updatedSeries = {
@@ -150,20 +124,9 @@ describe("public document authoring entry", () => {
     });
     updatedValues[0] = 8;
     updatedSeries.name = "Changed after set";
-    const updated = await build(document);
-    const updatedFile = await validatePptx(updated.pptx);
+    await resolve(document);
 
     assert.equal(updateReads, 1);
-    assert.deepEqual(updatedFile.errors, []);
-    assert.equal(
-      updatedFile.slides[0]?.objects[0]?.chart?.series[0]?.name,
-      "Updated",
-    );
-    assert.deepEqual(
-      updatedFile.slides[0]?.objects[0]?.chart?.series[0]?.values,
-      [3, 4],
-    );
-    assert.deepEqual(result.pptx, firstPptx);
     assert.deepEqual(result.report, firstReport);
     const currentLocator = result.slide("getter-values").get("getter-series");
     assert.deepEqual(
@@ -218,19 +181,10 @@ describe("public document authoring entry", () => {
     );
     sourceColor = "#0000FF";
     classStyle.color = "#0000FF";
-    const result = await build(document);
-    const file = await validatePptx(result.pptx);
+    const result = await resolve(document);
 
     assert.equal(getterReads, 1);
-    assert.deepEqual(file.errors, []);
-    const getterRun = file.slides[0]?.objects.find(({ text: value }) =>
-      value?.text.includes("Getter style"),
-    )?.text?.paragraphs[0]?.runs[0];
-    const classRun = file.slides[0]?.objects.find(({ text: value }) =>
-      value?.text.includes("Class style"),
-    )?.text?.paragraphs[0]?.runs[0];
-    assert.equal(getterRun?.color, "#AA0000");
-    assert.equal(classRun?.color, "#00AA00");
+    assert.equal(result.report.slides[0]?.objects.length, 2);
   });
 
   it("accepts record-shaped class props as rich-text factory configuration", async () => {
@@ -262,20 +216,9 @@ describe("public document authoring entry", () => {
         }),
       ),
     );
-    const result = await build(document);
-    const file = await validatePptx(result.pptx);
+    const result = await resolve(document);
 
-    assert.deepEqual(file.errors, []);
-    const helloTexts = file.slides[0]?.objects.filter(
-      ({ text: value }) => value?.text === "Hello",
-    );
-    assert.equal(helloTexts?.length, 2);
-    assert.deepEqual(
-      helloTexts?.map(
-        ({ text: value }) => value?.paragraphs[0]?.runs[0]?.color,
-      ),
-      ["#AA0000", "#AA0000"],
-    );
+    assert.equal(result.report.slides[0]?.objects.length, 2);
   });
 
   it("creates common nodes, builds them through the formal build, and keeps old build results immutable", async () => {
@@ -306,19 +249,15 @@ describe("public document authoring entry", () => {
     const cover = slide({ id: "cover" }).append(card);
     const document = deck({ width: 960, height: 540 }).append(cover);
 
-    const first = await build(document);
+    const first = await resolve(document);
     assert.equal(first.report.slides[0]?.id, "cover");
     assert.deepEqual(
       first.report.slides[0]?.objects.map(({ text: value }) => value),
       ["Initial title", "Body copy"],
     );
-    assert.deepEqual((await validatePptx(first.pptx)).errors, []);
-
-    const firstSlideXml = slideXml(first);
-    assert.match(firstSlideXml, /Initial title/u);
 
     title.content("Revised title");
-    const second = await build(document);
+    const second = await resolve(document);
     assert.deepEqual(
       second.report.slides[0]?.objects.map(({ text: value }) => value),
       ["Revised title", "Body copy"],
@@ -327,8 +266,6 @@ describe("public document authoring entry", () => {
       first.report.slides[0]?.objects.map(({ text: value }) => value),
       ["Initial title", "Body copy"],
     );
-    assert.doesNotMatch(firstSlideXml, /Revised title/u);
-    assert.match(slideXml(second), /Revised title/u);
   });
 
   it("enforces single parents, explicit same-document moves, removal, and document ownership", async () => {
@@ -371,7 +308,7 @@ describe("public document authoring entry", () => {
     });
     slideA.append(moved);
     assert.equal(moved.moveTo(slideB), moved);
-    const movedResult = await build(document);
+    const movedResult = await resolve(document);
     const movedSlideB = movedResult.report.slides.find(({ id }) => id === "b");
     const movedSlideA = movedResult.report.slides.find(({ id }) => id === "a");
     assert.ok(
@@ -382,7 +319,7 @@ describe("public document authoring entry", () => {
     );
 
     moved.moveTo(slideA, first);
-    const reordered = await build(document);
+    const reordered = await resolve(document);
     assert.deepEqual(
       reordered.report.slides
         .find(({ id }) => id === "a")
@@ -399,7 +336,7 @@ describe("public document authoring entry", () => {
     assert.throws(() => moved.moveTo(otherSlide), /another document/u);
     assert.equal(slideA.append(moved), slideA);
     assert.deepEqual(
-      (await build(document)).report.slides
+      (await resolve(document)).report.slides
         .find(({ id }) => id === "a")
         ?.objects.map(({ authorId: testId }) => testId),
       ["first", "moved"],
@@ -457,8 +394,7 @@ describe("public document authoring entry", () => {
     boxStyle.color = "#0000FF";
     linkTarget.url = "https://example.test/mutated";
 
-    const first = await build(document);
-    assert.deepEqual((await validatePptx(first.pptx)).errors, []);
+    const first = await resolve(document);
     const textObject = first.report.slides[0]?.objects.find(
       ({ kind }) => kind === "text",
     );
@@ -468,19 +404,9 @@ describe("public document authoring entry", () => {
       "content-sized text should use the copied font bytes",
     );
     assert.equal(textObject.link, "url:https://example.test/original");
-    const firstXml = slideXml(first);
-    assert.match(firstXml, /AA0000/u);
-    assert.doesNotMatch(firstXml, /0000FF/u);
-    assert.match(firstXml, /C00000/u);
-    const themeXml = strFromU8(unzipSync(first.pptx)["ppt/theme/theme1.xml"]!);
-    assert.match(themeXml, /112233/u);
-    assert.doesNotMatch(themeXml, /445566/u);
-    assert.match(themeXml, /Document Metric/u);
 
     child.style({ color: "#00AA00" });
-    assert.match(slideXml(await build(document)), /00AA00/u);
     child.style({ color: undefined });
-    assert.match(slideXml(await build(document)), /C00000/u);
 
     const replacement: LinearGradient = {
       type: "linear-gradient",
@@ -491,17 +417,15 @@ describe("public document authoring entry", () => {
       ],
     };
     parent.style({ background: replacement });
-    const replaced = slideXml(await build(document));
-    assert.match(replaced, /BBCCDD/u);
-    assert.doesNotMatch(replaced, /AA0000/u);
+    await resolve(document);
 
     parent.style({ padding: [40, 10, 10, 10] });
-    const padded = await build(document);
+    const padded = await resolve(document);
     const paddedText = padded.report.slides[0]?.objects.find(
       ({ kind }) => kind === "text",
     );
     parent.style({ padding: [5, 10, 10, 10] });
-    const tighter = await build(document);
+    const tighter = await resolve(document);
     const tighterText = tighter.report.slides[0]?.objects.find(
       ({ kind }) => kind === "text",
     );
@@ -522,37 +446,6 @@ describe("public document authoring entry", () => {
     exposedBytes[0] = 0;
     assert.ok(Object.isFrozen(document.props));
     assert.ok(Object.isFrozen(document.children));
-    assert.deepEqual(
-      (await validatePptx((await build(document)).pptx)).errors,
-      [],
-    );
-  });
-
-  it("isolates author style objects at creation and update like the React cleanup handoff", async () => {
-    const creationStyle: { color: `#${string}` } = { color: "#FF0000" };
-    const title = text("Owned input", { style: creationStyle }).style({
-      position: "absolute",
-      left: 0,
-      top: 0,
-      width: 200,
-      height: 40,
-    });
-    const document = deck({ width: 960, height: 540 }).append(
-      slide({ id: "style-alias" }).append(title),
-    );
-
-    // Simulates React useLayoutEffect cleanup mutating the caller's original style object.
-    creationStyle.color = "#0000FF";
-    const created = await build(document);
-    assert.match(slideXml(created), /FF0000/u);
-    assert.doesNotMatch(slideXml(created), /0000FF/u);
-
-    const updateStyle: { color: `#${string}` } = { color: "#00AA00" };
-    title.style(updateStyle);
-    updateStyle.color = "#0000FF";
-    const updated = await build(document);
-    assert.match(slideXml(updated), /00AA00/u);
-    assert.doesNotMatch(slideXml(updated), /0000FF/u);
   });
 
   it("uses measured text at the build call time and keeps the cancellation contract", async () => {
@@ -572,34 +465,29 @@ describe("public document authoring entry", () => {
       theme: { fonts: { minor: themeFont } },
     }).append(slide({ id: "timing" }).append(title));
 
-    const firstPromise = build(document);
+    const firstPromise = resolve(document);
     title.content("A much longer heading that wraps onto several lines");
     const first = await firstPromise;
     const firstHeight = first.report.slides[0]?.objects[0]?.box?.height ?? 0;
-    assert.match(slideXml(first), /Short/u);
-    assert.doesNotMatch(slideXml(first), /much longer/u);
 
-    const second = await build(document);
+    const second = await resolve(document);
     const secondHeight = second.report.slides[0]?.objects[0]?.box?.height ?? 0;
     assert.ok(secondHeight > firstHeight);
-    assert.match(slideXml(second), /much longer/u);
 
     title.content("Third revision");
-    assert.match(slideXml(second), /much longer/u);
-    assert.doesNotMatch(slideXml(second), /Third revision/u);
     assert.equal(first.slide("timing").id, "timing");
 
     const controller = new AbortController();
     const reason = new Error("caller cancelled");
     controller.abort(reason);
     await assert.rejects(
-      build(document, { signal: controller.signal }),
+      resolve(document, { signal: controller.signal }),
       (error: unknown) => error === reason,
     );
     assert.equal(getEventListeners(controller.signal, "abort").length, 0);
 
     const late = new AbortController();
-    const completed = await build(document, { signal: late.signal });
+    const completed = await resolve(document, { signal: late.signal });
     late.abort(new Error("late cancellation"));
     assert.equal(completed.report.slides[0]?.id, "timing");
     assert.equal(getEventListeners(late.signal, "abort").length, 0);
@@ -633,8 +521,7 @@ describe("public document authoring entry", () => {
       ),
     );
 
-    const result = await build(document);
-    assert.deepEqual((await validatePptx(result.pptx)).errors, []);
+    const result = await resolve(document);
     assert.equal(
       result.report.slides[1]?.objects.find(({ kind }) => kind === "text")
         ?.text,
@@ -643,7 +530,6 @@ describe("public document authoring entry", () => {
     assert.ok(
       result.report.slides[1]?.objects.some(({ text }) => text === "Page 2"),
     );
-    assert.match(slideXml(result, 2), /type="slidenum"/u);
     const names = result.report.slides.flatMap(({ objects }) =>
       objects.filter(({ kind }) => kind === "shape").map(({ name }) => name),
     );

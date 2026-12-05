@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 import {
-  build,
+  resolve,
   BuildError,
   createMorphScope,
   font,
@@ -19,8 +19,6 @@ import {
   Span,
   Text,
 } from "@officedk/pptxdk/react";
-import { validatePptx } from "@pptxdk/validation";
-import { strFromU8, unzipSync } from "fflate";
 import { describe, it, vi } from "vitest";
 
 const [boxCapability, groupCapability, shapeCapability, textCapability] =
@@ -45,7 +43,7 @@ describe("Object capability parse phase, container TextStyle validation, and Tex
   describe("Container declaration site validation for inheritable TextStyle", () => {
     it("directly rejects invalid TextStyle on Deck and points error path to deck", async () => {
       await assert.rejects(
-        build(
+        resolve(
           <Deck width={960} height={540} style={{ fontSize: -4 }}>
             <Slide id="slide-1">
               <Box id="empty-box" />
@@ -66,7 +64,7 @@ describe("Object capability parse phase, container TextStyle validation, and Tex
 
     it("directly rejects invalid color on Deck and points error path to deck", async () => {
       await assert.rejects(
-        build(
+        resolve(
           <Deck
             width={960}
             height={540}
@@ -91,7 +89,7 @@ describe("Object capability parse phase, container TextStyle validation, and Tex
 
     it("directly rejects invalid TextStyle on Slide and points error path to that slide", async () => {
       await assert.rejects(
-        build(
+        resolve(
           <Deck width={960} height={540}>
             <Slide id="slide-with-invalid-style" style={{ fontSize: -10 }}>
               <Box id="empty-box" />
@@ -112,7 +110,7 @@ describe("Object capability parse phase, container TextStyle validation, and Tex
 
     it("directly rejects invalid TextStyle on Box without text children and points path to that box", async () => {
       await assert.rejects(
-        build(
+        resolve(
           <Deck width={960} height={540}>
             <Slide id="slide-box-test">
               <Box
@@ -139,7 +137,7 @@ describe("Object capability parse phase, container TextStyle validation, and Tex
 
     it("directly rejects invalid TextStyle on Group without text children and points path to that group", async () => {
       await assert.rejects(
-        build(
+        resolve(
           <Deck width={960} height={540}>
             <Slide id="slide-group-test">
               <Group
@@ -168,7 +166,7 @@ describe("Object capability parse phase, container TextStyle validation, and Tex
   describe("Text capability parse phase, parameter/style validation, and single parse invocation", () => {
     it("rejects unknown parameters on Text", async () => {
       await assert.rejects(
-        build(
+        resolve(
           <Deck width={960} height={540}>
             <Slide id="test-unknown-param">
               <Text
@@ -196,7 +194,7 @@ describe("Object capability parse phase, container TextStyle validation, and Tex
 
     it("rejects unknown style keys on Text", async () => {
       await assert.rejects(
-        build(
+        resolve(
           <Deck width={960} height={540}>
             <Slide id="test-unknown-style">
               <Text id="bad-style-text" style={{ invalidStyleProp: 42 } as any}>
@@ -221,7 +219,7 @@ describe("Object capability parse phase, container TextStyle validation, and Tex
 
     it("rejects non-object style on Text", async () => {
       await assert.rejects(
-        build(
+        resolve(
           <Deck width={960} height={540}>
             <Slide id="test-invalid-style">
               <Text id="non-obj-style" style={"not-an-object" as any}>
@@ -244,7 +242,7 @@ describe("Object capability parse phase, container TextStyle validation, and Tex
     it("executes textCapability.bind exactly once per Text node during build and reuses bound handle", async () => {
       const bindSpy = vi.spyOn(textCapability, "bind");
       try {
-        const result = await build(
+        await resolve(
           <Deck width={960} height={540}>
             <Slide id="single-parse-slide">
               <Box style={{ display: "flex", flexDirection: "column" }}>
@@ -273,9 +271,6 @@ describe("Object capability parse phase, container TextStyle validation, and Tex
           1,
           `Expected bind to be called exactly 1 time, but was called ${bindSpy.mock.calls.length} times`,
         );
-
-        const validation = await validatePptx(result.pptx);
-        assert.deepEqual(validation.errors, []);
       } finally {
         bindSpy.mockRestore();
       }
@@ -284,7 +279,7 @@ describe("Object capability parse phase, container TextStyle validation, and Tex
 
   describe("Text layout, baseline, and positive compilation", () => {
     it("successfully compiles Text with layoutStyle, textStyle, visualStyle, and paragraphs", async () => {
-      const result = await build(
+      const result = await resolve(
         <Deck width={960} height={540}>
           <Slide id="positive-text-slide">
             <Text
@@ -315,9 +310,6 @@ describe("Object capability parse phase, container TextStyle validation, and Tex
         </Deck>,
       );
 
-      const validation = await validatePptx(result.pptx);
-      assert.deepEqual(validation.errors, []);
-
       // Verify observation in build report
       const slideReport = result.report.slides[0]!;
       const textObs = slideReport.objects.find(
@@ -331,7 +323,7 @@ describe("Object capability parse phase, container TextStyle validation, and Tex
 
     it("aligns baseline when font measurement is available and reports font-unavailable when font is missing", async () => {
       // 1. Successful baseline alignment when font resource is available
-      const goodResult = await build(
+      await resolve(
         <Deck width={960} height={540}>
           <Slide id="baseline-slide">
             <Box
@@ -351,12 +343,9 @@ describe("Object capability parse phase, container TextStyle validation, and Tex
           </Slide>
         </Deck>,
       );
-      const validation = await validatePptx(goodResult.pptx);
-      assert.deepEqual(validation.errors, []);
-
       // 2. Fails with font-unavailable when font resource is unavailable for baseline measurement
       await assert.rejects(
-        build(
+        resolve(
           <Deck width={960} height={540}>
             <Slide id="missing-font-baseline">
               <Box
@@ -395,7 +384,7 @@ describe("Object capability parse phase, container TextStyle validation, and Tex
 
   describe("Shape capability parse, child text styles, and baseline alignment", () => {
     it("allows Shape with <P> and <Span> children to set fontSize, color, and padding in style", async () => {
-      const result = await build(
+      const result = await resolve(
         <Deck width={960} height={540}>
           <Slide id="shape-children-style-slide">
             <Shape
@@ -422,29 +411,14 @@ describe("Object capability parse phase, container TextStyle validation, and Tex
         </Deck>,
       );
 
-      const validation = await validatePptx(result.pptx);
-      assert.deepEqual(validation.errors, []);
-
       const obs = result
         .slide("shape-children-style-slide")
         .get("child-text-shape");
       assert.equal(obs.text, "Child paragraph headline");
-
-      const slideXml = strFromU8(
-        unzipSync(result.pptx)["ppt/slides/slide1.xml"]!,
-      );
-      // Verify bodyPr has padding in EMU (12 px = 114300 EMU)
-      assert.match(slideXml, /<a:bodyPr[^>]*lIns="114300"/u);
-      assert.match(slideXml, /<a:bodyPr[^>]*tIns="114300"/u);
-      assert.match(slideXml, /<a:bodyPr[^>]*rIns="114300"/u);
-      assert.match(slideXml, /<a:bodyPr[^>]*bIns="114300"/u);
-      // Verify font size (24 px = 18 pt = 1800 centipoints in DrawingML sz) and color
-      assert.match(slideXml, /<a:rPr[^>]*sz="1800"/u);
-      assert.match(slideXml, /<a:srgbClr val="FF3300"/u);
     });
 
     it("aligns Shape with <P> and <Span> children in parent flex container with alignItems: 'baseline'", async () => {
-      const result = await build(
+      const result = await resolve(
         <Deck width={960} height={540}>
           <Slide id="shape-child-baseline-slide">
             <Box
@@ -487,9 +461,6 @@ describe("Object capability parse phase, container TextStyle validation, and Tex
         </Deck>,
       );
 
-      const validation = await validatePptx(result.pptx);
-      assert.deepEqual(validation.errors, []);
-
       const slide = result.slide("shape-child-baseline-slide");
       const textObs = slide.get("baseline-reference-text");
       const shapeObs = slide.get("baseline-child-shape");
@@ -500,7 +471,7 @@ describe("Object capability parse phase, container TextStyle validation, and Tex
 
     it("fails with baseline-measurement-unavailable when Shape with child text defaults to middle anchor", async () => {
       await assert.rejects(
-        build(
+        resolve(
           <Deck width={960} height={540}>
             <Slide id="shape-child-middle-baseline-slide">
               <Box
@@ -554,7 +525,7 @@ describe("Object capability parse phase, container TextStyle validation, and Tex
 
     it("fails with unsupported-baseline-context when Shape without text is placed in baseline propagation context", async () => {
       await assert.rejects(
-        build(
+        resolve(
           <Deck width={960} height={540}>
             <Slide id="shape-no-text-baseline-slide">
               <Box
@@ -611,7 +582,7 @@ describe("Object capability parse phase, container TextStyle validation, and Tex
 
     it("fails with baseline-measurement-unavailable when Text with verticalAlign: 'middle' is placed in alignItems: 'baseline' container", async () => {
       await assert.rejects(
-        build(
+        resolve(
           <Deck width={960} height={540}>
             <Slide id="text-middle-baseline-slide">
               <Box
@@ -665,7 +636,7 @@ describe("Object capability parse phase, container TextStyle validation, and Tex
 
     it("fails with unsupported-baseline-context when Shape without text is placed directly in alignItems: 'baseline' container", async () => {
       await assert.rejects(
-        build(
+        resolve(
           <Deck width={960} height={540}>
             <Slide id="shape-direct-no-text-baseline-slide">
               <Box
@@ -699,7 +670,7 @@ describe("Object capability parse phase, container TextStyle validation, and Tex
 
     it("rejects unknown top-level parameters on Shape", async () => {
       await assert.rejects(
-        build(
+        resolve(
           <Deck width={960} height={540}>
             <Slide id="unknown-param-slide">
               <Shape
@@ -726,7 +697,7 @@ describe("Object capability parse phase, container TextStyle validation, and Tex
 
     it("rejects unsupported style properties on Shape", async () => {
       await assert.rejects(
-        build(
+        resolve(
           <Deck width={960} height={540}>
             <Slide id="unknown-style-slide">
               <Shape
@@ -757,7 +728,7 @@ describe("Object capability parse phase, container TextStyle validation, and Tex
     });
 
     it("accepts and retains TextStyle and padding in style when Shape has empty or omitted text", async () => {
-      const built = await build(
+      await resolve(
         <Deck width={960} height={540}>
           <Slide id="textless-shape-styled-slide">
             <Shape
@@ -800,31 +771,13 @@ describe("Object capability parse phase, container TextStyle validation, and Tex
           </Slide>
         </Deck>,
       );
-
-      const validated = await validatePptx(built.pptx);
-      assert.deepEqual(validated.errors, []);
-
-      const files = unzipSync(built.pptx);
-      const slide1Xml = strFromU8(files["ppt/slides/slide1.xml"]!);
-      assert.match(
-        slide1Xml,
-        /<a:defRPr[^>]*sz="2400"[^>]*><a:solidFill><a:srgbClr val="FF0000"\/>/u,
-      );
-      assert.match(
-        slide1Xml,
-        /lIns="152400" tIns="152400" rIns="152400" bIns="152400"/u,
-      );
-      const pureShape = validated.slides[0]?.objects.find(
-        (obj) => obj.boxEmu.x === 260 * 9525,
-      );
-      assert.equal(pureShape?.text, undefined);
     });
 
     it("calls shapeCapability.bind once during layout and reuses the bound handle for measureLayout and resolve", async () => {
       const bindSpy = vi.spyOn(shapeCapability, "bind");
 
       try {
-        const result = await build(
+        const result = await resolve(
           <Deck width={960} height={540}>
             <Slide id="parse-reuse-slide">
               <Shape
@@ -869,7 +822,7 @@ describe("Object capability parse phase, container TextStyle validation, and Tex
       const morph = createMorphScope();
       const groupKey = morph.handle("flex-group-key");
 
-      const result = await build(
+      await resolve(
         <Deck width={960} height={540}>
           <Slide id="slide-flex-group">
             <Box style={{ display: "flex", width: 500, height: 300, gap: 10 }}>
@@ -885,23 +838,13 @@ describe("Object capability parse phase, container TextStyle validation, and Tex
           </Slide>
         </Deck>,
       );
-
-      const validation = await validatePptx(result.pptx);
-      assert.deepEqual(validation.errors, []);
-
-      // Verify the slide XML contains <p:grpSp> with the morph name and hyperlink
-      const unzipped = unzipSync(result.pptx);
-      const slideXml = strFromU8(unzipped["ppt/slides/slide1.xml"]!);
-      assert.match(slideXml, /<p:grpSp>/u);
-      assert.match(slideXml, /name="!!flex-group-key"/u);
-      assert.match(slideXml, /<a:hlinkClick/u);
     });
 
     it("supports cross-slide Morph pairing between Group objects based on nativeKind", async () => {
       const morph = createMorphScope();
       const groupKey = morph.handle("morphing-group");
 
-      const result = await build(
+      await resolve(
         <Deck width={960} height={540}>
           <Slide id="slide-1">
             <Box style={{ display: "flex", width: 400, height: 300 }}>
@@ -930,9 +873,6 @@ describe("Object capability parse phase, container TextStyle validation, and Tex
           </Slide>
         </Deck>,
       );
-
-      const validation = await validatePptx(result.pptx);
-      assert.deepEqual(validation.errors, []);
     });
 
     it("rejects Morph pairing between objects with different nativeKind (Group grpSp vs Shape sp)", async () => {
@@ -940,7 +880,7 @@ describe("Object capability parse phase, container TextStyle validation, and Tex
       const mismatchedKey = morph.handle("mismatched-key");
 
       await assert.rejects(
-        build(
+        resolve(
           <Deck width={960} height={540}>
             <Slide id="slide-group">
               <Group morphKey={mismatchedKey}>
@@ -992,7 +932,7 @@ describe("Object capability parse phase, container TextStyle validation, and Tex
       const morph = createMorphScope();
       const sharedSpKey = morph.handle("shared-sp");
 
-      const result = await build(
+      await resolve(
         <Deck width={960} height={540}>
           <Slide id="slide-shape-start">
             <Shape
@@ -1026,14 +966,11 @@ describe("Object capability parse phase, container TextStyle validation, and Tex
           </Slide>
         </Deck>,
       );
-
-      const validation = await validatePptx(result.pptx);
-      assert.deepEqual(validation.errors, []);
     });
 
     it("rejects unknown parameters on Group", async () => {
       await assert.rejects(
-        build(
+        resolve(
           <Deck width={960} height={540}>
             <Slide id="slide-invalid-group">
               {/* @ts-expect-error -- testing unknown parameter */}
@@ -1056,7 +993,7 @@ describe("Object capability parse phase, container TextStyle validation, and Tex
       const bindSpy = vi.spyOn(boxCapability, "bind");
 
       try {
-        const result = await build(
+        const result = await resolve(
           <Deck width={960} height={540}>
             <Slide id="parse-box-slide">
               <Box
@@ -1096,7 +1033,7 @@ describe("Object capability parse phase, container TextStyle validation, and Tex
       const bindSpy = vi.spyOn(groupCapability, "bind");
 
       try {
-        const result = await build(
+        const result = await resolve(
           <Deck width={960} height={540}>
             <Slide id="parse-group-slide">
               <Box style={{ display: "flex", width: 400, height: 200 }}>

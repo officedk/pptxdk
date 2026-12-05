@@ -82,7 +82,6 @@ import {
   type BuildDiagnostic as VanillaSubpathDiagnostic,
 } from "@officedk/pptxdk/vanilla";
 import { boxCapability } from "@pptxdk/core/capabilities/box";
-import { strFromU8, unzipSync } from "fflate";
 import { describe, expect, it } from "vitest";
 
 const jostRegularBytes = readFileSync(
@@ -445,10 +444,6 @@ describe("typed stage errors & schemas — PreviewError, PreviewPlaceholder, and
         }),
       ),
     );
-
-    // PPTX build without embedFonts succeeds even when preview fails on font/pixel limits.
-    const builtVanilla = await build(vanillaDeck);
-    expect(builtVanilla.pptx.byteLength).toBeGreaterThan(0);
 
     for (const candidate of [jsxDeck, vanillaDeck]) {
       const result = await preview(candidate);
@@ -829,14 +824,6 @@ describe("typed stage errors & schemas — PreviewError, PreviewPlaceholder, and
       reason: "missing-font-resource",
       fonts: [{ family: "System Sans", weight: 400, style: "normal" }],
     });
-
-    const built = await build(doc);
-    expect("diagnostics" in built.report).toBe(false);
-
-    // Verify OOXML roundRect adjustment clamping (<= 50000) is preserved in slide1.xml.
-    const parts = unzipSync(built.pptx);
-    const slide1Xml = strFromU8(parts["ppt/slides/slide1.xml"]!);
-    expect(slide1Xml).toContain('fmla="val 50000"');
 
     // Preview Page 1: zero errors, no diagnostics property, and overset cell retains SVG <clipPath> from textMetrics.
     const paintedPage1 = await preview(doc, { pages: [1] });

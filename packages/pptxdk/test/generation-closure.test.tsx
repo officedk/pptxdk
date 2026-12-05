@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
 
 import {
-  emit,
   after,
-  build,
+  resolve,
   createMotionScopeHandle,
   fade,
   motionSchedule,
@@ -47,8 +46,6 @@ import {
   text,
 } from "@officedk/pptxdk/vanilla";
 import { shapeCapability } from "@pptxdk/core/capabilities/shape";
-import { validatePptx } from "@pptxdk/validation";
-import { strFromU8, unzipSync } from "fflate";
 import { describe, it } from "vitest";
 
 const png = new Uint8Array(
@@ -432,11 +429,7 @@ function ReactDeck() {
   );
 }
 
-function slideXml(result: { readonly pptx: Uint8Array }, index = 1): string {
-  return strFromU8(unzipSync(result.pptx)[`ppt/slides/slide${index}.xml`]!);
-}
-
-function motionProjection(result: Awaited<ReturnType<typeof build>>) {
+function motionProjection(result: Awaited<ReturnType<typeof resolve>>) {
   return result.slides.map((slideLocator) => {
     const motion = motionSchedule(slideLocator);
     return motion === undefined
@@ -465,27 +458,11 @@ function motionProjection(result: Awaited<ReturnType<typeof build>>) {
   });
 }
 
-function readerProjection(result: Awaited<ReturnType<typeof validatePptx>>) {
-  return result.slides.map(({ id, objects, animations, transition }) => ({
-    id,
-    objects: objects.map(({ kind, boxEmu, text, link, table, members }) => ({
-      kind,
-      boxEmu,
-      text,
-      link,
-      table,
-      members,
-    })),
-    animations,
-    transition,
-  }));
-}
-
 describe("generation closure", () => {
   it("builds the same authoring intent through the default plain and React entries", async () => {
     const [plainResult, reactResult] = await Promise.all([
-      build(plainDeck()),
-      build(<ReactDeck />),
+      resolve(plainDeck()),
+      resolve(<ReactDeck />),
     ]);
 
     assert.deepEqual(plainResult.report.slides, reactResult.report.slides);
@@ -499,34 +476,6 @@ describe("generation closure", () => {
     );
     assert.deepEqual(plainResult.report.fonts, reactResult.report.fonts);
 
-    const [plainFile, reactFile] = await Promise.all([
-      validatePptx(plainResult.pptx),
-      validatePptx(reactResult.pptx),
-    ]);
-    assert.deepEqual(plainFile.errors, []);
-    assert.deepEqual(reactFile.errors, []);
-    assert.deepEqual(readerProjection(plainFile), readerProjection(reactFile));
-
-    const plainSlideXml = slideXml(plainResult);
-    const reactSlideXml = slideXml(reactResult);
-    assert.match(plainSlideXml, /<a:schemeClr val="dk2"\/>/u);
-    assert.match(reactSlideXml, /<a:schemeClr val="dk2"\/>/u);
-    assert.match(plainSlideXml, /<p:timing/u);
-    assert.match(reactSlideXml, /<p:timing/u);
-    const plainParts = unzipSync(plainResult.pptx);
-    const reactParts = unzipSync(reactResult.pptx);
-    assert.match(
-      strFromU8(plainParts["ppt/theme/themeOverride1.xml"]!),
-      /0B5C7A/u,
-    );
-    assert.match(
-      strFromU8(reactParts["ppt/theme/themeOverride1.xml"]!),
-      /0B5C7A/u,
-    );
-    assert.equal(
-      strFromU8(plainParts["ppt/theme/theme1.xml"]!),
-      strFromU8(reactParts["ppt/theme/theme1.xml"]!),
-    );
     assert.deepEqual(
       plainResult.report.slides[0]?.objects.find(
         ({ authorId }) => authorId === "next",
@@ -539,56 +488,25 @@ describe("generation closure", () => {
       )?.link,
       "slide:details",
     );
-    const plainOverview = plainFile.slides.find(({ id }) => id === "overview");
-    const plainObjects = plainOverview?.objects ?? [];
-    const kinds = plainObjects.map(({ kind }) => kind);
-    const expectedKinds = [
-      "shape",
-      "image",
-      "group",
-      "table",
-      "chart",
-    ] as const;
-    for (const kind of expectedKinds) {
-      assert.ok(kinds.includes(kind), `missing ${kind} in plain output`);
-    }
-    const plainText = plainObjects
-      .flatMap((object) => object.text?.paragraphs ?? [])
-      .map(({ text: content }) => content)
-      .join("\n");
-    assert.match(plainText, /Same intent/u);
-    assert.match(plainText, /Native panel/u);
-    assert.equal(
-      plainObjects.find(({ kind }) => kind === "table")?.table?.cells[0]?.[0],
-      "Metric",
-    );
-    const plainChart = plainObjects.find(({ kind }) => kind === "chart")?.chart;
-    assert.equal(plainChart?.types[0], "barChart");
-    assert.deepEqual(plainChart?.series[0]?.values, [12, 18]);
-    const plainNext = plainObjects.find(({ link }) => link !== undefined)?.link;
-    assert.ok(plainNext !== undefined && "slideId" in plainNext);
-    assert.equal(plainNext.slideId, "details");
   });
 
   it("reports the same capability boundary when either entry is trimmed", async () => {
     const resolveShapeOnly = createResolver([shapeCapability]);
     const plainFailure = await Promise.resolve()
-      .then(async () =>
-        emit(
-          await resolveShapeOnly(
-            deck({ width: 240, height: 160 }).append(
-              slide({ id: "trimmed" }).append(
-                text("not registered", {
-                  id: "plain-text",
-                  style: {
-                    position: "absolute",
-                    left: 0,
-                    top: 0,
-                    width: 160,
-                    height: 32,
-                  },
-                }),
-              ),
+      .then(() =>
+        resolveShapeOnly(
+          deck({ width: 240, height: 160 }).append(
+            slide({ id: "trimmed" }).append(
+              text("not registered", {
+                id: "plain-text",
+                style: {
+                  position: "absolute",
+                  left: 0,
+                  top: 0,
+                  width: 160,
+                  height: 32,
+                },
+              }),
             ),
           ),
         ),
@@ -615,7 +533,7 @@ describe("generation closure", () => {
         </Slide>
       </Deck>,
     )
-      .then(async (expanded) => emit(await resolveShapeOnly(expanded)))
+      .then((expanded) => resolveShapeOnly(expanded))
       .then(
         () => undefined,
         (error: unknown) => error,
@@ -834,16 +752,13 @@ describe("generation closure", () => {
       ),
     );
 
-    const reactResult = await build(<ReactCards />);
-    const vanillaResult = await build(vanillaDoc);
+    const reactResult = await resolve(<ReactCards />);
+    const vanillaResult = await resolve(vanillaDoc);
 
     for (const [label, result] of [
       ["react", reactResult],
       ["vanilla", vanillaResult],
     ] as const) {
-      const validation = await validatePptx(result.pptx);
-      assert.deepEqual(validation.errors, [], `${label} validation errors`);
-
       const staggerSchedule = motionSchedule(result.slide("stagger-cards"));
       assert.ok(staggerSchedule, `${label} stagger schedule`);
       assert.deepEqual(

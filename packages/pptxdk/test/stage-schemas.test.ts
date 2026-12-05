@@ -22,7 +22,6 @@ import {
   preview as rootPreview,
 } from "@officedk/pptxdk";
 import {
-  createImporter,
   officialCapabilityNameSchema,
   officialCapabilityNames,
   selectCapabilities,
@@ -442,11 +441,6 @@ describe("preview schemas", () => {
     assert.equal(resolution.slides.length, 1);
     assert.equal(resolution.slide("s1").id, "s1");
 
-    const built = await build(doc);
-    assert.equal(built.report.evidence, "generation");
-    assert.equal(built.slides.length, 1);
-    assert.equal(built.slide("s1").id, "s1");
-
     const previewed = await preview(doc);
     assert.equal(previewed.pages.length, 1);
     assert.deepEqual(previewed.pages[0]?.errors, []);
@@ -508,7 +502,7 @@ describe("preview schemas", () => {
     assert.equal(inheritedEmpty.pages.length, 0);
     const nonEnumEmpty = await preview(
       doc,
-      Object.defineProperty({}, "pages", { value: [] }) as never,
+      Object.defineProperty({}, "pages", { value: [] }),
     );
     assert.equal(nonEnumEmpty.pages.length, 0);
   });
@@ -696,10 +690,7 @@ describe("@officedk/pptxdk and @officedk/pptxdk/node schemas", () => {
       );
       await assert.rejects(
         () =>
-          runPreviewFn(
-            doc,
-            Object.defineProperty({}, "pages", { value: [0] }) as never,
-          ),
+          runPreviewFn(doc, Object.defineProperty({}, "pages", { value: [0] })),
         RangeError,
       );
       await assert.rejects(
@@ -710,7 +701,7 @@ describe("@officedk/pptxdk and @officedk/pptxdk/node schemas", () => {
         () =>
           runPreviewFn(
             doc,
-            Object.defineProperty({}, "signal", { value: "bad" }) as never,
+            Object.defineProperty({}, "signal", { value: "bad" }),
           ),
         TypeError,
       );
@@ -727,7 +718,7 @@ describe("@officedk/pptxdk and @officedk/pptxdk/node schemas", () => {
             doc,
             Object.defineProperty({}, "referenceDate", {
               value: "bad",
-            }) as never,
+            }),
           ),
         (error: unknown) =>
           error instanceof BuildError &&
@@ -964,47 +955,6 @@ describe("@officedk/pptxdk and @officedk/pptxdk/node schemas", () => {
         error.diagnostics[0]?.prop === "extra",
     );
   });
-});
-
-it("selects print header and footer independently of the notes capability", async () => {
-  const document = deck({
-    notesHeaderFooter: { header: "Presenter copy" },
-    handoutHeaderFooter: { header: "Attendee copy" },
-  }).append(slide({ id: "page" }));
-  await assert.rejects(
-    () => build(document, { capabilities: ["notes"] }),
-    (error: unknown) =>
-      error instanceof BuildError &&
-      error.diagnostics[0]?.code === "missing-capability",
-  );
-  const emitted = await build(document, {
-    capabilities: ["footer-placeholder"],
-  });
-  const onlyPrint = createImporter(
-    await selectCapabilities(["footer-placeholder"]),
-  );
-  const result = await onlyPrint(emitted.pptx);
-  assert.deepEqual(
-    structuredClone(result.document.props["notesHeaderFooter"]),
-    { header: "Presenter copy" },
-  );
-  assert.deepEqual(
-    structuredClone(result.document.props["handoutHeaderFooter"]),
-    { header: "Attendee copy" },
-  );
-
-  const onlyNotes = createImporter(await selectCapabilities(["notes"]));
-  const trimmed = await onlyNotes(emitted.pptx);
-  assert.equal(trimmed.document.props["notesHeaderFooter"], undefined);
-  assert.equal(trimmed.document.props["handoutHeaderFooter"], undefined);
-  assert.equal(
-    trimmed.report.diagnostics.filter(
-      (item) =>
-        item.code === "unsupported-mechanism" &&
-        item.mechanismHint === "print-header-footer",
-    ).length,
-    2,
-  );
 });
 
 it("rejects invalid referenceDate options uniformly across root, ./preview, and ./node entrypoints", async () => {

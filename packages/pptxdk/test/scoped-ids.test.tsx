@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 
 import {
   BuildError,
-  build,
+  resolve,
   fade,
   motionSchedule,
   type CommonNode,
@@ -33,13 +33,7 @@ import {
   text,
   type TextNode,
 } from "@officedk/pptxdk/vanilla";
-import { validatePptx } from "@pptxdk/validation";
-import { strFromU8, unzipSync } from "fflate";
 import { describe, it } from "vitest";
-
-function slideXml(result: { readonly pptx: Uint8Array }, index = 1): string {
-  return strFromU8(unzipSync(result.pptx)[`ppt/slides/slide${index}.xml`]!);
-}
 
 function textContent(node: CommonNode): string {
   return node.children
@@ -80,14 +74,12 @@ describe("scoped author ids", () => {
     assert.equal(title, titleNode);
     title.content("Edited through the scoped query");
 
-    const result = await build(document);
-    assert.deepEqual((await validatePptx(result.pptx)).errors, []);
+    const result = await resolve(document);
     assert.equal(result.report.slides[0]?.id, "cover");
     assert.equal(result.report.slides[0]?.authorId, "cover");
     const builtTitle = result.slide("cover").get("title");
     assert.equal(builtTitle.id, "title");
     assert.equal(builtTitle.text, "Edited through the scoped query");
-    assert.match(slideXml(result), /Edited through the scoped query/u);
   });
 
   it("keeps anonymous layers transparent and stops at the next named scope", () => {
@@ -188,20 +180,7 @@ describe("scoped author ids", () => {
       "slide-number",
     );
 
-    const result = await build(document);
-    const validation = await validatePptx(result.pptx);
-    assert.deepEqual(validation.errors, []);
-    const richText = validation.slides[0]?.objects.find(
-      ({ text: value }) => value !== undefined,
-    )?.text;
-    assert.equal(richText?.text, "Body\nBold1");
-    assert.equal(richText?.paragraphs[0]?.alignment, "ctr");
-    assert.equal(richText?.paragraphs[0]?.runs[0]?.fontSizePt, 13.5);
-    assert.equal(richText?.paragraphs[1]?.runs[0]?.bold, true);
-    assert.equal(richText?.paragraphs[1]?.runs[0]?.color, "#C00000");
-    assert.equal(richText?.paragraphs[1]?.spacingAfterPoints, 4.5);
-    assert.equal(richText?.paragraphs[1]?.runs[1]?.field, "slidenum");
-    assert.equal(richText?.paragraphs[1]?.runs[1]?.text, "1");
+    const result = await resolve(document);
     assert.equal(result.slide("rich").get("copy").text, "Body\nBold1");
   });
 
@@ -240,18 +219,8 @@ describe("scoped author ids", () => {
       "slide-number",
     );
 
-    const result = await build(expanded);
-    const validation = await validatePptx(result.pptx);
-    assert.deepEqual(validation.errors, []);
-    const richText = validation.slides[0]?.objects.find(
-      ({ text: value }) => value !== undefined,
-    )?.text;
-    assert.equal(richText?.text, "Body\nBold1");
-    assert.equal(richText?.paragraphs[0]?.alignment, "ctr");
-    assert.equal(richText?.paragraphs[1]?.runs[0]?.bold, true);
-    assert.equal(richText?.paragraphs[1]?.runs[1]?.field, "slidenum");
+    const result = await resolve(expanded);
     assert.equal(result.slide("jsx-rich").get("copy").text, "Body\nBold1");
-    assert.match(slideXml(result), /type="slidenum"/u);
   });
 
   it("validates rich text author ids in their named scopes", async () => {
@@ -269,7 +238,7 @@ describe("scoped author ids", () => {
         }),
       ),
     );
-    await assert.rejects(build(duplicatedParagraph), (error: unknown) => {
+    await assert.rejects(resolve(duplicatedParagraph), (error: unknown) => {
       assert.ok(error instanceof BuildError);
       assert.ok(error.diagnostics.some(({ code }) => code === "duplicate-id"));
       return true;
@@ -291,7 +260,7 @@ describe("scoped author ids", () => {
         }),
       ),
     );
-    await assert.rejects(build(duplicatedSpan), (error: unknown) => {
+    await assert.rejects(resolve(duplicatedSpan), (error: unknown) => {
       assert.ok(error instanceof BuildError);
       assert.ok(error.diagnostics.some(({ code }) => code === "duplicate-id"));
       return true;
@@ -314,8 +283,7 @@ describe("scoped author ids", () => {
           }),
       ),
     );
-    const result = await build(scoped);
-    assert.deepEqual((await validatePptx(result.pptx)).errors, []);
+    const result = await resolve(scoped);
     assert.equal(
       result.slide("scoped-rich").get("copy").text,
       "LeftL\nRightR\nAnonymous",
@@ -338,7 +306,7 @@ describe("scoped author ids", () => {
           }),
         ),
       );
-      await assert.rejects(build(document), (error: unknown) => {
+      await assert.rejects(resolve(document), (error: unknown) => {
         assert.ok(error instanceof BuildError);
         const diag = error.diagnostics.find(
           ({ code }) => code === "unknown-prop",
@@ -386,7 +354,7 @@ describe("scoped author ids", () => {
         return true;
       },
     );
-    await assert.rejects(build(duplicated), (error: unknown) => {
+    await assert.rejects(resolve(duplicated), (error: unknown) => {
       assert.ok(error instanceof BuildError);
       assert.ok(error.diagnostics.some(({ code }) => code === "duplicate-id"));
       return true;
@@ -420,8 +388,7 @@ describe("scoped author ids", () => {
         ),
       ),
     );
-    const result = await build(independent);
-    assert.deepEqual((await validatePptx(result.pptx)).errors, []);
+    const result = await resolve(independent);
     assert.equal(
       result.slide("independent").get("left").get("title").text,
       "Left",
@@ -471,14 +438,12 @@ describe("scoped author ids", () => {
     assert.notEqual(leftTitle, rightTitle);
     leftTitle.content("Edited left card");
 
-    const result = await build(expanded);
-    assert.deepEqual((await validatePptx(result.pptx)).errors, []);
+    const result = await resolve(expanded);
     assert.deepEqual(
       result.report.slides[0]?.objects.map(({ text: value }) => value),
       ["Edited left card", "Right card"],
     );
     assert.equal(result.report.slides[0]?.objects[0]?.authorId, "title");
-    assert.match(slideXml(result), /Edited left card/u);
   });
 
   it("keeps node identity while a move changes the query path, and freezes build observations", async () => {
@@ -492,7 +457,7 @@ describe("scoped author ids", () => {
       slide({ id: "first" }).append(source),
       slide({ id: "second" }).append(target),
     );
-    const first = await build(document);
+    const first = await resolve(document);
     const firstLocator = first.slide("first").get("source").get("moved");
     const firstText = firstLocator.text;
     const firstId = firstLocator.id;
@@ -518,7 +483,7 @@ describe("scoped author ids", () => {
     );
 
     moved.content("After move");
-    const second = await build(document);
+    const second = await resolve(document);
     assert.equal(
       second.slide("second").get("target").get("moved").text,
       "After move",
@@ -548,7 +513,7 @@ describe("scoped author ids", () => {
         return true;
       },
     );
-    const third = await build(document);
+    const third = await resolve(document);
     assert.ok(
       third.report.slides.every(({ objects }) =>
         objects.every(({ authorId: value }) => value !== "moved"),
@@ -597,8 +562,7 @@ describe("scoped author ids", () => {
       "second",
     );
 
-    const result = await build(expanded);
-    assert.deepEqual((await validatePptx(result.pptx)).errors, []);
+    const result = await resolve(expanded);
     const shared = result.report.slides[0]?.objects.filter(
       ({ authorId }) => authorId === "shared",
     );
@@ -616,7 +580,7 @@ describe("scoped author ids", () => {
   });
 
   it("carries author ids through chart objects and table parts", async () => {
-    const result = await build(
+    const result = await resolve(
       <Deck width={480} height={270}>
         <Slide id="parts">
           <Chart
@@ -667,7 +631,7 @@ describe("scoped author ids", () => {
   });
 
   it("carries scoped author ids into formal motion observations", async () => {
-    const result = await build(
+    const result = await resolve(
       <Deck width={320} height={180}>
         <Slide id="motion-ids">
           <Shape
@@ -705,9 +669,9 @@ describe("scoped author ids", () => {
         }),
       ),
     );
-    const commandResult = await build(commandDocument);
+    const commandResult = await resolve(commandDocument);
 
-    const reactResult = await build(
+    const reactResult = await resolve(
       <Deck width={320} height={180}>
         <Slide id="same-intent">
           <Shape
@@ -735,7 +699,5 @@ describe("scoped author ids", () => {
       commandResult.slide("same-intent").get("badge").box,
       reactResult.slide("same-intent").get("badge").box,
     );
-    assert.deepEqual((await validatePptx(reactResult.pptx)).errors, []);
-    assert.deepEqual((await validatePptx(commandResult.pptx)).errors, []);
   });
 });

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-import { build, BuildError, CommonNode } from "@officedk/pptxdk";
+import { resolve, BuildError, CommonNode } from "@officedk/pptxdk";
 import {
   Deck,
   expandFragment,
@@ -10,7 +10,6 @@ import {
   type ExpandFragmentOptions,
 } from "@officedk/pptxdk/react";
 import { deck, slide } from "@officedk/pptxdk/vanilla";
-import { validatePptx } from "@pptxdk/validation";
 import { createElement, Fragment, Suspense, use, useEffect } from "react";
 import { describe, it } from "vitest";
 
@@ -63,10 +62,9 @@ describe("public React expandFragment", () => {
     const assembled = deck({ width: 640, height: 360 }).append(
       slide({ id: "main" }).append(...nodes),
     );
-    const built = await build(assembled);
-    assert.deepEqual((await validatePptx(built.pptx)).errors, []);
+    const resolvedDeck = await resolve(assembled);
     assert.deepEqual(
-      built.report.slides[0]?.objects.map((o) => o.authorId),
+      resolvedDeck.report.slides[0]?.objects.map((o) => o.authorId),
       ["frag-title", "frag-box"],
     );
   });

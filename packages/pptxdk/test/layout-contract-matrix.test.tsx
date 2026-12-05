@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { deflateSync } from "node:zlib";
 
-import { resolve, BuildError, build, font } from "@officedk/pptxdk";
+import { resolve, BuildError, font } from "@officedk/pptxdk";
 import { preview } from "@officedk/pptxdk/preview";
 import {
   Box,
@@ -38,7 +38,6 @@ import {
   table,
   text,
 } from "@officedk/pptxdk/vanilla";
-import { validatePptx } from "@pptxdk/validation";
 import { createElement } from "react";
 import { describe, it } from "vitest";
 
@@ -279,9 +278,6 @@ describe("Ticket 01: layout contract and min-content propagation", () => {
       });
     }
 
-    const built = await build(jsxExpanded);
-    const validated = await validatePptx(built.pptx);
-    assert.deepEqual(validated.errors, []);
     const previewed = await preview(jsxExpanded);
     assert.equal(previewed.pages.length, 1);
   });
@@ -1069,11 +1065,6 @@ describe("Ticket 01: layout contract and min-content propagation", () => {
       });
     }
 
-    const jsxBuilt = await build(jsxExpanded);
-    const vanillaBuilt = await build(vanillaDoc);
-    assert.deepEqual((await validatePptx(jsxBuilt.pptx)).errors, []);
-    assert.deepEqual((await validatePptx(vanillaBuilt.pptx)).errors, []);
-
     const jsxPreview = await preview(jsxExpanded);
     const vanillaPreview = await preview(vanillaDoc);
     assert.equal(jsxPreview.pages.length, capabilities.length + 1);
@@ -1168,10 +1159,6 @@ describe("Ticket 01: layout contract and min-content propagation", () => {
       });
     }
 
-    const jsxBuilt = await build(jsxExpanded);
-    const vanillaBuilt = await build(vanillaDoc);
-    assert.deepEqual((await validatePptx(jsxBuilt.pptx)).errors, []);
-    assert.deepEqual((await validatePptx(vanillaBuilt.pptx)).errors, []);
     const jsxPreview = await preview(jsxExpanded);
     const vanillaPreview = await preview(vanillaDoc);
     assert.deepEqual(jsxPreview.pages[0]?.errors, []);

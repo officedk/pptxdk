@@ -6,6 +6,21 @@ import type { AuthorValueExemption } from "./author-value-coverage.ts";
  */
 export const authorValueExemptions: readonly AuthorValueExemption[] = [
   {
+    path: "axes.*.min",
+    reason:
+      "Axis minimum is a custom schema accepting finite numeric or date bounds; authored bounds are concrete values, not an enumerable literal vocabulary.",
+  },
+  {
+    path: "axes.*.style.fontFamily",
+    reason:
+      "Chart axis font references are runtime Font objects validated by a custom schema; concrete faces and weights are enumerated at their own schema paths.",
+  },
+  {
+    path: "axes.*.style.fontFamily.faces[].data",
+    reason:
+      "Font face bytes are resource data, not author-selectable literal values.",
+  },
+  {
     path: "scope",
     reason:
       "MotionScope identity is an opaque runtime handle; only its generated native ids reach the PPTX, so no enumerable author value exists.",
@@ -14,6 +29,16 @@ export const authorValueExemptions: readonly AuthorValueExemption[] = [
     path: "enter.fromColor",
     reason:
       "The motion color schema pipes the shared color vocabulary through an RGB-hex transform. Scheme color names enumerated from the pipe input are rejected before authoring and never reach written output.",
+  },
+  {
+    path: "morphKey",
+    reason:
+      "Morph keys are runtime handles created by morphKey(); their identity is generated per object and has no enumerable literal vocabulary.",
+  },
+  {
+    path: "themeOverride.fonts.major",
+    reason:
+      "Theme fonts are runtime Font objects validated by a custom schema; concrete families are authored but not enumerable as literals.",
   },
   {
     path: "enter.count",

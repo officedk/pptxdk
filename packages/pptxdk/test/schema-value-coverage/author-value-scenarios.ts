@@ -7,6 +7,34 @@ import {
   boxPositiveScenario,
   boxRejectionScenario,
 } from "../acceptance/capabilities/box/test/scenarios.ts";
+import { chartEmptyDataScenario } from "../acceptance/capabilities/chart/test/empty-data-scenario.ts";
+import { chartImportIntegrityScenario } from "../acceptance/capabilities/chart/test/import-integrity-scenario.ts";
+import {
+  analysisScenario,
+  bubbleScenario,
+  calendarScenario,
+  chartBarPieScatterRoundtripScenario,
+  chartComboRoundtripScenario,
+  chartDoughnutRoundtripScenario,
+  chartPlaceholderRoundtripScenario,
+  chartPresentationRoundtripScenario,
+} from "../acceptance/capabilities/chart/test/mechanisms.ts";
+import { ofPieScenario } from "../acceptance/capabilities/chart/test/of-pie-scenario.tsx";
+import { radarScenario } from "../acceptance/capabilities/chart/test/radar-scenario.tsx";
+import {
+  chartAxesAndCompactScenario,
+  chartBarColumnVariantsScenario,
+  chartComboDualAxesScenario,
+  chartDiscreteParityEdgeCasesScenario,
+  chartLineAreaParityScenario,
+  chartPieDoughnutAndLabelsParityScenario,
+  chartPositiveScenario,
+  chartRejectionScenario,
+  chartScatterParityScenario,
+  chartTrendlinesAndErrorBarsParityScenario,
+} from "../acceptance/capabilities/chart/test/scenarios.ts";
+import { chartSchemaVocabularyScenario } from "../acceptance/capabilities/chart/test/schema-vocabulary-scenario.ts";
+import { stockScenario } from "../acceptance/capabilities/chart/test/stock-scenario.tsx";
 import { commentRoundtripScenario } from "../acceptance/capabilities/comment/test/mechanisms.tsx";
 import {
   groupPositiveScenario,
@@ -79,7 +107,32 @@ export const authorValueScenarios: AuthorValueScenarioRegistry = {
     layoutBlockFlexPositiveScenario,
     layoutGridPositiveScenario,
   ],
-  chart: [],
+  chart: [
+    chartPositiveScenario,
+    chartAxesAndCompactScenario,
+    chartBarColumnVariantsScenario,
+    chartLineAreaParityScenario,
+    chartScatterParityScenario,
+    chartComboDualAxesScenario,
+    chartPieDoughnutAndLabelsParityScenario,
+    chartTrendlinesAndErrorBarsParityScenario,
+    chartDiscreteParityEdgeCasesScenario,
+    chartRejectionScenario,
+    chartComboRoundtripScenario,
+    chartBarPieScatterRoundtripScenario,
+    chartDoughnutRoundtripScenario,
+    chartPlaceholderRoundtripScenario,
+    chartPresentationRoundtripScenario,
+    bubbleScenario,
+    calendarScenario,
+    analysisScenario,
+    stockScenario,
+    ofPieScenario,
+    radarScenario,
+    chartSchemaVocabularyScenario,
+    chartEmptyDataScenario,
+    chartImportIntegrityScenario,
+  ],
   comment: [commentRoundtripScenario],
   "footer-placeholder": [],
   group: [groupPositiveScenario, groupRejectionScenario],
@@ -145,6 +198,7 @@ export const enabledAuthorValueCapabilities: readonly OfficialCapabilityName[] =
   [
     "audio",
     "box",
+    "chart",
     "comment",
     "group",
     "image",

@@ -9,7 +9,10 @@ export type VerificationExemption = {
   readonly reason: string;
 };
 
-/** Test files include every tracked file under a `test` directory and every `.test.ts(x)` file. */
+/**
+ * Test files include every tracked file under a `test` directory, every `.test.ts(x)` file, and the
+ * packaged-consumer acceptance scripts.
+ */
 export function isVerificationFile(file: string): boolean {
   const normalized = file.split(path.sep).join("/");
   return (

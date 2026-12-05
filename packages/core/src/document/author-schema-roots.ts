@@ -141,7 +141,8 @@ const rootsByCapability = {
 
 /**
  * Every author schema root, grouped by the capability whose scenarios must exercise it.
- * The schema value coverage check imports this registry through the public SDK.
+ * The schema value coverage check imports this registry through the package's public
+ * `./author-schema-roots` export.
  */
 export const authorSchemaRoots: readonly AuthorSchemaRoot[] = Object.freeze(
   officialCapabilityNames.flatMap((capability) =>

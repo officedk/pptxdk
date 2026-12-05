@@ -53,7 +53,7 @@ describe("Acceptance artifact export", () => {
       const fixtures = await runExternalFixtureScenarios(
         externalFixtureScenarios,
       );
-      assert.equal(fixtures.results.length, 17);
+      assert.equal(fixtures.results.length, 18);
       let externalFixtureCount = 0;
       for (const result of fixtures.results) {
         if (result.kind !== "importable" || result.rebuilt === undefined)
@@ -67,7 +67,7 @@ describe("Acceptance artifact export", () => {
         await writeFile(join(directory, "rebuilt.pptx"), result.rebuilt.pptx);
         externalFixtureCount += 1;
       }
-      assert.equal(externalFixtureCount, 16);
+      assert.equal(externalFixtureCount, 17);
 
       await writeFile(
         join(outputRoot, "manifest.json"),

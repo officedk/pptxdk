@@ -35,7 +35,6 @@ import {
   type ContentPlaceholderRole,
   type Geometry,
   type HeaderFooter,
-  type LayoutPlaceholderSpec,
   type MasterPlaceholderMap,
   type MasterPlaceholderSpec,
   type MasterTextStyles,
@@ -361,7 +360,7 @@ function readDefRPr(
 }
 
 function sanitizeObjectBySchema<T extends Record<string, unknown>>(
-  candidate: T,
+  candidate: Record<string, unknown>,
   fullSchema: z.ZodType<T>,
   singleFieldValidate: (key: string, value: unknown) => boolean,
 ): T | undefined {
@@ -495,7 +494,11 @@ function directPlaceholderChild(el: XmlElementCursor["element"]): boolean {
   return false;
 }
 
-function readPlaceholderSpList(
+/**
+ * Reads master or layout placeholders. The schema selects the accepted roles and types the returned
+ * map, so a layout read is known to carry only `LayoutPlaceholderSpec` entries.
+ */
+function readPlaceholderSpList<Spec extends MasterPlaceholderSpec>(
   spTree: XmlElementCursor | undefined,
   clrMap: Readonly<Record<string, NativeColorSlot>>,
   master: CommonNode | undefined,
@@ -504,10 +507,11 @@ function readPlaceholderSpList(
   partPath: string,
   diagnostics: ImportDiagnostic[],
   inheritedTextLevels: PlaceholderTextLevelReader,
+  specSchema: z.ZodType<Spec>,
   readPlaceholderVisuals?: PlaceholderVisualReader,
 ): {
   readonly nativeLevels: PlaceholderTextLevelReader;
-  readonly placeholders?: PlaceholderMap | MasterPlaceholderMap;
+  readonly placeholders?: Readonly<Record<string, Spec>>;
   readonly footerPlaceholders?: FooterPlaceholders;
   readonly placeholderKeyBySpid: ReadonlyMap<number, string>;
 } {
@@ -523,7 +527,7 @@ function readPlaceholderSpList(
     masterProps?.["footerPlaceholders"] as FooterPlaceholders | undefined
   )?.dateTime;
   // Master specs admit `hdr`; layout specs are narrowed during validation below.
-  const rawSpecs: MasterPlaceholderSpec[] = [];
+  const rawSpecs: Spec[] = [];
   let footerPlaceholders: FooterPlaceholders | undefined;
   const textLevelsBySpec = new Map<
     MasterPlaceholderSpec,
@@ -899,10 +903,7 @@ function readPlaceholderSpList(
       ...(listStyles === undefined ? {} : { listStyles }),
       ...(promptText === undefined ? {} : { promptText }),
     };
-    const schema = isMaster
-      ? masterPlaceholderSpecSchema
-      : layoutPlaceholderSpecSchema;
-    const validated = schema.safeParse(candidate);
+    const validated = specSchema.safeParse(candidate);
     if (validated.success) {
       textLevelsBySpec.set(validated.data, textLevels);
       rawSpecs.push(validated.data);
@@ -921,10 +922,11 @@ function readPlaceholderSpList(
       },
       attributeOrElement: "p:sp",
     });
-    const sanitizedSpec = sanitizeObjectBySchema<MasterPlaceholderSpec>(
+    const sanitizedSpec = sanitizeObjectBySchema<Spec>(
       candidate,
-      schema,
-      (key, value) => schema.safeParse({ type: phType, [key]: value }).success,
+      specSchema,
+      (key, value) =>
+        specSchema.safeParse({ type: phType, [key]: value }).success,
     );
     if (sanitizedSpec !== undefined) {
       textLevelsBySpec.set(sanitizedSpec, textLevels);
@@ -941,7 +943,7 @@ function readPlaceholderSpList(
       ...footerSlots,
     };
   const keys = allocatePlaceholderAuthorKeys(rawSpecs);
-  const map: Record<string, LayoutPlaceholderSpec | MasterPlaceholderSpec> = {};
+  const map: Record<string, Spec> = {};
   for (let i = 0; i < rawSpecs.length; i += 1) {
     const key = keys[i]!;
     map[key] = rawSpecs[i]!;
@@ -1604,11 +1606,11 @@ function readSlideLayoutPart(
       layoutPartPath,
       diagnostics,
       masterTextLevels,
+      layoutPlaceholderSpecSchema,
       readPlaceholderVisuals,
     );
     layoutTextLevels = placeholderRead.nativeLevels;
-    // Layout reads recover `hdr` to `obj` before validation, so the map only carries layout roles.
-    placeholders = placeholderRead.placeholders as PlaceholderMap | undefined;
+    placeholders = placeholderRead.placeholders;
     layoutPlaceholderKeyBySpid = placeholderRead.placeholderKeyBySpid;
     footerPlaceholders = placeholderRead.footerPlaceholders;
   }
@@ -1866,6 +1868,7 @@ function readSlideMasterPart(
       masterPartPath,
       diagnostics,
       masterTextLevels,
+      masterPlaceholderSpecSchema,
       readPlaceholderVisuals,
     );
     masterTextLevels = placeholderRead.nativeLevels;

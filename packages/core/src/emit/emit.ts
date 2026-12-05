@@ -3,7 +3,7 @@ import type { z } from "zod";
 
 import {
   assertXml10Characters,
-  countAllocatedMasterThemeParts,
+  masterThemePartCount,
   hasThemeOverrideContent,
   pptxParts,
   type EmittedSlideMasterSpec,
@@ -1360,7 +1360,7 @@ function slideSlotOrder(slot: SlideCapabilitySlot): number {
 function createDocumentEmitState(
   internal: InternalResolution,
 ): DocumentEmitState {
-  const themePartCount = countAllocatedMasterThemeParts(internal.masters);
+  const themePartCount = masterThemePartCount(internal.masters);
   return {
     usedExtensions: new Set(),
     resourceClaims: internal.resourceClaims,

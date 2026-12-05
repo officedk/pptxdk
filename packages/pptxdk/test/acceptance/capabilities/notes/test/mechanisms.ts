@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 
+import { CommonNode, resolve } from "@officedk/pptxdk";
 import type {
   presentationSectionsMechanism,
   speakerNotesMechanism,
@@ -27,16 +28,53 @@ import type {
   MechanismVerificationEntry,
 } from "../../../mechanism-verification.ts";
 
+/** Builds a freshly ordered navigation deck so order changes cannot share mutable nodes. */
+function navigationDeck(order: readonly string[]) {
+  return deck({ width: 640, height: 360 }).append(
+    ...order.map((id) =>
+      id === "nav-source"
+        ? slide({ id, name: "Section" }).append(
+            shape({
+              id: "nav-jump",
+              link: { id: "nav-target" },
+              style: {
+                position: "absolute",
+                left: 40,
+                top: 60,
+                width: 180,
+                height: 60,
+                background: "#0F766E",
+              },
+            }),
+          )
+        : slide({ id, ...(id === "nav-target" ? { name: "Section" } : {}) }),
+    ),
+  );
+}
+
+function slidesOf(document: CommonNode): readonly CommonNode[] {
+  const slides: CommonNode[] = [];
+  const visit = (node: CommonNode): void => {
+    for (const child of node.children) {
+      if (!(child instanceof CommonNode)) continue;
+      if (child.kind === "slide") slides.push(child);
+      else visit(child);
+    }
+  };
+  visit(document);
+  return slides;
+}
+
 export const notesAndSectionsRoundtripScenario: CapabilityScenario = {
   id: "mechanism-notes-and-sections-roundtrip",
   capability: "notes",
   description:
-    "Dual-author speaker notes, slide order, hidden slide state, and p14:sectionLst grouping roundtrip.",
+    "Dual-author speaker notes, slide order, hidden slide state, p14:sectionLst grouping, duplicate display names, and internal slide jumps that follow page order on roundtrip.",
   visualCheckpoints: [
-    "Page 1, 2 (hidden), and 3 draw clean canvas shapes with zero speaker notes text on slide canvas.",
+    "Pages 1, 2 (hidden), 3, and the two navigation pages draw clean canvas shapes with zero speaker notes text on slide canvas.",
   ],
   nativeCheckpoints: [
-    "Both initial and roundtrip PPTX retain exact slide order, p14:sectionLst membership, show='false' hidden state, and formatted speaker notes attached to owning slides.",
+    "Both initial and roundtrip PPTX retain exact slide order, p14:sectionLst membership, show='false' hidden state, formatted speaker notes, duplicate slide display names with disambiguated import ids, and slide-jump targets that still reach the intended page.",
   ],
   jsx() {
     return createElement(
@@ -127,6 +165,27 @@ export const notesAndSectionsRoundtripScenario: CapabilityScenario = {
           }),
         ),
       ),
+      createElement(
+        Section,
+        { name: "Navigation" },
+        createElement(
+          Slide,
+          { id: "nav-source", name: "Section" },
+          createElement(Shape, {
+            id: "nav-jump",
+            link: { id: "nav-target" },
+            style: {
+              position: "absolute",
+              left: 40,
+              top: 60,
+              width: 180,
+              height: 60,
+              background: "#0F766E",
+            },
+          }),
+        ),
+        createElement(Slide, { id: "nav-target", name: "Section" }),
+      ),
     );
   },
   document() {
@@ -196,11 +255,61 @@ export const notesAndSectionsRoundtripScenario: CapabilityScenario = {
           }),
         ),
       ),
+      section({ name: "Navigation" }).append(
+        slide({ id: "nav-source", name: "Section" }).append(
+          shape({
+            id: "nav-jump",
+            link: { id: "nav-target" },
+            style: {
+              position: "absolute",
+              left: 40,
+              top: 60,
+              width: 180,
+              height: 60,
+              background: "#0F766E",
+            },
+          }),
+        ),
+        slide({ id: "nav-target", name: "Section" }),
+      ),
     );
   },
-  assert({ validation }) {
-    assert.equal(validation.slides.length, 3);
-    assert.equal(validation.presentation.sections?.length, 2);
+  async assert({ resolution, validation }) {
+    assert.equal(validation.slides.length, 5);
+    assert.equal(validation.presentation.sections?.length, 3);
+
+    // Validation disambiguates duplicate display names while keeping each page in its own section.
+    assert.equal(validation.slides[3]?.id, "Section");
+    assert.equal(validation.slides[4]?.id, "Section-2");
+    assert.equal(validation.slides[3]?.name, "Section");
+    assert.equal(validation.slides[4]?.name, "Section");
+    assert.equal(validation.slides[3]?.section, "Navigation");
+    assert.equal(validation.slides[4]?.section, "Navigation");
+
+    // The jump is declared by stable author id and survives page reordering.
+    assert.equal(
+      resolution.report.slides[3]?.objects[0]?.link,
+      "slide:nav-target",
+    );
+    const first = await resolve(
+      navigationDeck(["nav-source", "nav-target", "nav-other"]),
+    );
+    const reordered = await resolve(
+      navigationDeck(["nav-other", "nav-source", "nav-target"]),
+    );
+    assert.deepEqual(
+      first.report.slides.map((page) => page.id),
+      ["nav-source", "nav-target", "nav-other"],
+    );
+    assert.deepEqual(
+      reordered.report.slides.map((page) => page.id),
+      ["nav-other", "nav-source", "nav-target"],
+    );
+    assert.equal(first.report.slides[0]?.objects[0]?.link, "slide:nav-target");
+    assert.equal(
+      reordered.report.slides[1]?.objects[0]?.link,
+      "slide:nav-target",
+    );
   },
 };
 
@@ -209,7 +318,7 @@ export const notesMechanismVerifications = {
     scenario: notesAndSectionsRoundtripScenario,
     assertNative({ stage, pptx, validation }) {
       assert.equal(validation.errors.length, 0, `${stage} validation errors`);
-      assert.equal(validation.slides.length, 3);
+      assert.equal(validation.slides.length, 5);
 
       const expectedNotesText =
         "Speaker cue: introduce the deck.\nKey takeaway: keep notes off the visible canvas.\nSlide index 1";
@@ -231,6 +340,8 @@ export const notesMechanismVerifications = {
       assert.ok(notes2, `${stage} slide 2 notes`);
       assert.equal(notes2.text.text, "Hidden slide cue");
       assert.equal(validation.slides[2]?.notes, undefined);
+      assert.equal(validation.slides[3]?.notes, undefined);
+      assert.equal(validation.slides[4]?.notes, undefined);
 
       const parts = unzipSync(pptx);
       const slide1Xml = strFromU8(parts["ppt/slides/slide1.xml"]!);
@@ -255,18 +366,46 @@ export const notesMechanismVerifications = {
   } satisfies MechanismVerificationEntry<typeof speakerNotesMechanism>,
   "presentation-sections": {
     scenario: notesAndSectionsRoundtripScenario,
-    assertNative({ stage, validation }) {
+    assertNative({ stage, report, validation, importedDocument }) {
       assert.equal(validation.errors.length, 0, `${stage} validation errors`);
       assert.deepEqual(
         validation.slides.map((s) => ({
           id: s.id,
+          name: s.name,
           hidden: s.hidden ?? false,
           section: s.section,
         })),
         [
-          { id: "intro-notes", hidden: false, section: "Opening" },
-          { id: "hidden-notes", hidden: true, section: "Opening" },
-          { id: "no-notes", hidden: false, section: "Appendix" },
+          {
+            id: "intro-notes",
+            name: "intro-notes",
+            hidden: false,
+            section: "Opening",
+          },
+          {
+            id: "hidden-notes",
+            name: "hidden-notes",
+            hidden: true,
+            section: "Opening",
+          },
+          {
+            id: "no-notes",
+            name: "no-notes",
+            hidden: false,
+            section: "Appendix",
+          },
+          {
+            id: "Section",
+            name: "Section",
+            hidden: false,
+            section: "Navigation",
+          },
+          {
+            id: "Section-2",
+            name: "Section",
+            hidden: false,
+            section: "Navigation",
+          },
         ],
       );
       assert.deepEqual(
@@ -277,8 +416,40 @@ export const notesMechanismVerifications = {
         [
           { name: "Opening", slideIds: ["intro-notes", "hidden-notes"] },
           { name: "Appendix", slideIds: ["no-notes"] },
+          { name: "Navigation", slideIds: ["Section", "Section-2"] },
         ],
       );
+
+      // The same display name stays readable, while the jump resolves to the second page's
+      // disambiguated id after roundtrip instead of silently pointing at the first page.
+      assert.equal(
+        report.slides[3]?.objects[0]?.link,
+        stage === "initial" ? "slide:nav-target" : "slide:Section-2",
+      );
+      if (stage === "roundtrip") {
+        assert.ok(importedDocument, "roundtrip imported document");
+        const slides = slidesOf(importedDocument);
+        const source = slides.find((page) => page.id === "Section");
+        const target = slides.find((page) => page.id === "Section-2");
+        assert.ok(
+          source,
+          `disambiguated source slide: ${slides.map((page) => page.id).join(",")}`,
+        );
+        assert.ok(
+          target,
+          `disambiguated target slide: ${slides.map((page) => page.id).join(",")}`,
+        );
+        // The first page uses the display name as its id, so only the second keeps the name prop.
+        assert.equal(source.props["name"], undefined);
+        assert.equal(target.props["name"], "Section");
+        const jump = source.children.find(
+          (child): child is CommonNode =>
+            child instanceof CommonNode && child.kind === "shape",
+        );
+        assert.ok(jump, "imported jump shape");
+        const link = jump.props["link"] as { readonly id?: string } | undefined;
+        assert.equal(link?.id, "Section-2");
+      }
     },
   } satisfies MechanismVerificationEntry<typeof presentationSectionsMechanism>,
 } satisfies ExhaustiveMechanismVerificationMap<

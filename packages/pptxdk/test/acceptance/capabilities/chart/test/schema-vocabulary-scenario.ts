@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
+import type { CommonNode } from "@officedk/pptxdk";
 import {
   appear,
   breathe,
@@ -947,6 +948,21 @@ const textMotionBy: readonly ("paragraph" | "word" | "letter")[] = [
   "letter",
 ];
 
+function countChartProps(
+  node: CommonNode,
+  predicate: (props: Readonly<Record<string, unknown>>) => boolean,
+): number {
+  let count = predicate(node.props as Readonly<Record<string, unknown>>)
+    ? 1
+    : 0;
+  for (const child of node.children) {
+    if (typeof child === "object" && child !== null && "props" in child) {
+      count += countChartProps(child as CommonNode, predicate);
+    }
+  }
+  return count;
+}
+
 export const chartSchemaVocabularyScenario: CapabilityScenario = {
   id: "chart-schema-vocabulary",
   capability: "chart",
@@ -1053,5 +1069,25 @@ export const chartSchemaVocabularyScenario: CapabilityScenario = {
     assert.ok(chartXml.some((xml) => xml.includes('<c:dispRSqr val="0"/>')));
     assert.ok(chartXml.some((xml) => xml.includes('<c:dispEq val="0"/>')));
     assert.ok(chartXml.some((xml) => xml.includes('<c:noEndCap val="0"/>')));
+  },
+  async assertNative({ openEditableDocument }) {
+    const editable = await openEditableDocument();
+    assert.deepEqual(editable.report.diagnostics, []);
+    assert.equal(
+      countChartProps(
+        editable.document,
+        (props) => props.colorMapOverride !== undefined,
+      ),
+      colorMapCharts.length,
+    );
+    assert.equal(
+      countChartProps(editable.document, (props) => {
+        const override = props.themeOverride as
+          | { readonly formatScheme?: unknown }
+          | undefined;
+        return override?.formatScheme !== undefined;
+      }),
+      1,
+    );
   },
 };

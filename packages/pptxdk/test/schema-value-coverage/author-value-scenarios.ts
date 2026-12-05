@@ -1,5 +1,33 @@
 import type { OfficialCapabilityName } from "@officedk/pptxdk/capabilities";
 
+import { chartEmptyDataScenario } from "../acceptance/capabilities/chart/test/empty-data-scenario.ts";
+import { chartImportIntegrityScenario } from "../acceptance/capabilities/chart/test/import-integrity-scenario.ts";
+import {
+  analysisScenario,
+  bubbleScenario,
+  calendarScenario,
+  chartBarPieScatterRoundtripScenario,
+  chartComboRoundtripScenario,
+  chartDoughnutRoundtripScenario,
+  chartPlaceholderRoundtripScenario,
+  chartPresentationRoundtripScenario,
+} from "../acceptance/capabilities/chart/test/mechanisms.ts";
+import { ofPieScenario } from "../acceptance/capabilities/chart/test/of-pie-scenario.tsx";
+import { radarScenario } from "../acceptance/capabilities/chart/test/radar-scenario.tsx";
+import {
+  chartAxesAndCompactScenario,
+  chartBarColumnVariantsScenario,
+  chartComboDualAxesScenario,
+  chartDiscreteParityEdgeCasesScenario,
+  chartLineAreaParityScenario,
+  chartPieDoughnutAndLabelsParityScenario,
+  chartPositiveScenario,
+  chartRejectionScenario,
+  chartScatterParityScenario,
+  chartTrendlinesAndErrorBarsParityScenario,
+} from "../acceptance/capabilities/chart/test/scenarios.ts";
+import { chartSchemaVocabularyScenario } from "../acceptance/capabilities/chart/test/schema-vocabulary-scenario.ts";
+import { stockScenario } from "../acceptance/capabilities/chart/test/stock-scenario.tsx";
 import type { AuthorValueScenarioRegistry } from "./author-value-coverage.ts";
 
 /**
@@ -12,7 +40,32 @@ import type { AuthorValueScenarioRegistry } from "./author-value-coverage.ts";
 export const authorValueScenarios: AuthorValueScenarioRegistry = {
   audio: [],
   box: [],
-  chart: [],
+  chart: [
+    chartPositiveScenario,
+    chartAxesAndCompactScenario,
+    chartBarColumnVariantsScenario,
+    chartLineAreaParityScenario,
+    chartScatterParityScenario,
+    chartComboDualAxesScenario,
+    chartPieDoughnutAndLabelsParityScenario,
+    chartTrendlinesAndErrorBarsParityScenario,
+    chartDiscreteParityEdgeCasesScenario,
+    chartRejectionScenario,
+    chartComboRoundtripScenario,
+    chartBarPieScatterRoundtripScenario,
+    chartDoughnutRoundtripScenario,
+    chartPlaceholderRoundtripScenario,
+    chartPresentationRoundtripScenario,
+    bubbleScenario,
+    calendarScenario,
+    analysisScenario,
+    stockScenario,
+    ofPieScenario,
+    radarScenario,
+    chartSchemaVocabularyScenario,
+    chartEmptyDataScenario,
+    chartImportIntegrityScenario,
+  ],
   comment: [],
   "footer-placeholder": [],
   group: [],
@@ -35,4 +88,4 @@ export const authorValueScenarios: AuthorValueScenarioRegistry = {
  * Tasks 07–10 append their area; task 12 removes this list and passes every official capability.
  */
 export const enabledAuthorValueCapabilities: readonly OfficialCapabilityName[] =
-  [];
+  ["chart"];

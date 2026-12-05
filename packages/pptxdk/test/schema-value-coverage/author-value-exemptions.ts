@@ -21,8 +21,9 @@ const containerOnlyStylePrefixes = [
 ] as const;
 
 /**
- * Author schema fields that never reach written output. Every entry must explain why the field is
- * invisible in the PPTX; entries whose path disappears from the author schemas fail the check.
+ * Author schema fields that need no per-value capability scenario: opaque custom schemas whose
+ * values still reach output, and values that resolve rejects before writing. Every entry must
+ * explain why; entries whose path disappears from the author schemas fail the check.
  */
 export const authorValueExemptions: readonly AuthorValueExemption[] = [
   {

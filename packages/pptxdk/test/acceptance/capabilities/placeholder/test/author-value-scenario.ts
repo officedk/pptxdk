@@ -1,0 +1,237 @@
+import assert from "node:assert/strict";
+
+import { createPlaceholderNode } from "@pptxdk/core/capabilities/placeholder";
+import {
+  deck,
+  defineSlideLayout,
+  slide,
+  slideLayout,
+  slideMaster,
+} from "@pptxdk/core/document";
+import {
+  contentPlaceholderRoles,
+  presetGeometryTuple,
+} from "@pptxdk/core/kernel";
+import type { LayoutPlaceholderSpec } from "@pptxdk/core/kernel";
+import { createElement } from "react";
+
+import type { CapabilityScenario } from "../../../acceptance-runner.ts";
+import {
+  Deck,
+  Placeholder,
+  Slide,
+  SlideLayout,
+  SlideMaster,
+} from "../../../adapters.ts";
+import {
+  authorStyleVariants,
+  placeholderDeclarationStyleVariants,
+} from "../../author-value-variants.ts";
+
+const customGeometry = {
+  type: "custom" as const,
+  width: 100,
+  height: 100,
+  paths: [
+    {
+      commands: [
+        { op: "M" as const, x: 0, y: 0 },
+        { op: "L" as const, x: 100, y: 0 },
+        {
+          op: "C" as const,
+          x1: 100,
+          y1: 0,
+          x2: 100,
+          y2: 100,
+          x: 50,
+          y: 100,
+        },
+        { op: "Q" as const, x1: 25, y1: 100, x: 0, y: 50 },
+        { op: "Z" as const },
+      ],
+    },
+  ],
+};
+
+function buildPlaceholderSpecs(): Readonly<
+  Record<string, LayoutPlaceholderSpec>
+> {
+  const specs: Record<string, LayoutPlaceholderSpec> = {};
+  let idx = 0;
+  const nextIndex = (): number => {
+    idx += 1;
+    return idx;
+  };
+  for (const [index, geometry] of presetGeometryTuple.entries()) {
+    specs[`geometry-${index}`] = {
+      type: contentPlaceholderRoles[index % contentPlaceholderRoles.length]!,
+      idx: nextIndex(),
+      geometry,
+    };
+  }
+  specs["geometry-preset-object"] = {
+    type: "obj",
+    idx: nextIndex(),
+    geometry: { type: "preset", name: "roundRect", adjust: { adj: 16667 } },
+  };
+  specs["geometry-custom"] = {
+    type: "obj",
+    idx: nextIndex(),
+    geometry: customGeometry,
+  };
+  specs["orient-horz"] = { type: "obj", idx: nextIndex(), orient: "horz" };
+  specs["orient-vert"] = { type: "obj", idx: nextIndex(), orient: "vert" };
+  specs["size-quarter"] = { type: "obj", idx: nextIndex(), size: "quarter" };
+  specs["size-half"] = { type: "obj", idx: nextIndex(), size: "half" };
+  specs["size-full"] = { type: "obj", idx: nextIndex(), size: "full" };
+  for (const [index, style] of authorStyleVariants.entries()) {
+    specs[`style-${index}`] = {
+      type: "obj",
+      idx: nextIndex(),
+      style,
+    };
+  }
+  specs["list-bullet"] = {
+    type: "body",
+    idx: nextIndex(),
+    listStyles: { 1: { list: { type: "bullet", character: "•" } } },
+  };
+  specs["list-number"] = {
+    type: "body",
+    idx: nextIndex(),
+    listStyles: { 1: { list: { type: "number", style: "arabicPeriod" } } },
+  };
+  return specs;
+}
+
+const coveragePlaceholders = buildPlaceholderSpecs();
+
+const coverageLayout = defineSlideLayout({
+  id: "av-placeholder-coverage",
+  name: "Author Value Placeholder Coverage",
+  type: "obj",
+  preserve: true,
+  placeholders: coveragePlaceholders,
+});
+
+const boundLayout = defineSlideLayout({
+  id: "av-placeholder-bindings",
+  name: "Author Value Placeholder Bindings",
+  type: "obj",
+  preserve: true,
+  placeholders: {
+    ...Object.fromEntries(
+      placeholderDeclarationStyleVariants.map((_, index) => [
+        `slot-${index}`,
+        {
+          type: "obj",
+          idx: index + 1,
+          size: "full",
+        } satisfies LayoutPlaceholderSpec,
+      ]),
+    ),
+    "slot-link": {
+      type: "obj",
+      idx: placeholderDeclarationStyleVariants.length + 1,
+      size: "full",
+      style: {
+        position: "absolute",
+        left: 20,
+        top: 20,
+        width: 20,
+        height: 20,
+      },
+    },
+  },
+});
+
+const boundPlaceholders = placeholderDeclarationStyleVariants.map(
+  (style, index) => {
+    const hasPosition = "position" in style;
+    const hasInset = "inset" in style;
+    return {
+      id: `av-placeholder-${index}`,
+      placeholder: `slot-${index}`,
+      style: {
+        ...(hasPosition
+          ? {}
+          : hasInset
+            ? { position: "relative" as const }
+            : {
+                position: "absolute" as const,
+                left: (index % 10) * 12,
+                top: Math.floor(index / 10) * 12,
+              }),
+        width: 20,
+        height: 20,
+        ...style,
+      },
+    };
+  },
+);
+
+/**
+ * Exercises placeholder author schema enumerations: every preset and custom geometry, placeholder
+ * roles and sizes, the shared style vocabulary, list levels, and hyperlink actions.
+ */
+export const placeholderAuthorValueScenario: CapabilityScenario = {
+  id: "placeholder-author-value-coverage",
+  capability: "placeholder",
+  description:
+    "Dense layout and bound placeholder coverage for geometry, role, size, style, list, and link values.",
+  visualCheckpoints: [
+    "The bound-placeholder slide renders unpopulated placeholder outlines without preview errors.",
+  ],
+  nativeCheckpoints: [
+    "Every geometry and placeholder role is authored through the regular SlideLayout and Placeholder declaration path.",
+  ],
+  jsx() {
+    return createElement(
+      Deck,
+      { width: 1280, height: 720 },
+      createElement(
+        SlideMaster,
+        { id: "av-placeholder-master", name: "Author Value Placeholders" },
+        createElement(SlideLayout, { layout: coverageLayout }),
+        createElement(SlideLayout, { layout: boundLayout }),
+      ),
+      createElement(
+        Slide,
+        { id: "av-bound", layout: boundLayout },
+        ...boundPlaceholders.map(({ id, placeholder, style }) =>
+          createElement(Placeholder, { key: id, id, placeholder, style }),
+        ),
+        createElement(Placeholder, {
+          id: "av-placeholder-link",
+          placeholder: "slot-link",
+          link: { action: "home" },
+        }),
+      ),
+    );
+  },
+  document() {
+    return deck({ width: 1280, height: 720 }).append(
+      slideMaster({
+        id: "av-placeholder-master",
+        name: "Author Value Placeholders",
+      }).append(slideLayout(coverageLayout), slideLayout(boundLayout)),
+      slide({ id: "av-bound", layout: boundLayout }).append(
+        ...boundPlaceholders.map(({ id, placeholder, style }) =>
+          createPlaceholderNode({ id, placeholder, style }),
+        ),
+        createPlaceholderNode({
+          id: "av-placeholder-link",
+          placeholder: "slot-link",
+          link: { action: "home" },
+        }),
+      ),
+    );
+  },
+  assert({ validation, preview }) {
+    assert.equal(validation.errors.length, 0);
+    assert.equal(validation.slides.length, 1);
+    for (const page of preview.pages) {
+      assert.deepEqual(page.errors, []);
+    }
+  },
+};

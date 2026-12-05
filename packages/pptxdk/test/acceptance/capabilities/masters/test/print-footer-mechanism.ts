@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 
+import { documentCapabilities } from "@pptxdk/core";
 import type { printHeaderFooterMechanism } from "@pptxdk/core/capabilities/footer-placeholder";
 import {
   deck,
@@ -8,8 +9,9 @@ import {
   slide,
   type DeckProps,
 } from "@pptxdk/core/document";
+import { createImporter } from "@pptxdk/core/stages";
 import type { ValidationResult } from "@pptxdk/validation";
-import { strFromU8, unzipSync } from "fflate";
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { createElement } from "react";
 
 import type { CapabilityScenario } from "../../../acceptance-runner.ts";
@@ -86,7 +88,7 @@ function assertPrintParts(
   );
 }
 
-const printHeaderFooterScenario: CapabilityScenario = {
+export const printHeaderFooterScenario: CapabilityScenario = {
   id: "mechanism-print-header-footer",
   capability: "footer-placeholder",
   description:
@@ -117,12 +119,32 @@ const printHeaderFooterScenario: CapabilityScenario = {
       slide({ id: "plain" }),
     );
   },
-  assert({ preview, validation, pptx }) {
+  async assert({ preview, validation, pptx }) {
     assertPrintParts(validation, pptx);
     assert.deepEqual(
       preview.pages.map((page) => page.nodes.length),
       [1, 0],
     );
+
+    const entries = unzipSync(pptx);
+    const notesXml = strFromU8(entries["ppt/notesSlides/notesSlide1.xml"]!);
+    const overrideCorner = `<p:sp><p:nvSpPr><p:cNvPr id="99" name="Header Placeholder"/><p:cNvSpPr/><p:nvPr><p:ph type="hdr" sz="quarter"/></p:nvPr></p:nvSpPr><p:spPr/><p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang="en-US"/><a:t>Custom Slide 1 Header</a:t></a:r></a:p></p:txBody></p:sp>`;
+    entries["ppt/notesSlides/notesSlide1.xml"] = strToU8(
+      notesXml.replace("</p:spTree>", `${overrideCorner}</p:spTree>`),
+    );
+    const imported = await createImporter(documentCapabilities)(
+      new Uint8Array(zipSync(entries)),
+    );
+    const fallback = imported.report.diagnostics.find(
+      (diagnostic) =>
+        diagnostic.code === "compatibility-fallback" &&
+        diagnostic.preferredMechanism === "notes-page-header-footer-override",
+    );
+    assert.ok(
+      fallback,
+      "Expected notes-page-header-footer-override diagnostic",
+    );
+    assert.equal(fallback.location.slideIndex, 0);
   },
   assertRelocatedRebuild: assertPrintParts,
 };

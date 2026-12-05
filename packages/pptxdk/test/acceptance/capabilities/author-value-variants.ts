@@ -1,0 +1,194 @@
+import { readFileSync } from "node:fs";
+
+import {
+  font,
+  linearGradient,
+  radialGradient,
+  type TextAuthorProps,
+} from "@pptxdk/core/document";
+import { encodePng } from "@pptxdk/preview/png";
+
+/** Text, placeholder, and footer styles share this author style vocabulary. */
+export type AuthorStyleVariant = NonNullable<TextAuthorProps["style"]>;
+
+export const authorSchemeColors = [
+  "dk1",
+  "lt1",
+  "dk2",
+  "lt2",
+  "bg1",
+  "tx1",
+  "bg2",
+  "tx2",
+  "accent1",
+  "accent2",
+  "accent3",
+  "accent4",
+  "accent5",
+  "accent6",
+  "hlink",
+  "folHlink",
+] as const;
+
+export const authorItalicFont = font(
+  "Author Value Italic",
+  [
+    {
+      weight: 400,
+      style: "normal",
+      data: readFileSync(
+        new URL("../../assets/fonts/Jost-400-Book.ttf", import.meta.url),
+      ),
+    },
+    {
+      weight: 400,
+      style: "italic",
+      data: readFileSync(
+        new URL("../../assets/fonts/Jost-400-Italic.ttf", import.meta.url),
+      ),
+    },
+    {
+      weight: 700,
+      style: "normal",
+      data: readFileSync(
+        new URL("../../assets/fonts/Jost-700-Bold.ttf", import.meta.url),
+      ),
+    },
+    {
+      weight: 700,
+      style: "italic",
+      data: readFileSync(
+        new URL("../../assets/fonts/Jost-700-BoldItalic.ttf", import.meta.url),
+      ),
+    },
+  ],
+  { substitute: true },
+);
+
+const backgroundPositions = [
+  "center",
+  "top",
+  "bottom",
+  "left",
+  "right",
+  "top left",
+  "top right",
+  "bottom left",
+  "bottom right",
+] as const;
+
+const backgroundFits = ["fill", "cover", "contain"] as const;
+
+const imageBytes = (() => {
+  const image = { width: 2, height: 2, data: new Uint8Array(2 * 2 * 4) };
+  for (let index = 0; index < image.data.length; index += 4) {
+    image.data.set([0x25, 0x63, 0xeb, 255], index);
+  }
+  return encodePng(image);
+})();
+
+/**
+ * One author style value per variant so capability scenarios can cover the shared style
+ * vocabulary without repeating the same combination at every embedding site.
+ */
+export const authorStyleVariants: readonly AuthorStyleVariant[] = [
+  ...authorSchemeColors.map((color) => ({ color })),
+  { color: linearGradient(90, "#2563EB", "#7C3AED") },
+  { color: radialGradient("#F8FAFC", "#0F172A") },
+  ...authorSchemeColors.map((background) => ({ background })),
+  { background: "none" },
+  { background: linearGradient(45, "#2563EB", "#7C3AED") },
+  { background: radialGradient("#FDF2F8", "#831843") },
+  ...backgroundPositions.map((position, index) => ({
+    background: {
+      image: imageBytes,
+      fit: backgroundFits[index % backgroundFits.length]!,
+      position,
+    },
+  })),
+  { background: { image: imageBytes, fit: "fill" } },
+  { background: { image: imageBytes, fit: "cover" } },
+  { background: { image: imageBytes, fit: "contain" } },
+  { border: "none" },
+  { border: { style: "solid", color: "#0F172A", width: 1 } },
+  { border: { style: "dotted", color: "#0F172A", width: 1 } },
+  { border: { style: "dashed", color: "#0F172A", width: 1 } },
+  { boxShadow: "none" },
+  { display: "block" },
+  { display: "none" },
+  { inset: "auto" },
+  { width: "auto" },
+  { position: "relative" },
+  { position: "static" },
+  { textDecoration: "none" },
+  { textDecoration: "underline" },
+  { textDecoration: "line-through" },
+  { textShadow: "none" },
+  { textStroke: "none" },
+  { textStroke: { style: "solid", color: "#0F172A", width: 1 } },
+  { textStroke: { style: "dotted", color: "#0F172A", width: 1 } },
+  { textStroke: { style: "dashed", color: "#0F172A", width: 1 } },
+  { textTransform: "none" },
+  { textTransform: "uppercase" },
+  { textWrap: "normal" },
+  { textWrap: "nowrap" },
+  { fontWeight: "normal" },
+  { fontWeight: "bold" },
+  { fontFamily: authorItalicFont },
+  ...(["left", "center", "right", "justify"] as const).map((align) => ({
+    align,
+  })),
+  ...(["top", "middle", "bottom"] as const).map((verticalAlign) => ({
+    verticalAlign,
+  })),
+];
+
+const visualStyleKeys = [
+  "background",
+  "border",
+  "borderRadius",
+  "opacity",
+  "boxShadow",
+  "softEdge",
+  "rotate",
+  "flipH",
+  "flipV",
+] as const;
+
+const textStyleKeys = [
+  "fontFamily",
+  "eastAsianFontFamily",
+  "fontSize",
+  "fontWeight",
+  "fontStyle",
+  "color",
+  "lineHeight",
+  "verticalAlign",
+  "align",
+  "spacingAfter",
+  "letterSpacing",
+  "textTransform",
+  "textDecoration",
+  "textStroke",
+  "textShadow",
+  "textWrap",
+  "lang",
+] as const;
+
+function omitStyleKeys(
+  variant: AuthorStyleVariant,
+  keys: readonly string[],
+): AuthorStyleVariant {
+  const omitted = new Set(keys);
+  return Object.fromEntries(
+    Object.entries(variant).filter(([key]) => !omitted.has(key)),
+  );
+}
+
+/** Footer slot styles exclude the visual style fields the footer schema does not accept. */
+export const footerStyleVariants: readonly AuthorStyleVariant[] =
+  authorStyleVariants.map((variant) => omitStyleKeys(variant, visualStyleKeys));
+
+/** Placeholder declarations accept layout and visual styles but no text run styles. */
+export const placeholderDeclarationStyleVariants: readonly AuthorStyleVariant[] =
+  authorStyleVariants.map((variant) => omitStyleKeys(variant, textStyleKeys));

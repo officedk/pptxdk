@@ -1071,6 +1071,7 @@ export const chartSchemaVocabularyScenario: CapabilityScenario = {
     assert.ok(chartXml.some((xml) => xml.includes('<c:noEndCap val="0"/>')));
   },
   async assertNative({ openEditableDocument }) {
+    assert.ok(openEditableDocument !== undefined);
     const editable = await openEditableDocument();
     assert.deepEqual(editable.report.diagnostics, []);
     assert.equal(

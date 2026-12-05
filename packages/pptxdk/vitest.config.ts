@@ -25,6 +25,7 @@ export default defineConfig({
             "**/dist/**",
             "test/acceptance/**",
             "test/browser/**",
+            "test/schema-value-coverage/**",
           ],
         },
       },

@@ -119,6 +119,7 @@ const declarations = {
   ChartKind,
   {
     readonly shape: Readonly<Record<string, unknown>>;
+    readonly authorSchema: z.ZodType;
     readonly parse: (
       value: Record<string, unknown>,
     ) => z.ZodSafeParseResult<ChartGroup>;
@@ -127,6 +128,13 @@ const declarations = {
 const knownGroupKeys = new Set(
   Object.values(declarations).flatMap(({ shape }) => Object.keys(shape)),
 );
+
+/** Distinct author schemas behind every concrete chart group variant. */
+export const chartGroupAuthorSchemas: readonly z.ZodType[] = Object.freeze([
+  ...new Set(
+    Object.values(declarations).map(({ authorSchema }) => authorSchema),
+  ),
+]);
 
 // Select the precise subform first so an invalid field retains its path in the original group.
 export const chartGroupSchema: z.ZodType<ChartGroup> = z

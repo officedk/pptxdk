@@ -39,6 +39,11 @@
       "types": "./dist/document/document.d.ts",
       "default": "./dist/document/document.js"
     },
+    "./author-schema-roots": {
+      "source": "./src/document/author-schema-roots.ts",
+      "types": "./dist/document/author-schema-roots.d.ts",
+      "default": "./dist/document/author-schema-roots.js"
+    },
     "./node-placement": {
       "source": "./src/document/node-placement.ts",
       "types": "./dist/document/node-placement.d.ts",

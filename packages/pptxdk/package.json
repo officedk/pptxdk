@@ -73,6 +73,7 @@
     "build": "rm -rf dist && tsc -p tsconfig.build.json --pretty false && rolldown -c && rm -rf dist/.declarations && chmod +x dist/cli.js",
     "test": "vitest run",
     "test:acceptance": "vitest run --config vitest.acceptance.config.ts",
+    "test:schema-coverage": "vitest run --config vitest.schema-coverage.config.ts",
     "test:browser": "vitest run --config vitest.browser.config.ts",
     "browser:prepare": "playwright install chromium",
     "check:conditional": "node --conditions=source scripts/check-external-corpus.ts"

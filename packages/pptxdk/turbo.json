@@ -72,6 +72,24 @@
       "cache": false,
       "tags": ["quality:heavy"]
     },
+    "test:schema-coverage": {
+      "dependsOn": ["build", "^build"],
+      "inputs": [
+        "src/**",
+        "test/acceptance/**",
+        "test/schema-value-coverage/**",
+        "fonts/**",
+        "native/**",
+        "test/assets/**",
+        "test/fixtures/**",
+        "package.json",
+        "vitest.schema-coverage.config.ts",
+        "tsconfig.node.json"
+      ],
+      "outputs": [],
+      "cache": false,
+      "tags": ["quality:heavy"]
+    },
     "browser:prepare": {
       "inputs": [],
       "outputs": [],

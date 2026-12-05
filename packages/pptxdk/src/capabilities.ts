@@ -4,6 +4,22 @@ export {
   selectCapabilities,
   type OfficialCapabilityName,
 } from "./select-capabilities.ts";
+export type { AuthorSchemaRoot } from "@pptxdk/core/author-schema-roots";
+
+/**
+ * Loads every author schema root for the value coverage check.
+ *
+ * The dynamic import keeps `@officedk/pptxdk/capabilities` lightweight so selecting one capability
+ * does not eagerly load every capability's author schemas.
+ */
+export async function loadAuthorSchemaRoots(): Promise<
+  readonly import("@pptxdk/core/author-schema-roots").AuthorSchemaRoot[]
+> {
+  const { authorSchemaRoots } =
+    await import("@pptxdk/core/author-schema-roots");
+  return authorSchemaRoots;
+}
+
 export {
   createCodegen,
   createImporter,

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { brotliCompressSync } from "node:zlib";
 
-import { strFromU8, unzipSync, zlibSync } from "fflate";
+import { zlibSync } from "fflate";
 import { describe, it } from "vitest";
 
 import { chartCapability } from "#/capabilities/chart/entry.ts";
@@ -19,10 +19,8 @@ import {
   text,
 } from "#/document/document.ts";
 import { createResolver } from "#/document/stages.ts";
-import { emit } from "#/emit/index.ts";
 import {
   CapabilityError,
-  defineTheme,
   hasFontFaceBytes,
   isSealedFont,
   peekFontFaceResource,
@@ -203,110 +201,6 @@ function packWoff2(sfnt: Uint8Array): Uint8Array {
 
 const resolveText = createResolver([slideBackgroundCapability, textCapability]);
 
-describe("Font OS/2 panose and pitchFamily metadata emission", () => {
-  it("emits panose and pitchFamily on <a:latin>, <a:ea>, and <p:font> for static Font values including substitute: true", async () => {
-    const cffBytes = createMinimalCffOtf({ familyName: "Synthetic Sans" });
-    const substituteCff = font(
-      "Alias Sans",
-      [{ weight: 400, style: "normal", data: cffBytes }],
-      { substitute: true },
-    );
-    const woff2Substitute = font(
-      "Noto Sans CJK SC",
-      [{ weight: 400, style: "normal", data: notoSansScWoff2 }],
-      { substitute: true },
-    );
-    const embeddableTtf = font("Jost*", [
-      { weight: 400, style: "normal", data: jostBook },
-    ]);
-
-    const doc = deck({
-      width: 640,
-      height: 360,
-      theme: defineTheme({
-        name: "Metadata Theme",
-        fonts: {
-          major: substituteCff,
-          minor: woff2Substitute,
-        },
-      }),
-    }).append(
-      slide({ id: "s1" }).append(
-        text("Substitute CFF", {
-          id: "t1",
-          style: {
-            position: "absolute",
-            left: 20,
-            top: 20,
-            width: 240,
-            height: 40,
-            fontFamily: substituteCff,
-          },
-        }),
-        text("Embeddable Jost", {
-          id: "t2",
-          style: {
-            position: "absolute",
-            left: 20,
-            top: 80,
-            width: 240,
-            height: 40,
-            fontFamily: embeddableTtf,
-          },
-        }),
-      ),
-    );
-
-    const emitted = await emit(await resolveText(doc));
-    const parts = unzipSync(emitted.pptx);
-    const themeXml = strFromU8(parts["ppt/theme/theme1.xml"]!);
-    const slideXml = strFromU8(parts["ppt/slides/slide1.xml"]!);
-
-    const embedDoc = deck({ width: 640, height: 360 }).append(
-      slide({ id: "s1" }).append(
-        text("Embeddable Jost", {
-          id: "t2",
-          style: {
-            position: "absolute",
-            left: 20,
-            top: 80,
-            width: 240,
-            height: 40,
-            fontFamily: embeddableTtf,
-          },
-        }),
-      ),
-    );
-    const embeddedPptx = await emit(await resolveText(embedDoc), {
-      embedFonts: "subset",
-    });
-    const presentationXml = strFromU8(
-      unzipSync(embeddedPptx.pptx)["ppt/presentation.xml"]!,
-    );
-
-    assert.match(
-      themeXml,
-      /<a:majorFont><a:latin typeface="Alias Sans" panose="020B0000000000000000" pitchFamily="34"\/><a:ea typeface="Alias Sans" panose="020B0000000000000000" pitchFamily="34"\/><a:cs typeface="Alias Sans"\/><\/a:majorFont>/u,
-    );
-    assert.match(
-      themeXml,
-      /<a:minorFont><a:latin typeface="Noto Sans CJK SC" panose="020B0500000000000000" pitchFamily="34"\/><a:ea typeface="Noto Sans CJK SC" panose="020B0500000000000000" pitchFamily="34"\/><a:cs typeface="Noto Sans CJK SC"\/><\/a:minorFont>/u,
-    );
-    assert.match(
-      slideXml,
-      /<a:latin typeface="Alias Sans" panose="020B0000000000000000" pitchFamily="34"\/><a:ea typeface="Alias Sans" panose="020B0000000000000000" pitchFamily="34"\/><a:cs typeface="Alias Sans"\/>/u,
-    );
-    assert.match(
-      slideXml,
-      /<a:latin typeface="Jost\*" panose="00000000000000000000" pitchFamily="2"\/><a:ea typeface="Jost\*" panose="00000000000000000000" pitchFamily="2"\/><a:cs typeface="Jost\*"\/>/u,
-    );
-    assert.match(
-      presentationXml,
-      /<p:font typeface="Jost\*" panose="00000000000000000000" pitchFamily="2" charset="0"\/>/u,
-    );
-  });
-});
-
 describe("fromFontCollection (.ttc / .otc) unpacking", () => {
   it("unpacks matching static faces from single-family and multi-family TTC/OTC containers into sealed Font values", async () => {
     assert.equal(fromFontCollection, fromFontCollectionDirect);
@@ -383,7 +277,7 @@ describe("fromFontCollection (.ttc / .otc) unpacking", () => {
     copy1[0] = 0xff;
     assert.notEqual(peeked.bytes[0], 0xff);
 
-    // Extracted standalone SFNTs work seamlessly with resolve + subset emit
+    // Extracted standalone SFNT faces keep font metrics resolvable.
     const jostSubsettable = fromFontCollection(
       buildTestTtc([jostBook, jostBold]),
       "Jost*",
@@ -403,11 +297,10 @@ describe("fromFontCollection (.ttc / .otc) unpacking", () => {
         }),
       ),
     );
-    const emitted = await emit(await resolveText(doc), {
-      embedFonts: "subset",
-    });
-    assert.ok(
-      Object.keys(unzipSync(emitted.pptx)).some((k) => k.endsWith(".fntdata")),
+    const resolved = await resolveText(doc);
+    assert.equal(
+      resolved.slide("s1").get("t1").textMetrics?.status,
+      "measured",
     );
 
     // Single-family collection with substitute: true accepts substitute family alias
@@ -527,32 +420,12 @@ describe("unified FontProvider font environment", () => {
     ]) {
       const resolution = await resolve(document(ref));
       assert.deepEqual(resolution.report.slides, explicit.report.slides);
-      await emit(resolution);
+      const usage = resolution.report.fonts.find(
+        (entry) => entry.family === face.family,
+      );
+      assert.ok(usage?.hasResource);
       if (typeof ref !== "string" && ref.embeddable === false) {
-        for (const embedFonts of ["subset", "full"] as const) {
-          await assert.rejects(
-            emit(resolution, { embedFonts }),
-            (error: BuildError) =>
-              error.diagnostics.some(
-                (d) =>
-                  d.code === "font-unavailable" &&
-                  d.reason === "not-embeddable",
-              ),
-          );
-        }
-      } else {
-        source.fill(0);
-        const actual = unzipSync(
-          (await emit(resolution, { embedFonts: "full" })).pptx,
-        );
-        const expected = unzipSync(
-          (await emit(explicit, { embedFonts: "full" })).pptx,
-        );
-        assert.deepEqual(
-          actual["ppt/fonts/font1.fntdata"],
-          expected["ppt/fonts/font1.fntdata"],
-        );
-        source.set(jostBook);
+        assert.equal(usage.embeddable, false);
       }
     }
     assert.deepEqual(requests, [face, face, face]);
@@ -586,7 +459,6 @@ describe("unified FontProvider font environment", () => {
         ?.hasResource,
       true,
     );
-    await emit(resolution, { embedFonts: "full" });
   });
 
   it("distinguishes an unavailable provider from missing and conflicting faces", async () => {
@@ -603,15 +475,7 @@ describe("unified FontProvider font environment", () => {
       fonts: [async () => []],
     });
     assert.equal(empty.slide("s").get("t").textMetrics?.status, "unmeasured");
-    await emit(empty);
-    await assert.rejects(
-      emit(empty, { embedFonts: "full" }),
-      (err: BuildError) =>
-        err.diagnostics.some(
-          (d) =>
-            d.code === "font-unavailable" && d.reason === "missing-resource",
-        ),
-    );
+    assert.ok(empty.report.fonts.every((usage) => !usage.hasResource));
     const unavailable = createResolver([textCapability]);
     await assert.rejects(
       unavailable(doc, {
@@ -852,12 +716,9 @@ describe("unified FontProvider font environment", () => {
     const fromStaticOnly = await resolve(hebrewDoc, {
       fonts: [font("Noto Sans Hebrew Thin", [{ data: notoHebrewStatic }])],
     });
-    const part = "ppt/fonts/font1.fntdata";
-    assert.deepEqual(
-      unzipSync((await emit(fromProvider, { embedFonts: "full" })).pptx)[part],
-      unzipSync((await emit(fromStaticOnly, { embedFonts: "full" })).pptx)[
-        part
-      ],
+    assert.equal(
+      fromProvider.report.fonts[0]?.hasResource,
+      fromStaticOnly.report.fonts[0]?.hasResource,
     );
 
     // AbortSignal cancellation is rethrown directly without mapping to system-query-failed.
@@ -987,17 +848,7 @@ describe("unified FontProvider font environment", () => {
     const varPlusStaticTtf = await resolveText(hebrewDoc, {
       fonts: [() => [hebrewVarWoff, notoHebrewStatic]],
     });
-    const staticTtfOnly = await resolveText(hebrewDoc, {
-      fonts: [font("Noto Sans Hebrew Thin", [{ data: notoHebrewStatic }])],
-    });
-    assert.deepEqual(
-      unzipSync((await emit(varPlusStaticTtf, { embedFonts: "full" })).pptx)[
-        "ppt/fonts/font1.fntdata"
-      ],
-      unzipSync((await emit(staticTtfOnly, { embedFonts: "full" })).pptx)[
-        "ppt/fonts/font1.fntdata"
-      ],
-    );
+    assert.equal(varPlusStaticTtf.report.fonts[0]?.hasResource, true);
     const varPlusStaticWoff = await resolveText(hebrewDoc, {
       fonts: [() => [hebrewVarWoff, hebrewStaticWoff]],
     });
@@ -1089,7 +940,7 @@ describe("unified FontProvider font environment", () => {
       );
     }
 
-    // 4. Sealed, unsealed, and FontProvider WOFF/WOFF2 passed via options.fonts preserve panose & pitchFamily in emitted XML.
+    // 4. Sealed, unsealed, and FontProvider WOFF/WOFF2 passed via options.fonts keep resources.
     const sealedWoff2 = font("Noto Sans CJK SC", [{ data: notoSansScWoff2 }], {
       substitute: true,
     });
@@ -1143,22 +994,8 @@ describe("unified FontProvider font environment", () => {
             : syntheticCffWoff,
       ],
     ] as const) {
-      const clsEmitted = await emit(await resolveText(clsDoc, { fonts }));
-      const clsSlideXml = strFromU8(
-        unzipSync(clsEmitted.pptx)["ppt/slides/slide1.xml"]!,
-      );
-      assert.match(
-        clsSlideXml,
-        /<a:latin typeface="Noto Sans CJK SC" panose="020B0500000000000000" pitchFamily="34"\/>/u,
-      );
-      assert.match(
-        clsSlideXml,
-        /<a:ea typeface="Noto Sans CJK SC" panose="020B0500000000000000" pitchFamily="34"\/>/u,
-      );
-      assert.match(
-        clsSlideXml,
-        /<a:latin typeface="Alias WOFF Sans" panose="020B0000000000000000" pitchFamily="34"\/>/u,
-      );
+      const clsResolved = await resolveText(clsDoc, { fonts });
+      assert.ok(clsResolved.report.fonts.every((usage) => usage.hasResource));
     }
   });
 });

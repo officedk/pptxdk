@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 
 import { box, deck, group, line, shape, slide } from "@pptxdk/core/document";
 import { CommonNode } from "@pptxdk/core/kernel";
-import { strFromU8, unzipSync } from "fflate";
-import { createElement } from "react";
+import { validatePptx } from "@pptxdk/validation";
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
+import { createElement, Fragment, type ReactNode } from "react";
 
 import type { CapabilityScenario } from "../../../acceptance-runner.ts";
 import { Box } from "../../../adapters.ts";
@@ -12,6 +13,10 @@ import { Line } from "../../../adapters.ts";
 import { Shape } from "../../../adapters.ts";
 import { Deck, Slide } from "../../../adapters.ts";
 import type { ExhaustiveMechanismVerificationMap } from "../../../mechanism-verification.ts";
+import {
+  vocabularyItalicFont,
+  vocabularyPages,
+} from "../../shared/test/author-vocabulary.ts";
 
 function findLineByName(
   root: CommonNode,
@@ -47,6 +52,207 @@ function extractConnectorXmlByName(slideXml: string, name: string): string {
   return slideXml.slice(start, end + "</p:cxnSp>".length);
 }
 
+const strokeColorValues = [
+  "accent1",
+  "accent2",
+  "accent3",
+  "accent4",
+  "accent5",
+  "accent6",
+  "bg1",
+  "bg2",
+  "dk1",
+  "dk2",
+  "folHlink",
+  "hlink",
+  "lt1",
+  "lt2",
+  "tx1",
+  "tx2",
+] as const;
+
+const lineVocabularyLines = [
+  ...strokeColorValues.map((color, index) => ({
+    id: `stroke-color-${color}`,
+    stroke: { color, width: 1 },
+    style: {
+      position: "absolute" as const,
+      left: 20,
+      top: 20 + index * 12,
+      width: 180,
+      height: 0,
+    },
+  })),
+  {
+    id: "stroke-none",
+    stroke: "none" as const,
+    style: {
+      position: "absolute" as const,
+      left: 20,
+      top: 212,
+      width: 180,
+      height: 0,
+    },
+  },
+  {
+    id: "routing-straight",
+    routing: "straight" as const,
+    stroke: { color: "#0F172A", width: 1 },
+    from: { id: "port-source", port: "right" as const },
+    to: { x: 360, y: 240 },
+  },
+  {
+    id: "port-top",
+    stroke: { color: "#0F172A", width: 1 },
+    from: { id: "port-source", port: "top" as const },
+    to: { x: 420, y: 40 },
+  },
+  {
+    id: "port-left",
+    stroke: { color: "#0F172A", width: 1 },
+    from: { id: "port-source", port: "left" as const },
+    to: { x: 40, y: 120 },
+  },
+  {
+    id: "port-bottom",
+    stroke: { color: "#0F172A", width: 1 },
+    from: { id: "port-source", port: "bottom" as const },
+    to: { x: 380, y: 240 },
+  },
+  {
+    id: "shadow-none",
+    stroke: { color: "#0F172A", width: 1 },
+    style: {
+      position: "absolute" as const,
+      left: 20,
+      top: 236,
+      width: 180,
+      height: 0,
+      boxShadow: "none" as const,
+    },
+  },
+];
+
+function lineVocabularySlide(): CommonNode {
+  return slide({ id: "line-vocabulary" }).append(
+    ...lineVocabularyLines.map((props) => line(props as never)),
+    shape({
+      id: "port-source",
+      style: {
+        position: "absolute",
+        left: 300,
+        top: 80,
+        width: 60,
+        height: 60,
+        background: "#DBEAFE",
+      },
+    }),
+    shape({
+      id: "oct-a",
+      name: "Octagon A",
+      geometry: "octagon",
+      style: {
+        position: "absolute",
+        left: 80,
+        top: 300,
+        width: 100,
+        height: 100,
+        background: "#DBEAFE",
+      },
+    }),
+    shape({
+      id: "oct-b",
+      name: "Octagon B",
+      geometry: "octagon",
+      style: {
+        position: "absolute",
+        left: 360,
+        top: 320,
+        width: 100,
+        height: 100,
+        background: "#DCFCE7",
+      },
+    }),
+    line({
+      id: "oct-conn-4-6",
+      name: "Octagon Link 4-6",
+      routing: "elbow",
+      stroke: { color: "#0F172A", width: 2, endArrow: "triangle" },
+      from: { id: "oct-a", port: 5 },
+      to: { id: "oct-b", port: 4 },
+    }),
+    line({
+      id: "oct-conn-7",
+      name: "Octagon Link 7",
+      stroke: { color: "#DC2626", width: 2 },
+      from: { id: "oct-a", port: 7 },
+      to: { id: "oct-b", port: 6 },
+    }),
+  );
+}
+
+function lineVocabularyJsx(): ReactNode {
+  return createElement(
+    Slide,
+    { id: "line-vocabulary" },
+    ...lineVocabularyLines.map((props) =>
+      createElement(Line, { key: props.id, ...props } as never),
+    ),
+    createElement(Shape, {
+      id: "port-source",
+      style: {
+        position: "absolute",
+        left: 300,
+        top: 80,
+        width: 60,
+        height: 60,
+        background: "#DBEAFE",
+      },
+    }),
+    createElement(Shape, {
+      id: "oct-a",
+      name: "Octagon A",
+      geometry: "octagon",
+      style: {
+        position: "absolute",
+        left: 80,
+        top: 300,
+        width: 100,
+        height: 100,
+        background: "#DBEAFE",
+      },
+    }),
+    createElement(Shape, {
+      id: "oct-b",
+      name: "Octagon B",
+      geometry: "octagon",
+      style: {
+        position: "absolute",
+        left: 360,
+        top: 320,
+        width: 100,
+        height: 100,
+        background: "#DCFCE7",
+      },
+    }),
+    createElement(Line, {
+      id: "oct-conn-4-6",
+      name: "Octagon Link 4-6",
+      routing: "elbow",
+      stroke: { color: "#0F172A", width: 2, endArrow: "triangle" },
+      from: { id: "oct-a", port: 5 },
+      to: { id: "oct-b", port: 4 },
+    }),
+    createElement(Line, {
+      id: "oct-conn-7",
+      name: "Octagon Link 7",
+      stroke: { color: "#DC2626", width: 2 },
+      from: { id: "oct-a", port: 7 },
+      to: { id: "oct-b", port: 6 },
+    }),
+  );
+}
+
 export const connectorLineRoundtripScenario: CapabilityScenario = {
   id: "mechanism-connector-line-roundtrip",
   capability: "line",
@@ -59,7 +265,16 @@ export const connectorLineRoundtripScenario: CapabilityScenario = {
     "Initial and roundtrip PPTX retain <p:cxnSp> single-axis zero extents, <a:headEnd>/<a:tailEnd>, routing preset geometries, <a:stCxn>/<a:endCxn> anchors, and group-scoped connectors.",
   ],
   document() {
-    return deck({ width: 960, height: 540 }).append(
+    return deck({
+      width: 960,
+      height: 540,
+      theme: {
+        fonts: {
+          major: vocabularyItalicFont,
+          minor: vocabularyItalicFont,
+        },
+      },
+    }).append(
       slide({ id: "s1", name: "Connectors" }).append(
         box({
           style: {
@@ -188,12 +403,25 @@ export const connectorLineRoundtripScenario: CapabilityScenario = {
           }),
         ),
       ),
+      lineVocabularySlide(),
+      ...vocabularyPages("line", ["layout", "motion"]).map(
+        (page) => page.document,
+      ),
     );
   },
   jsx() {
     return createElement(
       Deck,
-      { width: 960, height: 540 },
+      {
+        width: 960,
+        height: 540,
+        theme: {
+          fonts: {
+            major: vocabularyItalicFont,
+            minor: vocabularyItalicFont,
+          },
+        },
+      },
       createElement(
         Slide,
         { id: "s1", name: "Connectors" },
@@ -328,6 +556,10 @@ export const connectorLineRoundtripScenario: CapabilityScenario = {
           }),
         ),
       ),
+      lineVocabularyJsx(),
+      ...vocabularyPages("line", ["layout", "motion"]).map((page) =>
+        createElement(Fragment, { key: page.id }, page.jsx),
+      ),
     );
   },
   assert(context) {
@@ -340,24 +572,30 @@ export const connectorLineRoundtripScenario: CapabilityScenario = {
   },
 };
 
-function assertConnectorRoundtripNative(
+async function assertConnectorRoundtripNative(
   ctx: Parameters<
     ExhaustiveMechanismVerificationMap["connector-line"]["assertNative"]
   >[0],
-): void {
+): Promise<void> {
   const { stage, pptx, validation, importedDocument } = ctx;
   assert.deepEqual(validation.errors, []);
 
   const entries = unzipSync(pptx);
   const slide1Xml = strFromU8(entries["ppt/slides/slide1.xml"]!);
+  const slide2Xml = strFromU8(entries["ppt/slides/slide2.xml"]!);
 
   const horizXml = extractConnectorXmlByName(slide1Xml, "Horizontal Divider");
   assert.ok(horizXml.includes('cy="0"'));
+  assert.ok(horizXml.includes('val="CBD5E1"'));
 
   const vertXml = extractConnectorXmlByName(slide1Xml, "Vertical Divider");
   assert.ok(vertXml.includes('cx="0"'));
   assert.ok(vertXml.includes('<a:headEnd type="oval"/>'));
   assert.ok(vertXml.includes('<a:tailEnd type="diamond"/>'));
+  assert.ok(
+    vertXml.indexOf("<a:solidFill>") < vertXml.indexOf("<a:headEnd"),
+    "Connector stroke fill must precede line end declarations",
+  );
 
   const elbowXml = extractConnectorXmlByName(slide1Xml, "Elbow Connector");
   assert.ok(elbowXml.includes('prst="bentConnector3"'));
@@ -368,6 +606,28 @@ function assertConnectorRoundtripNative(
   assert.ok(curvedXml.includes('prst="curvedConnector4"'));
   assert.ok(curvedXml.includes("<a:stCxn "));
   assert.ok(!curvedXml.includes("<a:endCxn "));
+
+  const octagon46 = extractConnectorXmlByName(slide2Xml, "Octagon Link 4-6");
+  assert.match(octagon46, /<a:stCxn id="\d+" idx="5"\/>/u);
+  assert.match(octagon46, /<a:endCxn id="\d+" idx="4"\/>/u);
+  const octagon7 = extractConnectorXmlByName(slide2Xml, "Octagon Link 7");
+  assert.match(octagon7, /<a:stCxn id="\d+" idx="7"\/>/u);
+  assert.match(octagon7, /<a:endCxn id="\d+" idx="6"\/>/u);
+
+  if (stage === "initial") {
+    const corrupted = unzipSync(pptx);
+    corrupted["ppt/slides/slide1.xml"] = strToU8(
+      strFromU8(corrupted["ppt/slides/slide1.xml"]!).replace(
+        'type="triangle"',
+        'type="curly"',
+      ),
+    );
+    const invalid = await validatePptx(zipSync(corrupted));
+    assert.ok(
+      invalid.errors.some((error) => error.code === "invalid-line-end-type"),
+      "validatePptx must reject corrupted connector line end types",
+    );
+  }
 
   if (stage === "roundtrip") {
     assert.ok(importedDocument !== undefined);
@@ -384,6 +644,22 @@ function assertConnectorRoundtripNative(
     assert.ok(importedGroupConn !== undefined);
     assert.ok(importedGroupConn.props["from"] !== undefined);
     assert.ok(importedGroupConn.props["to"] !== undefined);
+
+    for (const [name, port] of [
+      ["Octagon Link 4-6", [5, 4]],
+      ["Octagon Link 7", [7, 6]],
+    ] as const) {
+      const imported = findLineByName(importedDocument, name);
+      assert.ok(imported !== undefined, name);
+      assert.equal(
+        (imported.props["from"] as { port: unknown } | undefined)?.port,
+        port[0],
+      );
+      assert.equal(
+        (imported.props["to"] as { port: unknown } | undefined)?.port,
+        port[1],
+      );
+    }
   }
 }
 
@@ -395,8 +671,8 @@ export const lineMechanismVerifications: Pick<
     scenario: connectorLineRoundtripScenario,
     assertNative: assertConnectorRoundtripNative,
     assertPaint: ({ initial, roundtrip }) => {
-      assert.equal(initial.pages.length, 1);
-      assert.equal(roundtrip.pages.length, 1);
+      assert.equal(initial.pages.length, 4);
+      assert.equal(roundtrip.pages.length, 4);
       assert.ok((initial.pages[0]?.svg ?? "").includes("<path"));
       assert.ok((roundtrip.pages[0]?.svg ?? "").includes("<path"));
     },
@@ -405,8 +681,8 @@ export const lineMechanismVerifications: Pick<
     scenario: connectorLineRoundtripScenario,
     assertNative: assertConnectorRoundtripNative,
     assertPaint: ({ initial, roundtrip }) => {
-      assert.equal(initial.pages.length, 1);
-      assert.equal(roundtrip.pages.length, 1);
+      assert.equal(initial.pages.length, 4);
+      assert.equal(roundtrip.pages.length, 4);
       assert.ok((initial.pages[0]?.svg ?? "").includes("<path"));
       assert.ok((roundtrip.pages[0]?.svg ?? "").includes("<path"));
     },

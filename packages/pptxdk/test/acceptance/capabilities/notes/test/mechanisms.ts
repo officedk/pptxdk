@@ -41,7 +41,12 @@ export const notesAndSectionsRoundtripScenario: CapabilityScenario = {
   jsx() {
     return createElement(
       Deck,
-      { width: 640, height: 360 },
+      {
+        width: 640,
+        height: 360,
+        notesHeaderFooter: { header: "Notes header", footer: "Notes footer" },
+        handoutHeaderFooter: { footer: "Handout footer" },
+      },
       createElement(
         Section,
         { name: "Opening" },
@@ -125,7 +130,12 @@ export const notesAndSectionsRoundtripScenario: CapabilityScenario = {
     );
   },
   document() {
-    return deck({ width: 640, height: 360 }).append(
+    return deck({
+      width: 640,
+      height: 360,
+      notesHeaderFooter: { header: "Notes header", footer: "Notes footer" },
+      handoutHeaderFooter: { footer: "Handout footer" },
+    }).append(
       section({ name: "Opening" }).append(
         slide({ id: "intro-notes" }).append(
           shape({
@@ -225,6 +235,22 @@ export const notesMechanismVerifications = {
       const parts = unzipSync(pptx);
       const slide1Xml = strFromU8(parts["ppt/slides/slide1.xml"]!);
       assert.doesNotMatch(slide1Xml, /Speaker cue|Key takeaway/u);
+      assert.doesNotMatch(slide1Xml, /show="/u);
+      const slide2Xml = strFromU8(parts["ppt/slides/slide2.xml"]!);
+      assert.match(slide2Xml, /<p:sld [^>]*show="0"/u);
+      const printBodyPr =
+        '<a:bodyPr wrap="square" lIns="91440" tIns="45720" rIns="91440" bIns="45720" anchor="t"/>';
+      for (const part of [
+        "ppt/notesMasters/notesMaster1.xml",
+        "ppt/handoutMasters/handoutMaster1.xml",
+      ]) {
+        const xml = strFromU8(parts[part]!);
+        assert.ok(
+          xml.includes(printBodyPr),
+          `${stage} ${part} must write ${printBodyPr}`,
+        );
+        assert.doesNotMatch(xml, /<a:bodyPr\/>/u);
+      }
     },
   } satisfies MechanismVerificationEntry<typeof speakerNotesMechanism>,
   "presentation-sections": {

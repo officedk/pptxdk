@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 import { paintPng } from "@officedk/pptxdk/node";
+import { documentCapabilities } from "@pptxdk/core";
+import { footerPlaceholderCapability } from "@pptxdk/core/capabilities/footer-placeholder";
 import type { footerPlaceholderMechanism } from "@pptxdk/core/capabilities/footer-placeholder";
+import { mastersCapability } from "@pptxdk/core/capabilities/masters";
 import {
   deck,
   defineSlideLayout,
@@ -12,8 +15,11 @@ import {
   slideMaster,
   text,
 } from "@pptxdk/core/document";
+import { CommonNode } from "@pptxdk/core/kernel";
 import { defineTheme } from "@pptxdk/core/kernel";
+import { createImporter } from "@pptxdk/core/stages";
 import { decodePng } from "@pptxdk/preview/png";
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { createElement } from "react";
 
 import type {
@@ -87,6 +93,7 @@ const sharedFooterPlaceholders = {
       fontSize: 12,
       color: "#475569" as const,
       align: "left" as const,
+      letterSpacing: 2,
     },
   },
   footer: {
@@ -101,6 +108,7 @@ const sharedFooterPlaceholders = {
       fontSize: 12,
       color: "#475569" as const,
       align: "center" as const,
+      letterSpacing: 1.6,
     },
   },
   slideNumber: {
@@ -114,6 +122,7 @@ const sharedFooterPlaceholders = {
       fontSize: 12,
       color: "#0F172A" as const,
       align: "right" as const,
+      letterSpacing: 0.8,
     },
   },
 };
@@ -273,9 +282,43 @@ export const footerPlaceholderScenario: CapabilityScenario = {
       ),
     );
   },
-  assert({ validation }) {
+  async assert({ pptx, validation }) {
     assert.equal(validation.errors.length, 0);
     assert.equal(validation.slides.length, 3);
+
+    const entries = unzipSync(pptx);
+    const slideXml = strFromU8(entries["ppt/slides/slide2.xml"]!);
+    const mutated = slideXml
+      .replace('spc="150"', 'spc="12.5"')
+      .replace('spc="120"', 'spc="400001"')
+      .replace('spc="60"', 'spc="-400001"');
+    assert.notEqual(mutated, slideXml);
+    entries["ppt/slides/slide2.xml"] = strToU8(mutated);
+    const corrupted = new Uint8Array(zipSync(entries));
+    const imported = await createImporter(documentCapabilities)(corrupted);
+    assert.equal(imported.report.diagnostics.length, 3);
+    for (const diagnostic of imported.report.diagnostics) {
+      assert.equal(diagnostic.code, "invalid-xml-value");
+      assert.equal(diagnostic.category, "corrupt-input");
+      assert.equal(diagnostic.disposition, "omitted");
+      assert.equal(diagnostic.location.part, "ppt/slides/slide2.xml");
+      assert.equal(diagnostic.location.slideIndex, 1);
+      if (diagnostic.code === "invalid-xml-value") {
+        assert.equal(diagnostic.attributeOrElement, "@spc");
+      }
+    }
+    const importedSlides = imported.document.children.filter(
+      (child): child is CommonNode =>
+        child instanceof CommonNode && child.kind === "slide",
+    );
+    assert.equal(importedSlides.length, 3);
+    const importedFooterStyle = (
+      importedSlides[1]?.props["footer"] as {
+        style?: Record<string, unknown>;
+      }
+    )?.style;
+    assert.equal(importedFooterStyle?.["letterSpacing"], undefined);
+    assert.equal(importedFooterStyle?.["color"], "#475569");
   },
 };
 
@@ -286,7 +329,7 @@ export const footerPlaceholderMechanismVerifications: {
 } = {
   "footer-placeholder": {
     scenario: footerPlaceholderScenario,
-    assertNative({ stage, validation }: NativeRoundtripAssertContext) {
+    assertNative({ stage, validation, pptx }: NativeRoundtripAssertContext) {
       assert.equal(validation.errors.length, 0, `${stage} validation errors`);
       const master = validation.masters?.[0];
       assert.ok(master, `${stage} master missing`);
@@ -302,6 +345,10 @@ export const footerPlaceholderMechanismVerifications: {
 
       assert.equal(validation.slides.length, 3);
       assert.equal(validation.slides[0]?.footerPlaceholders, undefined);
+      const slide2Xml = strFromU8(unzipSync(pptx)["ppt/slides/slide2.xml"]!);
+      assert.match(slide2Xml, /spc="150"/u);
+      assert.match(slide2Xml, /spc="120"/u);
+      assert.match(slide2Xml, /spc="60"/u);
 
       const s2Ph = validation.slides[1]?.footerPlaceholders ?? [];
       assert.deepEqual(
@@ -363,5 +410,198 @@ export const footerPlaceholderMechanismVerifications: {
       assert.notDeepEqual(initPng.pages[1]?.png, initPng.pages[2]?.png);
       assert.notDeepEqual(rtPng.pages[1]?.png, rtPng.pages[2]?.png);
     },
+  },
+};
+
+const footerInheritanceLayout = defineSlideLayout({
+  id: "footer-inherit-layout",
+  name: "Footer Inherit Layout",
+  type: "obj",
+  preserve: true,
+  footerPlaceholders: {
+    footer: { text: "Inherited layout footer" },
+  },
+});
+
+const footerOverrideLayout = defineSlideLayout({
+  id: "footer-override-layout",
+  name: "Footer Override Layout",
+  type: "obj",
+  preserve: true,
+  footerPlaceholders: {
+    footer: {
+      text: "Layout footer",
+      style: { verticalAlign: "bottom" },
+    },
+  },
+});
+
+/**
+ * Master footer body properties flow to layouts and slides by inheritance while an explicit layout
+ * override keeps its own anchor, matching the native placeholder inheritance chain.
+ */
+export const footerBodyInheritanceScenario: CapabilityScenario = {
+  id: "footer-placeholder-body-inheritance",
+  capability: "footer-placeholder",
+  description:
+    "Master footer body properties inherited by layouts and slides with an explicit layout override.",
+  visualCheckpoints: [
+    "The slide renders the inherited footer text without preview errors.",
+  ],
+  nativeCheckpoints: [
+    "The master footer body fixes wrap and vertical anchor; layout and slide bodies inherit instead of restating them, and an explicit layout override writes its anchor.",
+  ],
+  jsx() {
+    return createElement(
+      Deck,
+      { width: 640, height: 360, theme: footerTheme },
+      createElement(
+        SlideMaster,
+        {
+          id: "footer-body-master",
+          name: "Footer Body Master",
+          footerPlaceholders: {
+            footer: {
+              text: "Master footer",
+              style: { verticalAlign: "middle" },
+            },
+          },
+        },
+        createElement(SlideLayout, { layout: footerInheritanceLayout }),
+        createElement(SlideLayout, { layout: footerOverrideLayout }),
+      ),
+      createElement(Slide, {
+        id: "footer-body-slide",
+        layout: footerInheritanceLayout,
+        footer: "Slide footer",
+      }),
+    );
+  },
+  document() {
+    return deck({ width: 640, height: 360, theme: footerTheme }).append(
+      slideMaster({
+        id: "footer-body-master",
+        name: "Footer Body Master",
+        footerPlaceholders: {
+          footer: {
+            text: "Master footer",
+            style: { verticalAlign: "middle" },
+          },
+        },
+      }).append(
+        slideLayout(footerInheritanceLayout),
+        slideLayout(footerOverrideLayout),
+      ),
+      slide({
+        id: "footer-body-slide",
+        layout: footerInheritanceLayout,
+        footer: "Slide footer",
+      }),
+    );
+  },
+  assert({ pptx, validation }) {
+    assert.equal(validation.errors.length, 0);
+    const parts = unzipSync(pptx);
+    const footerBody = (part: string): string => {
+      const xml = strFromU8(parts[part]!);
+      const match =
+        /<p:ph type="ftr"[^>]*\/>[\s\S]*?<p:txBody>(<a:bodyPr[^>]*\/>|<a:bodyPr[^>]*>[\s\S]*?<\/a:bodyPr>)/u.exec(
+          xml,
+        );
+      assert.ok(match, `Expected a footer placeholder text body in ${part}`);
+      return match[1]!;
+    };
+    assert.match(
+      footerBody("ppt/slideMasters/slideMaster1.xml"),
+      /<a:bodyPr [^>]*wrap="square"/u,
+    );
+    assert.match(
+      footerBody("ppt/slideMasters/slideMaster1.xml"),
+      /<a:noAutofit\/>/u,
+    );
+    assert.equal(
+      footerBody("ppt/slideLayouts/slideLayout1.xml"),
+      "<a:bodyPr/>",
+    );
+    assert.equal(footerBody("ppt/slides/slide1.xml"), "<a:bodyPr/>");
+    assert.match(
+      footerBody("ppt/slideLayouts/slideLayout2.xml"),
+      /<a:bodyPr anchor="b"\/>/u,
+    );
+  },
+};
+
+const capabilityLayout = defineSlideLayout({
+  id: "footer-capability-layout",
+  name: "Footer Capability Layout",
+  type: "blank",
+  preserve: true,
+});
+
+/**
+ * Master footer slots are only read when the footer capability owns them; with the masters
+ * capability alone the native date field is reported as an unsupported mechanism.
+ */
+export const footerCapabilityOwnershipScenario: CapabilityScenario = {
+  id: "footer-placeholder-capability-ownership",
+  capability: "footer-placeholder",
+  description:
+    "Master date footer slot imported with and without the footer capability.",
+  visualCheckpoints: [
+    "The slide renders its footer date field without preview errors.",
+  ],
+  nativeCheckpoints: [
+    "Importing with the footer capability keeps the master footerPlaceholders date format; importing with masters alone reports an unsupported text-field mechanism.",
+  ],
+  jsx() {
+    return createElement(
+      Deck,
+      { width: 640, height: 360, theme: footerTheme },
+      createElement(
+        SlideMaster,
+        {
+          id: "cap-master",
+          name: "Capability Master",
+          footerPlaceholders: {
+            dateTime: { format: "datetime1" },
+          },
+        },
+        createElement(SlideLayout, { layout: capabilityLayout }),
+      ),
+      createElement(Slide, { id: "cap-slide", layout: capabilityLayout }),
+    );
+  },
+  document() {
+    return deck({ width: 640, height: 360, theme: footerTheme }).append(
+      slideMaster({
+        id: "cap-master",
+        name: "Capability Master",
+        footerPlaceholders: {
+          dateTime: { format: "datetime1" },
+        },
+      }).append(slideLayout(capabilityLayout)),
+      slide({ id: "cap-slide", layout: capabilityLayout }),
+    );
+  },
+  async assert({ pptx }) {
+    const mastersOnly = await createImporter([mastersCapability])(pptx);
+    assert.ok(
+      mastersOnly.report.diagnostics.some(
+        (diagnostic) =>
+          diagnostic.code === "unsupported-mechanism" &&
+          diagnostic.mechanismHint?.startsWith("text-field:"),
+      ),
+      "Master footer date fields require the footer capability",
+    );
+    const withFooter = await createImporter([
+      mastersCapability,
+      footerPlaceholderCapability,
+    ])(pptx);
+    assert.equal(
+      withFooter.report.diagnostics.some(
+        (diagnostic) => diagnostic.code === "unsupported-mechanism",
+      ),
+      false,
+    );
   },
 };

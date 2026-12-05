@@ -148,6 +148,15 @@ export const nativeThemesRoundtripScenario: CapabilityScenario = {
           id: "master-beta",
           name: "Master Beta",
           theme: betaEqualTheme,
+          textStyles: {
+            titleStyle: {
+              1: { textStroke: { color: "#008000", width: 2 } },
+              2: { fontFamily: "Arial" },
+            },
+          },
+          placeholders: {
+            title: { type: "title" },
+          },
         },
         createElement(SlideLayout, { layout: betaLayout }),
       ),
@@ -277,6 +286,15 @@ export const nativeThemesRoundtripScenario: CapabilityScenario = {
         id: "master-beta",
         name: "Master Beta",
         theme: betaEqualTheme,
+        textStyles: {
+          titleStyle: {
+            1: { textStroke: { color: "#008000", width: 2 } },
+            2: { fontFamily: "Arial" },
+          },
+        },
+        placeholders: {
+          title: { type: "title" },
+        },
       }).append(slideLayout(betaLayout)),
       slide({ id: "s1-clr-map", layout: alphaDefaultLayout }).append(
         shape({
@@ -422,6 +440,42 @@ export const themeMechanismVerifications: Pick<
         bodySlot[1],
         "Noto Serif CJK SC",
         `${stage} author-specified East Asian face stays literal`,
+      );
+      const themeXml = strFromU8(parts["ppt/theme/theme1.xml"]!);
+      if (stage === "initial") {
+        assert.match(
+          themeXml,
+          /<a:latin typeface="Jost\*" panose="00000000000000000000" pitchFamily="2"\/>/u,
+          `${stage} theme Latin slot keeps font metadata`,
+        );
+      }
+      assert.match(
+        themeXml,
+        /<a:ln w="6350">/u,
+        `${stage} theme format scheme keeps the native default line width`,
+      );
+      const master2Xml = strFromU8(parts["ppt/slideMasters/slideMaster2.xml"]!);
+      assert.match(
+        master2Xml,
+        /<a:lvl1pPr><a:defRPr><a:ln w="\d+"><a:solidFill><a:srgbClr val="008000"\/><\/a:solidFill><\/a:ln><\/a:defRPr><\/a:lvl1pPr>/u,
+        `${stage} level with only a stroke keeps the stroke line`,
+      );
+      const levelEa =
+        /<a:lvl2pPr><a:defRPr><a:latin typeface="Arial"\/><a:ea typeface="([^"]+)"\/>/u.exec(
+          master2Xml,
+        );
+      assert.ok(
+        levelEa,
+        `${stage} level default run writes an East Asian slot`,
+      );
+      assert.ok(
+        levelEa[1]!.length > 0,
+        `${stage} level East Asian slot typeface`,
+      );
+      assert.match(
+        master2Xml,
+        /<p:ph type="title"\/>[\s\S]*?<a:bodyPr wrap="square" lIns="0" tIns="0" rIns="0" bIns="0" anchor="t"\/>/u,
+        `${stage} master root placeholder fixes wrap and anchor defaults`,
       );
       const layoutXml = strFromU8(parts["ppt/slideLayouts/slideLayout1.xml"]!);
       assert.match(

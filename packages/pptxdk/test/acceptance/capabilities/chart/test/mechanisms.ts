@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
+import { CommonNode } from "@officedk/pptxdk";
+import type { ChartProps } from "@pptxdk/core/capabilities/chart";
 import {
   chart,
   deck,
@@ -1154,6 +1156,37 @@ export const analysisScenario: CapabilityScenario = {
   },
 };
 
+type ImportedChartSeries = {
+  readonly errorBars?:
+    | {
+        readonly endCap?: boolean | undefined;
+        readonly type?: string | undefined;
+      }
+    | undefined;
+};
+
+type ImportedChartGroup = {
+  readonly kind: string;
+  readonly series: readonly ImportedChartSeries[];
+};
+
+function firstChartProps(document: CommonNode): ChartProps {
+  let found: ChartProps | undefined;
+  const visit = (node: CommonNode): void => {
+    if (found !== undefined) return;
+    if (node.kind === "chart") {
+      found = node.props as unknown as ChartProps;
+      return;
+    }
+    for (const child of node.children) {
+      if (child instanceof CommonNode) visit(child);
+    }
+  };
+  visit(document);
+  assert.ok(found, "expected an editable chart in the imported document");
+  return found;
+}
+
 export type ChartMechanismKey =
   | "chart-data-table"
   | "chart-analysis-lines"
@@ -1758,7 +1791,7 @@ export const chartMechanismVerifications: Pick<
   },
   "chart-error-bars": {
     scenario: chartPresentationRoundtripScenario,
-    assertNative({ stage, validation }) {
+    assertNative({ stage, validation, importedDocument }) {
       assert.equal(validation.errors.length, 0, `${stage} validation errors`);
       const combo = validation.slides[0]?.objects[0]?.chart;
       assert.ok(combo);
@@ -1768,6 +1801,17 @@ export const chartMechanismVerifications: Pick<
       assert.equal(combo.series[0]?.errorBars?.[0]?.endCap, false);
       assert.equal(combo.series[1]?.errorBars, undefined);
       assert.equal(combo.series[2]?.errorBars?.[0]?.type, "percentage");
+
+      if (stage === "roundtrip") {
+        assert.ok(importedDocument);
+        const groups = firstChartProps(importedDocument)
+          .groups as unknown as readonly ImportedChartGroup[];
+        const explicitNoCap = groups[0]?.series[0]?.errorBars;
+        assert.equal(explicitNoCap?.endCap, false);
+        const defaultCap = groups[1]?.series[0]?.errorBars;
+        assert.equal(defaultCap?.type, "percentage");
+        assert.equal(defaultCap?.endCap, undefined);
+      }
 
       const scatter = validation.slides[1]?.objects[0]?.chart;
       assert.ok(scatter);

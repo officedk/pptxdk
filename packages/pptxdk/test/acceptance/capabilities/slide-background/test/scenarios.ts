@@ -8,12 +8,13 @@ import {
 } from "@pptxdk/core/capabilities/shape";
 import { deck, shape, slide } from "@pptxdk/core/document";
 import { decodePng, encodePng } from "@pptxdk/preview/png";
-import { createElement } from "react";
+import { createElement, Fragment } from "react";
 import { expect } from "vitest";
 
 import type { CapabilityScenario } from "../../../acceptance-runner.ts";
 import { Shape } from "../../../adapters.ts";
 import { Deck, Slide } from "../../../adapters.ts";
+import { slideBackgroundVocabularyPages } from "../../shared/test/author-vocabulary.ts";
 
 const require = createRequire(import.meta.url);
 const { encode: encodeJpeg } = require("jpeg-js") as typeof import("jpeg-js");
@@ -96,6 +97,7 @@ export const slideBackgroundPositiveScenario: CapabilityScenario = {
     "Verify Slide 1 omits <p:bg>, Slides 2-3 emit <a:solidFill>, Slides 4-5 emit <a:gradFill>, and Slides 6-8 emit <a:blipFill> with PNG/JPEG/GIF media.",
   ],
   jsx() {
+    const vocabulary = slideBackgroundVocabularyPages("slide-background");
     return createElement(
       Deck,
       {
@@ -195,9 +197,13 @@ export const slideBackgroundPositiveScenario: CapabilityScenario = {
         id: "gif-image-bg",
         background: { image: sampleGifBytes },
       }),
+      ...vocabulary.map((page) =>
+        createElement(Fragment, { key: page.id }, page.jsx),
+      ),
     );
   },
   document() {
+    const vocabulary = slideBackgroundVocabularyPages("slide-background");
     return deck({
       width: 480,
       height: 270,
@@ -281,10 +287,11 @@ export const slideBackgroundPositiveScenario: CapabilityScenario = {
       slide({ id: "png-image-bg", background: { image: pngBgBytes } }),
       slide({ id: "jpeg-image-bg", background: { image: jpegBgBytes } }),
       slide({ id: "gif-image-bg", background: { image: sampleGifBytes } }),
+      ...vocabulary.map((page) => page.document),
     );
   },
   async assert({ author, preview, resolution, validation }) {
-    assert.equal(preview.pages.length, 8, author);
+    assert.equal(preview.pages.length, 37, author);
     assert.equal(validation.slides[0]?.background, undefined, author);
     assert.equal(validation.slides[1]?.background?.type, "solid", author);
     assert.equal(validation.slides[2]?.background?.type, "solid", author);

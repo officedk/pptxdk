@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 
 import { Audio, fade } from "@officedk/pptxdk/react";
+import { documentCapabilities } from "@pptxdk/core";
 import {
   audio,
   deck,
@@ -9,8 +10,10 @@ import {
   slide,
   type AudioDeclarationProps,
 } from "@pptxdk/core/document";
+import { createImporter } from "@pptxdk/core/stages";
+import { createResolver } from "@pptxdk/core/stages";
 import { encodePng } from "@pptxdk/preview/png";
-import { strFromU8, unzipSync } from "fflate";
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { createElement } from "react";
 
 import type { CapabilityScenario } from "../../../acceptance-runner.ts";
@@ -150,7 +153,7 @@ const audioScenario: CapabilityScenario = {
 export const audioMechanismVerifications = {
   audio: {
     scenario: audioScenario,
-    assertNative({ pptx, importedDocument }) {
+    async assertNative({ stage, pptx, importedDocument }) {
       const files = unzipSync(pptx);
       const xml = strFromU8(files["ppt/slides/slide1.xml"]!);
       assert.equal((xml.match(/<p:timing>/gu) ?? []).length, 1);
@@ -196,6 +199,35 @@ export const audioMechanismVerifications = {
         const trim = linked.props["trim"] as (typeof clips)[2]["trim"];
         assert.equal(trim.start, clips[2].trim.start);
         assert.equal(trim.end.fromEnd, clips[2].trim.end.fromEnd);
+      }
+
+      if (stage === "initial") {
+        const corrupted = unzipSync(pptx);
+        const slidePart = "ppt/slides/slide1.xml";
+        corrupted[slidePart] = strToU8(
+          strFromU8(corrupted[slidePart]!).replace(
+            'st="250" end="1200"',
+            'st="250" end="-1"',
+          ),
+        );
+        const imported = await createImporter(documentCapabilities)(
+          zipSync(corrupted),
+        );
+        assert.ok(
+          imported.report.diagnostics.some(
+            (diagnostic) =>
+              diagnostic.code === "invalid-xml-value" &&
+              diagnostic.disposition === "recovered" &&
+              diagnostic.attributeOrElement === "p14:trim",
+          ),
+        );
+        const recoveredResolution = await createResolver(documentCapabilities)(
+          imported.document,
+        );
+        const recoveredAudio = recoveredResolution.report.slides[0]?.objects
+          .filter((object) => object.kind === "audio")
+          .find((object) => object.audio?.trim !== undefined);
+        assert.deepEqual(recoveredAudio?.audio?.trim, { start: 250 });
       }
     },
     assertPaint({ initial, roundtrip }) {

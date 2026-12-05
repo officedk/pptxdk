@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 import { paintPng } from "@officedk/pptxdk/node";
+import { documentCapabilities } from "@pptxdk/core";
 import {
   box,
   deck,
@@ -15,15 +16,9 @@ import {
   slideMaster,
   text,
 } from "@pptxdk/core/document";
-import {
-  CommonNode,
-  DeckContainer,
-  type Resolution,
-} from "@pptxdk/core/kernel";
-import { emit } from "@pptxdk/core/stages";
-import { createImporter } from "@pptxdk/core/stages";
+import { CommonNode, DeckContainer } from "@pptxdk/core/kernel";
+import { createResolver } from "@pptxdk/core/stages";
 import { decodePng, encodePng } from "@pptxdk/preview/png";
-import { validatePptx } from "@pptxdk/validation";
 import { strFromU8, unzipSync } from "fflate";
 import { createElement } from "react";
 
@@ -103,6 +98,7 @@ export const masterSharedCanvasScenario: CapabilityScenario = {
   nativeCheckpoints: [
     "Master Logo Image writes r:embed into slideMaster1.xml.rels; master/layout objects stay in slideMaster1.xml / slideLayout1..2.xml without flattening into slides; slide2 writes showMasterSp='0'.",
   ],
+  emitOptions: { embedFonts: "subset" },
   jsx() {
     return createElement(
       Deck,
@@ -358,7 +354,8 @@ export const masterSharedCanvasMechanismVerifications: Pick<
 > = {
   "master-shared-canvas": {
     scenario: masterSharedCanvasScenario,
-    assertNative({ stage, pptx, validation }) {
+    async assertNative({ stage, pptx, validation, openEditableDocument }) {
+      if (stage !== "initial") return;
       assert.equal(validation.errors.length, 0, `${stage} errors`);
       const master = validation.masters?.[0];
       assert.ok(master);
@@ -385,7 +382,58 @@ export const masterSharedCanvasMechanismVerifications: Pick<
       assert.equal(slide1Xml.includes("<p:pic"), false);
       const slide2Xml = strFromU8(files["ppt/slides/slide2.xml"]!);
       assert.match(slide2Xml, /showMasterSp="0"/u);
+
+      const opened = await openEditableDocument?.();
+      assert.ok(opened !== undefined);
+      const editableDocument = opened.document;
+      assert.ok(editableDocument instanceof DeckContainer);
+      const masterNode = editableDocument.masters.find(
+        (master) => master.props["name"] === "Brand Master",
+      );
+      assert.ok(masterNode, "imported document must retain Brand Master");
+      const logoNode = masterNode.children.find(
+        (child: CommonNode): child is CommonNode =>
+          child instanceof CommonNode && child.kind === "image",
+      );
+      assert.ok(logoNode, "imported master must retain Logo Image node");
+      logoNode.style({ left: 540 });
+      const editedResolution =
+        await createResolver(documentCapabilities)(editableDocument);
+      const editedPaint = await paintPng(editedResolution);
+      assert.equal(editedPaint.pages.length, 3);
+      for (const page of editedPaint.pages) {
+        assert.deepEqual(page.errors, []);
+      }
+      assert.equal(
+        readPngPixelHex(editedPaint.pages[0]!.png, 556, 24),
+        "#EF4444",
+      );
+      assert.equal(
+        readPngPixelHex(editedPaint.pages[0]!.png, 40, 24),
+        "#1E293B",
+      );
+      assert.equal(
+        readPngPixelHex(editedPaint.pages[0]!.png, 100, 220),
+        "#F59E0B",
+      );
+      assert.equal(
+        readPngPixelHex(editedPaint.pages[1]!.png, 556, 24),
+        "#FFFFFF",
+      );
+      assert.equal(
+        readPngPixelHex(editedPaint.pages[1]!.png, 100, 220),
+        "#0284C7",
+      );
+      assert.equal(
+        readPngPixelHex(editedPaint.pages[2]!.png, 556, 24),
+        "#FFFFFF",
+      );
+      assert.equal(
+        readPngPixelHex(editedPaint.pages[2]!.png, 100, 120),
+        "#EA580C",
+      );
     },
+
     async assertPaint({ initial, roundtrip, initialResolution }) {
       assert.equal(initial.pages.length, 3);
       for (const page of initial.pages) {
@@ -411,98 +459,3 @@ export const masterSharedCanvasMechanismVerifications: Pick<
     },
   },
 };
-
-export async function verifyMasterLogoSingleEditPropagates(
-  capabilities: Parameters<typeof createImporter>[0],
-  resolveDoc: (doc: ReturnType<typeof deck>) => Promise<Resolution>,
-): Promise<void> {
-  const layoutDef = defineSlideLayout({
-    id: "logo-layout",
-    name: "Logo Layout",
-    type: "blank",
-  });
-  const initialDoc = deck({ width: 640, height: 360 }).append(
-    slideMaster({ id: "brand", name: "Brand" }).append(
-      shape({
-        id: "bar",
-        style: {
-          position: "absolute",
-          left: 0,
-          top: 0,
-          width: 640,
-          height: 48,
-          background: "#1E293B",
-        },
-      }),
-      image({
-        id: "logo",
-        src: logoPng,
-        style: {
-          position: "absolute",
-          left: 24,
-          top: 8,
-          width: 32,
-          height: 32,
-        },
-      }),
-      slideLayout(layoutDef),
-    ),
-    slide({ id: "s1", layout: layoutDef }).append(
-      shape({
-        id: "s1-card",
-        style: {
-          position: "absolute",
-          left: 40,
-          top: 180,
-          width: 160,
-          height: 80,
-          background: "#F59E0B",
-        },
-      }),
-    ),
-    slide({ id: "s2", layout: layoutDef }).append(
-      shape({
-        id: "s2-card",
-        style: {
-          position: "absolute",
-          left: 240,
-          top: 180,
-          width: 160,
-          height: 80,
-          background: "#0284C7",
-        },
-      }),
-    ),
-  );
-  const initialPptx = (await emit(await resolveDoc(initialDoc))).pptx;
-  const imported = await createImporter(capabilities)(initialPptx);
-  assert.deepEqual(imported.report.diagnostics, []);
-
-  // Move master Logo once on the imported document (left: 24 -> 540) and confirm BOTH slides update while local slide cards stay untouched.
-  assert.ok(imported.document instanceof DeckContainer);
-  const masterNode = imported.document.masters.find(
-    (master) => master.props["name"] === "Brand",
-  );
-  assert.ok(masterNode, "imported document must retain Brand master");
-  const logoNode = masterNode.children.find(
-    (child: unknown): child is CommonNode =>
-      child instanceof CommonNode && child.kind === "image",
-  );
-  assert.ok(logoNode, "imported master must retain Logo Image node");
-  logoNode.style({ left: 540 });
-  const movedResolution = await resolveDoc(
-    imported.document as ReturnType<typeof deck>,
-  );
-  const movedPaint = await paintPng(movedResolution);
-  const movedEmit = await emit(movedResolution);
-  const validation = await validatePptx(movedEmit.pptx);
-  assert.deepEqual(validation.errors, []);
-  assert.equal(movedPaint.pages.length, 2);
-  for (const page of movedPaint.pages) {
-    assert.deepEqual(page.errors, []);
-    assert.equal(readPngPixelHex(page.png, 556, 24), "#EF4444");
-    assert.equal(readPngPixelHex(page.png, 40, 24), "#1E293B");
-  }
-  assert.equal(readPngPixelHex(movedPaint.pages[0]!.png, 100, 220), "#F59E0B");
-  assert.equal(readPngPixelHex(movedPaint.pages[1]!.png, 300, 220), "#0284C7");
-}

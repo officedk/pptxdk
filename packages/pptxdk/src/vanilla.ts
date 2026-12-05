@@ -53,6 +53,7 @@ export type {
   FormatScheme,
   GradientStop,
   HeaderFooter,
+  LayoutContentPlaceholderRole,
   LayoutLength,
   LayoutPlaceholderSpec,
   LayoutSpacing,

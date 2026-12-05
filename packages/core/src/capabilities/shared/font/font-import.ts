@@ -365,18 +365,18 @@ function upgradePlaceholderListStylesFont(
 }
 
 function upgradePlaceholdersFont(
-  placeholders: PlaceholderMap | undefined,
+  placeholders: MasterPlaceholderMap | undefined,
   baseContext: FontCascadeContext,
   masterTextStyles: MasterTextStylesRecord | undefined,
   masterPlaceholders: MasterPlaceholderMap | undefined,
   lookup: EmbeddedFontLookup,
 ): {
-  readonly value: PlaceholderMap | undefined;
+  readonly value: MasterPlaceholderMap | undefined;
   readonly changed: boolean;
 } {
   if (placeholders === undefined) return { value: undefined, changed: false };
   let changed = false;
-  const next: Record<string, PlaceholderMap[string]> = {};
+  const next: Record<string, MasterPlaceholderMap[string]> = {};
   for (const [key, spec] of Object.entries(placeholders)) {
     const isFooterRole =
       spec.type === "dt" || spec.type === "ftr" || spec.type === "sldNum";

@@ -25,6 +25,7 @@ import {
   createMorphScope,
   deckCorePropsSchema,
   layoutPlaceholderSpecSchema,
+  masterPlaceholderSpecSchema,
   resourceSourceSchema,
   sectionPropsSchema,
   slideBackgroundSchema,
@@ -164,6 +165,16 @@ describe("Slice 3: Deck/Slide/Section schemas, resolve validation, and declarati
       });
     assert.equal(placeholderSpec.size, "half");
     assert.equal(placeholderSpec.style?.flipV, true);
+    // Desktop PowerPoint rejects `hdr` on slide layouts but accepts it on notes/handout
+    // masters and imports it there; the two schemas therefore narrow differently.
+    assert.equal(
+      layoutPlaceholderSpecSchema.safeParse({ type: "hdr" }).success,
+      false,
+    );
+    assert.equal(
+      masterPlaceholderSpecSchema.safeParse({ type: "hdr" }).success,
+      true,
+    );
 
     const sectionProps: SectionProps = sectionPropsSchema.parse({
       name: "Introduction",

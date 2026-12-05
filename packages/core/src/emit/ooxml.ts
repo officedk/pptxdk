@@ -183,23 +183,16 @@ function coreProperties(title: string): string {
   );
 }
 
+/**
+ * Every master owns its theme part. PowerPoint rejects a package in which two masters share one
+ * theme part, even when the theme values are identical.
+ */
 export function countAllocatedMasterThemeParts(
   mastersInput: readonly EmittedSlideMasterSpec[] | undefined,
-  fallbackTheme: Theme = defaultTheme,
 ): number {
-  const masters =
-    mastersInput !== undefined && mastersInput.length > 0
-      ? mastersInput
-      : defaultEmittedMasters;
-  const seen = new Set<Theme>();
-  let count = 0;
-  for (const spec of masters) {
-    const masterTheme = spec.theme ?? fallbackTheme;
-    if (masterTheme !== defaultTheme && seen.has(masterTheme)) continue;
-    if (masterTheme !== defaultTheme) seen.add(masterTheme);
-    count += 1;
-  }
-  return count;
+  return mastersInput !== undefined && mastersInput.length > 0
+    ? mastersInput.length
+    : defaultEmittedMasters.length;
 }
 
 export function pptxParts(
@@ -241,10 +234,6 @@ export function pptxParts(
   // Allocate globally unique >= 2147483648 identifiers across every master and layout.
   let nextMasterLayoutId = minimumSlideLayoutId;
   let globalLayoutNumber = 0;
-  const allocatedThemePartByTheme = new Map<
-    Theme,
-    { readonly partPath: string; readonly relTarget: string }
-  >();
   const emittedThemeParts: {
     readonly partPath: string;
     readonly xml: string;
@@ -257,16 +246,8 @@ export function pptxParts(
   const allocateThemePart = (
     masterTheme: Theme,
   ): { readonly partPath: string; readonly relTarget: string } => {
-    if (masterTheme !== defaultTheme) {
-      const existing = allocatedThemePartByTheme.get(masterTheme);
-      if (existing !== undefined) return existing;
-    }
     const themeNumber = emittedThemeParts.length + 1;
     const partPath = `ppt/theme/theme${themeNumber}.xml`;
-    const allocation = {
-      partPath,
-      relTarget: `../theme/theme${themeNumber}.xml`,
-    };
     emittedThemeParts.push({
       partPath,
       xml:
@@ -274,10 +255,10 @@ export function pptxParts(
           ? mastersEmitDriver.emitTheme(masterTheme)
           : themeXml(masterTheme),
     });
-    if (masterTheme !== defaultTheme) {
-      allocatedThemePartByTheme.set(masterTheme, allocation);
-    }
-    return allocation;
+    return {
+      partPath,
+      relTarget: `../theme/theme${themeNumber}.xml`,
+    };
   };
 
   const allocateThemeOverridePart = (

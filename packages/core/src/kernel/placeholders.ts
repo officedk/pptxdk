@@ -110,6 +110,17 @@ export const contentPlaceholderRoles = [
 
 /** Placeholder roles. `content` leaves the OOXML `type` attribute absent and `obj` writes it explicitly. */
 export type ContentPlaceholderRole = (typeof contentPlaceholderRoles)[number];
+
+/** Roles a slide layout may declare. `hdr` is native only on notes and handout masters. */
+export type LayoutContentPlaceholderRole = Exclude<
+  ContentPlaceholderRole,
+  "hdr"
+>;
+export const layoutPlaceholderRoles: readonly LayoutContentPlaceholderRole[] =
+  contentPlaceholderRoles.filter(
+    (role): role is LayoutContentPlaceholderRole => role !== "hdr",
+  );
+const rawLayoutPlaceholderRoleSchema = z.enum(layoutPlaceholderRoles);
 const rawPlaceholderRoleSchema = z.enum(contentPlaceholderRoles);
 export const placeholderRoleSchema: z.ZodType<ContentPlaceholderRole> =
   rawPlaceholderRoleSchema satisfies z.ZodType<
@@ -248,7 +259,7 @@ export const placeholderStyleSchema: z.ZodType<PlaceholderStyle> =
   >;
 
 export type LayoutPlaceholderSpec<
-  Role extends ContentPlaceholderRole = ContentPlaceholderRole,
+  Role extends ContentPlaceholderRole = LayoutContentPlaceholderRole,
 > = {
   readonly type: Role;
   readonly idx?: number | undefined;
@@ -262,8 +273,7 @@ export type LayoutPlaceholderSpec<
   readonly promptText?: string | undefined;
 };
 
-const basePlaceholderSpecSchema = z.strictObject({
-  type: rawPlaceholderRoleSchema,
+const placeholderSpecFields = {
   idx: z.number().int().nonnegative().optional(),
   size: rawPlaceholderSizeSchema.optional(),
   orient: rawPlaceholderOrientSchema.optional(),
@@ -273,9 +283,14 @@ const basePlaceholderSpecSchema = z.strictObject({
   style: rawPlaceholderStyleSchema.optional(),
   listStyles: rawPlaceholderListStylesSchema.optional(),
   promptText: z.string().optional(),
-});
+};
 
-const rawLayoutPlaceholderSpecSchema = basePlaceholderSpecSchema.readonly();
+const rawLayoutPlaceholderSpecSchema = z
+  .strictObject({
+    type: rawLayoutPlaceholderRoleSchema,
+    ...placeholderSpecFields,
+  })
+  .readonly();
 export const layoutPlaceholderSpecSchema: z.ZodType<LayoutPlaceholderSpec> =
   rawLayoutPlaceholderSpecSchema satisfies z.ZodType<
     AssertExact<
@@ -286,9 +301,23 @@ export const layoutPlaceholderSpecSchema: z.ZodType<LayoutPlaceholderSpec> =
       : never
   >;
 
-export type MasterPlaceholderSpec = LayoutPlaceholderSpec;
+export type MasterPlaceholderSpec =
+  LayoutPlaceholderSpec<ContentPlaceholderRole>;
+const rawMasterPlaceholderSpecSchema = z
+  .strictObject({
+    type: rawPlaceholderRoleSchema,
+    ...placeholderSpecFields,
+  })
+  .readonly();
 export const masterPlaceholderSpecSchema: z.ZodType<MasterPlaceholderSpec> =
-  layoutPlaceholderSpecSchema;
+  rawMasterPlaceholderSpecSchema satisfies z.ZodType<
+    AssertExact<
+      MasterPlaceholderSpec,
+      z.infer<typeof rawMasterPlaceholderSpecSchema>
+    > extends true
+      ? MasterPlaceholderSpec
+      : never
+  >;
 
 export type PlaceholderMap = Readonly<Record<string, LayoutPlaceholderSpec>>;
 export type EmptyPlaceholderMap = Readonly<
@@ -302,8 +331,9 @@ export const placeholderMapSchema: z.ZodType<PlaceholderMap> = z
   .record(z.string().min(1), rawLayoutPlaceholderSpecSchema)
   .readonly();
 
-export const masterPlaceholderMapSchema: z.ZodType<MasterPlaceholderMap> =
-  placeholderMapSchema;
+export const masterPlaceholderMapSchema: z.ZodType<MasterPlaceholderMap> = z
+  .record(z.string().min(1), rawMasterPlaceholderSpecSchema)
+  .readonly();
 
 export type MasterTextStyles = {
   readonly titleStyle?: PlaceholderListStyles | undefined;
@@ -568,7 +598,7 @@ export function allocatePlaceholderAuthorKeys(
  * `@idx` matches first; when `@idx` is absent, matches `@type` (preferring an unindexed slot).
  */
 export function matchLayoutPlaceholderKey(
-  placeholders: PlaceholderMap | undefined,
+  placeholders: MasterPlaceholderMap | undefined,
   ref: {
     readonly type?: ContentPlaceholderRole | undefined;
     readonly idx?: number | undefined;

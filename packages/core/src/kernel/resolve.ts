@@ -3668,7 +3668,7 @@ function normalizeLayoutPlaceholderIndices(
 }
 
 function buildResolvedPlaceholders(
-  placeholders: PlaceholderMap | undefined,
+  placeholders: MasterPlaceholderMap | undefined,
   masterPlaceholders: MasterPlaceholderMap | undefined,
   masterTextStyles: MasterTextStyles | undefined,
   dimensions: ResolutionDimensions,
@@ -3736,7 +3736,7 @@ function buildResolvedPlaceholders(
 function effectiveFooterPlaceholders(
   owner:
     | {
-        readonly placeholders?: PlaceholderMap | undefined;
+        readonly placeholders?: MasterPlaceholderMap | undefined;
         readonly footerPlaceholders?: FooterPlaceholders | undefined;
       }
     | undefined,

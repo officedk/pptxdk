@@ -124,6 +124,7 @@ export type {
   GradientStop,
   HeaderFooter,
   HexColor,
+  LayoutContentPlaceholderRole,
   LayoutLength,
   LayoutPlaceholderSpec,
   LayoutSpacing,

@@ -9,7 +9,7 @@ import {
   slideMaster,
 } from "@pptxdk/core/document";
 import {
-  contentPlaceholderRoles,
+  layoutPlaceholderRoles,
   presetGeometryTuple,
 } from "@pptxdk/core/kernel";
 import type { LayoutPlaceholderSpec } from "@pptxdk/core/kernel";
@@ -64,7 +64,7 @@ function buildPlaceholderSpecs(): Readonly<
   };
   for (const [index, geometry] of presetGeometryTuple.entries()) {
     specs[`geometry-${index}`] = {
-      type: contentPlaceholderRoles[index % contentPlaceholderRoles.length]!,
+      type: layoutPlaceholderRoles[index % layoutPlaceholderRoles.length]!,
       idx: nextIndex(),
       geometry,
     };

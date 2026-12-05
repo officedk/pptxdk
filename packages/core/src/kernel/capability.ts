@@ -191,6 +191,7 @@ export {
 export {
   allocatePlaceholderAuthorKeys,
   contentPlaceholderRoles,
+  layoutPlaceholderRoles,
   layoutPlaceholderSpecSchema,
   masterPlaceholderMapSchema,
   masterPlaceholderSpecSchema,
@@ -218,6 +219,7 @@ export {
 export type {
   ContentPlaceholderRole,
   EmptyPlaceholderMap,
+  LayoutContentPlaceholderRole,
   LayoutPlaceholderSpec,
   MasterPlaceholderMap,
   MasterPlaceholderSpec,

@@ -1,18 +1,20 @@
 import assert from "node:assert/strict";
 
-import { documentCapabilities } from "@pptxdk/core";
-import type {
-  NativeMechanismDefinition,
-  Resolution,
-} from "@pptxdk/core/kernel";
 import {
   CommonNode,
   SlideLayoutContainer,
   SlideMasterContainer,
-} from "@pptxdk/core/kernel";
-import { createCodegen, type CodegenResult } from "@pptxdk/core/stages";
+  type Resolution,
+} from "@officedk/pptxdk";
+import type { CodegenResult } from "@officedk/pptxdk";
+import {
+  createCodegen,
+  type NativeMechanismDefinition,
+  type OfficialCapabilityModules,
+} from "@officedk/pptxdk/capabilities";
 
 import {
+  officialCapabilityModules,
   runCapabilityScenario,
   type CapabilityScenario,
   type NativeRoundtripAssertContext,
@@ -52,9 +54,7 @@ export type ExtractMechanisms<Modules extends readonly unknown[]> =
       : never
     : never;
 
-export type ProductionMechanism = ExtractMechanisms<
-  typeof documentCapabilities
->;
+export type ProductionMechanism = ExtractMechanisms<OfficialCapabilityModules>;
 export type ProductionMechanismKey = ProductionMechanism["key"];
 
 export type MechanismVerificationEntry<M extends NativeMechanismDefinition> =
@@ -85,31 +85,76 @@ export type ExhaustiveMechanismVerificationMap<
   >;
 };
 
-export const productionMechanismVerifications: ExhaustiveMechanismVerificationMap =
-  {
-    ...shapeMechanismVerifications,
-    ...groupMechanismVerifications,
-    ...textMechanismVerifications,
-    ...imageMechanismVerifications,
-    ...videoMechanismVerifications,
-    ...audioMechanismVerifications,
-    ...lineMechanismVerifications,
-    ...tableMechanismVerifications,
-    ...chartMechanismVerifications,
-    ...masterOwnershipVerifications,
-    ...themeMechanismVerifications,
-    ...masterSharedCanvasMechanismVerifications,
-    ...footerPlaceholderMechanismVerifications,
-    ...printHeaderFooterMechanismVerifications,
-    ...slideBackgroundMechanismVerifications,
-    ...placeholderMechanismVerifications,
-    ...notesMechanismVerifications,
-    ...commentMechanismVerifications,
-    ...transitionMechanismVerifications,
-    ...motionMechanismVerifications,
-  };
+export const productionMechanismVerifications = {
+  ...shapeMechanismVerifications,
+  ...groupMechanismVerifications,
+  ...textMechanismVerifications,
+  ...imageMechanismVerifications,
+  ...videoMechanismVerifications,
+  ...audioMechanismVerifications,
+  ...lineMechanismVerifications,
+  ...tableMechanismVerifications,
+  ...chartMechanismVerifications,
+  ...masterOwnershipVerifications,
+  ...themeMechanismVerifications,
+  ...masterSharedCanvasMechanismVerifications,
+  ...footerPlaceholderMechanismVerifications,
+  ...printHeaderFooterMechanismVerifications,
+  ...slideBackgroundMechanismVerifications,
+  ...placeholderMechanismVerifications,
+  ...notesMechanismVerifications,
+  ...commentMechanismVerifications,
+  ...transitionMechanismVerifications,
+  ...motionMechanismVerifications,
+} satisfies Record<
+  string,
+  MechanismVerificationEntry<NativeMechanismDefinition>
+>;
 
-const generateProductionSource = createCodegen(documentCapabilities);
+const generateProductionSource = createCodegen(officialCapabilityModules);
+
+/**
+ * The verification map is assembled from per-capability modules while runtime capabilities are
+ * selected by name. Compare both directions so adding or removing a native mechanism without
+ * wiring its exhaustive verification fails here, and keep the canvas/show direction contract.
+ */
+function assertMechanismVerificationCoverage(): void {
+  const mechanisms = new Map<string, NativeMechanismDefinition>();
+  for (const module of officialCapabilityModules) {
+    for (const mechanism of module.mechanisms ?? []) {
+      assert.equal(
+        mechanisms.get(mechanism.key),
+        undefined,
+        `Duplicate native mechanism key ${mechanism.key}`,
+      );
+      mechanisms.set(mechanism.key, mechanism);
+    }
+  }
+
+  assert.deepEqual(
+    Object.keys(productionMechanismVerifications).sort(),
+    [...mechanisms.keys()].sort(),
+    "Production mechanism verification map must cover exactly the assembled official mechanisms",
+  );
+
+  for (const [key, entry] of Object.entries(productionMechanismVerifications)) {
+    const mechanism = mechanisms.get(key)!;
+    const hasPaint = "assertPaint" in entry && entry.assertPaint !== undefined;
+    if (mechanism.role === "canvas") {
+      assert.equal(
+        hasPaint,
+        true,
+        `${key} canvas verification requires assertPaint`,
+      );
+    } else {
+      assert.equal(
+        hasPaint,
+        false,
+        `${key} show verification must not define assertPaint`,
+      );
+    }
+  }
+}
 
 function collectDocumentExpectations(doc: CommonNode): {
   readonly masterCount: number;
@@ -386,6 +431,7 @@ export async function runProductionMechanismVerifications(
   readonly webRelocatedRebuildCount: number;
   readonly relocatedRebuildCount: number;
 }> {
+  assertMechanismVerificationCoverage();
   const entries = Object.entries(productionMechanismVerifications);
   const cachedExecutions = new Map<
     CapabilityScenario,
@@ -417,7 +463,7 @@ export async function runProductionMechanismVerifications(
       importedDocument: execution.roundtrip.importedDocument,
       openEditableDocument: () => execution.openEditableRoundtripDocument(),
     });
-    if (entry.assertPaint !== undefined) {
+    if ("assertPaint" in entry && entry.assertPaint !== undefined) {
       await entry.assertPaint({
         initial: execution.primary.preview,
         roundtrip: execution.roundtrip.preview,

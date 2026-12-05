@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 
 import { strToU8, zipSync } from "fflate";
 import { describe, it } from "vitest";
@@ -13,7 +12,6 @@ import {
   R_NS,
   REL_OFFICE_DOCUMENT,
   REL_SLIDE,
-  fatalImportIssueSchema,
   importDiagnosticSchema,
   importReportSchema,
 } from "#/import/index.ts";
@@ -83,36 +81,6 @@ function minimalTransitionalPptx(options?: {
 }
 
 describe("Import package entry and diagnostics", () => {
-  it("rejects the real Strict OOXML fixture with structured unsupported-format-baseline diagnostics", async () => {
-    const strictBytes = new Uint8Array(
-      readFileSync(
-        new URL("./fixtures/strict-anchorModified.pptx", import.meta.url),
-      ),
-    );
-    const importer = createImporter([]);
-
-    let caught: unknown;
-    try {
-      await importer(strictBytes);
-    } catch (error) {
-      caught = error;
-    }
-
-    assert.ok(caught instanceof ImportError);
-    const parsed = fatalImportIssueSchema.parse(caught.issue);
-    assert.equal(parsed.code, "unsupported-format-baseline");
-    assert.equal(parsed.category, "unsupported");
-    assert.equal(parsed.disposition, "aborted");
-    if (parsed.code === "unsupported-format-baseline") {
-      assert.equal(parsed.baseline, "ISO/IEC 29500 Strict");
-      assert.ok(
-        parsed.detectedNamespace.startsWith("http://purl.oclc.org/ooxml/"),
-      );
-      assert.equal(parsed.location.part, "_rels/.rels");
-      assert.ok(parsed.location.xpath !== undefined);
-    }
-  });
-
   it("also detects Strict OOXML when presentation.xml uses Strict namespace despite Transitional rels", async () => {
     const importer = createImporter([]);
     const hybridStrict = minimalTransitionalPptx({

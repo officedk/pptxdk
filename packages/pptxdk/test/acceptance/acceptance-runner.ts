@@ -1,17 +1,30 @@
 import assert from "node:assert/strict";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
-import { documentCapabilities } from "@pptxdk/core";
-import { type Resolution } from "@pptxdk/core/kernel";
-import type { BuildReport, CommonNode, EmitOptions } from "@pptxdk/core/kernel";
-import { createResolver } from "@pptxdk/core/stages";
-import { emit } from "@pptxdk/core/stages";
 import {
-  createImporter,
+  emit,
+  ImportError,
+  type BuildReport,
+  type CodegenResult,
+  type CodegenTarget,
+  type CommonNode,
+  type EmitOptions,
+  type FatalImportIssue,
+  type ImportDiagnostic,
   type ImportReport,
   type ImportResult,
-} from "@pptxdk/core/stages";
+  type Resolution,
+} from "@officedk/pptxdk";
+import {
+  createCodegen,
+  createImporter,
+  createResolver,
+  officialCapabilityNames,
+  selectCapabilities,
+  type CapabilityModule,
+} from "@officedk/pptxdk/capabilities";
 import {
   validatePptx,
   type FileObject,
@@ -25,6 +38,10 @@ import {
   type PreviewResult,
 } from "./adapters.ts";
 import { expandDocument } from "./adapters.ts";
+import {
+  verifyBatchGeneratedSourcesAndRelocatedRebuilds,
+  type BatchCodegenCase,
+} from "./codegen-batch-acceptance.ts";
 
 const emuPerPx = 9525;
 
@@ -127,8 +144,11 @@ export type ScenarioRunOutput = {
   readonly artifacts: readonly CollectedScenarioArtifact[];
 };
 
-const resolveDocument = createResolver(documentCapabilities);
-const importDocument = createImporter(documentCapabilities);
+export const officialCapabilityModules: readonly CapabilityModule[] =
+  Object.freeze(await selectCapabilities(officialCapabilityNames));
+export const generateDocumentSource = createCodegen(officialCapabilityModules);
+const resolveDocument = createResolver(officialCapabilityModules);
+const importDocument = createImporter(officialCapabilityModules);
 
 function summarizeFileObject(obj: FileObject): unknown {
   return {
@@ -173,7 +193,7 @@ function summarizeFileObject(obj: FileObject): unknown {
   };
 }
 
-function assertNativeRoundtripEquivalence(
+export function assertNativeRoundtripEquivalence(
   scenarioId: string,
   initial: ValidationResult,
   roundtrip: ValidationResult,
@@ -800,5 +820,429 @@ export async function runCapabilityScenario(
     roundtrip,
     runs: [jsxRun, docRun],
     openEditableRoundtripDocument,
+  };
+}
+
+export const externalFixtureRoot = fileURLToPath(
+  new URL("./fixtures/", import.meta.url),
+);
+
+type ImportDiagnosticCode = ImportDiagnostic["code"];
+
+/**
+ * Declares one diagnostic shape that must occur at least once (or exactly `exactCount` times).
+ * Fields beyond `code` narrow the match to a specific part, element, or loss category.
+ */
+export type ExternalFixtureDiagnosticExpectation = {
+  readonly code: ImportDiagnosticCode;
+  readonly category?: ImportDiagnostic["category"] | undefined;
+  readonly disposition?: ImportDiagnostic["disposition"] | undefined;
+  readonly part?: string | undefined;
+  readonly xpath?: string | undefined;
+  readonly localName?: string | undefined;
+  readonly mechanismHint?: string | undefined;
+  readonly objectId?: number | undefined;
+  readonly objectName?: string | undefined;
+  readonly lossLost?: string | undefined;
+  readonly lossRetainedAs?: string | undefined;
+  readonly exactCount?: number | undefined;
+  readonly minCount?: number | undefined;
+};
+
+export type ExternalFixtureDiagnostics = {
+  /** Exact number of diagnostics expected from importing the raw fixture. */
+  readonly total: number;
+  /** Every observed diagnostic code must appear here. */
+  readonly allowedCodes: readonly ImportDiagnosticCode[];
+  /** Fixture-specific diagnostics that must appear with the declared shape. */
+  readonly notable: readonly ExternalFixtureDiagnosticExpectation[];
+};
+
+export type ExternalFixtureImportedContext = {
+  readonly document: CommonNode;
+  readonly report: ImportReport;
+};
+
+export type ExternalFixtureRebuiltContext = {
+  readonly document: CommonNode;
+  readonly resolution: Resolution;
+  readonly report: BuildReport;
+  readonly pptx: Uint8Array;
+  readonly validation: ValidationResult;
+};
+
+export type ExternalFixtureGeneratedSourceContext = {
+  readonly document: CommonNode;
+  readonly target: CodegenTarget;
+  readonly result: CodegenResult;
+};
+
+type ExternalFixtureScenarioBase = {
+  readonly id: string;
+  readonly description: string;
+  /** Path relative to `externalFixtureRoot`. */
+  readonly file: string;
+};
+
+export type ImportableExternalFixtureScenario = ExternalFixtureScenarioBase & {
+  readonly kind?: "importable" | undefined;
+  readonly diagnostics: ExternalFixtureDiagnostics;
+  /** Fixture-specific assertions over the editable imported document. */
+  readonly assertImported?:
+    | ((context: ExternalFixtureImportedContext) => void | Promise<void>)
+    | undefined;
+  /** Fixture-specific assertions over `validatePptx` of the raw input file. */
+  readonly assertSourceValidation?:
+    | ((validation: ValidationResult) => void | Promise<void>)
+    | undefined;
+  /** Fixture-specific variants that mutate a fresh copy of the raw input before importing it. */
+  readonly assertSourceVariants?:
+    | ((context: {
+        readonly bytes: Uint8Array;
+        readonly importBytes: (bytes: Uint8Array) => Promise<ImportResult>;
+      }) => void | Promise<void>)
+    | undefined;
+  /** Fixture-specific code-generation expectations for the imported document. */
+  readonly assertGeneratedSource?:
+    | ((context: ExternalFixtureGeneratedSourceContext) => void)
+    | undefined;
+  /** Fixture-specific assertions over the rebuilt and validated PPTX. */
+  readonly assertRebuilt?:
+    | ((context: ExternalFixtureRebuiltContext) => void | Promise<void>)
+    | undefined;
+};
+
+export type FatalExternalFixtureScenario = ExternalFixtureScenarioBase & {
+  readonly kind: "fatal-import";
+  readonly expectedIssue: {
+    readonly code: FatalImportIssue["code"];
+    readonly category: FatalImportIssue["category"];
+    readonly disposition: FatalImportIssue["disposition"];
+    readonly baseline?: string | undefined;
+    readonly part?: string | undefined;
+    readonly detectedNamespacePrefix?: string | undefined;
+  };
+};
+
+export type ExternalFixtureScenario =
+  | ImportableExternalFixtureScenario
+  | FatalExternalFixtureScenario;
+
+export type ExternalFixtureRunResult = {
+  readonly scenarioId: string;
+  readonly file: string;
+  readonly kind: "importable" | "fatal-import";
+  readonly imported?: ExternalFixtureImportedContext;
+  readonly rebuilt?: ExternalFixtureRebuiltContext;
+  readonly roundtrip?: RoundtripRunOutput;
+};
+
+function matchesDiagnosticExpectation(
+  diagnostic: ImportDiagnostic,
+  expected: ExternalFixtureDiagnosticExpectation,
+): boolean {
+  if (diagnostic.code !== expected.code) return false;
+  if (
+    expected.category !== undefined &&
+    diagnostic.category !== expected.category
+  )
+    return false;
+  if (
+    expected.disposition !== undefined &&
+    diagnostic.disposition !== expected.disposition
+  )
+    return false;
+  if (expected.part !== undefined && diagnostic.location.part !== expected.part)
+    return false;
+  if (
+    expected.xpath !== undefined &&
+    diagnostic.location.xpath !== expected.xpath
+  )
+    return false;
+  if (expected.objectId !== undefined) {
+    if (!("objectId" in diagnostic.location)) return false;
+    if (diagnostic.location.objectId !== expected.objectId) return false;
+  }
+  if (expected.objectName !== undefined) {
+    if (!("objectName" in diagnostic.location)) return false;
+    if (diagnostic.location.objectName !== expected.objectName) return false;
+  }
+  if (expected.localName !== undefined) {
+    if (!("localName" in diagnostic)) return false;
+    if (diagnostic.localName !== expected.localName) return false;
+  }
+  if (expected.mechanismHint !== undefined) {
+    if (!("mechanismHint" in diagnostic)) return false;
+    if (diagnostic.mechanismHint !== expected.mechanismHint) return false;
+  }
+  if (
+    expected.lossLost !== undefined ||
+    expected.lossRetainedAs !== undefined
+  ) {
+    if (!("loss" in diagnostic) || diagnostic.loss === undefined) return false;
+    const loss = diagnostic.loss as {
+      readonly lost?: string;
+      readonly retainedAs?: string;
+    };
+    if (expected.lossLost !== undefined && loss.lost !== expected.lossLost)
+      return false;
+    if (
+      expected.lossRetainedAs !== undefined &&
+      loss.retainedAs !== expected.lossRetainedAs
+    )
+      return false;
+  }
+  return true;
+}
+
+function assertExternalFixtureDiagnostics(
+  scenarioId: string,
+  diagnostics: readonly ImportDiagnostic[],
+  expected: ExternalFixtureDiagnostics,
+): void {
+  assert.equal(
+    diagnostics.length,
+    expected.total,
+    `${scenarioId} import diagnostic count mismatch: ${JSON.stringify(
+      diagnostics.map((diagnostic) => ({
+        code: diagnostic.code,
+        part: diagnostic.location.part,
+        xpath: diagnostic.location.xpath,
+      })),
+    )}`,
+  );
+
+  for (const diagnostic of diagnostics) {
+    assert.ok(
+      expected.allowedCodes.includes(diagnostic.code),
+      `${scenarioId} undeclared import diagnostic ${diagnostic.code} at ${diagnostic.location.part}${diagnostic.location.xpath ?? ""}`,
+    );
+  }
+
+  for (const expectation of expected.notable) {
+    const matches = diagnostics.filter((diagnostic) =>
+      matchesDiagnosticExpectation(diagnostic, expectation),
+    );
+    if (expectation.exactCount !== undefined) {
+      assert.equal(
+        matches.length,
+        expectation.exactCount,
+        `${scenarioId} expected exactly ${expectation.exactCount} import diagnostics matching ${JSON.stringify(expectation)}, got ${matches.length}`,
+      );
+    } else {
+      assert.ok(
+        matches.length >= (expectation.minCount ?? 1),
+        `${scenarioId} expected at least ${expectation.minCount ?? 1} import diagnostics matching ${JSON.stringify(expectation)}, got ${matches.length}`,
+      );
+    }
+  }
+}
+
+/**
+ * Runs one external fixture scenario: import, dual-target code generation, rebuild, zero-error
+ * validation, and a pure-file roundtrip. Fatal baseline fixtures stop after asserting the import
+ * rejection because no editable document exists to rebuild.
+ */
+export async function runExternalFixtureScenario(
+  scenario: ExternalFixtureScenario,
+): Promise<ExternalFixtureRunResult> {
+  const sourceBytes = new Uint8Array(
+    await readFile(join(externalFixtureRoot, scenario.file)),
+  );
+
+  if (scenario.kind === "fatal-import") {
+    const importCopy = new Uint8Array(sourceBytes);
+    let caught: unknown;
+    try {
+      await importDocument(importCopy);
+    } catch (error) {
+      caught = error;
+    } finally {
+      importCopy.fill(0);
+    }
+    assert.ok(
+      caught instanceof ImportError,
+      `${scenario.id} expected a fatal ImportError, got ${String(caught)}`,
+    );
+    const issue = caught.issue;
+    assert.equal(issue.code, scenario.expectedIssue.code, scenario.id);
+    assert.equal(issue.category, scenario.expectedIssue.category, scenario.id);
+    assert.equal(
+      issue.disposition,
+      scenario.expectedIssue.disposition,
+      scenario.id,
+    );
+    if (scenario.expectedIssue.part !== undefined) {
+      assert.ok(
+        "location" in issue && issue.location !== undefined,
+        `${scenario.id} expected the fatal issue to carry a location`,
+      );
+      assert.equal(
+        issue.location.part,
+        scenario.expectedIssue.part,
+        scenario.id,
+      );
+    }
+    if (scenario.expectedIssue.baseline !== undefined) {
+      assert.ok(
+        issue.code === "unsupported-format-baseline",
+        `${scenario.id} baseline expectation requires unsupported-format-baseline`,
+      );
+      assert.equal(
+        issue.baseline,
+        scenario.expectedIssue.baseline,
+        scenario.id,
+      );
+    }
+    if (scenario.expectedIssue.detectedNamespacePrefix !== undefined) {
+      assert.ok(
+        issue.code === "unsupported-format-baseline",
+        `${scenario.id} namespace expectation requires unsupported-format-baseline`,
+      );
+      assert.ok(
+        issue.detectedNamespace.startsWith(
+          scenario.expectedIssue.detectedNamespacePrefix,
+        ),
+        `${scenario.id} strict namespace ${issue.detectedNamespace} does not start with ${scenario.expectedIssue.detectedNamespacePrefix}`,
+      );
+    }
+    return {
+      scenarioId: scenario.id,
+      file: scenario.file,
+      kind: "fatal-import",
+    };
+  }
+
+  const importCopy = new Uint8Array(sourceBytes);
+  const pendingImport = importDocument(importCopy);
+  // Evidence that the editable document detaches from the caller buffer immediately.
+  importCopy.fill(0);
+  const imported = await pendingImport;
+
+  assertExternalFixtureDiagnostics(
+    scenario.id,
+    imported.report.diagnostics,
+    scenario.diagnostics,
+  );
+  await scenario.assertImported?.({
+    document: imported.document,
+    report: imported.report,
+  });
+
+  if (scenario.assertSourceValidation !== undefined) {
+    await scenario.assertSourceValidation(
+      await validatePptx(new Uint8Array(sourceBytes)),
+    );
+  }
+
+  if (scenario.assertSourceVariants !== undefined) {
+    await scenario.assertSourceVariants({
+      bytes: new Uint8Array(sourceBytes),
+      importBytes: (bytes) => importDocument(bytes),
+    });
+  }
+
+  for (const target of ["vanilla", "react"] as const) {
+    const result = generateDocumentSource(imported.document, { target });
+    const source = result.files[result.entry];
+    assert.equal(
+      typeof source,
+      "string",
+      `${scenario.id} (${target}) missing string entry ${result.entry}`,
+    );
+    assert.ok(
+      (source as string).trim().length > 0,
+      `${scenario.id} (${target}) generated empty source`,
+    );
+    scenario.assertGeneratedSource?.({
+      document: imported.document,
+      target,
+      result,
+    });
+  }
+
+  const resolution = await resolveDocument(imported.document);
+  const { pptx, report } = await emit(resolution);
+  const validation = await validatePptx(pptx);
+  assert.deepEqual(
+    validation.errors,
+    [],
+    `${scenario.id} rebuilt PPTX validation failed`,
+  );
+  const rebuilt: ExternalFixtureRebuiltContext = {
+    document: imported.document,
+    resolution,
+    report,
+    pptx,
+    validation,
+  };
+  await scenario.assertRebuilt?.(rebuilt);
+
+  const roundtrip = await runScenarioRoundtrip(pptx, { pages: [] });
+  assert.deepEqual(
+    roundtrip.importReport.diagnostics,
+    [],
+    `${scenario.id} roundtrip import must have zero unexpected diagnostics`,
+  );
+  assertNativeRoundtripEquivalence(
+    scenario.id,
+    validation,
+    roundtrip.validation,
+  );
+
+  return {
+    scenarioId: scenario.id,
+    file: scenario.file,
+    kind: "importable",
+    imported: { document: imported.document, report: imported.report },
+    rebuilt,
+    roundtrip,
+  };
+}
+
+/**
+ * Runs every external fixture scenario and typechecks all generated dual-target sources in the
+ * shared batch before returning. Fatal baseline fixtures contribute import rejection evidence only.
+ */
+export async function runExternalFixtureScenarios(
+  scenarios: readonly ExternalFixtureScenario[],
+): Promise<{
+  readonly results: readonly ExternalFixtureRunResult[];
+  readonly importableFixtureCount: number;
+  readonly typecheckedCaseCount: number;
+}> {
+  const results: ExternalFixtureRunResult[] = [];
+  const batchCases: BatchCodegenCase[] = [];
+
+  for (const scenario of scenarios) {
+    const result = await runExternalFixtureScenario(scenario);
+    results.push(result);
+    if (result.kind === "importable") {
+      for (const target of ["vanilla", "react"] as const) {
+        batchCases.push({
+          scenarioId: scenario.id,
+          originLabel: "roundtrip-imported",
+          result: generateDocumentSource(result.imported!.document, { target }),
+        });
+      }
+    }
+  }
+
+  const batch =
+    batchCases.length === 0
+      ? { typecheckedCaseCount: 0, relocatedRebuildCount: 0 }
+      : await verifyBatchGeneratedSourcesAndRelocatedRebuilds(batchCases, []);
+  assert.equal(
+    batch.typecheckedCaseCount,
+    batchCases.length,
+    "External fixture batch must typecheck every generated source case",
+  );
+
+  return {
+    results,
+    importableFixtureCount: results.filter(
+      (result) => result.kind === "importable",
+    ).length,
+    typecheckedCaseCount: batch.typecheckedCaseCount,
   };
 }

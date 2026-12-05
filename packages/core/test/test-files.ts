@@ -39,7 +39,6 @@ export const lightTestFiles = [
 ] as const;
 
 export const heavyTestFiles = [
-  "src/capabilities/chart/test/chart-empty-native.test.ts",
   "src/capabilities/line/test/line-import.test.ts",
   "src/capabilities/shared/test/text-dual-script.test.ts",
   "test/production-closure.test.ts",

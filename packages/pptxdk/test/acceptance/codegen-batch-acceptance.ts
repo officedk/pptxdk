@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import type { CodegenResult, CodegenRuntime } from "@pptxdk/core/stages";
+import type { CodegenResult, CodegenRuntime } from "@officedk/pptxdk";
 import { validatePptx, type ValidationResult } from "@pptxdk/validation";
 
 import { prepareConsumerNodeModules } from "./adapters.ts";

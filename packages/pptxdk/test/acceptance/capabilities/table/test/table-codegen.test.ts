@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 
 import { documentCapabilities } from "@pptxdk/core";
 import {
@@ -17,9 +16,7 @@ import {
   table,
   text,
 } from "@pptxdk/core/document";
-import { CommonNode } from "@pptxdk/core/kernel";
 import { CodegenError, createCodegen } from "@pptxdk/core/stages";
-import { createImporter } from "@pptxdk/core/stages";
 import { createElement } from "react";
 import { describe, it } from "vitest";
 
@@ -412,58 +409,5 @@ describe("table capability codegen", () => {
         error.diagnostics[0]?.code === "unexpressible-value" &&
         error.diagnostics[0]?.path === "deck/slide[s1]/table[t1]@enter",
     );
-  });
-
-  it("generates vanilla and react code for imported ph-populated-placeholders.pptx slide 3 table placeholder", async () => {
-    const fixtureBytes = new Uint8Array(
-      readFileSync(
-        new URL(
-          "../../../../fixtures/ph-populated-placeholders.pptx",
-          import.meta.url,
-        ),
-      ),
-    );
-    const importer = createImporter(documentCapabilities);
-    const pendingImported = importer(fixtureBytes);
-    fixtureBytes.fill(0);
-    const imported = await pendingImported;
-
-    const importedSlide3 = imported.document.children.find(
-      (child): child is CommonNode =>
-        child instanceof CommonNode &&
-        child.type === "slide" &&
-        child.id === "slide-3",
-    );
-    assert.ok(importedSlide3 !== undefined, "Expected slide-3 in fixture");
-
-    // Isolate the table slide and clear the master background so this test focuses on table codegen.
-    const importedMaster = imported.document.children.find(
-      (child): child is CommonNode =>
-        child instanceof CommonNode && child.type === "slide-master",
-    );
-    assert.ok(importedMaster !== undefined, "Expected slide-master in fixture");
-    importedMaster.set({ background: undefined });
-    for (const child of imported.document.children.filter(
-      (item): item is CommonNode =>
-        item instanceof CommonNode &&
-        item.type === "slide" &&
-        item !== importedSlide3,
-    )) {
-      child.remove();
-    }
-
-    const generate = createCodegen(documentCapabilities);
-    const vanilla = generate(imported.document, { target: "vanilla" });
-    const vanillaSource = vanilla.files[vanilla.entry] as string;
-    assert.match(vanillaSource, /name: "Table Placeholder 2"/u);
-    assert.match(vanillaSource, /placeholder: "tbl"/u);
-    assert.doesNotMatch(vanillaSource, /nativePlaceholder/u);
-    assert.match(vanillaSource, /columns: \[192, 192\]/u);
-
-    const react = generate(imported.document, { target: "react" });
-    const reactSource = react.files[react.entry] as string;
-    assert.match(reactSource, /name="Table Placeholder 2"/u);
-    assert.match(reactSource, /placeholder="tbl"/u);
-    assert.match(reactSource, /columns=\{\[192, 192\]\}/u);
   });
 });

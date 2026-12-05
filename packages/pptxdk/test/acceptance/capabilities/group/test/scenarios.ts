@@ -14,12 +14,16 @@ import { shapeCapability } from "@pptxdk/core/capabilities/shape";
 import { transitions } from "@pptxdk/core/capabilities/transition";
 import {
   box,
+  cell,
+  chart,
   deck,
   font,
   group,
   image,
+  row,
   shape,
   slide,
+  table,
   text,
 } from "@pptxdk/core/document";
 import { BuildError } from "@pptxdk/core/kernel";
@@ -31,9 +35,13 @@ import { expect } from "vitest";
 
 import type { CapabilityScenario } from "../../../acceptance-runner.ts";
 import { Box } from "../../../adapters.ts";
+import { Cell } from "../../../adapters.ts";
+import { Chart } from "../../../adapters.ts";
 import { Group } from "../../../adapters.ts";
 import { Image } from "../../../adapters.ts";
+import { Row } from "../../../adapters.ts";
 import { Shape } from "../../../adapters.ts";
+import { Table } from "../../../adapters.ts";
 import { Text } from "../../../adapters.ts";
 import { Deck, Slide, expandDocument } from "../../../adapters.ts";
 
@@ -127,6 +135,17 @@ const trianglePath = path("M0 0 L100 0 L0 100 Z", { viewBox: [100, 100] });
 const morphScope = createMorphScope();
 const groupMorphKey = morphScope.handle("group-morph-card");
 
+const groupChartData = [
+  {
+    kind: "column" as const,
+    data: {
+      kind: "shared-categories" as const,
+      categories: ["Q1", "Q2"],
+    },
+    series: [{ name: "Series", values: [1, 2] }],
+  },
+];
+
 export const groupPositiveScenario: CapabilityScenario = {
   id: "group-native-composition-and-transforms",
   capability: "group",
@@ -146,7 +165,10 @@ export const groupPositiveScenario: CapabilityScenario = {
       {
         width: 640,
         height: 360,
-        theme: { colors: { accent1: "#1D4ED8", lt1: "#FFFFFF" } },
+        theme: {
+          colors: { accent1: "#1D4ED8", lt1: "#FFFFFF" },
+          fonts: { major: jostFont, minor: jostFont },
+        },
       },
       createElement(
         Slide,
@@ -418,13 +440,55 @@ export const groupPositiveScenario: CapabilityScenario = {
           ),
         ),
       ),
+      createElement(
+        Slide,
+        { id: "group-data-members", background: "#FFFFFF" },
+        createElement(
+          Group,
+          {
+            id: "data-group",
+            style: {
+              position: "absolute",
+              left: 20,
+              top: 20,
+              width: 400,
+              height: 220,
+              display: "flex",
+              flexDirection: "column",
+              gap: 8,
+            },
+          },
+          createElement(Chart, {
+            id: "group-chart",
+            groups: groupChartData,
+            style: { width: 200, height: 120 },
+          }),
+          createElement(
+            Table,
+            {
+              id: "group-table",
+              columns: ["1fr", "1fr"],
+              style: { width: 200 },
+            },
+            createElement(
+              Row,
+              { style: { height: 30 } },
+              createElement(Cell, { style: { fontFamily: jostFont } }, "A"),
+              createElement(Cell, { style: { fontFamily: jostFont } }, "B"),
+            ),
+          ),
+        ),
+      ),
     );
   },
   document() {
     return deck({
       width: 640,
       height: 360,
-      theme: { colors: { accent1: "#1D4ED8", lt1: "#FFFFFF" } },
+      theme: {
+        colors: { accent1: "#1D4ED8", lt1: "#FFFFFF" },
+        fonts: { major: jostFont, minor: jostFont },
+      },
     }).append(
       slide({
         id: "group-hierarchy-and-transforms",
@@ -652,11 +716,42 @@ export const groupPositiveScenario: CapabilityScenario = {
           }),
         ),
       ),
+      slide({ id: "group-data-members", background: "#FFFFFF" }).append(
+        group({
+          id: "data-group",
+          style: {
+            position: "absolute",
+            left: 20,
+            top: 20,
+            width: 400,
+            height: 220,
+            display: "flex",
+            flexDirection: "column",
+            gap: 8,
+          },
+        }).append(
+          chart({
+            id: "group-chart",
+            groups: groupChartData,
+            style: { width: 200, height: 120 },
+          }),
+          table({
+            id: "group-table",
+            columns: ["1fr", "1fr"],
+            style: { width: 200 },
+          }).append(
+            row({ style: { height: 30 } }).append(
+              cell("A", { style: { fontFamily: jostFont } }),
+              cell("B", { style: { fontFamily: jostFont } }),
+            ),
+          ),
+        ),
+      ),
     );
   },
   assert({ resolution, pptx, preview, validation }) {
-    assert.equal(resolution.slides.length, 3);
-    assert.equal(preview.pages.length, 3);
+    assert.equal(resolution.slides.length, 4);
+    assert.equal(preview.pages.length, 4);
     for (const page of preview.pages) {
       assert.deepEqual(page.errors, []);
       assert.ok(page.svg?.includes("<svg"));
@@ -758,6 +853,14 @@ export const groupPositiveScenario: CapabilityScenario = {
     expect(slide2Xml).toContain('name="!!group-morph-card"');
     expect(slide2Xml).toContain("<a:hlinkClick");
     expect(slide3Xml).toContain('name="!!group-morph-card"');
+
+    const dataGroup = validation.slides[3]?.objects[0];
+    assert.equal(dataGroup?.kind, "group");
+    assert.deepEqual(
+      dataGroup?.members?.map((member) => member.kind),
+      ["chart", "table"],
+    );
+    assert.deepEqual(preview.pages[3]?.errors, []);
   },
 };
 

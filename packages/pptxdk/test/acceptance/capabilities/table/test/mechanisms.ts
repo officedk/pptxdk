@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
+import { documentCapabilities } from "@pptxdk/core";
 import type {
   tableMechanism,
   tablePlaceholderMechanism,
@@ -19,7 +20,9 @@ import {
   span,
   table,
 } from "@pptxdk/core/document";
-import { strFromU8, unzipSync } from "fflate";
+import { CommonNode } from "@pptxdk/core/kernel";
+import { createImporter } from "@pptxdk/core/stages";
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { createElement } from "react";
 
 import type { CapabilityScenario } from "../../../acceptance-runner.ts";
@@ -507,7 +510,7 @@ export const tablePlaceholderRoundtripScenario: CapabilityScenario = {
 export const tableMechanismVerifications = {
   table: {
     scenario: tableRoundtripScenario,
-    assertNative({ stage, pptx, validation }) {
+    async assertNative({ stage, pptx, validation }) {
       assert.equal(validation.errors.length, 0, `${stage} validation errors`);
       assert.equal(validation.slides.length, 2);
 
@@ -558,6 +561,50 @@ export const tableMechanismVerifications = {
           (wide.table?.rowHeightsEmu[0] ?? 0),
         `${stage} narrow wrapped row must be taller than wide row`,
       );
+
+      if (stage === "initial") {
+        const slidePart = "ppt/slides/slide1.xml";
+        const sourceXml = strFromU8(unzipSync(pptx)[slidePart]!);
+        const importAll = createImporter(documentCapabilities);
+        const dotted = await importAll(
+          zipSync({
+            ...unzipSync(pptx),
+            [slidePart]: strToU8(
+              sourceXml.replace('val="sysDot"', 'val="dot"'),
+            ),
+          }),
+        );
+        assert.deepEqual(dotted.report.diagnostics, []);
+        const cellStyles: unknown[] = [];
+        const collectCellStyles = (root: CommonNode): void => {
+          if (root.type === "cell") cellStyles.push(root.props["style"]);
+          for (const child of root.children) {
+            if (child instanceof CommonNode) collectCellStyles(child);
+          }
+        };
+        collectCellStyles(dotted.document);
+        assert.ok(
+          cellStyles.some(
+            (style) =>
+              (style as { readonly border?: { readonly style?: string } })
+                ?.border?.style === "dotted",
+          ),
+          "importing the dot preset must restore a dotted cell border",
+        );
+
+        const malformed = await importAll(
+          zipSync({
+            ...unzipSync(pptx),
+            [slidePart]: strToU8(
+              sourceXml.replace(/<a:gridCol w="\d+"\/>/u, '<a:gridCol w="0"/>'),
+            ),
+          }),
+        );
+        assert.ok(
+          malformed.report.diagnostics.length > 0,
+          "zero-width grid columns must report an import diagnostic",
+        );
+      }
     },
     assertPaint({ initial, roundtrip }) {
       for (const preview of [initial, roundtrip]) {

@@ -1,25 +1,13 @@
 export const lightTestFiles = [
-  "src/capabilities/audio/test/audio-codegen.test.ts",
-  "src/capabilities/box/test/box-codegen.test.ts",
   "src/capabilities/chart/test/chart-codegen.test.ts",
-  "src/capabilities/comment/test/comment-codegen.test.ts",
   "src/capabilities/font/test/font-codegen.test.ts",
   "src/capabilities/font/test/font-unit.test.ts",
   "src/capabilities/footer-placeholder/test/footer-placeholder-unit.test.ts",
-  "src/capabilities/group/test/group-codegen.test.ts",
-  "src/capabilities/image/test/image-codegen.test.ts",
-  "src/capabilities/line/test/line-codegen.test.ts",
   "src/capabilities/line/test/line-schemas.test.ts",
   "src/capabilities/masters/test/masters-codegen.test.ts",
   "src/capabilities/motion/test/motion-schemas.test.ts",
-  "src/capabilities/notes/test/notes-codegen.test.ts",
-  "src/capabilities/shape/test/shape-codegen.test.ts",
-  "src/capabilities/shared/test/import-invariants.test.ts",
-  "src/capabilities/slide-background/test/slide-background-codegen.test.ts",
-  "src/capabilities/table/test/table-schemas.test.ts",
   "src/capabilities/text/test/text-codegen.test.ts",
   "src/capabilities/transition/test/transition-codegen.test.ts",
-  "src/capabilities/video/test/video-codegen.test.ts",
   "test/author-schemas.test.ts",
   "test/codegen/codegen.test.ts",
   "test/document-schemas.test.ts",
@@ -38,7 +26,6 @@ export const lightTestFiles = [
 ] as const;
 
 export const heavyTestFiles = [
-  "src/capabilities/line/test/line-import.test.ts",
   "src/capabilities/shared/test/text-dual-script.test.ts",
   "test/production-closure.test.ts",
 ] as const;

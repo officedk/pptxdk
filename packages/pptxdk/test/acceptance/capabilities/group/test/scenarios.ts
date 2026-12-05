@@ -24,7 +24,6 @@ import {
 } from "@pptxdk/core/document";
 import { BuildError } from "@pptxdk/core/kernel";
 import { createResolver } from "@pptxdk/core/stages";
-import { emit } from "@pptxdk/core/stages";
 import { encodePng } from "@pptxdk/preview/png";
 import { strFromU8, unzipSync } from "fflate";
 import { createElement } from "react";
@@ -990,7 +989,7 @@ export const groupRejectionScenario: CapabilityScenario = {
     ]);
     const trimmedBuilder = async (
       element: Parameters<typeof expandDocument>[0],
-    ) => emit(await trimmedResolve(await expandDocument(element)));
+    ) => trimmedResolve(await expandDocument(element));
     await assert.rejects(
       trimmedBuilder(
         createElement(

@@ -4,18 +4,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { documentCapabilities } from "@pptxdk/core";
-import {
-  BuildError,
-  type CapabilityModule,
-  type CommonNode,
-} from "@pptxdk/core/kernel";
+import { BuildError, type CommonNode } from "@pptxdk/core/kernel";
 import { createResolver } from "@pptxdk/core/stages";
-import { emit } from "@pptxdk/core/stages";
 import type { ReactNode } from "react";
 import { describe, it } from "vitest";
 
 import { runCapabilityScenario } from "../../../acceptance-runner.ts";
-import { paint } from "../../../adapters.ts";
 import { expandDocument } from "../../../adapters.ts";
 import {
   layoutBlockFlexPositiveScenario,
@@ -27,29 +21,7 @@ import {
 } from "./scenarios-layout-grid.ts";
 import { boxPositiveScenario, boxRejectionScenario } from "./scenarios.ts";
 
-function previewDocWith(modules: readonly CapabilityModule[]) {
-  const resolveWith = createResolver(modules);
-  return async (document: CommonNode) => {
-    const resolution = await resolveWith(document);
-    return {
-      resolution,
-      ...(await emit(resolution)),
-      ...(await paint(resolution)),
-    };
-  };
-}
-
-function previewJsxWith(modules: readonly CapabilityModule[]) {
-  const resolveWith = createResolver(modules);
-  return async (element: ReactNode) => {
-    const resolution = await resolveWith(await expandDocument(element));
-    return {
-      resolution,
-      ...(await emit(resolution)),
-      ...(await paint(resolution)),
-    };
-  };
-}
+const resolveAll = createResolver(documentCapabilities);
 
 describe("Box and layout capability acceptance", () => {
   it("runs Box and Block/Flex/Grid dual-author scenarios through shared runner", async () => {
@@ -76,18 +48,17 @@ describe("Box and layout capability acceptance", () => {
   }, 30_000);
 
   it("enforces unsupported Block/Flex and Grid layout rejections consistently across JSX and document entries", async () => {
-    const jsxPreview = previewJsxWith(documentCapabilities);
-    const docPreview = previewDocWith(documentCapabilities);
     for (const entry of [
       ...layoutBlockFlexRejectionCases,
       ...layoutGridRejectionCases,
     ]) {
       for (const author of ["jsx", "document"] as const) {
+        const document: CommonNode =
+          author === "jsx"
+            ? await expandDocument(entry.jsx() as ReactNode)
+            : entry.document();
         await assert.rejects(
-          () =>
-            author === "jsx"
-              ? jsxPreview(entry.jsx())
-              : docPreview(entry.document()),
+          () => resolveAll(document),
           (error: unknown) => {
             assert(
               error instanceof BuildError,

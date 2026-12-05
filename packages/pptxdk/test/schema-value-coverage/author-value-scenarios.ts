@@ -1,5 +1,56 @@
 import type { OfficialCapabilityName } from "@officedk/pptxdk/capabilities";
 
+import { audioMechanismVerifications } from "../acceptance/capabilities/audio/test/mechanisms.ts";
+import { layoutBlockFlexPositiveScenario } from "../acceptance/capabilities/box/test/scenarios-layout-block-flex.ts";
+import { layoutGridPositiveScenario } from "../acceptance/capabilities/box/test/scenarios-layout-grid.ts";
+import {
+  boxPositiveScenario,
+  boxRejectionScenario,
+} from "../acceptance/capabilities/box/test/scenarios.ts";
+import { commentRoundtripScenario } from "../acceptance/capabilities/comment/test/mechanisms.tsx";
+import {
+  groupPositiveScenario,
+  groupRejectionScenario,
+} from "../acceptance/capabilities/group/test/scenarios.ts";
+import {
+  imageRoundtripScenario,
+  picturePlaceholderRoundtripScenario,
+} from "../acceptance/capabilities/image/test/mechanisms.ts";
+import {
+  imageMasksAndEffectsScenario,
+  imagePositiveScenario,
+  imageRejectionScenario,
+  imageSizingSoftBorderAndLinkScenario,
+} from "../acceptance/capabilities/image/test/scenarios.ts";
+import { connectorLineRoundtripScenario } from "../acceptance/capabilities/line/test/mechanisms.ts";
+import { notesAndSectionsRoundtripScenario } from "../acceptance/capabilities/notes/test/mechanisms.ts";
+import {
+  notesPositiveScenario,
+  notesPreviewIsolationScenario,
+} from "../acceptance/capabilities/notes/test/scenarios.ts";
+import { shapeAndGroupRoundtripScenario } from "../acceptance/capabilities/shape/test/mechanisms.ts";
+import {
+  shapePositiveScenario,
+  shapePresetCatalogScenario,
+  shapeRejectionScenario,
+  shapeShadedFillsAndPathsScenario,
+  shapeTextParityScenario,
+} from "../acceptance/capabilities/shape/test/scenarios.ts";
+import { slideBackgroundMechanismsScenario } from "../acceptance/capabilities/slide-background/test/mechanisms.ts";
+import {
+  slideBackgroundPositiveScenario,
+  slideBackgroundRejectionScenario,
+} from "../acceptance/capabilities/slide-background/test/scenarios.ts";
+import {
+  tablePlaceholderRoundtripScenario,
+  tableRoundtripScenario,
+} from "../acceptance/capabilities/table/test/mechanisms.ts";
+import {
+  tablePositiveScenario,
+  tableRejectionScenario,
+  tableRichTextBordersAndOversetScenario,
+} from "../acceptance/capabilities/table/test/scenarios.ts";
+import { videoMechanismVerifications } from "../acceptance/capabilities/video/test/mechanisms.ts";
 import type { AuthorValueScenarioRegistry } from "./author-value-coverage.ts";
 
 /**
@@ -10,24 +61,60 @@ import type { AuthorValueScenarioRegistry } from "./author-value-coverage.ts";
  * array stays empty fails the coverage check with one missing entry per schema value.
  */
 export const authorValueScenarios: AuthorValueScenarioRegistry = {
-  audio: [],
-  box: [],
+  audio: [audioMechanismVerifications.audio.scenario],
+  box: [
+    boxPositiveScenario,
+    boxRejectionScenario,
+    layoutBlockFlexPositiveScenario,
+    layoutGridPositiveScenario,
+  ],
   chart: [],
-  comment: [],
+  comment: [commentRoundtripScenario],
   "footer-placeholder": [],
-  group: [],
-  image: [],
-  line: [],
+  group: [groupPositiveScenario, groupRejectionScenario],
+  image: [
+    imagePositiveScenario,
+    imageMasksAndEffectsScenario,
+    imageRejectionScenario,
+    imageSizingSoftBorderAndLinkScenario,
+    imageRoundtripScenario,
+    picturePlaceholderRoundtripScenario,
+  ],
+  line: [connectorLineRoundtripScenario],
   masters: [],
   motion: [],
-  notes: [],
+  notes: [
+    notesPositiveScenario,
+    notesPreviewIsolationScenario,
+    notesAndSectionsRoundtripScenario,
+  ],
   placeholder: [],
-  shape: [],
-  "slide-background": [],
-  table: [],
+  shape: [
+    shapePositiveScenario,
+    shapePresetCatalogScenario,
+    shapeTextParityScenario,
+    shapeRejectionScenario,
+    shapeShadedFillsAndPathsScenario,
+    shapeAndGroupRoundtripScenario,
+  ],
+  "slide-background": [
+    slideBackgroundPositiveScenario,
+    slideBackgroundRejectionScenario,
+    slideBackgroundMechanismsScenario,
+  ],
+  table: [
+    tablePositiveScenario,
+    tableRichTextBordersAndOversetScenario,
+    tableRejectionScenario,
+    tableRoundtripScenario,
+    tablePlaceholderRoundtripScenario,
+  ],
   text: [],
   transition: [],
-  video: [],
+  video: [
+    videoMechanismVerifications.video.scenario,
+    videoMechanismVerifications["video-placeholder"].scenario,
+  ],
 };
 
 /**
@@ -35,4 +122,16 @@ export const authorValueScenarios: AuthorValueScenarioRegistry = {
  * Tasks 07–10 append their area; task 12 removes this list and passes every official capability.
  */
 export const enabledAuthorValueCapabilities: readonly OfficialCapabilityName[] =
-  [];
+  [
+    "audio",
+    "box",
+    "comment",
+    "group",
+    "image",
+    "line",
+    "notes",
+    "shape",
+    "slide-background",
+    "table",
+    "video",
+  ];

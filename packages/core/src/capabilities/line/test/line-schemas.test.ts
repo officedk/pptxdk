@@ -1,12 +1,10 @@
 import assert from "node:assert/strict";
 
-import { describe, it } from "vitest";
-
-import { boxCapability, createBoxNode } from "#/capabilities/box/entry.ts";
+import { boxCapability, createBoxNode } from "@pptxdk/core/capabilities/box";
 import {
   groupCapability,
   createGroupNode,
-} from "#/capabilities/group/entry.ts";
+} from "@pptxdk/core/capabilities/group";
 import {
   createLineNode,
   lineAdjustSchema,
@@ -18,14 +16,15 @@ import {
   lineStrokeSchema,
   lineStrokeValueSchema,
   lineStyleSchema,
-} from "#/capabilities/line/line.ts";
+} from "@pptxdk/core/capabilities/line";
 import {
   shapeCapability,
   createShapeNode,
-} from "#/capabilities/shape/entry.ts";
-import { createResolver } from "#/document/stages.ts";
-import { BuildError } from "#/kernel/build.ts";
-import { createDeckNode, createSlideNode } from "#/kernel/document.ts";
+} from "@pptxdk/core/capabilities/shape";
+import { BuildError } from "@pptxdk/core/kernel";
+import { createDeckNode, createSlideNode } from "@pptxdk/core/kernel";
+import { createResolver } from "@pptxdk/core/stages";
+import { describe, it } from "vitest";
 
 const resolveLineDeck = createResolver([
   lineCapability,

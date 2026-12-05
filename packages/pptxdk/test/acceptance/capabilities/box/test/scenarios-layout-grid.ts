@@ -41,7 +41,7 @@ const notoFont = font("Noto Sans CJK SC", [
 
 export const layoutGridPositiveScenario: CapabilityScenario = {
   id: "layout-grid-semantics",
-  capability: "layout:grid",
+  capability: "box",
   description:
     "Dual-author Grid layout scenario covering px/auto/fr columns & rows, explicit placement & spans, percentage sizing inside grid areas, width-constrained Text wrapping driving auto row height, nested Grid <-> Flex Box combinations, container style inheritance, and out-of-bounds grid track and item geometry.",
   visualCheckpoints: [

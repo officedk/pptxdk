@@ -24,7 +24,8 @@ import {
   span,
 } from "@pptxdk/core/document";
 import { decodePng, encodePng, type DecodedPng } from "@pptxdk/preview/png";
-import { createElement } from "react";
+import { strFromU8, unzipSync } from "fflate";
+import { createElement, Fragment } from "react";
 import { expect } from "vitest";
 
 import type { CapabilityScenario } from "../../../acceptance-runner.ts";
@@ -34,6 +35,10 @@ import { Shape } from "../../../adapters.ts";
 import { P, SlideNumber, Span } from "../../../adapters.ts";
 import { Deck, Slide } from "../../../adapters.ts";
 import { stripVariableFontTables } from "../../../sfnt-test-helpers.ts";
+import {
+  vocabularyItalicFont,
+  vocabularyPages,
+} from "../../shared/test/author-vocabulary.ts";
 
 const jostRegularBytes = readFileSync(
   new URL("../../../../assets/fonts/Jost-400-Book.ttf", import.meta.url),
@@ -181,12 +186,25 @@ export const shapePositiveScenario: CapabilityScenario = {
     "Open exported PPTX in PowerPoint/WPS and verify all shapes remain editable native DrawingML <p:sp> objects with matching geometry, rotation, flipH, and z-order.",
   ],
   jsx() {
+    const vocabulary = vocabularyPages("shape", [
+      "layout",
+      "text",
+      "visual",
+      "motion",
+    ]);
     return createElement(
       Deck,
       {
         width: 640,
         height: 360,
-        theme: { colors: { accent1: "#059669" } },
+        theme: {
+          colors: { accent1: "#059669" },
+          fonts: {
+            major: vocabularyItalicFont,
+            minor: vocabularyItalicFont,
+          },
+          formatScheme: { lineStyles: [{ cap: "flat" }] },
+        },
       },
       createElement(
         Slide,
@@ -306,13 +324,29 @@ export const shapePositiveScenario: CapabilityScenario = {
           },
         }),
       ),
+      ...vocabulary.map((page) =>
+        createElement(Fragment, { key: page.id }, page.jsx),
+      ),
     );
   },
   document() {
+    const vocabulary = vocabularyPages("shape", [
+      "layout",
+      "text",
+      "visual",
+      "motion",
+    ]);
     return deck({
       width: 640,
       height: 360,
-      theme: { colors: { accent1: "#059669" } },
+      theme: {
+        colors: { accent1: "#059669" },
+        fonts: {
+          major: vocabularyItalicFont,
+          minor: vocabularyItalicFont,
+        },
+        formatScheme: { lineStyles: [{ cap: "flat" }] },
+      },
     }).append(
       slide({
         id: "geometry-and-styles",
@@ -428,12 +462,19 @@ export const shapePositiveScenario: CapabilityScenario = {
           },
         }),
       ),
+      ...vocabulary.map((page) => page.document),
     );
   },
-  async assert({ author, resolution, preview, validation }) {
-    assert.equal(preview.pages.length, 2, author);
-    assert.equal(validation.slides.length, 2, author);
+  async assert({ author, resolution, pptx, preview, validation }) {
+    assert.equal(preview.pages.length, 6, author);
+    assert.equal(validation.slides.length, 6, author);
     assert.equal(validation.slides[0]?.objects.length, 5, author);
+    const themeXml = strFromU8(unzipSync(pptx)["ppt/theme/theme1.xml"]!);
+    assert.match(
+      themeXml,
+      /<a:lnStyleLst><a:ln w="6350" cap="flat">/u,
+      `${author} theme line style must materialize the default width`,
+    );
 
     const p1 = preview.pages[0]!;
     assert.deepEqual(p1.errors, [], author);

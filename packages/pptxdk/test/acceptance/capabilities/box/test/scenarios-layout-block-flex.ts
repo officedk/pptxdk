@@ -40,7 +40,7 @@ const notoFont = font("Noto Sans CJK SC", [
 
 export const layoutBlockFlexPositiveScenario: CapabilityScenario = {
   id: "layout-block-flex-semantics",
-  capability: "layout:block-flex",
+  capability: "box",
   description:
     "Dual-author Block and Flex layout scenario covering row/column flow, auto sizing, min-content automatic minimums, percentages, flexWrap, text/shape baseline alignment, absolute containing-block escaping, and out-of-bounds canvas geometry.",
   visualCheckpoints: [

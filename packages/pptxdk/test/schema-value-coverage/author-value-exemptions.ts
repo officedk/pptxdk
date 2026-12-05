@@ -37,7 +37,8 @@ export const authorValueExemptions: readonly AuthorValueExemption[] = [
   },
   {
     path: "axes.*.style.fontFamily.faces[].data",
-    reason: "Font face bytes are resource data, not author-selectable literal values.",
+    reason:
+      "Font face bytes are resource data, not author-selectable literal values.",
   },
   {
     path: "scope",

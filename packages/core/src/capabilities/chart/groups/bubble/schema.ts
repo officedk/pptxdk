@@ -134,5 +134,6 @@ const bubbleChartGroupSchema: z.ZodType<BubbleChartGroup> =
 
 export const bubbleDeclaration = {
   shape: rawBubbleGroupSchema.unwrap().shape,
+  authorSchema: rawBubbleGroupSchema,
   parse: (value: unknown) => bubbleChartGroupSchema.safeParse(value),
 };

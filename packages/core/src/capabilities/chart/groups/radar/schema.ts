@@ -71,6 +71,7 @@ const schema = z
   .superRefine(validateCategoryGroupSeries) as z.ZodType<RadarChartGroup>;
 export const radarDeclaration = {
   shape: line.shape,
+  authorSchema: schema,
   parse: (input: unknown) => schema.safeParse(input),
 };
 

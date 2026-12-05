@@ -154,5 +154,6 @@ const scatterChartGroupSchema: z.ZodType<ScatterChartGroup> =
 
 export const scatterDeclaration = {
   shape: rawScatterChartGroupSchema.unwrap().shape,
+  authorSchema: rawScatterChartGroupSchema,
   parse: (value: unknown) => scatterChartGroupSchema.safeParse(value),
 };

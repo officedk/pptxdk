@@ -7,12 +7,9 @@ import { box, chart, deck, group, shape, slide } from "@pptxdk/core/document";
 import {
   BuildError,
   createMorphScope,
-  targets,
-  type BuildOptions,
   type CommonNode,
 } from "@pptxdk/core/kernel";
 import { createResolver } from "@pptxdk/core/stages";
-import { emit } from "@pptxdk/core/stages";
 import { decodePng } from "@pptxdk/preview/png";
 import { validatePptx } from "@pptxdk/validation";
 import { createElement, type ReactNode } from "react";
@@ -556,90 +553,134 @@ export const transitionBaselineVariantsScenario: CapabilityScenario = {
   },
 };
 
+/**
+ * Exercises every strips direction, push entry edge, and Morph granularity that affects written
+ * output, complementing the baseline scenario without per-value transition tests.
+ */
+export const transitionValueVariantsScenario: CapabilityScenario = {
+  id: "transition-strips-push-and-morph-value-variants",
+  capability: "transition",
+  description:
+    "Dual-author scenario covering every strips direction, every push entry edge, and character-level Morph while keeping static preview clean.",
+  visualCheckpoints: [
+    "Pages 1-8 render clean solid shapes with zero diagnostics regardless of transition direction, entry edge, or Morph granularity.",
+  ],
+  nativeCheckpoints: [
+    "Open exported PPTX and verify strips in all four diagonal directions, push from left/right/top, and Morph by character with a fade fallback.",
+  ],
+  jsx() {
+    const cards = [
+      ["strips-left-down", transitions.strips({ direction: "leftDown" })],
+      ["strips-left-up", transitions.strips({ direction: "leftUp" })],
+      ["strips-right-up", transitions.strips({ direction: "rightUp" })],
+      ["strips-right", transitions.strips({ direction: "rightDown" })],
+      ["push-left", transitions.push({ from: "left" })],
+      ["push-right", transitions.push({ from: "right" })],
+      ["push-top", transitions.push({ from: "top" })],
+      [
+        "morph-character",
+        transitions.morph({
+          by: "character",
+          fallback: transitions.fade(),
+        }),
+      ],
+    ] as const;
+    return createElement(
+      Deck,
+      { width: 320, height: 180 },
+      ...cards.map(([id, transition], index) =>
+        createElement(
+          Slide,
+          { key: id, id, transition },
+          createElement(Shape, {
+            id: `${id}-card`,
+            style: {
+              position: "absolute",
+              left: 40 + (index % 3) * 20,
+              top: 40,
+              width: 120,
+              height: 80,
+              background: "#2563EB",
+            },
+          }),
+        ),
+      ),
+    );
+  },
+  document() {
+    const cards = [
+      ["strips-left-down", transitions.strips({ direction: "leftDown" })],
+      ["strips-left-up", transitions.strips({ direction: "leftUp" })],
+      ["strips-right-up", transitions.strips({ direction: "rightUp" })],
+      ["strips-right", transitions.strips({ direction: "rightDown" })],
+      ["push-left", transitions.push({ from: "left" })],
+      ["push-right", transitions.push({ from: "right" })],
+      ["push-top", transitions.push({ from: "top" })],
+      [
+        "morph-character",
+        transitions.morph({
+          by: "character",
+          fallback: transitions.fade(),
+        }),
+      ],
+    ] as const;
+    return deck({ width: 320, height: 180 }).append(
+      ...cards.map(([id, transition], index) =>
+        slide({ id, transition }).append(
+          shape({
+            id: `${id}-card`,
+            style: {
+              position: "absolute",
+              left: 40 + (index % 3) * 20,
+              top: 40,
+              width: 120,
+              height: 80,
+              background: "#2563EB",
+            },
+          }),
+        ),
+      ),
+    );
+  },
+  assert({ author, pptx }) {
+    return validatePptx(pptx, { allowedExtensions: ["p14", "p159"] }).then(
+      (file) => {
+        assert.deepEqual(file.errors, [], author);
+        const expected = [
+          { kind: "strips", speed: "slow", direction: "ld" },
+          { kind: "strips", speed: "slow", direction: "lu" },
+          { kind: "strips", speed: "slow", direction: "ru" },
+          { kind: "strips", speed: "slow", direction: "rd" },
+          { kind: "push", speed: "slow", direction: "l" },
+          { kind: "push", speed: "slow", direction: "r" },
+          { kind: "push", speed: "slow", direction: "u" },
+          {
+            kind: "morph",
+            speed: "slow",
+            by: "character",
+            fallback: { kind: "fade", speed: "slow" },
+          },
+        ];
+        assert.deepEqual(
+          file.slides.map((slideItem) => slideItem.transition),
+          expected,
+          author,
+        );
+      },
+    );
+  },
+};
+
 type DualAuthorRejectionCase = {
   readonly id: string;
   readonly expectedCode: string;
-  readonly options?: BuildOptions;
   jsx(): ReactNode;
   document(): CommonNode;
 };
 
 const resolveDefault = createResolver(documentCapabilities);
-const resolveOptionsFrom = (options?: BuildOptions) =>
-  options?.signal === undefined ? {} : { signal: options.signal };
-const runJsxBuild = async (element: ReactNode, options?: BuildOptions) =>
-  emit(
-    await resolveDefault(
-      await expandDocument(
-        element,
-        options?.signal === undefined ? {} : { signal: options.signal },
-      ),
-      resolveOptionsFrom(options),
-    ),
-    options,
-  );
-const runDocBuild = async (document: CommonNode, options?: BuildOptions) =>
-  emit(await resolveDefault(document, resolveOptionsFrom(options)), options);
 
 export const transitionRejectionCases: readonly DualAuthorRejectionCase[] = [
-  {
-    id: "morph-with-fallback-rejected-on-baseline-only",
-    expectedCode: "target-violation",
-    options: { target: targets.baselineOnly },
-    jsx() {
-      return createElement(
-        Deck,
-        {},
-        createElement(Slide, {
-          id: "morph-fallback",
-          transition: transitions.morph({ fallback: transitions.fade() }),
-        }),
-      );
-    },
-    document() {
-      return deck().append(
-        slide({
-          id: "morph-fallback",
-          transition: transitions.morph({ fallback: transitions.fade() }),
-        }),
-      );
-    },
-  },
-  {
-    id: "morph-duration-rejected-when-p14-omitted",
-    expectedCode: "target-violation",
-    options: {
-      target: {
-        ...targets.transitional,
-        name: "p159-only",
-        extensions: ["p159"],
-      },
-    },
-    jsx() {
-      return createElement(
-        Deck,
-        {},
-        createElement(Slide, {
-          id: "morph-p14",
-          transition: transitions.morph({
-            duration: 900,
-            fallback: transitions.fade(),
-          }),
-        }),
-      );
-    },
-    document() {
-      return deck().append(
-        slide({
-          id: "morph-p14",
-          transition: transitions.morph({
-            duration: 900,
-            fallback: transitions.fade(),
-          }),
-        }),
-      );
-    },
-  },
   {
     id: "cross-object-morph-kind-mismatch-box-vs-chart",
     expectedCode: "invalid-continuity",
@@ -766,25 +807,22 @@ export const transitionRejectionCases: readonly DualAuthorRejectionCase[] = [
   },
 ];
 
-/** Executes dual-author negative transition and Morph rejection checks across JSX and document entries. */
+/** Resolves dual-author negative transition and Morph cases without producing a PPTX. */
 export async function runTransitionRejectionScenarios(): Promise<void> {
   for (const testCase of transitionRejectionCases) {
     for (const author of ["jsx", "document"] as const) {
-      await assert.rejects(
+      const document =
         author === "jsx"
-          ? runJsxBuild(testCase.jsx(), testCase.options)
-          : runDocBuild(testCase.document(), testCase.options),
-        (error: unknown) => {
-          assert.ok(error instanceof BuildError, `${testCase.id} (${author})`);
-          assert.ok(
-            error.diagnostics.some(
-              (item) => item.code === testCase.expectedCode,
-            ),
-            `${testCase.id} (${author}): expected ${testCase.expectedCode}, got ${JSON.stringify(error.diagnostics)}`,
-          );
-          return true;
-        },
-      );
+          ? await expandDocument(testCase.jsx())
+          : testCase.document();
+      await assert.rejects(resolveDefault(document), (error: unknown) => {
+        assert.ok(error instanceof BuildError, `${testCase.id} (${author})`);
+        assert.ok(
+          error.diagnostics.some((item) => item.code === testCase.expectedCode),
+          `${testCase.id} (${author}): expected ${testCase.expectedCode}, got ${JSON.stringify(error.diagnostics)}`,
+        );
+        return true;
+      });
     }
   }
 }

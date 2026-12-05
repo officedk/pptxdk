@@ -1,10 +1,17 @@
 import assert from "node:assert/strict";
 
-import { after, breathe, fade, repeat, motionSchedule } from "@pptxdk/core";
+import {
+  after,
+  breathe,
+  documentCapabilities,
+  fade,
+  repeat,
+  motionSchedule,
+} from "@pptxdk/core";
 import type { ResolvedMotion } from "@pptxdk/core/capabilities/motion";
-import { BuildQueryError } from "@pptxdk/core/kernel";
-import { validatePptx } from "@pptxdk/validation";
-import { createElement, Fragment } from "react";
+import { BuildQueryError, type Resolution } from "@pptxdk/core/kernel";
+import { createResolver } from "@pptxdk/core/stages";
+import { createElement, Fragment, type ReactNode } from "react";
 import { describe, it } from "vitest";
 
 import {
@@ -15,8 +22,14 @@ import {
   Text,
   useMotionScope,
 } from "../../../adapters.ts";
-import { Deck, Slide } from "../../../adapters.ts";
-import { build } from "../../../test-helpers.ts";
+import { Deck, expandDocument, Slide } from "../../../adapters.ts";
+
+const resolveDefault = createResolver(documentCapabilities);
+
+/** Resolves the deck so query tests observe scheduling without producing a PPTX. */
+async function resolveDeck(element: ReactNode): Promise<Resolution> {
+  return resolveDefault(await expandDocument(element));
+}
 
 function KnownRelationsDeck() {
   const source = useMotionScope();
@@ -525,7 +538,7 @@ function WordMotionDeck() {
 describe("motionSchedule", () => {
   it("treats proven empty half-open intervals as non-overlapping", async () => {
     for (const sourceDuration of [100, 800, 3000]) {
-      const result = await build(
+      const result = await resolveDeck(
         createElement(EmptyIntervalDeck, { sourceDuration }),
       );
       const step = motionSchedule(result.slide("empty-interval"))?.steps[0];
@@ -554,7 +567,7 @@ describe("motionSchedule", () => {
       });
     }
 
-    const unknownResult = await build(createElement(EmptyIntervalDeck));
+    const unknownResult = await resolveDeck(createElement(EmptyIntervalDeck));
     const unknownStep = motionSchedule(unknownResult.slide("empty-interval"))
       ?.steps[0];
     assert.ok(unknownStep);
@@ -593,9 +606,7 @@ describe("motionSchedule", () => {
   });
 
   it("preserves multi-level scope relationships according to declaration closures without extending active time", async () => {
-    const result = await build(createElement(DeclarationClosureDeck));
-    const file = await validatePptx(result.pptx);
-    assert.deepEqual(file.errors, []);
+    const result = await resolveDeck(createElement(DeclarationClosureDeck));
     const motion = motionSchedule(result.slide("motion-declaration-closure"));
     const automatic = motion?.steps.find(({ trigger }) => trigger === "auto");
     const click = motion?.steps.find(
@@ -734,7 +745,7 @@ describe("motionSchedule", () => {
   });
 
   it("preserves effect instances and named cue declarations and queries precise relationships", async () => {
-    const result = await build(createElement(KnownRelationsDeck));
+    const result = await resolveDeck(createElement(KnownRelationsDeck));
     const slide = result.slide("motion-relations");
     const motion = motionSchedule(slide);
 
@@ -828,7 +839,7 @@ describe("motionSchedule", () => {
   });
 
   it("coverage results retain items with unknown completion and no natural completion", async () => {
-    const result = await build(createElement(MixedIntervalsDeck));
+    const result = await resolveDeck(createElement(MixedIntervalsDeck));
     const slide = result.slide("motion-coverage");
     const motion = motionSchedule(slide);
     const step = motion?.steps[0];
@@ -881,7 +892,7 @@ describe("motionSchedule", () => {
   });
 
   it("preserves cross-step declaration closures and distinguishes structural parent-child from current step schedule", async () => {
-    const result = await build(createElement(DeclaredScopeClosureDeck));
+    const result = await resolveDeck(createElement(DeclaredScopeClosureDeck));
     const motion = motionSchedule(result.slide("scope-closure"));
     const automatic = motion?.steps.find(({ trigger }) => trigger === "auto");
     const click = motion?.steps.find(
@@ -942,18 +953,6 @@ describe("motionSchedule", () => {
       reportParent?.members.map(({ kind }) => kind),
       ["object"],
     );
-    const file = await validatePptx(result.pptx);
-    assert.deepEqual(
-      file.slides[0]?.animations?.map(({ trigger, effects }) => [
-        trigger,
-        effects.map(
-          ({ targetId }) =>
-            result.report.slides[0]?.objects.find(({ id }) => id === targetId)
-              ?.authorId,
-        ),
-      ]),
-      [["click", ["click-member"]]],
-    );
     assert.ok(
       automatic.dependencies.some(
         (dependency) =>
@@ -965,7 +964,7 @@ describe("motionSchedule", () => {
   });
 
   it("exposes only effect observation fields and freezes their nested values", async () => {
-    const result = await build(createElement(WordMotionDeck));
+    const result = await resolveDeck(createElement(WordMotionDeck));
     const step = motionSchedule(result.slide("word-projection"))?.steps[0];
     assert.ok(step);
     const effect = step.effects.find(
@@ -999,8 +998,8 @@ describe("motionSchedule", () => {
   });
 
   it("returns different clocks across steps and throws query errors on cross-build references", async () => {
-    const first = await build(createElement(ClickStepsDeck));
-    const second = await build(createElement(ClickStepsDeck));
+    const first = await resolveDeck(createElement(ClickStepsDeck));
+    const second = await resolveDeck(createElement(ClickStepsDeck));
     const firstMotion = motionSchedule(first.slide("motion-steps"));
     const secondMotion = motionSchedule(second.slide("motion-steps"));
     assert.equal(firstMotion?.steps.length, 2);

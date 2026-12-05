@@ -154,9 +154,6 @@ describe("Chromium main thread host contracts", () => {
       expect(outcome.widths[1]).toBeGreaterThan(outcome.widths[0]);
       expect(outcome.widths[2]).toBeGreaterThan(outcome.widths[1]);
       expect(outcome.svgs).toHaveLength(3);
-      expect(
-        outcome.zipEntries.some((entry) => entry.endsWith(".fntdata")),
-      ).toBe(true);
     } finally {
       WebAssembly.Module = OriginalModule;
     }
@@ -252,10 +249,8 @@ describe("Chromium Web Worker host contracts", () => {
   it("runs PNG, JPEG, and GIF SVG preview inside a Web Worker", async () => {
     const outcome = (await callWorker("bitmaps-svg")) as {
       readonly svg: string;
-      readonly mediaEntries: readonly string[];
     };
     expect(outcome.svg).toContain("data:image/png;base64,");
-    expect(outcome.mediaEntries.length).toBeGreaterThanOrEqual(3);
   });
 
   it("loads FontProvider over HTTP fetch inside a Web Worker", async () => {

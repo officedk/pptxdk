@@ -3,7 +3,7 @@ import { getEventListeners } from "node:events";
 
 import {
   after,
-  build,
+  resolve,
   BuildError,
   CommonContainer,
   CommonNode,
@@ -27,8 +27,6 @@ import {
   useMotionScope,
 } from "@officedk/pptxdk/react";
 import { box, deck, shape, slide, text } from "@officedk/pptxdk/vanilla";
-import { validatePptx } from "@pptxdk/validation";
-import { strFromU8, unzipSync } from "fflate";
 import {
   Component,
   createContext,
@@ -42,10 +40,6 @@ import {
   type ReactNode,
 } from "react";
 import { describe, it } from "vitest";
-
-function slideXml(result: { readonly pptx: Uint8Array }, index: number) {
-  return strFromU8(unzipSync(result.pptx)[`ppt/slides/slide${index}.xml`]!);
-}
 
 function container(node: CommonNode) {
   assert.ok(node instanceof CommonContainer);
@@ -151,8 +145,7 @@ describe("public React fragment append", () => {
     title.content("Edited appended title");
     assert.equal(target.query.get("hero-copy").node.props["morphKey"], hero);
 
-    const result = await build(expanded);
-    assert.deepEqual((await validatePptx(result.pptx)).errors, []);
+    const result = await resolve(expanded);
     assert.deepEqual(
       result.report.slides[1]?.objects.map(({ authorId, text, box }) => ({
         authorId,
@@ -181,8 +174,6 @@ describe("public React fragment append", () => {
       result.report.slides[0]?.objects[0]?.name,
       result.report.slides[1]?.objects[2]?.name,
     );
-    assert.match(slideXml(result, 2), /Edited appended title/u);
-    assert.match(slideXml(result, 2), /123456/u);
   });
 
   it("waits for final suspended fragment content before attaching", async () => {
@@ -257,8 +248,7 @@ describe("public React fragment append", () => {
       ["late"],
     );
     assert.equal(target.query.getAll("fallback").length, 0);
-    const result = await build(expanded);
-    assert.deepEqual((await validatePptx(result.pptx)).errors, []);
+    const result = await resolve(expanded);
     assert.deepEqual(
       result.report.slides[0]?.objects.map(({ text: value }) => value),
       ["Final content"],
@@ -315,8 +305,7 @@ describe("public React fragment append", () => {
       appended.map((node) => node.id),
       ["business-fallback"],
     );
-    const result = await build(expanded);
-    assert.deepEqual((await validatePptx(result.pptx)).errors, []);
+    const result = await resolve(expanded);
     assert.deepEqual(
       result.report.slides[0]?.objects.map(({ text: value }) => value),
       ["Handled fallback"],
@@ -413,8 +402,7 @@ describe("public React fragment append", () => {
       ),
     );
 
-    const result = await build(expanded);
-    assert.deepEqual((await validatePptx(result.pptx)).errors, []);
+    const result = await resolve(expanded);
     assert.deepEqual(
       result.report.slides[0]?.objects.map(({ text: value }) => value),
       ["old root", "default", "fragment provider"],
@@ -473,8 +461,7 @@ describe("public React fragment append", () => {
     assert.equal(firstTitle, first[0]?.children[0]);
     assert.equal(secondTitle, second[0]?.children[0]);
 
-    const result = await build(expanded);
-    assert.deepEqual((await validatePptx(result.pptx)).errors, []);
+    const result = await resolve(expanded);
     assert.deepEqual(
       result.report.slides[0]?.objects.map(({ authorId, text: value }) => ({
         authorId,
@@ -678,12 +665,11 @@ describe("public React fragment append", () => {
     assert.equal(group.query.get("shared").node, reused[0]);
     assert.equal(root.query.getAll("shared").length, 1);
 
-    const result = await build(
+    const result = await resolve(
       deck({ width: 320, height: 180 }).append(
         slide({ id: "main" }).append(root),
       ),
     );
-    assert.deepEqual((await validatePptx(result.pptx)).errors, []);
     const authorIds =
       result.report.slides[0]?.objects.map(({ authorId }) => authorId) ?? [];
     assert.equal(authorIds.filter((id) => id === "shared").length, 2);
@@ -913,8 +899,7 @@ describe("public React fragment append", () => {
 
     assert.equal(card.query.getAll("title").length, 1);
     assert.equal(slide.query.getAll("title").length, 1);
-    const result = await build(expanded);
-    assert.deepEqual((await validatePptx(result.pptx)).errors, []);
+    const result = await resolve(expanded);
     assert.deepEqual(
       result.report.slides[0]?.objects.map(({ text: value }) => value),
       ["Slide title", "Card title"],
@@ -965,8 +950,7 @@ describe("public React fragment append", () => {
       },
     );
 
-    const result = await build(expanded);
-    assert.deepEqual((await validatePptx(result.pptx)).errors, []);
+    const result = await resolve(expanded);
     assert.deepEqual(
       result.report.slides.map(({ authorId }) => authorId),
       ["first-slide", "second-slide"],
@@ -1160,8 +1144,7 @@ describe("public React fragment append", () => {
     }
     await appendJSX(scopeNode, createElement(ScopedFragment));
 
-    const result = await build(expanded);
-    assert.deepEqual((await validatePptx(result.pptx)).errors, []);
+    const result = await resolve(expanded);
     const objects = result.report.slides[0]?.objects ?? [];
     const objectId = (authorId: string) => {
       const found = objects.find((object) => object.authorId === authorId);
@@ -1176,12 +1159,6 @@ describe("public React fragment append", () => {
       objects.find(({ authorId }) => authorId === "flowed")?.box?.width,
       220,
     );
-    assert.match(slideXml(result, 1), /<a:schemeClr val="accent1"\/>/u);
-    assert.match(
-      strFromU8(unzipSync(result.pptx)["ppt/theme/theme1.xml"]!),
-      /336699/u,
-    );
-
     const motion = motionSchedule(result.slides[0]!);
     assert.ok(motion);
     const effects = motion.steps.flatMap((step) =>

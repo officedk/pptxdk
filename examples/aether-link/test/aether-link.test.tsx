@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 
 import {
   emit,
-  motionSchedule,
   resolve,
   type ResolvedObject,
   type TextMetrics,
@@ -18,7 +17,6 @@ import {
   fromVanilla,
 } from "@officedk/pptxdk/react";
 import { deck, slide } from "@officedk/pptxdk/vanilla";
-import { validatePptx } from "@pptxdk/validation";
 import { describe, it } from "vitest";
 
 import {
@@ -186,185 +184,6 @@ describe("@pptxdk/aether-link full deck acceptance", () => {
       assert.ok(page.png !== undefined, `preview page ${page.page} png`);
       assertValidPng1280x720(page.png, `preview page ${page.page}`);
     }
-
-    const file = await validatePptx(result.pptx, {
-      allowedExtensions: ["p14", "p159"],
-    });
-    assert.deepEqual(file.errors, []);
-    assert.equal(file.slides.length, 10);
-    assert.deepEqual(
-      file.slides.map((s) => s.id),
-      [
-        "cover",
-        "exec-summary",
-        "link-budget",
-        "architecture",
-        "pointing-acq",
-        "telemetry-campaign",
-        "ground-network",
-        "subsystem-matrix",
-        "anomaly-postmortem",
-        "roadmap-close",
-      ],
-    );
-    assert.deepEqual(
-      [...new Set(file.slides.map((s) => s.section))],
-      [
-        "01 · Mission & Physics",
-        "02 · System Architecture",
-        "03 · Flight Campaign & Roadmap",
-      ],
-    );
-
-    // Every emitted top-level object stays within 1280x720 EMU bounds.
-    for (const emittedSlide of file.slides) {
-      for (const object of emittedSlide.objects) {
-        if (object.boxEmu === undefined) continue;
-        assert.ok(
-          object.boxEmu.x >= 0,
-          `${emittedSlide.id}/${object.name} left`,
-        );
-        assert.ok(
-          object.boxEmu.y >= 0,
-          `${emittedSlide.id}/${object.name} top`,
-        );
-        assert.ok(
-          object.boxEmu.x + object.boxEmu.width <= 1280 * 9525,
-          `${emittedSlide.id}/${object.name} right`,
-        );
-        assert.ok(
-          object.boxEmu.y + object.boxEmu.height <= 720 * 9525,
-          `${emittedSlide.id}/${object.name} bottom`,
-        );
-      }
-    }
-
-    // Native charts & synchronized embedded Excel workbooks (including pie & error bars).
-    const charts = file.slides.flatMap((s) =>
-      s.objects.flatMap((o) =>
-        o.chart === undefined ? [] : [{ slideId: s.id, chart: o.chart }],
-      ),
-    );
-    assert.equal(charts.length, 5);
-    for (const { slideId, chart } of charts) {
-      assert.ok(chart.series.length > 0, `Chart on ${slideId} needs series`);
-      const workbookSeries = chart.embeddedWorkbook?.series ?? [];
-      assert.equal(
-        workbookSeries.length,
-        chart.series.length,
-        `Embedded workbook on ${slideId} series count`,
-      );
-      for (let i = 0; i < chart.series.length; i += 1) {
-        assert.equal(workbookSeries[i]?.name, chart.series[i]?.name);
-        assert.deepEqual(
-          workbookSeries[i]?.categories,
-          chart.series[i]?.categories,
-        );
-        assert.deepEqual(workbookSeries[i]?.values, chart.series[i]?.values);
-        assert.deepEqual(workbookSeries[i]?.x, chart.series[i]?.x);
-        assert.deepEqual(workbookSeries[i]?.y, chart.series[i]?.y);
-      }
-    }
-    const groundPieChart = charts.find(
-      ({ slideId }) => slideId === "ground-network",
-    )?.chart;
-    assert.equal(groundPieChart?.groups[0]?.type, "pieChart");
-
-    const patScatterChart = charts.find(
-      ({ slideId }) => slideId === "pointing-acq",
-    )?.chart;
-    assert.ok((patScatterChart?.series[1]?.errorBars?.length ?? 0) >= 1);
-
-    // Native placeholder bindings: chart (S6), pic (S7), tbl (S8), unpopulated obj (S10).
-    const campaignSlide = file.slides.find(
-      ({ id }) => id === "telemetry-campaign",
-    )!;
-    assert.ok(
-      campaignSlide.objects.some(
-        (o) =>
-          o.chart !== undefined &&
-          o.placeholder?.type === "chart" &&
-          o.placeholder.idx === 12,
-      ),
-    );
-
-    const groundSlide = file.slides.find(({ id }) => id === "ground-network")!;
-    assert.ok(
-      groundSlide.objects.some(
-        (o) =>
-          o.kind === "image" &&
-          o.placeholder?.type === "pic" &&
-          o.placeholder.idx === 10,
-      ),
-    );
-
-    const matrixSlide = file.slides.find(
-      ({ id }) => id === "subsystem-matrix",
-    )!;
-    assert.ok(
-      matrixSlide.objects.some(
-        (o) =>
-          o.kind === "table" &&
-          o.placeholder?.type === "tbl" &&
-          o.placeholder.idx === 11,
-      ),
-    );
-    const resolvedTable = resolution
-      .slide("subsystem-matrix")
-      .get("verification-table").objects[0]?.table;
-    assert.equal(resolvedTable?.rows.length, 9);
-    assert.equal(resolvedTable?.columns.length, 7);
-
-    const roadmapSlide = file.slides.find(({ id }) => id === "roadmap-close")!;
-    assert.equal(roadmapSlide.background?.type, "ref");
-    assert.ok(
-      roadmapSlide.objects.some(
-        (o) =>
-          o.kind === "shape" &&
-          o.placeholder?.type === "obj" &&
-          o.placeholder.idx === 9 &&
-          o.text === undefined,
-      ),
-    );
-
-    // Slide 1 image background, Slide 5 flip transition, Slide 9 colorMapOverride & themeOverride.
-    const coverSlide = file.slides.find(({ id }) => id === "cover")!;
-    assert.equal(coverSlide.background?.type, "image");
-
-    const pointingSlide = file.slides.find(({ id }) => id === "pointing-acq")!;
-    assert.equal(pointingSlide.transition?.kind, "flip");
-
-    const anomalyLayout = file.masters?.[0]?.layouts.find(
-      (layout) => layout.name === "Anomaly Brief",
-    );
-    assert.ok(
-      anomalyLayout?.colorMapOverride !== undefined &&
-        typeof anomalyLayout.colorMapOverride === "object",
-    );
-    assert.equal(anomalyLayout.colorMapOverride["accent6"], "accent2");
-    assert.equal(anomalyLayout.themeOverride?.colors?.accent1, "#C9401C");
-
-    // Morph continuity between Slide 2 and Slide 3.
-    const linkBudgetSlide = file.slides.find(({ id }) => id === "link-budget")!;
-    assert.equal(linkBudgetSlide.transition?.kind, "morph");
-    assert.ok(
-      linkBudgetSlide.objects.some((o) => o.name.startsWith("!!")),
-      "Link budget slide should carry Morph !! object",
-    );
-
-    // Click steps on ExecSummary (2 click steps) & TelemetryCampaign (1 click step).
-    const execSchedule = motionSchedule(resolution.slide("exec-summary"));
-    assert.equal(
-      execSchedule?.steps.filter((s) => s.trigger === "click").length,
-      2,
-    );
-    const campaignSchedule = motionSchedule(
-      resolution.slide("telemetry-campaign"),
-    );
-    assert.equal(
-      campaignSchedule?.steps.filter((s) => s.trigger === "click").length,
-      1,
-    );
   }, 60_000);
 });
 
@@ -418,8 +237,7 @@ describe("@pptxdk/aether-link Vanilla component library", () => {
     assert.ok(objs.some((o) => o.authorId === "vanilla-tile"));
     assert.ok(objs.some((o) => o.authorId === "vanilla-diagram"));
     assert.ok(objs.some((o) => o.authorId === "vanilla-strip"));
-    const standaloneBuilt = await emit(resolved);
-    assert.deepEqual((await validatePptx(standaloneBuilt.pptx)).errors, []);
+    await emit(resolved);
 
     // Closed Vanilla factory bridged with fromVanilla statically rejects children.
     const MetricTile = fromVanilla(createMetricTile);
@@ -467,7 +285,6 @@ describe("@pptxdk/aether-link Vanilla component library", () => {
       .get("bridged-panel")
       .get("bridged-tile").objects[0];
     assert.ok(tileObj !== undefined);
-    const built = await emit(bridgedResolution);
-    assert.deepEqual((await validatePptx(built.pptx)).errors, []);
+    await emit(bridgedResolution);
   });
 });

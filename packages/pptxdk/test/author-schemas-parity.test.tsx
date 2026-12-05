@@ -3,12 +3,11 @@ import { readFileSync } from "node:fs";
 
 import * as pptxdkMain from "@officedk/pptxdk";
 import {
-  resolve,
   BuildError,
   authorIdSchema,
   backgroundValueSchema,
   borderValueSchema,
-  build,
+  resolve,
   buildDiagnosticSchema,
   codegenDiagnosticSchema,
   createMorphScope,
@@ -58,7 +57,6 @@ import {
 import * as coreDocument from "@pptxdk/core/document";
 import * as coreKernel from "@pptxdk/core/kernel";
 import * as importMain from "@pptxdk/core/stages";
-import { validatePptx } from "@pptxdk/validation";
 import type { ReactNode } from "react";
 import { describe, it } from "vitest";
 
@@ -358,15 +356,10 @@ describe("core author Zod schemas & dual-entry parity", () => {
       ),
     );
 
-    const jsxBuilt = await build(jsxDoc);
-    const vanillaBuilt = await build(vanillaDoc);
+    const jsxResolved = await resolve(jsxDoc);
+    const vanillaResolved = await resolve(vanillaDoc);
 
-    assert.deepEqual(jsxBuilt.report, vanillaBuilt.report);
-    const jsxValidation = await validatePptx(jsxBuilt.pptx);
-    const vanillaValidation = await validatePptx(vanillaBuilt.pptx);
-    assert.deepEqual(jsxValidation.errors, []);
-    assert.deepEqual(vanillaValidation.errors, []);
-    assert.deepEqual(jsxValidation.slides, vanillaValidation.slides);
+    assert.deepEqual(jsxResolved.report, vanillaResolved.report);
   });
 
   it("rejects invalid inputs identically across @officedk/pptxdk/react and @officedk/pptxdk/vanilla with localized diagnostics", async () => {

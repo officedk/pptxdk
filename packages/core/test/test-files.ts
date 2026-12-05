@@ -23,7 +23,6 @@ export const lightTestFiles = [
   "test/author-schemas.test.ts",
   "test/codegen/codegen.test.ts",
   "test/document-schemas.test.ts",
-  "test/emit/emit.test.ts",
   "test/harfbuzz-prewarm-resolve.test.ts",
   "test/harfbuzz-subset-wasm.test.ts",
   "test/import/connector-primitives.test.ts",

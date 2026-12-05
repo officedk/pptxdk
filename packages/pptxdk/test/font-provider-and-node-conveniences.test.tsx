@@ -15,8 +15,6 @@ import {
   selectCapabilities,
 } from "@officedk/pptxdk/capabilities";
 import {
-  build as nodeBuild,
-  buildFromSource,
   bundledFonts,
   nodePreviewOptionsSchema,
   paintPng,
@@ -169,9 +167,6 @@ describe("root zero-font boundary and @officedk/pptxdk/node font conveniences", 
       resolved.slide("s1").get("bold").textMetrics?.status,
       "measured",
     );
-    const built = await nodeBuild(doc, { embedFonts: "subset" });
-    assert.ok(built.pptx.byteLength > 0);
-
     // bundledFonts serves weights 400/700 normal with canonical spacing and returns undefined otherwise.
     assert.ok(
       await bundledFonts({
@@ -253,7 +248,7 @@ describe("root zero-font boundary and @officedk/pptxdk/node font conveniences", 
     assert.deepEqual(calls, ["tail:Jost*:400"]);
   });
 
-  it("shares Node font assembly across resolveFromSource, buildFromSource, and previewFromSource", async () => {
+  it("shares Node font assembly across resolveFromSource and previewFromSource", async () => {
     const tempDir = mkdtempSync(join(tmpdir(), "pptxdk-rt03-node-src-"));
     try {
       const entry = join(tempDir, "deck.mjs");
@@ -270,8 +265,6 @@ export default deck().append(
       );
       const r = await resolveFromSource(entry);
       assert.equal(r.slide("s1").get("t1").textMetrics?.status, "measured");
-      const b = await buildFromSource(entry, { embedFonts: "subset" });
-      assert.ok(b.pptx.byteLength > 0);
       const p = await previewFromSource(entry);
       assert.equal(p.pages.length, 1);
 

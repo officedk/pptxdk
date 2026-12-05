@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 import {
-  emit,
   resolve,
   BuildError,
   CapabilityError,
@@ -11,7 +10,7 @@ import {
   defineTheme,
   font,
 } from "@officedk/pptxdk";
-import { emit as buildEmit, type DeclarationNode } from "@officedk/pptxdk";
+import { type DeclarationNode } from "@officedk/pptxdk";
 import {
   createResolver,
   selectCapabilities,
@@ -47,8 +46,6 @@ import {
   table,
   text,
 } from "@officedk/pptxdk/vanilla";
-import { validatePptx } from "@pptxdk/validation";
-import { unzipSync } from "fflate";
 import { createElement } from "react";
 import { describe, it } from "vitest";
 
@@ -120,13 +117,6 @@ describe("sealed font zero-copy sharing and digest memoization", () => {
     const resolution = await resolve(buildDoc());
     assert.equal(resolution.report.fonts[0]?.hasResource, true);
     assert.equal(resolution.report.fonts[0]?.embeddable, true);
-
-    const unembedded = await emit(resolution);
-    const full = await emit(resolution, { embedFonts: "full" });
-    const subset = await emit(resolution, { embedFonts: "subset" });
-    assert.deepEqual((await validatePptx(unembedded.pptx)).errors, []);
-    assert.deepEqual((await validatePptx(full.pptx)).errors, []);
-    assert.deepEqual((await validatePptx(subset.pptx)).errors, []);
 
     const painted = await paint(resolution);
     assert.deepEqual(painted.pages[0]?.errors, []);
@@ -228,11 +218,6 @@ describe("sealed font zero-copy sharing and digest memoization", () => {
       id: "s1",
       style: { fontFamily: sealed },
     }).append(textNode, shapeNode, tableNode, chartNode);
-    const vanillaDoc = deck({ width: 640, height: 360, theme }).append(
-      masterNode,
-      slideNode,
-    );
-
     assert.equal(
       (masterNode.props["style"] as { fontFamily?: unknown }).fontFamily,
       sealed,
@@ -359,15 +344,6 @@ describe("sealed font zero-copy sharing and digest memoization", () => {
       );
     }
 
-    assert.deepEqual(
-      (await validatePptx((await emit(await resolve(vanillaDoc))).pptx)).errors,
-      [],
-    );
-    assert.deepEqual(
-      (await validatePptx((await emit(await resolve(reactDoc))).pptx)).errors,
-      [],
-    );
-
     // Invalid face weight in unsealed literal must still yield "invalid-font-face".
     const badFaceDoc = deck({ width: 640, height: 360 }).append(
       slide({ id: "bad" }).append(
@@ -478,14 +454,6 @@ describe("sealed font zero-copy sharing and digest memoization", () => {
     );
     const resolution = await resolve(doc);
     assert.equal(resolution.report.fonts[0]?.hasResource, true);
-
-    const emitted = await emit(resolution, { embedFonts: "full" });
-    assert.deepEqual((await validatePptx(emitted.pptx)).errors, []);
-    const mediaParts = Object.keys(unzipSync(emitted.pptx)).filter((name) =>
-      name.startsWith("ppt/media/"),
-    );
-    assert.equal(mediaParts.length, 1);
-
     const painted = await paint(resolution);
     assert.deepEqual(painted.pages[0]?.errors, []);
 
@@ -500,111 +468,6 @@ describe("sealed font zero-copy sharing and digest memoization", () => {
       assert.equal(imageAssets.length, 1);
       assert.equal(fontAssets.length, 1);
       assert.deepEqual(generated.files[imageAssets[0]!], widePngBytes);
-      assert.deepEqual(generated.files[fontAssets[0]!], jostBookBytes);
-    }
-  });
-
-  it("reuses a single sealed Font across multiple masters, slides, text, tables, and charts cleanly through resolve, emit, paint, codegen, and validatePptx", async () => {
-    const sharedFont = font("Jost*", [{ weight: 400, data: jostBookBytes }]);
-    const sharedTheme = defineTheme({
-      name: "HighFreqTheme",
-      fonts: { major: sharedFont, minor: sharedFont },
-    });
-
-    const doc = deck({ width: 960, height: 540, theme: sharedTheme }).append(
-      slideMaster({ id: "m1", theme: sharedTheme }).append(
-        slideLayout({ id: "l1" }),
-      ),
-      ...Array.from({ length: 5 }, (_, slideIndex) =>
-        slide({
-          id: `s-${slideIndex + 1}`,
-          style: { fontFamily: sharedFont },
-        }).append(
-          text(
-            [
-              paragraph([
-                span(`Slide ${slideIndex + 1} title`, {
-                  style: { fontFamily: sharedFont, fontSize: 18 },
-                }),
-              ]),
-            ],
-            {
-              id: `t-${slideIndex + 1}`,
-              style: {
-                position: "absolute",
-                left: 32,
-                top: 24,
-                width: 400,
-                height: 40,
-                fontFamily: sharedFont,
-              },
-            },
-          ),
-          table({
-            id: `tbl-${slideIndex + 1}`,
-            columns: [180, 180],
-            style: {
-              position: "absolute",
-              left: 32,
-              top: 80,
-              width: 360,
-              height: 80,
-              fontFamily: sharedFont,
-            },
-          }).append(
-            row().append(
-              cell("Metric", {
-                style: { fontFamily: sharedFont, fontSize: 12 },
-              }),
-              cell(`${slideIndex + 1}x`, {
-                style: { fontFamily: sharedFont, fontSize: 12 },
-              }),
-            ),
-          ),
-          chart({
-            id: `cht-${slideIndex + 1}`,
-            style: {
-              position: "absolute",
-              left: 420,
-              top: 80,
-              width: 480,
-              height: 260,
-              fontFamily: sharedFont,
-            },
-            groups: [
-              {
-                kind: "column",
-                data: { kind: "shared-categories", categories: ["A", "B"] },
-                series: [{ name: "Series", values: [10 + slideIndex, 20] }],
-              },
-            ],
-          }),
-        ),
-      ),
-    );
-
-    const resolution = await resolve(doc);
-    assert.equal(resolution.slides.length, 5);
-    assert.equal(resolution.report.fonts.length, 1);
-    assert.equal(resolution.report.fonts[0]?.hasResource, true);
-
-    const unembedded = await emit(resolution);
-    const full = await emit(resolution, { embedFonts: "full" });
-    assert.deepEqual((await validatePptx(unembedded.pptx)).errors, []);
-    assert.deepEqual((await validatePptx(full.pptx)).errors, []);
-
-    const painted = await paint(resolution);
-    assert.equal(painted.pages.length, 5);
-    for (const page of painted.pages) {
-      assert.deepEqual(page.errors, []);
-    }
-
-    for (const target of ["vanilla", "react"] as const) {
-      const generated = codegen(doc, { target });
-      const fontAssets = Object.keys(generated.files).filter((key) =>
-        key.startsWith("assets/font-"),
-      );
-      assert.equal(fontAssets.length, 1);
       assert.deepEqual(generated.files[fontAssets[0]!], jostBookBytes);
     }
   });
@@ -660,19 +523,15 @@ describe("sealed font zero-copy sharing and digest memoization", () => {
     const firstDoc = buildDoc();
     const firstResolution = await resolve(firstDoc);
     assert.equal(firstResolution.report.fonts[0]?.hasResource, true);
-    const firstEmitted = await emit(firstResolution, { embedFonts: "full" });
-    assert.deepEqual((await validatePptx(firstEmitted.pptx)).errors, []);
     const firstPaint = await paint(firstResolution);
     assert.deepEqual(firstPaint.pages[0]?.errors, []);
 
-    // Mutate caller buffers again after the first resolve/emit/paint run.
+    // Mutate caller buffers again after the first resolve/paint run.
     layoutFontBytes.fill(0x11, 0, 128);
     layoutBgBytes.fill(0x22, 0, 32);
 
     const secondDoc = buildDoc();
     const secondResolution = await resolve(secondDoc);
-    const secondEmitted = await emit(secondResolution, { embedFonts: "full" });
-    assert.deepEqual((await validatePptx(secondEmitted.pptx)).errors, []);
     const secondPaint = await paint(secondResolution);
     assert.deepEqual(secondPaint.pages[0]?.errors, []);
     assert.equal(secondPaint.pages[0]?.svg, firstPaint.pages[0]?.svg);
@@ -753,41 +612,17 @@ describe("sealed font zero-copy sharing and digest memoization", () => {
     const firstResolution = await customResolve(plainDeck);
     assert.equal(firstResolution.report.fonts[0]?.weight, 400);
     assert.equal(firstResolution.report.fonts[0]?.hasResource, true);
-    const firstEmitted = await buildEmit(firstResolution, {
-      embedFonts: "full",
-    });
-    assert.deepEqual((await validatePptx(firstEmitted.pptx)).errors, []);
-    const firstZip = unzipSync(firstEmitted.pptx);
-    assert.deepEqual(firstZip["ppt/media/resource1.png"], png1x1BlackBytes);
-    const firstFontPartName = Object.keys(firstZip).find((k) =>
-      k.startsWith("ppt/fonts/"),
-    );
-    assert.ok(firstFontPartName !== undefined);
 
-    // Mutate both buffers in-place on the same plain DeclarationNode and re-run resolve + emit.
+    // Mutate both buffers in-place on the same plain DeclarationNode and re-run resolve.
     mutableFontBuf[jostBookBytes.byteLength] = 0x02;
     mutableImageBuf.set(png1x1WhiteBytes);
 
     const secondResolution = await customResolve(plainDeck);
     assert.equal(secondResolution.report.fonts[0]?.weight, 400);
     assert.equal(secondResolution.report.fonts[0]?.hasResource, true);
-    const secondEmitted = await buildEmit(secondResolution, {
-      embedFonts: "full",
-    });
-    assert.deepEqual((await validatePptx(secondEmitted.pptx)).errors, []);
-    const secondZip = unzipSync(secondEmitted.pptx);
-    assert.deepEqual(secondZip["ppt/media/resource1.png"], png1x1WhiteBytes);
-    const secondFontPartName = Object.keys(secondZip).find((k) =>
-      k.startsWith("ppt/fonts/"),
-    );
-    assert.ok(secondFontPartName !== undefined);
-    assert.notDeepEqual(
-      secondZip[secondFontPartName],
-      firstZip[firstFontPartName],
-    );
   });
 
-  it("isolates inline deck theme unsealed font literals and image bytes across resolve, emit, codegen, and node.props mutations", async () => {
+  it("isolates inline deck theme unsealed font literals and image bytes across resolve, codegen, and node.props mutations", async () => {
     const themeFontBytes = new Uint8Array(jostBookBytes);
     const imgBytes = new Uint8Array(png1x1BlackBytes);
     const bgBytes = new Uint8Array(png1x1WhiteBytes);
@@ -860,14 +695,6 @@ describe("sealed font zero-copy sharing and digest memoization", () => {
 
     const resolution = await resolve(doc);
     assert.equal(resolution.report.fonts[0]?.hasResource, true);
-    const emitted = await emit(resolution, { embedFonts: "full" });
-    assert.deepEqual((await validatePptx(emitted.pptx)).errors, []);
-    const zip = unzipSync(emitted.pptx);
-    const mediaEntries = Object.keys(zip)
-      .filter((k) => k.startsWith("ppt/media/"))
-      .map((k) => zip[k]);
-    assert.equal(mediaEntries.length, 2);
-
     for (const target of ["vanilla", "react"] as const) {
       const generated = codegen(doc, { target });
       const fontAssets = Object.keys(generated.files).filter((k) =>

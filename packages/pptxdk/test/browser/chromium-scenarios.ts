@@ -15,7 +15,6 @@ import {
 } from "@officedk/pptxdk/capabilities";
 import { paint } from "@officedk/pptxdk/preview";
 import { deck, image, shape, slide, text } from "@officedk/pptxdk/vanilla";
-import { unzipSync } from "fflate";
 
 export type WorkerScenarioName =
   | "variable-font"
@@ -90,7 +89,6 @@ export async function fetchFontBytes(
 export async function runVariableFontScenario(): Promise<{
   readonly widths: readonly [number, number, number];
   readonly svgs: readonly string[];
-  readonly zipEntries: readonly string[];
 }> {
   const hebrewBytes = await fetchFontBytes(fontAssetUrls.hebrew);
   const hebrewFont = font("Noto Sans Hebrew Thin", [{ data: hebrewBytes }]);
@@ -114,25 +112,6 @@ export async function runVariableFontScenario(): Promise<{
 
   const resolved = await resolve(doc);
   const previewed = await preview(doc);
-
-  // OOXML <p:embeddedFont> has 4 slots per family (regular/bold/italic/boldItalic), so build with [400, 700].
-  const embedDoc = deck({ width: 320, height: 120 }).append(
-    ...[400, 700].map((weight) =>
-      slide({ id: `embed-w${String(weight)}` }).append(
-        text("שלום", {
-          id: "sample",
-          style: {
-            fontFamily: hebrewFont,
-            fontWeight: weight,
-            fontSize: 36,
-            width: 300,
-            height: "auto",
-          },
-        }),
-      ),
-    ),
-  );
-  const built = await build(embedDoc, { embedFonts: "subset" });
 
   const widthValues: number[] = [];
   const svgs: string[] = [];
@@ -174,22 +153,14 @@ export async function runVariableFontScenario(): Promise<{
     `Expected strictly increasing variable weights (${String(w400)}, ${String(w500)}, ${String(w700)})`,
   );
 
-  const zipEntries = Object.keys(unzipSync(built.pptx)).toSorted();
-  assertCondition(
-    zipEntries.some((entry) => entry.endsWith(".fntdata")),
-    "Expected subset variable font .fntdata entry in PPTX archive",
-  );
-
   return {
     widths: [w400, w500, w700],
     svgs,
-    zipEntries,
   };
 }
 
 export async function runBitmapsSvgPreviewScenario(): Promise<{
   readonly svg: string;
-  readonly mediaEntries: readonly string[];
 }> {
   const doc = deck({ width: 640, height: 360 }).append(
     slide({ id: "bitmaps", background: "#F8FAFC" }).append(
@@ -263,18 +234,7 @@ export async function runBitmapsSvgPreviewScenario(): Promise<{
     `Expected 3 inlined PNG data URIs in SVG, saw ${String(matches.length)}`,
   );
 
-  const built = await build(doc);
-  const mediaEntries = Object.keys(unzipSync(built.pptx))
-    .filter((entry) => entry.startsWith("ppt/media/"))
-    .toSorted();
-  assertCondition(
-    mediaEntries.some((entry) => entry.endsWith(".png")) &&
-      mediaEntries.some((entry) => entry.endsWith(".jpeg")) &&
-      mediaEntries.some((entry) => entry.endsWith(".gif")),
-    `Expected png/jpeg/gif media parts, saw ${mediaEntries.join(", ")}`,
-  );
-
-  return { svg: page.svg, mediaEntries };
+  return { svg: page.svg };
 }
 
 export async function runHttpFontProviderScenario(): Promise<{

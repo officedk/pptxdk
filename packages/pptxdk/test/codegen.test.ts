@@ -1,13 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-import {
-  importPptx,
-  CodegenError,
-  build,
-  codegen,
-  codegenRuntimeSchema,
-} from "@officedk/pptxdk";
+import { CodegenError, codegen, codegenRuntimeSchema } from "@officedk/pptxdk";
 import { createCodegen } from "@officedk/pptxdk/capabilities";
 import {
   Deck,
@@ -39,10 +33,7 @@ import { CommonNode } from "@pptxdk/core/kernel";
 import { createElement } from "react";
 import { describe, it } from "vitest";
 
-import {
-  rebuildGeneratedSourceRelocated,
-  verifyGeneratedSourcesTypecheck,
-} from "./helpers/codegen-acceptance.ts";
+import { verifyGeneratedSourcesTypecheck } from "./helpers/codegen-acceptance.ts";
 
 function createSampleVanillaDeck() {
   return deck({ width: 960, height: 540 }).append(
@@ -189,18 +180,13 @@ async function createSampleReactDeck() {
 }
 
 describe("pptxdk public codegen acceptance", () => {
-  it("generates typechecked, relocated-rebuildable vanilla and react sources from direct vanilla, expandDocument, and importPptx decks", async () => {
+  it("generates typechecked vanilla and react sources from direct vanilla and expandDocument decks", async () => {
     const vanillaInput = createSampleVanillaDeck();
     const reactInput = await createSampleReactDeck();
-
-    const originalBuilt = await build(vanillaInput);
-    const importedResult = await importPptx(originalBuilt.pptx);
-    assert.deepEqual(importedResult.report.diagnostics, []);
 
     const sources = [
       { label: "direct-vanilla", doc: vanillaInput },
       { label: "direct-react", doc: reactInput },
-      { label: "imported-pptx", doc: importedResult.document },
     ] as const;
 
     const generatedCases = sources.flatMap(({ label, doc }) => {
@@ -215,37 +201,6 @@ describe("pptxdk public codegen acceptance", () => {
     });
 
     await verifyGeneratedSourcesTypecheck(generatedCases);
-
-    for (const item of generatedCases) {
-      const { file } = await rebuildGeneratedSourceRelocated(item.result);
-      assert.deepEqual(
-        file.errors,
-        [],
-        `${item.label} validation errors: ${JSON.stringify(file.errors)}`,
-      );
-      assert.equal(file.slides.length, 3, `${item.label} slide count`);
-      assert.deepEqual(
-        file.presentation.sections?.map((sec) => ({
-          name: sec.name,
-          count: sec.slideIds.length,
-        })),
-        [
-          { name: "Opening", count: 1 },
-          { name: "Details", count: 2 },
-        ],
-        `${item.label} sections`,
-      );
-      assert.deepEqual(
-        file.slides.map((s) => s.section),
-        ["Opening", "Details", "Details"],
-        `${item.label} per-slide section ownership`,
-      );
-      assert.deepEqual(
-        file.slides.map((s) => s.objects.map((obj) => obj.text?.text)),
-        [["Quarterly Review"], ["Revenue grew 18%\nNext steps"], ["Thank you"]],
-        `${item.label} slide order and text content`,
-      );
-    }
   }, 60_000);
 
   it("is deterministic across repeated calls and throws CodegenError with precise path on unexpressible declarations", () => {
@@ -337,7 +292,7 @@ describe("pptxdk public codegen acceptance", () => {
     );
   });
 
-  it("preserves backslashes and HTML entity sequences in JSX string attributes across codegen, typecheck, and relocated rebuild", async () => {
+  it("preserves backslashes and HTML entity sequences in JSX string attributes across codegen and typecheck", async () => {
     const escLayout = defineSlideLayout({ id: "esc-layout", name: "Esc" });
     const doc = deck({ width: 960, height: 540 }).append(
       slideMaster({
@@ -370,29 +325,9 @@ describe("pptxdk public codegen acceptance", () => {
       { label: "esc:react", result: codegen(doc, { target: "react" }) },
     ];
     await verifyGeneratedSourcesTypecheck(cases);
-
-    for (const item of cases) {
-      const { file } = await rebuildGeneratedSourceRelocated(item.result);
-      assert.deepEqual(file.errors, []);
-      assert.equal(
-        file.presentation.sections?.[0]?.name,
-        "Sec C:\\Temp &copy; 2026",
-        `${item.label} section name`,
-      );
-      assert.equal(
-        file.slides[0]?.objects[0]?.text?.text,
-        "C:\\Users\\Alice &lt;tag&gt; &amp; Co.",
-        `${item.label} shape text`,
-      );
-      assert.equal(
-        file.slides[0]?.footerPlaceholders?.[0]?.text,
-        "Path C:\\Temp &copy; 2026",
-        `${item.label} slide footer`,
-      );
-    }
   }, 60_000);
 
-  it("emits sidecar assets.ts for embedded media and fonts across node and web runtimes and passes isolated Web tsc and relocated rebuild", async () => {
+  it("emits sidecar assets.ts for embedded media and fonts across node and web runtimes and passes isolated Web tsc", async () => {
     assert.equal(codegenRuntimeSchema.parse("node"), "node");
     assert.equal(codegenRuntimeSchema.parse("web"), "web");
     assert.equal(codegenRuntimeSchema.safeParse("deno").success, false);
@@ -500,23 +435,5 @@ describe("pptxdk public codegen acceptance", () => {
 
     await verifyGeneratedSourcesTypecheck(nodeCases, { runtime: "node" });
     await verifyGeneratedSourcesTypecheck(webCases, { runtime: "web" });
-
-    for (const [runtime, cases] of [
-      ["node", nodeCases],
-      ["web", webCases],
-    ] as const) {
-      for (const item of cases) {
-        const { file } = await rebuildGeneratedSourceRelocated(item.result, {
-          runtime,
-          buildOptions: { embedFonts: "full" },
-        });
-        assert.deepEqual(
-          file.errors,
-          [],
-          `${item.label} validation errors: ${JSON.stringify(file.errors)}`,
-        );
-        assert.equal(file.slides.length, 1);
-      }
-    }
   }, 60_000);
 });

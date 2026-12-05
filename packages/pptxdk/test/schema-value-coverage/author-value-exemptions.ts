@@ -141,4 +141,14 @@ export const authorValueExemptions: readonly AuthorValueExemption[] = [
       reason: containerOnlyStyleReason,
     })),
   ),
+  {
+    path: "src",
+    reason:
+      "ResourceSource is an opaque z.custom union of embedded media bytes and external URLs validated at runtime; its payload is not an enumerable author value.",
+  },
+  {
+    path: "background.image",
+    reason:
+      "The image source of an image background is an opaque z.custom ResourceSource of bytes or a URL; its payload is not an enumerable author value.",
+  },
 ];

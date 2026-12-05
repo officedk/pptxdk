@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
+import { resolve } from "@officedk/pptxdk";
 import { paintPng } from "@officedk/pptxdk/node";
 import {
   cell,
@@ -13,6 +14,7 @@ import {
   span,
   table,
 } from "@pptxdk/core/document";
+import { CommonNode } from "@pptxdk/core/kernel";
 import { decodePng } from "@pptxdk/preview/png";
 import { strFromU8, unzipSync } from "fflate";
 import { createElement } from "react";
@@ -473,6 +475,48 @@ export const tablePositiveScenario: CapabilityScenario = {
         ),
       ),
     );
+  },
+  async assertNative({ stage, openEditableDocument }) {
+    if (stage !== "roundtrip" || openEditableDocument === undefined) return;
+    const editable = await openEditableDocument();
+    const findTable = (root: CommonNode): CommonNode | undefined => {
+      if (root.type === "table") return root;
+      for (const child of root.children) {
+        if (child instanceof CommonNode) {
+          const found = findTable(child);
+          if (found !== undefined) return found;
+        }
+      }
+      return undefined;
+    };
+    const tableNode = findTable(editable.document);
+    assert.ok(tableNode !== undefined);
+    const rows = tableNode.children.filter(
+      (child): child is CommonNode => child instanceof CommonNode,
+    );
+    const targetCell = rows[1]?.children[1];
+    assert.ok(targetCell instanceof CommonNode);
+    (targetCell as unknown as { content(value: string): void }).content(
+      "Edited Metric",
+    );
+    const editedResolution = await resolve(editable.document, {
+      fonts: [jostFont, notoFont],
+    });
+    const editedTable = editedResolution.report.slides[0]?.objects[0]?.table;
+    assert.equal(
+      editedTable?.cells.find((cell) => cell.row === 1 && cell.column === 1)
+        ?.text,
+      "Edited Metric",
+    );
+    assert.equal(
+      editedTable?.cells.find((cell) => cell.row === 0 && cell.column === 0)
+        ?.text,
+      "Q1 Plan Overview",
+    );
+    assert.deepEqual(editedTable?.merges, [
+      { row: 0, column: 0, rowSpan: 1, colSpan: 2 },
+      { row: 1, column: 0, rowSpan: 2, colSpan: 1 },
+    ]);
   },
   async assert({ author, resolution, preview, validation }) {
     assert.equal(preview.pages.length, 2, author);

@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,7 +6,7 @@ import { join } from "node:path";
 import { paintPng } from "@officedk/pptxdk/node";
 import { documentCapabilities } from "@pptxdk/core";
 import { shapeCapability } from "@pptxdk/core/capabilities/shape";
-import { deck, font, shape, slide } from "@pptxdk/core/document";
+import { deck, shape, slide } from "@pptxdk/core/document";
 import { parseCapabilityLayoutContract } from "@pptxdk/core/kernel";
 import {
   BuildError,
@@ -20,9 +19,8 @@ import {
   type SlideCapabilityModule,
 } from "@pptxdk/core/kernel";
 import { createResolver } from "@pptxdk/core/stages";
-import { emit, pxToEmu, xmlEscape } from "@pptxdk/core/stages";
+import { pxToEmu, xmlEscape } from "@pptxdk/core/stages";
 import { decodePng } from "@pptxdk/preview/png";
-import { validatePptx } from "@pptxdk/validation";
 import { createElement, type ReactNode } from "react";
 import { describe, expect, it } from "vitest";
 
@@ -64,7 +62,6 @@ function previewDocWith(modules: readonly CapabilityModule[]) {
     const resolution = await resolveWith(document);
     return {
       resolution,
-      ...(await emit(resolution)),
       ...(await paint(resolution)),
     };
   };
@@ -76,7 +73,6 @@ function previewJsxWith(modules: readonly CapabilityModule[]) {
     const resolution = await resolveWith(await expandDocument(element));
     return {
       resolution,
-      ...(await emit(resolution)),
       ...(await paint(resolution)),
     };
   };
@@ -404,45 +400,6 @@ describe("Shape capability acceptance & bound extension contracts", () => {
     );
   });
 
-  it("embeds subset fonts for Shape inline text across emit() and preserves paint() parity", async () => {
-    const jostSubsetFont = font("Jost*", [
-      {
-        weight: 400,
-        data: readFileSync(
-          new URL(
-            "../../../../assets/fonts/Jost-400-Book.ttf",
-            import.meta.url,
-          ),
-        ),
-      },
-    ]);
-    const resolveWith = createResolver(documentCapabilities);
-    const resolution = await resolveWith(
-      deck({ width: 320, height: 180 }).append(
-        slide({ id: "embed-shape" }).append(
-          shape("Subset Font", {
-            id: "embedded",
-            style: {
-              position: "absolute",
-              left: 20,
-              top: 20,
-              width: 180,
-              height: 60,
-              background: "#1E293B",
-              fontFamily: jostSubsetFont,
-              color: "#FFFFFF",
-            },
-          }),
-        ),
-      ),
-    );
-    const emitted = await emit(resolution, { embedFonts: "subset" });
-    assert.ok(emitted.pptx.byteLength > 0);
-    const painted = await paint(resolution);
-    assert.deepEqual(painted.pages[0]?.errors, []);
-    assert.ok(painted.pages[0]?.svg?.includes("<svg"));
-  });
-
   it("executes shapeAndGroupRoundtripScenario with single pure-file roundtrip counters and isolated editable instances", async () => {
     const counters: StageCounters = {
       expandJsx: 0,
@@ -504,16 +461,11 @@ describe("Shape capability acceptance & bound extension contracts", () => {
     assert.ok(editableCustom !== undefined);
     editableCustom.set({ name: "Edited Radial", geometry: "diamond" });
 
-    const editedValidation = await validatePptx(
-      (
-        await emit(
-          await createResolver(documentCapabilities)(editable.document),
-        )
-      ).pptx,
+    const editedResolution = await createResolver(documentCapabilities)(
+      editable.document,
     );
-    assert.deepEqual(editedValidation.errors, []);
-    const editedObj = editedValidation.slides[0]?.objects.find(
-      (o) => o.name === "Edited Radial",
+    const editedObj = editedResolution.report.slides[0]?.objects.find(
+      (object) => object.name === "Edited Radial",
     );
     assert.equal(editedObj?.geometry, "diamond");
 

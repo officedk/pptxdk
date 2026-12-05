@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 
+import { imageCapability } from "@pptxdk/core/capabilities/image";
 import { path, preset } from "@pptxdk/core/capabilities/shape";
 import {
   deck,
@@ -9,8 +10,9 @@ import {
   slideLayout,
   slideMaster,
 } from "@pptxdk/core/document";
+import { createImporter } from "@pptxdk/core/stages";
 import { encodePng } from "@pptxdk/preview/png";
-import { strFromU8, unzipSync } from "fflate";
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { createElement } from "react";
 
 import type { CapabilityScenario } from "../../../acceptance-runner.ts";
@@ -280,7 +282,7 @@ export const picturePlaceholderRoundtripScenario: CapabilityScenario = {
 export const imageMechanismVerifications = {
   image: {
     scenario: imageRoundtripScenario,
-    assertNative({ stage, validation }) {
+    async assertNative({ stage, pptx, validation, openEditableDocument }) {
       assert.equal(validation.errors.length, 0, `${stage} validation errors`);
       assert.equal(validation.slides.length, 2);
       const s1 = validation.slides[0]!;
@@ -303,6 +305,46 @@ export const imageMechanismVerifications = {
       assert.equal(homeImg.kind, "image");
       assert.equal(homeImg.geometry, "roundRect");
       assert.deepEqual(homeImg.link, { action: "home" });
+
+      if (stage === "initial" && openEditableDocument !== undefined) {
+        const editable = await openEditableDocument();
+        const editableSlide = editable.document.children.find(
+          (child) => "type" in child && child.type === "slide",
+        );
+        assert.ok(editableSlide !== undefined);
+        const editableImages =
+          "children" in editableSlide ? editableSlide.children : [];
+        const hero = editableImages.find(
+          (child) =>
+            "props" in child && child.props["name"] === "CroppedEllipse",
+        );
+        assert.ok(hero !== undefined && "props" in hero);
+        assert.deepEqual(
+          { ...(hero.props["crop"] as Record<string, unknown>) },
+          { left: 0.25, top: 0.1 },
+        );
+        assert.deepEqual(
+          { ...(hero.props["link"] as Record<string, unknown>) },
+          { url: "https://example.com/docs" },
+        );
+
+        const files = unzipSync(pptx);
+        const slidePart = "ppt/slides/slide1.xml";
+        files[slidePart] = strToU8(
+          strFromU8(files[slidePart]!).replace(
+            "<p:nvPr/></p:nvPicPr>",
+            '<p:nvPr><a:videoFile r:link="rId99"/></p:nvPr></p:nvPicPr>',
+          ),
+        );
+        const importWithoutMedia = createImporter([imageCapability]);
+        const imported = await importWithoutMedia(zipSync(files));
+        assert.ok(
+          imported.report.diagnostics.some(
+            (diagnostic) => diagnostic.code === "unsupported-mechanism",
+          ),
+          "media picture without a media capability must report unsupported-mechanism",
+        );
+      }
     },
     assertPaint({ initial, roundtrip }) {
       assert.equal(initial.pages.length, 2);

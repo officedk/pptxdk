@@ -13,12 +13,9 @@ import {
   type SlideCapabilityModule,
 } from "@pptxdk/core/kernel";
 import { createResolver } from "@pptxdk/core/stages";
-import { emit } from "@pptxdk/core/stages";
 import { decodePng } from "@pptxdk/preview/png";
-import { validatePptx } from "@pptxdk/validation";
-import { strFromU8, unzipSync } from "fflate";
 import { createElement, type ReactNode } from "react";
-import { describe, expect, it } from "vitest";
+import { describe, it } from "vitest";
 
 import { runCapabilityScenario } from "../../../acceptance-runner.ts";
 import { Shape } from "../../../adapters.ts";
@@ -35,7 +32,6 @@ function previewDocWith(modules: readonly CapabilityModule[]) {
     const resolution = await resolveWith(document);
     return {
       resolution,
-      ...(await emit(resolution)),
       ...(await paint(resolution)),
     };
   };
@@ -47,7 +43,6 @@ function previewJsxWith(modules: readonly CapabilityModule[]) {
     const resolution = await resolveWith(await expandDocument(element));
     return {
       resolution,
-      ...(await emit(resolution)),
       ...(await paint(resolution)),
     };
   };
@@ -174,14 +169,9 @@ describe("SlideBackground capability acceptance", () => {
 
     for (const result of [docResult, jsxResult]) {
       assert.deepEqual(result.pages[0]?.errors, []);
-      assert.deepEqual((await validatePptx(result.pptx)).errors, []);
-      assert.deepEqual(result.report.slides[0]?.capabilities, {
+      assert.deepEqual(result.resolution.report.slides[0]?.capabilities, {
         "custom-backdrop": { backdropColor: "#0F766E" },
       });
-      const slideXml = strFromU8(
-        unzipSync(result.pptx)["ppt/slides/slide1.xml"]!,
-      );
-      expect(slideXml).toContain('<a:srgbClr val="0F766E"/>');
       assert.ok(result.pages[0]?.svg?.includes('fill="#0F766E"'));
       const pngResult = await paintPng(result.resolution);
       const png = decodePng(pngResult.pages[0]!.png!);

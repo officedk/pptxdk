@@ -5,6 +5,13 @@ import { coreBoundaries } from "./rules/core-boundaries.ts";
 import { packageFsBoundary } from "./rules/package-fs-boundary.ts";
 import { publicApiExports } from "./rules/public-api-exports.ts";
 import { schemaShapeKeys } from "./rules/schema-shape-keys.ts";
+import { testOutputExemptions } from "./rules/test-output-exemptions.ts";
+import { createTestOutputExitRule } from "./rules/test-output-exit.ts";
+import { testSeamExemptions } from "./rules/test-seam-exemptions.ts";
+import { createTestSeamRule } from "./rules/test-seam.ts";
+
+const testOutputExit = createTestOutputExitRule(testOutputExemptions);
+const testSeam = createTestSeamRule(testSeamExemptions);
 
 export default defineConfig({
   projects: [
@@ -24,5 +31,7 @@ export default defineConfig({
     packageFsBoundary,
     publicApiExports,
     schemaShapeKeys,
+    testOutputExit,
+    testSeam,
   ],
 });

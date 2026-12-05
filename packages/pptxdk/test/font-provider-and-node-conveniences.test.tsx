@@ -3,13 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import {
-  BuildError,
-  build,
-  font,
-  resolve,
-  type FontProvider,
-} from "@officedk/pptxdk";
+import { BuildError, font, resolve, type FontProvider } from "@officedk/pptxdk";
 import {
   createResolver,
   selectCapabilities,
@@ -117,7 +111,6 @@ describe("root zero-font boundary and @officedk/pptxdk/node font conveniences", 
 
     for (const run of [
       () => resolve(doc),
-      () => build(doc),
       () => preview(doc),
       () => customResolve(doc),
     ]) {

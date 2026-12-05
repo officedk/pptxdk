@@ -1,5 +1,3 @@
-import type { OfficialCapabilityName } from "@officedk/pptxdk/capabilities";
-
 import { audioMechanismVerifications } from "../acceptance/capabilities/audio/test/mechanisms.ts";
 import { layoutBlockFlexPositiveScenario } from "../acceptance/capabilities/box/test/scenarios-layout-block-flex.ts";
 import { layoutGridPositiveScenario } from "../acceptance/capabilities/box/test/scenarios-layout-grid.ts";
@@ -125,10 +123,8 @@ import type { AuthorValueScenarioRegistry } from "./author-value-coverage.ts";
 
 /**
  * Capability scenarios whose JSX and imperative documents feed author value coverage.
- *
- * Tasks 07–10 import their capability scenario arrays here while slimming their test area, then
- * append the capability to {@link enabledAuthorValueCapabilities}. An enabled capability whose
- * array stays empty fails the coverage check with one missing entry per schema value.
+ * The registry is a complete record over the official capability names, so adding a capability
+ * without scenarios fails type checking and every declared schema value is checked by default.
  */
 export const authorValueScenarios: AuthorValueScenarioRegistry = {
   audio: [audioMechanismVerifications.audio.scenario],
@@ -247,29 +243,3 @@ export const authorValueScenarios: AuthorValueScenarioRegistry = {
     videoMechanismVerifications["video-placeholder"].scenario,
   ],
 };
-
-/**
- * Temporary migration scope: only these capabilities are checked.
- * Tasks 07–10 append their area; task 12 removes this list and passes every official capability.
- */
-export const enabledAuthorValueCapabilities: readonly OfficialCapabilityName[] =
-  [
-    "audio",
-    "box",
-    "chart",
-    "comment",
-    "footer-placeholder",
-    "group",
-    "image",
-    "line",
-    "masters",
-    "motion",
-    "notes",
-    "placeholder",
-    "shape",
-    "slide-background",
-    "table",
-    "text",
-    "transition",
-    "video",
-  ];

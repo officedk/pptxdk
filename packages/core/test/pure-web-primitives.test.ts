@@ -25,6 +25,7 @@ import {
   relsPathFor,
   resolvePartPath,
 } from "#/kernel/pptx-read/opc.ts";
+import { assertXml10Characters } from "#/kernel/pptx-write/xml.ts";
 
 import { replaceSfntNameTable } from "./sfnt-test-helpers.ts";
 
@@ -447,5 +448,17 @@ describe("Pure Web primitives across kernel, import, audio, and font internals",
       assert.equal(familyLen, expectedUtf16Le.length);
       assert.deepEqual(eot.subarray(84, 84 + familyLen), expectedUtf16Le);
     });
+  });
+
+  it("rejects characters not allowed in XML 1.0 while accepting tab, newline, and carriage return", () => {
+    for (const allowed of ["\t", "\n", "\r", "plain text"]) {
+      assert.doesNotThrow(() => assertXml10Characters(allowed));
+    }
+    for (const disallowed of [0x00, 0x1f, 0xd800, 0xfffe, 0xffff]) {
+      assert.throws(
+        () => assertXml10Characters(String.fromCharCode(disallowed)),
+        /not allowed in XML 1\.0/u,
+      );
+    }
   });
 });

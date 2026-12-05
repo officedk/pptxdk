@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-import { CommonNode } from "@officedk/pptxdk";
+import { BuildError, CommonNode, resolve } from "@officedk/pptxdk";
 import {
   loadAuthorSchemaRoots,
   officialCapabilityNames,
@@ -8,24 +8,28 @@ import {
   type OfficialCapabilityName,
 } from "@officedk/pptxdk/capabilities";
 import { Deck, Shape, Slide } from "@officedk/pptxdk/react";
+import { unzipSync } from "fflate";
 import { createElement } from "react";
 import { test } from "vitest";
 import { z } from "zod";
 
 import type { CapabilityScenario } from "../acceptance/acceptance-runner.ts";
+import { emitVerificationPackage } from "../acceptance/value-exemption-emit.ts";
 import {
   analyzeAuthorValueCoverage,
   assertAuthorValueCoverage,
   collectAuthorValueDocuments,
+  collectAuthorValueVerificationSources,
   enumerateAuthorSchemaValues,
+  verifyAuthorValueExemptions,
   type AuthorValueDocument,
+  type AuthorValueExemption,
+  type AuthorValueExemptionHarness,
   type AuthorValueScenarioRegistry,
+  type AuthorValueVerificationSource,
 } from "./author-value-coverage.ts";
 import { authorValueExemptions } from "./author-value-exemptions.ts";
-import {
-  authorValueScenarios,
-  enabledAuthorValueCapabilities,
-} from "./author-value-scenarios.ts";
+import { authorValueScenarios } from "./author-value-scenarios.ts";
 
 function syntheticRoot(
   capability: OfficialCapabilityName,
@@ -45,6 +49,22 @@ function syntheticDocument(
     author: "document",
     document: new CommonNode("shape", "shape", props),
   };
+}
+
+function syntheticSource(
+  props: Readonly<Record<string, unknown>>,
+  capability: OfficialCapabilityName = "shape",
+): AuthorValueVerificationSource {
+  return {
+    capability,
+    scenarioId: "synthetic",
+    author: "document",
+    create: () => Promise.resolve(new CommonNode("shape", "shape", props)),
+  };
+}
+
+function packageMap(bytes: Uint8Array): ReadonlyMap<string, Uint8Array> {
+  return new Map([["entry.bin", bytes]]);
 }
 
 test("enumerates nested discriminated unions and every traversable container", () => {
@@ -117,13 +137,13 @@ test("passes when documents repeat every declared value, including records", () 
       }),
     ],
     exemptions: [],
-    enabledCapabilities: ["shape"],
   });
 
   assert.deepEqual(report.missing, []);
   assert.deepEqual(report.unregisteredOpaque, []);
   assert.deepEqual(report.staleExemptions, []);
   assert.deepEqual(report.unexplainedExemptions, []);
+  assert.deepEqual(report.invalidExemptions, []);
   assert.deepEqual(report.unsupported, []);
 });
 
@@ -136,7 +156,6 @@ test("fails with capability, path, and value for an unexercised enum member", ()
     roots: [syntheticRoot("shape", schema)],
     documents: [syntheticDocument({ mode: "a", nested: { flag: true } })],
     exemptions: [],
-    enabledCapabilities: ["shape"] as const,
   };
 
   const report = analyzeAuthorValueCoverage(input);
@@ -155,33 +174,47 @@ test("fails with capability, path, and value for an unexercised enum member", ()
   );
 });
 
-test("reports stale and unexplained exemptions separately", () => {
-  const schema = z.object({ mode: z.enum(["a", "b"]) });
+test("reports stale and unexplained value exemptions separately", () => {
+  const schema = z.object({
+    mode: z.enum(["a", "b"]),
+    nested: z.object({ flag: z.literal(true) }),
+  });
+  const unexplained: AuthorValueExemption = {
+    type: "unusable",
+    path: "mode",
+    value: "a",
+    reason: " ",
+  };
+  const stale: AuthorValueExemption = {
+    type: "unusable",
+    path: "removedField",
+    value: "b",
+    reason: "No longer written",
+  };
+  const staleOpaque: AuthorValueExemption = {
+    type: "opaque",
+    path: "removedCustomField",
+    reason: "Removed custom schema",
+  };
   const report = analyzeAuthorValueCoverage({
     roots: [syntheticRoot("shape", schema)],
-    documents: [syntheticDocument({ mode: "a" })],
-    exemptions: [
-      { path: "mode", reason: " " },
-      { path: "removedField", reason: "No longer written" },
+    documents: [
+      syntheticDocument({ mode: "a", nested: { flag: true } }),
+      syntheticDocument({ mode: "b", nested: { flag: true } }),
     ],
-    enabledCapabilities: ["shape"],
+    exemptions: [unexplained, stale, staleOpaque],
   });
 
-  assert.deepEqual(report.staleExemptions, [
-    { path: "removedField", reason: "No longer written" },
-  ]);
-  assert.deepEqual(report.unexplainedExemptions, [
-    { path: "mode", reason: " " },
-  ]);
+  assert.deepEqual(report.staleExemptions, [staleOpaque, stale]);
+  assert.deepEqual(report.unexplainedExemptions, [unexplained]);
   assert.deepEqual(report.missing, []);
 });
 
-test("requires a reasoned exemption for opaque custom paths", () => {
+test("requires an opaque exemption for opaque custom paths", () => {
   const schema = z.object({ theme: z.custom<{ readonly name: string }>() });
   const input = {
     roots: [syntheticRoot("masters", schema)],
     documents: [syntheticDocument({ theme: { name: "base" } }, "masters")],
-    enabledCapabilities: ["masters"] as const,
   };
 
   const unregistered = analyzeAuthorValueCoverage({
@@ -196,6 +229,7 @@ test("requires a reasoned exemption for opaque custom paths", () => {
     ...input,
     exemptions: [
       {
+        type: "opaque",
         path: "theme",
         reason: "Theme object identity is validated separately",
       },
@@ -205,38 +239,163 @@ test("requires a reasoned exemption for opaque custom paths", () => {
   assert.deepEqual(registered.staleExemptions, []);
 });
 
-test("only checks enabled capabilities while keeping exemption paths valid everywhere", () => {
-  const roots = [
-    syntheticRoot("shape", z.object({ kind: z.enum(["rect", "ellipse"]) })),
-    syntheticRoot("chart", z.object({ kind: z.enum(["pie", "bar"]) })),
-  ];
+test("rejects opaque exemptions on enum paths and value exemptions on custom paths", () => {
+  const schema = z.object({
+    mode: z.enum(["a", "b"]),
+    theme: z.custom<{ readonly name: string }>(),
+  });
+  const opaqueOnEnum: AuthorValueExemption = {
+    type: "opaque",
+    path: "mode",
+    reason: "Wrong node kind",
+  };
+  const valueOnOpaque: AuthorValueExemption = {
+    type: "unusable",
+    path: "theme",
+    value: "base",
+    reason: "Wrong node kind",
+  };
   const report = analyzeAuthorValueCoverage({
-    roots,
-    documents: [syntheticDocument({ kind: "rect" })],
-    exemptions: [{ path: "kind", reason: "Never written" }],
-    enabledCapabilities: [],
+    roots: [syntheticRoot("masters", schema)],
+    documents: [
+      syntheticDocument({ mode: "a", theme: { name: "base" } }, "masters"),
+    ],
+    exemptions: [opaqueOnEnum, valueOnOpaque],
   });
 
-  assert.deepEqual(report.missing, []);
-  assert.deepEqual(report.staleExemptions, []);
+  assert.deepEqual(
+    report.invalidExemptions.map((entry) => entry.message),
+    [
+      "An opaque exemption must target a z.custom path, not an enumerated value path.",
+      "An enumerated value exemption cannot target a z.custom path; use an opaque exemption.",
+    ],
+  );
 });
 
-test("an undefined scope checks every capability, matching the final global gate", () => {
-  const report = analyzeAuthorValueCoverage({
-    roots: [
-      syntheticRoot("shape", z.object({ kind: z.enum(["rect", "ellipse"]) })),
-      syntheticRoot("chart", z.object({ kind: z.enum(["pie", "bar"]) })),
-    ],
-    documents: [syntheticDocument({ kind: "rect" })],
-    exemptions: [],
-    enabledCapabilities: undefined,
+test("verifies unusable exemptions with a typed BuildError and rejects claims when resolve accepts", async () => {
+  const schema = z.object({ style: z.object({ mode: z.enum(["a", "b"]) }) });
+  const exemption: AuthorValueExemption = {
+    type: "unusable",
+    path: "style.mode",
+    value: "b",
+    reason: "Resolve rejects this value",
+  };
+  const input = {
+    roots: [syntheticRoot("shape", schema)],
+    documents: [syntheticDocument({ style: { mode: "a" } })],
+    sources: [syntheticSource({ style: { mode: "a" } })],
+    exemptions: [exemption],
+  };
+  const accepted = await verifyAuthorValueExemptions({
+    ...input,
+    harness: {
+      resolve: async () => undefined,
+      emitPackage: async () => new Uint8Array([1]),
+      readPackage: packageMap,
+    },
   });
+  assert.equal(accepted.length, 1);
+  assert.match(accepted[0]!.message, /accepted during resolve/u);
 
-  assert.deepEqual(report.missing, [
-    { capability: "chart", path: "kind", value: '"bar"' },
-    { capability: "chart", path: "kind", value: '"pie"' },
-    { capability: "shape", path: "kind", value: '"ellipse"' },
-  ]);
+  const rejected = await verifyAuthorValueExemptions({
+    ...input,
+    harness: {
+      resolve: async () => {
+        throw new BuildError([
+          {
+            code: "invalid-prop",
+            path: "style.mode",
+            message: "rejected",
+          } as never,
+        ]);
+      },
+      emitPackage: async () => new Uint8Array([1]),
+      readPackage: packageMap,
+    },
+  });
+  assert.deepEqual(rejected, []);
+});
+
+test("verifies does-not-affect-output by comparing emitted packages", async () => {
+  const schema = z.object({ style: z.object({ mode: z.enum(["a", "b"]) }) });
+  const exemption: AuthorValueExemption = {
+    type: "does-not-affect-output",
+    path: "style.mode",
+    value: "b",
+    reason: "Ignored by the writer",
+  };
+  const input = {
+    roots: [syntheticRoot("shape", schema)],
+    documents: [syntheticDocument({ style: { mode: "a" } })],
+    sources: [syntheticSource({ style: { mode: "a" } })],
+    exemptions: [exemption],
+  };
+  let call = 0;
+  const different = await verifyAuthorValueExemptions({
+    ...input,
+    harness: {
+      resolve: async () => undefined,
+      emitPackage: async () => new Uint8Array([call++]),
+      readPackage: packageMap,
+    },
+  });
+  assert.equal(different.length, 1);
+  assert.match(different[0]!.message, /changed the written package/u);
+
+  const identical = await verifyAuthorValueExemptions({
+    ...input,
+    harness: {
+      resolve: async () => undefined,
+      emitPackage: async () => new Uint8Array([7]),
+      readPackage: packageMap,
+    },
+  });
+  assert.deepEqual(identical, []);
+});
+
+test("verifies opaque exemptions only when a scenario supplies a legal custom value", async () => {
+  const schema = z.object({
+    theme: z.custom<{ readonly ok?: boolean }>(
+      (value) =>
+        typeof value === "object" &&
+        value !== null &&
+        (value as { readonly ok?: boolean }).ok === true,
+    ),
+  });
+  const exemption: AuthorValueExemption = {
+    type: "opaque",
+    path: "theme",
+    reason: "Opaque theme object",
+  };
+  const invalid = await verifyAuthorValueExemptions({
+    roots: [syntheticRoot("masters", schema)],
+    documents: [syntheticDocument({ theme: { ok: false } }, "masters")],
+    sources: [],
+    exemptions: [exemption],
+    harness: {
+      resolve: async () => undefined,
+      emitPackage: async () => new Uint8Array(),
+      readPackage: packageMap,
+    },
+  });
+  assert.equal(invalid.length, 1);
+  assert.match(
+    invalid[0]!.message,
+    /No registered capability scenario supplies a legal value/u,
+  );
+
+  const valid = await verifyAuthorValueExemptions({
+    roots: [syntheticRoot("masters", schema)],
+    documents: [syntheticDocument({ theme: { ok: true } }, "masters")],
+    sources: [],
+    exemptions: [exemption],
+    harness: {
+      resolve: async () => undefined,
+      emitPackage: async () => new Uint8Array(),
+      readPackage: packageMap,
+    },
+  });
+  assert.deepEqual(valid, []);
 });
 
 test("constructs both author entries for a registered scenario without resolving or emitting", async () => {
@@ -280,6 +439,12 @@ test("constructs both author entries for a registered scenario without resolving
   );
   assert.equal(documents[0]?.document.kind, "deck");
   assert.equal(documents[1]?.document.kind, "shape");
+
+  const sources = collectAuthorValueVerificationSources(["shape"], registry);
+  assert.deepEqual(
+    sources.map((source) => source.author),
+    ["jsx", "document"],
+  );
 });
 
 test("public author schema roots cover every official capability without checker gaps", async () => {
@@ -312,15 +477,33 @@ test("public author schema roots cover every official capability without checker
   );
 
   const documents = await collectAuthorValueDocuments(
-    enabledAuthorValueCapabilities,
+    officialCapabilityNames,
     authorValueScenarios,
   );
   assertAuthorValueCoverage({
     roots,
     documents,
     exemptions: authorValueExemptions,
-    enabledCapabilities: enabledAuthorValueCapabilities,
   });
+
+  const sources = collectAuthorValueVerificationSources(
+    officialCapabilityNames,
+    authorValueScenarios,
+  );
+  const harness: AuthorValueExemptionHarness = {
+    resolve: (document) => resolve(document),
+    emitPackage: async (document) =>
+      emitVerificationPackage(await resolve(document)),
+    readPackage: (pptx) => new Map(Object.entries(unzipSync(pptx))),
+  };
+  const failures = await verifyAuthorValueExemptions({
+    roots,
+    documents,
+    sources,
+    exemptions: authorValueExemptions,
+    harness,
+  });
+  assert.deepEqual(failures, []);
 });
 
 test("real custom schemas are reported as opaque instead of silently skipped", async () => {
@@ -328,7 +511,6 @@ test("real custom schemas are reported as opaque instead of silently skipped", a
     roots: await loadAuthorSchemaRoots(),
     documents: [],
     exemptions: [],
-    enabledCapabilities: ["masters"],
   });
   assert.ok(
     report.unregisteredOpaque.some(

@@ -237,6 +237,7 @@ type ImportedMotionEffect = {
   readonly targetRange?: MotionTargetRange;
   readonly buildGroupId?: number;
   readonly stepIndex: number;
+  readonly xpath: string;
   readonly parentTimingId?: number;
   readonly timingId: number;
   readonly effectiveDelayMs: number;
@@ -1746,6 +1747,7 @@ export function readSlideMotionImport(
         ? {}
         : { buildGroupId: node.buildGroupId }),
       stepIndex: node.stepIndex,
+      xpath: node.xpath,
       ...(node.parentTimingId === undefined
         ? {}
         : { parentTimingId: node.parentTimingId }),
@@ -1837,10 +1839,30 @@ export function readSlideMotionImport(
             continue;
           }
         }
+        // Owner timing targets master/layout placeholder shapes, which carry neither chart
+        // objects nor paragraph builds. Keep the effect as a whole-object animation and report
+        // the granularity as an unsupported fallback instead of writing an invalid target.
+        if (eff.targetRange !== undefined) {
+          const range = eff.targetRange;
+          diagnostics.push({
+            code: "compatibility-fallback",
+            category: "unsupported",
+            disposition: "fallback",
+            location: locationFor(context, eff.xpath, eff.targetId),
+            preferredMechanism:
+              range.type === "paragraph"
+                ? "paragraph-build"
+                : `chart-build:${range.step}`,
+            selectedFallback: "whole-object-animation",
+            loss: {
+              lost: "native-mechanism",
+              retainedAs: "whole-object animation",
+            },
+          });
+        }
         mappedEffects.push({
           target,
           effect: eff.declaration as OwnerMotionEffect["effect"],
-          ...(eff.targetRange === undefined ? {} : { range: eff.targetRange }),
         });
       }
       if (mappedEffects.length > 0) {

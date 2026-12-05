@@ -1023,6 +1023,7 @@ export const ownerMotionTargetSchema: z.ZodType<OwnerMotionTarget> =
       : never
   >;
 
+/** Owner timing animates whole placeholder targets; master/layout charts are shapes without chart content. */
 export type OwnerMotionEffect = {
   readonly target: OwnerMotionTarget;
   readonly effect:
@@ -1032,7 +1033,6 @@ export type OwnerMotionEffect = {
     | RepeatedEffect<EmphasisEffect>
     | ExitEffect
     | RepeatedEffect<ExitEffect>;
-  readonly range?: MotionTargetRange | undefined;
 };
 
 const rawOwnerMotionEffectSchema = z
@@ -1046,7 +1046,6 @@ const rawOwnerMotionEffectSchema = z
       rawExitEffectSchema,
       rawRepeatedExitSchema,
     ]),
-    range: rawMotionTargetRangeSchema.optional(),
   })
   .superRefine(({ effect: declaration }, ctx) => {
     const repeated = declaration.type === "repeated-effect";

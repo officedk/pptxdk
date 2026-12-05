@@ -829,7 +829,6 @@ function serializeOwnerMotion(
       return {
         target: item.target,
         effect: effectExpr,
-        ...(item.range === undefined ? {} : { range: item.range }),
       };
     }),
   }));

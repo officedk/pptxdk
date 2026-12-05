@@ -6,6 +6,7 @@ import {
   deck,
   defaultColorMap,
   defineTheme,
+  fade,
   group,
   isThemeFontSlot,
   lighter,
@@ -24,6 +25,7 @@ import {
   type FontReference,
   type HexColor,
   type NativeColorSlot,
+  type OwnerMotion,
   type SchemeColorName,
   type Theme,
   type ThemeColor,
@@ -322,3 +324,36 @@ function checkChartModes() {
   chart({ groups: [pie], axes: { amount: { kind: "value" } } });
 }
 void checkChartModes;
+
+/** Owner motion declarations address whole objects only; granular ranges must fail type checking. */
+function checkOwnerMotionTypes(): void {
+  const wholeTargets: OwnerMotion = {
+    steps: [
+      {
+        trigger: "auto",
+        effects: [
+          { target: { placeholder: "title" }, effect: fade() },
+          { target: { spid: 2 }, effect: fade() },
+        ],
+      },
+    ],
+  };
+  void wholeTargets;
+  const ranged: OwnerMotion = {
+    steps: [
+      {
+        trigger: "auto",
+        effects: [
+          {
+            target: { placeholder: "title" },
+            effect: fade(),
+            // @ts-expect-error Owner motion targets whole objects and has no range field.
+            range: { type: "paragraph", start: 0, end: 0 },
+          },
+        ],
+      },
+    ],
+  };
+  void ranged;
+}
+void checkOwnerMotionTypes;

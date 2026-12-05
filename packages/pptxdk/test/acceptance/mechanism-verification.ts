@@ -85,31 +85,32 @@ export type ExhaustiveMechanismVerificationMap<
   >;
 };
 
-export const productionMechanismVerifications = {
-  ...shapeMechanismVerifications,
-  ...groupMechanismVerifications,
-  ...textMechanismVerifications,
-  ...imageMechanismVerifications,
-  ...videoMechanismVerifications,
-  ...audioMechanismVerifications,
-  ...lineMechanismVerifications,
-  ...tableMechanismVerifications,
-  ...chartMechanismVerifications,
-  ...masterOwnershipVerifications,
-  ...themeMechanismVerifications,
-  ...masterSharedCanvasMechanismVerifications,
-  ...footerPlaceholderMechanismVerifications,
-  ...printHeaderFooterMechanismVerifications,
-  ...slideBackgroundMechanismVerifications,
-  ...placeholderMechanismVerifications,
-  ...notesMechanismVerifications,
-  ...commentMechanismVerifications,
-  ...transitionMechanismVerifications,
-  ...motionMechanismVerifications,
-} satisfies Record<
-  string,
-  MechanismVerificationEntry<NativeMechanismDefinition>
->;
+export const productionMechanismVerifications: ExhaustiveMechanismVerificationMap =
+  {
+    ...shapeMechanismVerifications,
+    ...groupMechanismVerifications,
+    ...textMechanismVerifications,
+    ...imageMechanismVerifications,
+    ...videoMechanismVerifications,
+    ...audioMechanismVerifications,
+    ...lineMechanismVerifications,
+    ...tableMechanismVerifications,
+    ...chartMechanismVerifications,
+    ...masterOwnershipVerifications,
+    ...themeMechanismVerifications,
+    ...masterSharedCanvasMechanismVerifications,
+    ...footerPlaceholderMechanismVerifications,
+    ...printHeaderFooterMechanismVerifications,
+    ...slideBackgroundMechanismVerifications,
+    ...placeholderMechanismVerifications,
+    ...notesMechanismVerifications,
+    ...commentMechanismVerifications,
+    ...transitionMechanismVerifications,
+    ...motionMechanismVerifications,
+  } satisfies Record<
+    string,
+    MechanismVerificationEntry<NativeMechanismDefinition>
+  >;
 
 const generateProductionSource = createCodegen(officialCapabilityModules);
 

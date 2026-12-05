@@ -2,10 +2,7 @@ import assert from "node:assert/strict";
 
 import { describe, it } from "vitest";
 
-import {
-  runExternalFixtureScenarios,
-  runExternalFixtureScenario,
-} from "./acceptance-runner.ts";
+import { runExternalFixtureScenarios } from "./acceptance-runner.ts";
 import { externalFixtureScenarios } from "./external-fixtures.ts";
 
 describe("External fixture acceptance", () => {
@@ -18,6 +15,9 @@ describe("External fixture acceptance", () => {
       (result) => result.scenarioId === "fixture-import-strict-baseline",
     );
     assert.equal(strict?.kind, "fatal-import");
+    assert.equal(strict?.imported, undefined);
+    assert.equal(strict?.rebuilt, undefined);
+    assert.equal(strict?.roundtrip, undefined);
     for (const result of outcome.results) {
       if (result.kind === "importable") {
         assert.ok(result.rebuilt, `${result.scenarioId} rebuilt artifact`);
@@ -25,16 +25,4 @@ describe("External fixture acceptance", () => {
       }
     }
   }, 180_000);
-
-  it("reports a fatal import for the Strict baseline fixture without producing an editable document", async () => {
-    const result = await runExternalFixtureScenario(
-      externalFixtureScenarios.find(
-        (scenario) => scenario.id === "fixture-import-strict-baseline",
-      )!,
-    );
-    assert.equal(result.kind, "fatal-import");
-    assert.equal(result.imported, undefined);
-    assert.equal(result.rebuilt, undefined);
-    assert.equal(result.roundtrip, undefined);
-  });
 });

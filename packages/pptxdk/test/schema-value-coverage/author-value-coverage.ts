@@ -418,28 +418,12 @@ function walkSchema(
 export function enumerateAuthorSchemaValues(
   roots: readonly AuthorSchemaRoot[],
 ): readonly AuthorValuePair[] {
-  const unique = new Map<string, SchemaValueTarget>();
-  const visitedByCapability = new Map<OfficialCapabilityName, Set<z.ZodType>>();
-  for (const root of roots) {
-    let visited = visitedByCapability.get(root.capability);
-    if (visited === undefined) {
-      visited = new Set();
-      visitedByCapability.set(root.capability, visited);
-    }
-    const state: SchemaWalkState = {
-      capability: root.capability,
-      values: [],
-      opaque: [],
-      unsupported: [],
-    };
-    walkSchema(root.schema, parseRootPath(root.path), state, visited);
-    for (const pair of state.values) {
-      const key = `${pair.capability}\u0000${pair.path}\u0000${pair.value}`;
-      if (!unique.has(key)) unique.set(key, pair);
-    }
-  }
-  return [...unique.values()]
-    .map(({ capability, path, value }) => ({ capability, path, value }))
+  return walkAuthorSchema(roots)
+    .values.map(({ capability, path, value }) => ({
+      capability,
+      path,
+      value,
+    }))
     .sort(comparePairs);
 }
 

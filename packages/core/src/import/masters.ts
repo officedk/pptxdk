@@ -522,10 +522,11 @@ function readPlaceholderSpList(
   const masterDateTime = (
     masterProps?.["footerPlaceholders"] as FooterPlaceholders | undefined
   )?.dateTime;
-  const rawSpecs: LayoutPlaceholderSpec[] = [];
+  // Master specs admit `hdr`; layout specs are narrowed during validation below.
+  const rawSpecs: MasterPlaceholderSpec[] = [];
   let footerPlaceholders: FooterPlaceholders | undefined;
   const textLevelsBySpec = new Map<
-    LayoutPlaceholderSpec,
+    MasterPlaceholderSpec,
     PlaceholderTextLevels
   >();
   const rawSpids: (number | undefined)[] = [];
@@ -559,9 +560,22 @@ function readPlaceholderSpList(
 
     const rawType = ph.attr("type");
     const typeRes = ooxmlPlaceholderRoleSchema.safeParse(rawType);
-    const phType: ContentPlaceholderRole = typeRes.success
-      ? typeRes.data
-      : "obj";
+    // PowerPoint accepts `hdr` on notes/handout masters but rejects it on slide layouts.
+    // Recover layout headers as generic objects so rebuilt packages stay openable.
+    const phType: ContentPlaceholderRole =
+      typeRes.success && (isMaster || typeRes.data !== "hdr")
+        ? typeRes.data
+        : "obj";
+    if (!isMaster && rawType === "hdr") {
+      diagnostics.push({
+        code: "invalid-xml-value",
+        category: "corrupt-input",
+        disposition: "recovered",
+        location: { part: partPath, xpath: ph.xpath },
+        attributeOrElement: "p:ph/@type",
+        rawValue: rawType,
+      });
+    }
     const idxParsed = ooxmlNonNegativeIntSchema.safeParse(ph.attr("idx"));
     const idx = idxParsed.success ? idxParsed.data : undefined;
     const sizeParsed = placeholderSizeSchema.safeParse(ph.attr("sz"));
@@ -869,7 +883,7 @@ function readPlaceholderSpList(
         continue;
       }
     }
-    const candidate: LayoutPlaceholderSpec = {
+    const candidate: MasterPlaceholderSpec = {
       type: phType,
       ...(idx === undefined ? {} : { idx }),
       ...(sizeParsed.success ? { size: sizeParsed.data } : {}),
@@ -907,7 +921,7 @@ function readPlaceholderSpList(
       },
       attributeOrElement: "p:sp",
     });
-    const sanitizedSpec = sanitizeObjectBySchema<LayoutPlaceholderSpec>(
+    const sanitizedSpec = sanitizeObjectBySchema<MasterPlaceholderSpec>(
       candidate,
       schema,
       (key, value) => schema.safeParse({ type: phType, [key]: value }).success,
@@ -1593,7 +1607,8 @@ function readSlideLayoutPart(
       readPlaceholderVisuals,
     );
     layoutTextLevels = placeholderRead.nativeLevels;
-    placeholders = placeholderRead.placeholders;
+    // Layout reads recover `hdr` to `obj` before validation, so the map only carries layout roles.
+    placeholders = placeholderRead.placeholders as PlaceholderMap | undefined;
     layoutPlaceholderKeyBySpid = placeholderRead.placeholderKeyBySpid;
     footerPlaceholders = placeholderRead.footerPlaceholders;
   }

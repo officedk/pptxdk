@@ -1360,10 +1360,7 @@ function slideSlotOrder(slot: SlideCapabilitySlot): number {
 function createDocumentEmitState(
   internal: InternalResolution,
 ): DocumentEmitState {
-  const themePartCount = countAllocatedMasterThemeParts(
-    internal.masters,
-    internal.theme.theme,
-  );
+  const themePartCount = countAllocatedMasterThemeParts(internal.masters);
   return {
     usedExtensions: new Set(),
     resourceClaims: internal.resourceClaims,

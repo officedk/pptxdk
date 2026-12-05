@@ -402,6 +402,11 @@ export const placeholderMechanismVerifications = {
     async assertNative({ stage, pptx, validation, importedDocument }) {
       assert.equal(validation.errors.length, 0, `${stage} validation errors`);
       assert.equal(validation.slides.length, 3);
+      assert.deepEqual(
+        validation.masters?.map((master) => master.themePart),
+        ["ppt/theme/theme1.xml", "ppt/theme/theme2.xml"],
+        `${stage} masters must own distinct theme parts`,
+      );
 
       const s1Ph = validation.slides[0]?.objects[0];
       assert.equal(s1Ph?.kind, "shape");

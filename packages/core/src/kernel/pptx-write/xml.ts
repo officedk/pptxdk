@@ -8,6 +8,7 @@ import { paragraphIndentToEmu, pxToEmu } from "#/kernel/drawing-units.ts";
 import type {
   HeaderFooter,
   LayoutPlaceholderSpec,
+  MasterPlaceholderSpec,
   MasterTextStyles,
   PlaceholderLevelStyle,
   PlaceholderListStyles,
@@ -762,7 +763,7 @@ function placeholderBodyPrXml(
 }
 
 function placeholderShapesXml(
-  placeholders: Readonly<Record<string, LayoutPlaceholderSpec>> | undefined,
+  placeholders: Readonly<Record<string, MasterPlaceholderSpec>> | undefined,
   themeContext: ThemeContext,
   isMaster: boolean,
   placeholderSpPrByKey?: Readonly<Record<string, string>>,

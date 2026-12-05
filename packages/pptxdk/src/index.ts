@@ -270,6 +270,7 @@ export type {
   ImageBackgroundFit,
   ImageBackgroundPosition,
   LayoutChildReference,
+  LayoutContentPlaceholderRole,
   LayoutLength,
   LayoutPlaceholderSpec,
   LayoutSpacing,

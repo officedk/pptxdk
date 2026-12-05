@@ -9,6 +9,12 @@ export default defineConfig({
     ...shared.test,
     ...sdkTest,
     include: ["test/acceptance/**/*.test.{ts,tsx}"],
+    // Artifact export is an on-demand task; it needs an external output directory.
+    exclude: [
+      "**/node_modules/**",
+      "**/dist/**",
+      "test/acceptance/artifacts/**",
+    ],
     maxWorkers: 4,
     testTimeout: 15_000,
   },

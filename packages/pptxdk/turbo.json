@@ -88,6 +88,25 @@
       "cache": false,
       "tags": ["quality:heavy"]
     },
+    "export:acceptance-artifacts": {
+      "dependsOn": ["build", "^build"],
+      "inputs": [
+        "src/**",
+        "test/acceptance/**",
+        "test/schema-value-coverage/**",
+        "fonts/**",
+        "native/**",
+        "test/assets/**",
+        "package.json",
+        "vitest.artifacts.config.ts",
+        "vitest.config.ts",
+        "tsconfig.node.json"
+      ],
+      "outputs": [],
+      "passThroughEnv": ["PPTXDK_ACCEPTANCE_ARTIFACT_DIR"],
+      "cache": false,
+      "tags": ["work:on-demand"]
+    },
     "browser:prepare": {
       "inputs": [],
       "outputs": [],

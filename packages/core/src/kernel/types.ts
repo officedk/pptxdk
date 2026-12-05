@@ -114,6 +114,7 @@ export type {
 export type {
   ContentPlaceholderRole,
   EmptyPlaceholderMap,
+  LayoutContentPlaceholderRole,
   LayoutPlaceholderSpec,
   MasterPlaceholderMap,
   MasterPlaceholderSpec,

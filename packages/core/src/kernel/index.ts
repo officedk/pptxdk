@@ -84,6 +84,7 @@ export {
 export {
   allocatePlaceholderAuthorKeys,
   contentPlaceholderRoles,
+  layoutPlaceholderRoles,
   layoutPlaceholderSpecSchema,
   masterPlaceholderMapSchema,
   masterPlaceholderSpecSchema,
@@ -304,6 +305,7 @@ export type {
   FontStyleDescriptor,
   FontUsage,
   LayoutChildReference,
+  LayoutContentPlaceholderRole,
   LayoutPlaceholderSpec,
   Locator,
   LocatorResource,

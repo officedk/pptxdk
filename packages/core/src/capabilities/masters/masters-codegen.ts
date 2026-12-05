@@ -2,6 +2,7 @@ import { serializeImageDescriptorValue } from "#/capabilities/shared/image-codeg
 import {
   headerFooterSchema,
   layoutPlaceholderSpecSchema,
+  masterPlaceholderSpecSchema,
   placeholderRoleSchema,
 } from "#/kernel/capability.ts";
 import {
@@ -52,7 +53,11 @@ function serializeMasterOrLayoutPlaceholderSpec(
     return undefined;
   }
 
-  const parsed = layoutPlaceholderSpecSchema.safeParse(value);
+  const parsed = (
+    ctx.path.includes("/slide-layout[")
+      ? layoutPlaceholderSpecSchema
+      : masterPlaceholderSpecSchema
+  ).safeParse(value);
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
     ctx.fail(

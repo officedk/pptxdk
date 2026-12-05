@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
+import { importPptx, preset } from "@officedk/pptxdk";
 import { paintPng } from "@officedk/pptxdk/node";
 import {
   linearGradient,
@@ -19,7 +20,7 @@ import {
 } from "@pptxdk/core/document";
 import { CommonNode } from "@pptxdk/core/kernel";
 import { decodePng, encodePng } from "@pptxdk/preview/png";
-import { strFromU8, unzipSync } from "fflate";
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { createElement } from "react";
 
 import type { CapabilityScenario } from "../../../acceptance-runner.ts";
@@ -391,6 +392,49 @@ export const shapeAndGroupRoundtripScenario: CapabilityScenario = {
           ),
         ),
       ),
+      createElement(
+        Slide,
+        { id: "preset-adjustments" },
+        createElement(Shape, {
+          id: "adjusted-star-a",
+          name: "Adjusted Star A",
+          geometry: preset("star5", { adj: 29_000 }),
+          style: {
+            position: "absolute",
+            left: 24,
+            top: 24,
+            width: 120,
+            height: 96,
+            background: "#F59E0B",
+          },
+        }),
+        createElement(Shape, {
+          id: "adjusted-star-b",
+          name: "Adjusted Star B",
+          geometry: preset("star5", { adj: 29_000 }),
+          style: {
+            position: "absolute",
+            left: 180,
+            top: 24,
+            width: 120,
+            height: 96,
+            background: "#F97316",
+          },
+        }),
+        createElement(Shape, {
+          id: "adjusted-hexagon",
+          name: "Adjusted Hexagon",
+          geometry: preset("hexagon", { adj: 25_000 }),
+          style: {
+            position: "absolute",
+            left: 336,
+            top: 24,
+            width: 120,
+            height: 96,
+            background: "#0EA5E9",
+          },
+        }),
+      ),
     );
   },
   document() {
@@ -634,13 +678,55 @@ export const shapeAndGroupRoundtripScenario: CapabilityScenario = {
           }),
         ),
       ),
+      slide({ id: "preset-adjustments" }).append(
+        shape({
+          id: "adjusted-star-a",
+          name: "Adjusted Star A",
+          geometry: preset("star5", { adj: 29_000 }),
+          style: {
+            position: "absolute",
+            left: 24,
+            top: 24,
+            width: 120,
+            height: 96,
+            background: "#F59E0B",
+          },
+        }),
+        shape({
+          id: "adjusted-star-b",
+          name: "Adjusted Star B",
+          geometry: preset("star5", { adj: 29_000 }),
+          style: {
+            position: "absolute",
+            left: 180,
+            top: 24,
+            width: 120,
+            height: 96,
+            background: "#F97316",
+          },
+        }),
+        shape({
+          id: "adjusted-hexagon",
+          name: "Adjusted Hexagon",
+          geometry: preset("hexagon", { adj: 25_000 }),
+          style: {
+            position: "absolute",
+            left: 336,
+            top: 24,
+            width: 120,
+            height: 96,
+            background: "#0EA5E9",
+          },
+        }),
+      ),
     );
   },
   assert({ validation }) {
-    assert.equal(validation.slides.length, 3);
+    assert.equal(validation.slides.length, 4);
     assert.equal(validation.slides[0]?.objects.length, 7);
     assert.equal(validation.slides[1]?.objects.length, 3);
     assert.equal(validation.slides[2]?.objects.length, 2);
+    assert.equal(validation.slides[3]?.objects.length, 3);
   },
 };
 
@@ -654,7 +740,7 @@ export const shapeMechanismVerifications: Pick<
 > = {
   "preset-shape": {
     scenario: shapeAndGroupRoundtripScenario,
-    assertNative({ stage, pptx, validation }) {
+    async assertNative({ stage, pptx, validation }) {
       assert.equal(validation.errors.length, 0, `${stage} errors`);
       const s1 = validation.slides[0]!;
       const presetSolid = s1.objects.find((o) => o.name === "Preset Solid");
@@ -682,6 +768,75 @@ export const shapeMechanismVerifications: Pick<
       assert.match(slide1Xml, /<a:outerShdw/u);
       assert.match(slide1Xml, /<a:softEdge/u);
 
+      if (stage === "initial") {
+        const parts = unzipSync(pptx);
+        const slidePart = "ppt/slides/slide4.xml";
+        const adjustmentXml = strFromU8(parts[slidePart]!);
+        assert.match(
+          adjustmentXml,
+          /<a:gd name="vf" fmla="val 110557"\/>/u,
+          "adjusted star must write its complete ordered guide list",
+        );
+        parts[slidePart] = strToU8(
+          adjustmentXml.replaceAll(
+            '<a:gd name="vf" fmla="val 110557"/>',
+            '<a:gd name="vf" fmla="val 100000"/><a:gd name="adj4" fmla="val 123"/><a:gd name="adj" fmla="val 2147483648"/>',
+          ),
+        );
+        const recovered = await importPptx(zipSync(parts));
+        assert.deepEqual(
+          recovered.report.diagnostics
+            .flatMap((diagnostic) =>
+              diagnostic.code === "unsupported-mechanism" &&
+              diagnostic.localName === "gd" &&
+              diagnostic.mechanismHint !== undefined
+                ? [diagnostic.mechanismHint]
+                : [],
+            )
+            .toSorted((left, right) => left.localeCompare(right)),
+          [
+            "geometry-adjust:adj4",
+            "geometry-adjust:adj4",
+            "geometry-adjust:vf",
+            "geometry-adjust:vf",
+          ],
+        );
+        assert.equal(
+          recovered.report.diagnostics.filter(
+            (diagnostic) =>
+              diagnostic.code === "invalid-xml-value" &&
+              diagnostic.attributeOrElement === "a:gd" &&
+              diagnostic.rawValue?.includes("2147483648"),
+          ).length,
+          2,
+        );
+        const importedSlides = recovered.document.children.filter(
+          (child): child is CommonNode =>
+            child instanceof CommonNode && child.kind === "slide",
+        );
+        const importedPage = importedSlides[3];
+        assert.ok(importedPage !== undefined);
+        const importedStar = findShapeNodeByName(
+          importedPage,
+          "Adjusted Star A",
+        );
+        assert.ok(importedStar !== undefined);
+        assert.deepEqual(
+          JSON.parse(JSON.stringify(importedStar.props["geometry"])),
+          {
+            type: "preset",
+            name: "star5",
+            adjust: { adj: 29_000 },
+          },
+        );
+        const importedHexagon = findShapeNodeByName(
+          importedPage,
+          "Adjusted Hexagon",
+        );
+        assert.ok(importedHexagon !== undefined);
+        assert.equal(importedHexagon.props["geometry"], "hexagon");
+      }
+
       // Slide 2: transparent Box disappeared, visible Box became editable roundRect Shape before Boxed Badge.
       const s2 = validation.slides[1]!;
       assert.equal(s2.objects.length, 3);
@@ -703,7 +858,7 @@ export const shapeMechanismVerifications: Pick<
     assertPaint({ initial, roundtrip }) {
       assert.deepEqual(initial.pages[0]?.errors, []);
       assert.ok(initial.pages[0]?.svg?.includes("<svg"));
-      assert.equal(roundtrip.pages.length, 3);
+      assert.equal(roundtrip.pages.length, 4);
       assert.deepEqual(roundtrip.pages[0]?.errors, []);
       assert.ok((roundtrip.pages[0]?.svg ?? "").includes("<path "));
     },

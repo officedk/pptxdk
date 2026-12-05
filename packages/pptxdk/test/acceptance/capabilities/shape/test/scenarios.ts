@@ -142,6 +142,16 @@ const sampleFillPng = (() => {
   return encodePng(img);
 })();
 
+const corruptBackgroundPng = (() => {
+  const img = { width: 4, height: 4, data: new Uint8Array(4 * 4 * 4) };
+  img.data.fill(255);
+  const bytes = encodePng(img);
+  const idat = Buffer.from(bytes).indexOf(Buffer.from("IDAT"));
+  bytes[idat + 6] = (bytes[idat + 6] ?? 0) ^ 0xff;
+  bytes[idat + 7] = (bytes[idat + 7] ?? 0) ^ 0xff;
+  return bytes;
+})();
+
 const dualSubpathCustom: CustomGeometry = {
   type: "custom",
   width: 100,
@@ -1764,6 +1774,21 @@ export const shapeRejectionScenario: CapabilityScenario = {
           "OK",
         ),
       ),
+      createElement(
+        Slide,
+        { id: "corrupt-image-background" },
+        createElement(Shape, {
+          id: "corrupt-image-bg",
+          style: {
+            position: "absolute",
+            left: 20,
+            top: 20,
+            width: 100,
+            height: 60,
+            background: { image: corruptBackgroundPng },
+          },
+        }),
+      ),
     );
   },
   document() {
@@ -1840,6 +1865,19 @@ export const shapeRejectionScenario: CapabilityScenario = {
           },
         }),
       ),
+      slide({ id: "corrupt-image-background" }).append(
+        shape({
+          id: "corrupt-image-bg",
+          style: {
+            position: "absolute",
+            left: 20,
+            top: 20,
+            width: 100,
+            height: 60,
+            background: { image: corruptBackgroundPng },
+          },
+        }),
+      ),
     );
   },
   async assert({ author, preview, resolution, validation }) {
@@ -1872,6 +1910,24 @@ export const shapeRejectionScenario: CapabilityScenario = {
     assert.deepEqual(
       [...pixels.data.subarray(corner, corner + 4)],
       [0x16, 0xa3, 0x4a, 255],
+    );
+
+    const imageBackgroundPage = preview.pages[2]!;
+    assert.equal(imageBackgroundPage.svg, undefined, author);
+    assert.equal(imageBackgroundPage.errors.length, 1, author);
+    assert.equal(
+      imageBackgroundPage.errors[0]?.code,
+      "preview-corrupt-image",
+      author,
+    );
+    assert.equal(
+      imageBackgroundPage.errors[0]?.field,
+      "style.background",
+      author,
+    );
+    assert.ok(
+      imageBackgroundPage.errors[0]?.path.includes("shape[corrupt-image-bg]"),
+      author,
     );
   },
 };

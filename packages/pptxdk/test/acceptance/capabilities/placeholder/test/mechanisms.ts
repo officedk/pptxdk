@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 
 import { documentCapabilities } from "@pptxdk/core";
 import {
@@ -8,21 +9,75 @@ import {
 import {
   deck,
   defineSlideLayout,
+  font,
   slide,
   slideLayout,
   slideMaster,
+  text,
 } from "@pptxdk/core/document";
-import { CommonNode } from "@pptxdk/core/kernel";
+import { CommonContainer, CommonNode } from "@pptxdk/core/kernel";
 import { createImporter } from "@pptxdk/core/stages";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { createElement } from "react";
 
 import type { CapabilityScenario } from "../../../acceptance-runner.ts";
-import { Deck, Slide, SlideLayout, SlideMaster } from "../../../adapters.ts";
+import {
+  Deck,
+  Placeholder,
+  Slide,
+  SlideLayout,
+  SlideMaster,
+  Text,
+} from "../../../adapters.ts";
 import type {
   ExhaustiveMechanismVerificationMap,
   MechanismVerificationEntry,
 } from "../../../mechanism-verification.ts";
+
+const clearingJost = font("Jost*", [
+  {
+    weight: 400,
+    data: readFileSync(
+      new URL("../../../../assets/fonts/Jost-400-Book.ttf", import.meta.url),
+    ),
+  },
+]);
+
+const clearedLayout = defineSlideLayout({
+  id: "cleared-layout",
+  name: "Cleared Layout",
+  type: "obj",
+  preserve: true,
+  placeholders: {
+    title: {
+      type: "title",
+      style: {
+        position: "absolute",
+        left: 40,
+        top: 30,
+        width: 600,
+        height: 60,
+        background: "none",
+        boxShadow: "none",
+        textShadow: "none",
+        flipH: false,
+        fontFamily: clearingJost,
+      },
+    },
+    content: {
+      type: "obj",
+      idx: 1,
+      style: {
+        position: "absolute",
+        left: 40,
+        top: 120,
+        width: 600,
+        height: 300,
+        fontFamily: clearingJost,
+      },
+    },
+  },
+});
 
 const unpopulatedLayout = defineSlideLayout({
   id: "unpopulated-obj-layout",
@@ -59,10 +114,15 @@ export const contentPlaceholderRoundtripScenario: CapabilityScenario = {
   nativeCheckpoints: [
     "Slide 1 emits <p:spPr/> without <p:txBody>; Slide 2 retains local transform without <p:txBody>; importedDocument keeps placeholder nodes.",
   ],
+  emitOptions: { embedFonts: "full" },
   jsx() {
     return createElement(
       Deck,
-      { width: 640, height: 360 },
+      {
+        width: 640,
+        height: 360,
+        theme: { fonts: { major: clearingJost, minor: clearingJost } },
+      },
       createElement(
         SlideMaster,
         { id: "ph-master", name: "Placeholder Master", preserve: true },
@@ -91,10 +151,110 @@ export const contentPlaceholderRoundtripScenario: CapabilityScenario = {
           },
         }),
       ),
+      createElement(
+        SlideMaster,
+        {
+          id: "cleared-master",
+          name: "Cleared Master",
+          placeholders: {
+            title: {
+              type: "title",
+              style: {
+                position: "absolute",
+                left: 40,
+                top: 30,
+                width: 600,
+                height: 60,
+                background: "#1E293B",
+                boxShadow: {
+                  color: "#000000",
+                  blur: 6,
+                  distance: 4,
+                  angle: 90,
+                },
+                textShadow: {
+                  color: "#000000",
+                  blur: 4,
+                  distance: 2,
+                  angle: 90,
+                },
+                flipH: true,
+                fontFamily: clearingJost,
+              },
+            },
+            body: {
+              type: "body",
+              style: {
+                position: "absolute",
+                left: 40,
+                top: 120,
+                width: 600,
+                height: 300,
+                background: "#E2E8F0",
+                boxShadow: {
+                  color: "#000000",
+                  blur: 8,
+                  distance: 4,
+                  angle: 90,
+                },
+                fontFamily: clearingJost,
+              },
+            },
+          },
+        },
+        createElement(SlideLayout, { layout: clearedLayout }),
+      ),
+      createElement(
+        Slide,
+        { id: "cleared", layout: clearedLayout },
+        createElement(
+          Text,
+          {
+            id: "slide-title",
+            placeholder: "title",
+            style: {
+              textShadow: "none",
+              boxShadow: "none",
+              background: "none",
+              flipH: false,
+            },
+          },
+          "Cleared Heading",
+        ),
+        createElement(Placeholder, {
+          id: "slide-content",
+          placeholder: "content",
+          style: {
+            background: "none",
+            boxShadow: "none",
+            border: { color: "#2563EB", width: 2 },
+          },
+        }),
+        createElement(
+          Text,
+          {
+            id: "free-text",
+            style: {
+              position: "absolute",
+              left: 40,
+              top: 450,
+              width: 300,
+              height: 40,
+              textShadow: "none",
+              fontFamily: clearingJost,
+            },
+          },
+          "Free Text Without Empty EffectLst",
+        ),
+      ),
     );
   },
   document() {
-    return deck({ width: 640, height: 360 }).append(
+    return deck({
+      width: 640,
+      height: 360,
+      theme: { fonts: { major: clearingJost, minor: clearingJost } },
+    }).append(
       slideMaster({
         id: "ph-master",
         name: "Placeholder Master",
@@ -116,16 +276,99 @@ export const contentPlaceholderRoundtripScenario: CapabilityScenario = {
           },
         }),
       ),
+      slideMaster({
+        id: "cleared-master",
+        name: "Cleared Master",
+        placeholders: {
+          title: {
+            type: "title",
+            style: {
+              position: "absolute",
+              left: 40,
+              top: 30,
+              width: 600,
+              height: 60,
+              background: "#1E293B",
+              boxShadow: {
+                color: "#000000",
+                blur: 6,
+                distance: 4,
+                angle: 90,
+              },
+              textShadow: {
+                color: "#000000",
+                blur: 4,
+                distance: 2,
+                angle: 90,
+              },
+              flipH: true,
+              fontFamily: clearingJost,
+            },
+          },
+          body: {
+            type: "body",
+            style: {
+              position: "absolute",
+              left: 40,
+              top: 120,
+              width: 600,
+              height: 300,
+              background: "#E2E8F0",
+              boxShadow: {
+                color: "#000000",
+                blur: 8,
+                distance: 4,
+                angle: 90,
+              },
+              fontFamily: clearingJost,
+            },
+          },
+        },
+      }).append(slideLayout(clearedLayout)),
+      slide({ id: "cleared", layout: clearedLayout }).append(
+        text("Cleared Heading", {
+          id: "slide-title",
+          placeholder: "title",
+          style: {
+            textShadow: "none",
+            boxShadow: "none",
+            background: "none",
+            flipH: false,
+          },
+        }),
+        createPlaceholderNode({
+          id: "slide-content",
+          placeholder: "content",
+          style: {
+            background: "none",
+            boxShadow: "none",
+            border: { color: "#2563EB", width: 2 },
+          },
+        }),
+        text("Free Text Without Empty EffectLst", {
+          id: "free-text",
+          style: {
+            position: "absolute",
+            left: 40,
+            top: 450,
+            width: 300,
+            height: 40,
+            textShadow: "none",
+            fontFamily: clearingJost,
+          },
+        }),
+      ),
     );
   },
   async assert({ pptx, validation, preview }) {
     assert.equal(validation.errors.length, 0);
-    assert.equal(validation.slides.length, 2);
-    assert.equal(preview.pages.length, 2);
-    for (const page of preview.pages) {
+    assert.equal(validation.slides.length, 3);
+    assert.equal(preview.pages.length, 3);
+    for (const page of preview.pages.slice(0, 2)) {
       assert.deepEqual(page.errors, []);
       assert.equal(page.svg?.includes("<path "), false);
     }
+    assert.deepEqual(preview.pages[2]?.errors, []);
 
     const entries = unzipSync(pptx);
     const slideXml = strFromU8(entries["ppt/slides/slide1.xml"]!);
@@ -146,9 +389,10 @@ export const contentPlaceholderRoundtripScenario: CapabilityScenario = {
       (child): child is CommonNode =>
         child instanceof CommonNode && child.kind === "slide",
     );
-    assert.equal(importedSlides.length, 2);
+    assert.equal(importedSlides.length, 3);
     assert.equal(importedSlides[0]?.children.length, 0);
     assert.equal(importedSlides[1]?.children.length, 1);
+    assert.equal(importedSlides[2]?.children.length, 3);
   },
 };
 
@@ -157,7 +401,7 @@ export const placeholderMechanismVerifications = {
     scenario: contentPlaceholderRoundtripScenario,
     async assertNative({ stage, pptx, validation, importedDocument }) {
       assert.equal(validation.errors.length, 0, `${stage} validation errors`);
-      assert.equal(validation.slides.length, 2);
+      assert.equal(validation.slides.length, 3);
 
       const s1Ph = validation.slides[0]?.objects[0];
       assert.equal(s1Ph?.kind, "shape");
@@ -184,6 +428,29 @@ export const placeholderMechanismVerifications = {
       const s2Xml = strFromU8(scenarioEntries["ppt/slides/slide2.xml"]!);
       assert.doesNotMatch(s2Xml, /<p:txBody/u);
 
+      const masterXml = strFromU8(
+        scenarioEntries["ppt/slideMasters/slideMaster2.xml"]!,
+      );
+      const layoutXml = strFromU8(
+        scenarioEntries["ppt/slideLayouts/slideLayout2.xml"]!,
+      );
+      const clearedSlideXml = strFromU8(
+        scenarioEntries["ppt/slides/slide3.xml"]!,
+      );
+      assert.match(masterXml, /<a:outerShdw/u);
+      assert.match(layoutXml, /<a:effectLst\/>/u);
+      const titleShapeXml = clearedSlideXml
+        .split("<p:sp>")
+        .find((shapeXml) => shapeXml.includes("Cleared Heading"));
+      assert.ok(titleShapeXml?.includes("<a:effectLst/>"));
+      const freeTextXml = clearedSlideXml
+        .split("<p:sp>")
+        .find((shapeXml) =>
+          shapeXml.includes("Free Text Without Empty EffectLst"),
+        );
+      assert.ok(freeTextXml !== undefined);
+      assert.equal(freeTextXml.includes("<a:effectLst/>"), false);
+
       if (stage === "roundtrip" && importedDocument !== undefined) {
         const slides = importedDocument.children.filter(
           (child): child is CommonNode =>
@@ -193,16 +460,82 @@ export const placeholderMechanismVerifications = {
         assert.ok(importedPh instanceof CommonNode);
         assert.equal(importedPh.kind, "placeholder");
         assert.equal(importedPh.props["placeholder"], "content");
+
+        const importedClearedSlide = slides[2];
+        assert.ok(importedClearedSlide !== undefined);
+        const importedTitle = importedClearedSlide.children.find(
+          (child) =>
+            child instanceof CommonNode &&
+            child.kind === "text" &&
+            child.props["placeholder"] === "title",
+        );
+        assert.ok(importedTitle instanceof CommonNode);
+        const importedTitleStyle = importedTitle.props["style"] as Record<
+          string,
+          unknown
+        >;
+        assert.equal(importedTitleStyle["background"], "none");
+        assert.equal(importedTitleStyle["boxShadow"], "none");
+        assert.equal(importedTitleStyle["textShadow"], "none");
+        assert.equal(importedTitleStyle["flipH"], false);
+        const importedContent = importedClearedSlide.children.find(
+          (child) =>
+            child instanceof CommonNode &&
+            child.kind === "placeholder" &&
+            child.props["placeholder"] === "content",
+        );
+        assert.ok(importedContent instanceof CommonNode);
+        const importedContentStyle = importedContent.props["style"] as Record<
+          string,
+          unknown
+        >;
+        assert.equal(importedContentStyle["background"], "none");
+        assert.equal(importedContentStyle["boxShadow"], "none");
+        assert.deepEqual(
+          { ...(importedContentStyle["border"] as Record<string, unknown>) },
+          { color: "#2563EB", width: 2 },
+        );
+
+        const importedMasters = importedDocument.children.filter(
+          (child): child is CommonContainer =>
+            child instanceof CommonContainer && child.kind === "slide-master",
+        );
+        const importedMaster = importedMasters.at(-1);
+        assert.ok(importedMaster !== undefined);
+        assert.equal(importedMasters.length, 2);
+        const importedLayout = importedMaster.children.find(
+          (child): child is CommonContainer =>
+            child instanceof CommonContainer && child.kind === "slide-layout",
+        );
+        assert.ok(importedLayout !== undefined);
+        const layoutSpec = (importedLayout.props["layout"] ??
+          importedLayout.props) as {
+          readonly placeholders?: Record<
+            string,
+            {
+              readonly style?: Record<string, unknown>;
+              readonly listStyles?: Record<number, Record<string, unknown>>;
+            }
+          >;
+        };
+        const layoutTitle = layoutSpec.placeholders?.["title"];
+        assert.equal(layoutTitle?.style?.["background"], "none");
+        assert.equal(layoutTitle?.style?.["boxShadow"], "none");
+        assert.equal(layoutTitle?.style?.["flipH"], false);
+        assert.equal(layoutTitle?.listStyles?.[1]?.["textShadow"], "none");
       }
     },
     assertPaint({ initial, roundtrip }) {
       for (const preview of [initial, roundtrip]) {
-        assert.equal(preview.pages.length, 2);
-        for (const page of preview.pages) {
+        assert.equal(preview.pages.length, 3);
+        for (const page of preview.pages.slice(0, 2)) {
           assert.deepEqual(page.errors, []);
           assert.ok(page.svg?.includes("<svg"));
           assert.equal(page.svg?.includes("<path "), false);
         }
+        const clearedPage = preview.pages[2]!;
+        assert.deepEqual(clearedPage.errors, []);
+        assert.ok(clearedPage.svg?.includes("<svg"));
       }
     },
   } satisfies MechanismVerificationEntry<typeof contentPlaceholderMechanism>,

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
+import { importPptx, resolve } from "@officedk/pptxdk";
 import type {
   embeddedFontMechanism,
   textBoxMechanism,
@@ -36,7 +37,7 @@ import {
 } from "@pptxdk/core/document";
 import { defineTheme } from "@pptxdk/core/kernel";
 import type { ValidationResult } from "@pptxdk/validation";
-import { strFromU8, unzipSync } from "fflate";
+import { strFromU8, unzipSync, zipSync } from "fflate";
 import { createElement } from "react";
 
 import type { CapabilityScenario } from "../../../acceptance-runner.ts";
@@ -1035,7 +1036,7 @@ export const textMechanismVerifications = {
   } satisfies MechanismVerificationEntry<typeof textFieldDateTimeMechanism>,
   "embedded-font": {
     scenario: embeddedFontRoundtripScenario,
-    assertNative({ stage, pptx, validation }) {
+    async assertNative({ stage, pptx, validation }) {
       assert.equal(validation.errors.length, 0, `${stage} validation errors`);
       const entries = unzipSync(pptx);
       const fontEntries = Object.keys(entries).filter(
@@ -1051,6 +1052,45 @@ export const textMechanismVerifications = {
       );
       const slideXml = strFromU8(entries["ppt/slides/slide1.xml"]!);
       assert.match(slideXml, /typeface="\+mn-lt"/u);
+
+      if (stage === "initial") {
+        const fontPath = fontEntries[0]!;
+        const original = entries[fontPath]!;
+        const truncated = new Uint8Array(
+          original.subarray(0, original.length - 16),
+        );
+        const header = new DataView(
+          truncated.buffer,
+          truncated.byteOffset,
+          truncated.byteLength,
+        );
+        const originalHeader = new DataView(
+          original.buffer,
+          original.byteOffset,
+          original.byteLength,
+        );
+        header.setUint32(0, truncated.byteLength, true);
+        header.setUint32(4, originalHeader.getUint32(4, true) - 16, true);
+        const imported = await importPptx(
+          zipSync({ ...entries, [fontPath]: truncated }),
+        );
+        assert.ok(
+          imported.report.diagnostics.some(
+            (diagnostic) =>
+              diagnostic.code === "corrupt-part" &&
+              diagnostic.location.part === fontPath &&
+              diagnostic.disposition === "omitted",
+          ),
+          "truncated .fntdata must report a corrupt-part omission",
+        );
+        const editable = await resolve(imported.document);
+        assert.ok(
+          editable.report.slides[0]?.objects.some((object) =>
+            object.text?.includes("Theme"),
+          ),
+          "truncated .fntdata must keep editable text",
+        );
+      }
     },
   } satisfies MechanismVerificationEntry<typeof embeddedFontMechanism>,
   "text-placeholder": {

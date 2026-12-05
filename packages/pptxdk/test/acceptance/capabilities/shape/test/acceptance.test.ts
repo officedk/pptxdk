@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { preset, resolve } from "@officedk/pptxdk";
 import { paintPng } from "@officedk/pptxdk/node";
 import { documentCapabilities } from "@pptxdk/core";
 import { shapeCapability } from "@pptxdk/core/capabilities/shape";
-import { deck, shape, slide } from "@pptxdk/core/document";
+import { box, deck, font, shape, slide, text } from "@pptxdk/core/document";
 import { parseCapabilityLayoutContract } from "@pptxdk/core/kernel";
 import {
   BuildError,
@@ -481,4 +483,198 @@ describe("Shape capability acceptance & bound extension contracts", () => {
       ),
     );
   });
+});
+
+it("rejects runtime preset adjustment guides and out-of-range values", async () => {
+  const invalidGeometryCode = (error: unknown): boolean =>
+    (error as { readonly code?: unknown }).code === "invalid-geometry";
+
+  assert.throws(
+    () => preset("hexagon" as never, { adj1: 15_000 } as never),
+    invalidGeometryCode,
+  );
+  assert.throws(
+    () => preset("pentagon" as never, { vf: 105_146 } as never),
+    invalidGeometryCode,
+  );
+  for (const adj of [-2_147_483_649, 2_147_483_648, 0.5, Infinity, NaN]) {
+    assert.throws(
+      () => preset("hexagon" as never, { adj } as never),
+      invalidGeometryCode,
+    );
+  }
+
+  const invalidGeometries = [
+    { type: "preset", name: "rect", adjust: { adj: 0 } },
+    { type: "preset", name: "hexagon", adjust: { adj1: 15_000 } },
+    { type: "preset", name: "star5", adjust: { hf: 105_146 } },
+    { type: "preset", name: "rightArrow", adjust: { adj2: 2_147_483_648 } },
+  ] as const;
+  for (const geometry of invalidGeometries) {
+    await assert.rejects(
+      () =>
+        resolve(
+          deck().append(
+            slide({ id: "adjustments" }).append(
+              shape({
+                geometry: geometry as never,
+                style: { width: 100, height: 80 },
+              }),
+            ),
+          ),
+        ),
+      (error: unknown) =>
+        error instanceof BuildError &&
+        error.diagnostics.some(
+          ({ code, field }) =>
+            code === "invalid-geometry" &&
+            field?.startsWith("geometry.adjust") === true,
+        ),
+    );
+  }
+});
+
+it("reports font-unavailable instead of invalid-structure for a baseline Shape without font bytes", async () => {
+  const document = deck({ width: 480, height: 270 }).append(
+    slide({ id: "baseline-shape" }).append(
+      box({
+        style: {
+          display: "flex",
+          flexDirection: "row",
+          alignItems: "baseline",
+          width: 400,
+          height: 100,
+        },
+      }).append(
+        shape("Baseline Shape", {
+          id: "b-shape",
+          style: {
+            width: 150,
+            height: 40,
+            verticalAlign: "top",
+            fontFamily: "MissingBaselineShapeSans",
+            fontSize: 16,
+          },
+        }),
+      ),
+    ),
+  );
+  await assert.rejects(
+    () => resolve(document),
+    (error: unknown) => {
+      assert(error instanceof BuildError);
+      const diagnostic = error.diagnostics[0];
+      assert.equal(diagnostic?.code, "font-unavailable");
+      if (diagnostic?.code === "font-unavailable") {
+        assert.equal(diagnostic.reason, "missing-resource");
+        assert.equal(diagnostic.font.family, "MissingBaselineShapeSans");
+      }
+      return true;
+    },
+  );
+});
+
+it("treats percent-width and absolute fixed-region Text and Shape as unmeasured text", async () => {
+  const jostOnly = font(
+    "Jost",
+    [
+      {
+        weight: 400,
+        data: readFileSync(
+          new URL(
+            "../../../../assets/fonts/Jost-400-Book.ttf",
+            import.meta.url,
+          ),
+        ),
+      },
+    ],
+    { substitute: true },
+  );
+  const document = deck({ width: 800, height: 500 }).append(
+    slide({ id: "fixed-regions" }).append(
+      shape("Percent width fixed height shape", {
+        id: "pct-width-shape",
+        style: {
+          width: "50%",
+          height: 60,
+          fontFamily: "UnbundledFixedSans",
+          fontSize: 18,
+        },
+      }),
+      shape("Pinned top and bottom shape", {
+        id: "abs-tb-shape",
+        style: {
+          position: "absolute",
+          left: 40,
+          right: 40,
+          top: 120,
+          bottom: 280,
+          fontFamily: "UnbundledFixedSans",
+          fontSize: 18,
+        },
+      }),
+      text("Percent width fixed height text", {
+        id: "pct-width-text",
+        style: {
+          width: "25%",
+          height: 48,
+          fontFamily: "UnbundledFixedSans",
+          fontSize: 16,
+        },
+      }),
+      text("中文固定区域", {
+        id: "abs-inset-text",
+        style: {
+          position: "absolute",
+          inset: 50,
+          fontFamily: jostOnly,
+          fontSize: 16,
+        },
+      }),
+    ),
+  );
+  const resolution = await resolve(document);
+  const slideLocator = resolution.slide("fixed-regions");
+
+  assert.deepEqual(slideLocator.get("pct-width-shape").box, {
+    x: 0,
+    y: 0,
+    width: 400,
+    height: 60,
+  });
+  assert.equal(
+    slideLocator.get("pct-width-shape").textMetrics?.status,
+    "unmeasured",
+  );
+  assert.deepEqual(slideLocator.get("abs-tb-shape").box, {
+    x: 40,
+    y: 120,
+    width: 720,
+    height: 100,
+  });
+  assert.equal(
+    slideLocator.get("abs-tb-shape").textMetrics?.status,
+    "unmeasured",
+  );
+  assert.deepEqual(slideLocator.get("pct-width-text").box, {
+    x: 0,
+    y: 60,
+    width: 200,
+    height: 48,
+  });
+  assert.equal(
+    slideLocator.get("pct-width-text").textMetrics?.status,
+    "unmeasured",
+  );
+  assert.deepEqual(slideLocator.get("abs-inset-text").box, {
+    x: 50,
+    y: 50,
+    width: 700,
+    height: 400,
+  });
+  const insetMetrics = slideLocator.get("abs-inset-text").textMetrics;
+  assert.equal(insetMetrics?.status, "unmeasured");
+  if (insetMetrics?.status === "unmeasured") {
+    assert.equal(insetMetrics.reason, "missing-glyphs");
+  }
 });

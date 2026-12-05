@@ -359,15 +359,15 @@ export const slideBackgroundRejectionScenario: CapabilityScenario = {
       { width: 480, height: 270 },
       createElement(Slide, {
         id: "corrupt-png-bg",
-        background: { image: corruptPngBytes },
+        style: { background: { image: corruptPngBytes } },
       }),
       createElement(Slide, {
         id: "corrupt-jpeg-bg",
-        background: { image: corruptJpegBytes },
+        style: { background: { image: corruptJpegBytes } },
       }),
       createElement(Slide, {
         id: "corrupt-gif-bg",
-        background: { image: corruptGifBytes },
+        style: { background: { image: corruptGifBytes } },
       }),
       createElement(
         Slide,
@@ -390,15 +390,15 @@ export const slideBackgroundRejectionScenario: CapabilityScenario = {
     return deck({ width: 480, height: 270 }).append(
       slide({
         id: "corrupt-png-bg",
-        background: { image: corruptPngBytes },
+        style: { background: { image: corruptPngBytes } },
       }),
       slide({
         id: "corrupt-jpeg-bg",
-        background: { image: corruptJpegBytes },
+        style: { background: { image: corruptJpegBytes } },
       }),
       slide({
         id: "corrupt-gif-bg",
-        background: { image: corruptGifBytes },
+        style: { background: { image: corruptGifBytes } },
       }),
       slide({ id: "solid-ok", background: "#065F46" }).append(
         shape({
@@ -434,6 +434,11 @@ export const slideBackgroundRejectionScenario: CapabilityScenario = {
       assert.equal(
         page.errors[0]?.code,
         "preview-corrupt-image",
+        `${author}:${id}`,
+      );
+      assert.equal(
+        page.errors[0]?.field,
+        "style.background",
         `${author}:${id}`,
       );
       assert.equal(

@@ -935,6 +935,8 @@ export const textPositiveScenario: CapabilityScenario = {
     assert.ok(s2Xml.includes('spc="225"'), author);
     assert.ok(s2Xml.includes('spc="-112"'), author);
 
+    assert.ok(s2Xml.includes('kern="100"'), author);
+
     const s3Xml = strFromU8(zip["ppt/slides/slide3.xml"]!);
     assert.ok(s3Xml.includes('algn="just"'), author);
     assert.ok(s3Xml.includes("<a:buChar"), author);

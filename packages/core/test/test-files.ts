@@ -2,7 +2,6 @@ export const lightTestFiles = [
   "src/capabilities/audio/test/audio-codegen.test.ts",
   "src/capabilities/box/test/box-codegen.test.ts",
   "src/capabilities/comment/test/comment-codegen.test.ts",
-  "src/capabilities/font/test/font-codegen.test.ts",
   "src/capabilities/font/test/font-unit.test.ts",
   "src/capabilities/footer-placeholder/test/footer-placeholder-unit.test.ts",
   "src/capabilities/group/test/group-codegen.test.ts",

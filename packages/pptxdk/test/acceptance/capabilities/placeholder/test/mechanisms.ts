@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 
+import { documentCapabilities } from "@pptxdk/core";
 import {
   createPlaceholderNode,
   type contentPlaceholderMechanism,
@@ -12,7 +13,8 @@ import {
   slideMaster,
 } from "@pptxdk/core/document";
 import { CommonNode } from "@pptxdk/core/kernel";
-import { strFromU8, unzipSync } from "fflate";
+import { createImporter } from "@pptxdk/core/stages";
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { createElement } from "react";
 
 import type { CapabilityScenario } from "../../../acceptance-runner.ts";
@@ -116,7 +118,7 @@ export const contentPlaceholderRoundtripScenario: CapabilityScenario = {
       ),
     );
   },
-  assert({ validation, preview }) {
+  async assert({ pptx, validation, preview }) {
     assert.equal(validation.errors.length, 0);
     assert.equal(validation.slides.length, 2);
     assert.equal(preview.pages.length, 2);
@@ -124,6 +126,29 @@ export const contentPlaceholderRoundtripScenario: CapabilityScenario = {
       assert.deepEqual(page.errors, []);
       assert.equal(page.svg?.includes("<path "), false);
     }
+
+    const entries = unzipSync(pptx);
+    const slideXml = strFromU8(entries["ppt/slides/slide1.xml"]!);
+    const corruptedSlideXml = slideXml.replace(/<p:spPr\/>/u, "");
+    assert.notEqual(corruptedSlideXml, slideXml);
+    entries["ppt/slides/slide1.xml"] = strToU8(corruptedSlideXml);
+    const corrupted = new Uint8Array(zipSync(entries));
+    const imported = await createImporter(documentCapabilities)(corrupted);
+    assert.equal(imported.report.diagnostics.length, 1);
+    const diagnostic = imported.report.diagnostics[0]!;
+    assert.equal(diagnostic.code, "corrupt-part");
+    assert.equal(diagnostic.category, "corrupt-input");
+    assert.equal(diagnostic.disposition, "omitted");
+    assert.equal(diagnostic.location.part, "ppt/slides/slide1.xml");
+    assert.equal(diagnostic.location.slideIndex, 0);
+    assert.match(diagnostic.location.xpath ?? "", /\/p:sp(?:\[1\])?$/u);
+    const importedSlides = imported.document.children.filter(
+      (child): child is CommonNode =>
+        child instanceof CommonNode && child.kind === "slide",
+    );
+    assert.equal(importedSlides.length, 2);
+    assert.equal(importedSlides[0]?.children.length, 0);
+    assert.equal(importedSlides[1]?.children.length, 1);
   },
 };
 

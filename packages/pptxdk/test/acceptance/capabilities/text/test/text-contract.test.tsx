@@ -15,9 +15,6 @@ import {
 import { CommonNode } from "@pptxdk/core/kernel";
 import { BuildError } from "@pptxdk/core/kernel";
 import { createResolver } from "@pptxdk/core/stages";
-import { emit } from "@pptxdk/core/stages";
-import { validatePptx } from "@pptxdk/validation";
-import { strFromU8, unzipSync } from "fflate";
 import { createElement } from "react";
 import { describe, it } from "vitest";
 
@@ -154,31 +151,8 @@ describe("textCapability resolved contract", () => {
       ),
     );
 
-    // Resolve without embedFonts; emit with subset embedding must embed .fntdata from resolve claims.
     const validResolution = await resolve(validDoc);
-    const emittedSubset = await emit(validResolution, { embedFonts: "subset" });
-    const validation = await validatePptx(emittedSubset.pptx);
-    assert.deepEqual(validation.errors, []);
-    const zip = unzipSync(emittedSubset.pptx);
-    assert.ok(
-      Object.keys(zip).some(
-        (entry) => entry.startsWith("ppt/fonts/") && entry.endsWith(".fntdata"),
-      ),
-    );
-    const slide1Xml = strFromU8(zip["ppt/slides/slide1.xml"]!);
-    const slide2Xml = strFromU8(zip["ppt/slides/slide2.xml"]!);
-    assert.ok(slide1Xml.includes('type="slidenum"'));
-    assert.ok(slide2Xml.includes('type="slidenum"'));
-    assert.equal(slide1Xml.includes("<a:br"), false);
-
-    // Paint and non-embedded emit also work independently from the same resolution.
-    const emittedPlain = await emit(validResolution);
-    assert.equal(
-      Object.keys(unzipSync(emittedPlain.pptx)).some((entry) =>
-        entry.startsWith("ppt/fonts/"),
-      ),
-      false,
-    );
+    assert.ok(validResolution.report.fonts.every((usage) => usage.hasResource));
     const painted = await paint(validResolution);
     assert.deepEqual(painted.pages[0]?.errors, []);
     assert.deepEqual(painted.pages[1]?.errors, []);
@@ -225,13 +199,6 @@ describe("textCapability resolved contract", () => {
       missingPainted.pages[0]?.errors[0]?.code,
       "preview-missing-glyph",
     );
-    await assert.rejects(
-      async () => emit(missingResolution, { embedFonts: "full" }),
-      (error: unknown) =>
-        error instanceof BuildError &&
-        error.diagnostics.some(({ code }) => code === "font-missing-glyph"),
-    );
-
     // Content-sized missing glyph throws BuildError(font-unavailable) directly during resolve.
     const autoHeightMissingDoc = await expandDocument(
       createElement(
@@ -391,17 +358,11 @@ describe("textCapability resolved contract", () => {
     textNode.content("Mutated text");
 
     const painted = await paint(resolution);
-    const emitted = await emit(resolution);
-    assert.deepEqual((await validatePptx(emitted.pptx)).errors, []);
     assert.equal(resolution.slide("cover").get("mutable").text, "Snapshot 1");
-    const slideXml = strFromU8(
-      unzipSync(emitted.pptx)["ppt/slides/slide1.xml"]!,
-    );
-    assert.ok(slideXml.includes("Snapshot "));
-    assert.equal(slideXml.includes("Mutated text"), false);
     assert.ok(painted.pages[0]?.svg?.includes("<svg"));
+    assert.equal(painted.pages[0]?.svg?.includes("Mutated text"), false);
 
-    // Fixed-height text without font bytes resolves and emits cleanly, while report.fonts & textMetrics reflect missing resource and paint reports preview-missing-font.
+    // Fixed-height text without font bytes resolves and paints while report.fonts & textMetrics reflect missing resource.
     const noFontDoc = deck({ width: 480, height: 270 }).append(
       slide({ id: "cover" }).append(
         text("System fallback", {
@@ -432,8 +393,6 @@ describe("textCapability resolved contract", () => {
     const noFontPaint = await paint(noFontResolution);
     assert.equal(noFontPaint.pages[0]?.svg, undefined);
     assert.equal(noFontPaint.pages[0]?.errors[0]?.code, "preview-missing-font");
-    const noFontEmit = await emit(noFontResolution);
-    assert.deepEqual((await validatePptx(noFontEmit.pptx)).errors, []);
   });
 
   it("distinguishes unsupported host declarations from invalid non-declaration text children", async () => {

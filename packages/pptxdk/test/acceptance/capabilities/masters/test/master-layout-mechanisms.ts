@@ -228,3 +228,107 @@ export const masterOwnershipVerifications: Pick<
     },
   },
 };
+
+const inheritanceTitleLayout = defineSlideLayout({
+  id: "inheritance-title-layout",
+  name: "Inheritance Title Layout",
+  type: "title",
+  preserve: true,
+  placeholders: {
+    title: {
+      type: "title",
+      style: {
+        position: "absolute",
+        left: 48,
+        top: 36,
+        width: 544,
+        height: 64,
+        fontFamily: jostFont,
+        fontSize: "32pt",
+        color: "#0F172A",
+      },
+    },
+  },
+});
+
+/**
+ * Contrasts a slide title inheriting the layout 32pt size with a sibling slide declaring an equal
+ * explicit 32pt override, so local and inherited equal values stay distinguishable after roundtrip.
+ */
+export const layoutInheritanceOverrideScenario: CapabilityScenario = {
+  id: "masters-layout-inheritance-vs-equal-override",
+  capability: "masters",
+  description:
+    "Dual-author scenario contrasting a slide title inheriting layout 32pt fontSize with a sibling slide explicitly declaring an equal 32pt override.",
+  visualCheckpoints: [
+    "Page 1 renders layout-inherited 32pt title; Page 2 renders locally overridden equal-value 32pt crimson title.",
+  ],
+  nativeCheckpoints: [
+    "Slide 1 omits local sz while slide 2 emits sz='3200'; the imported layout keeps 32pt and slide 1 keeps no local size declaration.",
+  ],
+  emitOptions: { embedFonts: "subset" },
+  jsx() {
+    return createElement(
+      Deck,
+      { width: 640, height: 360 },
+      createElement(
+        SlideMaster,
+        { id: "m-inherit", name: "Inheritance Master", preserve: true },
+        createElement(SlideLayout, { layout: inheritanceTitleLayout }),
+      ),
+      createElement(Slide, {
+        id: "ph-inherited",
+        layout: inheritanceTitleLayout,
+        placeholders: { title: "Inherited 32pt" },
+      }),
+      createElement(Slide, {
+        id: "ph-explicit-equal",
+        layout: inheritanceTitleLayout,
+        placeholders: {
+          title: createElement(
+            Text,
+            { style: { fontSize: "32pt", color: "#CC0000" } },
+            "Explicit Equal 32pt",
+          ),
+        },
+      }),
+    );
+  },
+  document() {
+    return deck({ width: 640, height: 360 }).append(
+      slideMaster({
+        id: "m-inherit",
+        name: "Inheritance Master",
+        preserve: true,
+      }).append(slideLayout(inheritanceTitleLayout)),
+      slide({
+        id: "ph-inherited",
+        layout: inheritanceTitleLayout,
+        placeholders: { title: "Inherited 32pt" },
+      }),
+      slide({
+        id: "ph-explicit-equal",
+        layout: inheritanceTitleLayout,
+        placeholders: {
+          title: text("Explicit Equal 32pt", {
+            style: { fontSize: "32pt", color: "#CC0000" },
+          }),
+        },
+      }),
+    );
+  },
+  assert({ validation }) {
+    assert.equal(validation.errors.length, 0);
+    assert.equal(validation.slides.length, 2);
+    assert.equal(
+      validation.slides[0]?.objects[0]?.text?.paragraphs[0]?.runs[0]
+        ?.fontSizePt,
+      undefined,
+    );
+    assert.equal(
+      validation.slides[1]?.objects[0]?.text?.paragraphs[0]?.runs[0]
+        ?.fontSizePt,
+      32,
+    );
+  },
+};

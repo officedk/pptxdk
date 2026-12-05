@@ -1045,6 +1045,10 @@ export const textMechanismVerifications = {
       const presXml = strFromU8(entries["ppt/presentation.xml"]!);
       assert.match(presXml, /embedTrueTypeFonts="1"/u);
       assert.match(presXml, /<p:embeddedFontLst>/u);
+      assert.match(
+        presXml,
+        /<p:font typeface="Jost\*" panose="00000000000000000000" pitchFamily="2" charset="0"\/>/u,
+      );
       const slideXml = strFromU8(entries["ppt/slides/slide1.xml"]!);
       assert.match(slideXml, /typeface="\+mn-lt"/u);
     },

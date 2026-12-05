@@ -1,0 +1,136 @@
+import assert from "node:assert/strict";
+
+import {
+  deck,
+  defineSlideLayout,
+  slide,
+  slideLayout,
+  slideMaster,
+} from "@pptxdk/core/document";
+import type { SlideLayoutDefinition } from "@pptxdk/core/document";
+import { createElement } from "react";
+
+import type { CapabilityScenario } from "../../../acceptance-runner.ts";
+import { Deck, Slide, SlideLayout, SlideMaster } from "../../../adapters.ts";
+import { footerStyleVariants } from "../../author-value-variants.ts";
+
+const styleLayouts: readonly SlideLayoutDefinition[] = footerStyleVariants.map(
+  (style, index) =>
+    defineSlideLayout({
+      id: `av-footer-style-${index}`,
+      name: `Author Value Footer Style ${index}`,
+      type: "blank",
+      preserve: true,
+      footerPlaceholders: {
+        dateTime: {
+          style,
+          size: (["quarter", "half", "full"] as const)[index % 3],
+        },
+      },
+    }),
+);
+
+/**
+ * Exercises the footer placeholder style vocabulary shared by master and layout metadata slots.
+ */
+export const footerStyleAuthorValueScenario: CapabilityScenario = {
+  id: "footer-placeholder-author-value-styles",
+  capability: "footer-placeholder",
+  description:
+    "Layout footer slots covering the shared footer placeholder style vocabulary.",
+  visualCheckpoints: [
+    "The footer coverage slide renders without preview errors.",
+  ],
+  nativeCheckpoints: [
+    "Footer style variants are authored through regular layout footerPlaceholders declarations.",
+  ],
+  jsx() {
+    return createElement(
+      Deck,
+      { width: 640, height: 360 },
+      createElement(
+        SlideMaster,
+        { id: "av-footer-master", name: "Author Value Footer" },
+        ...styleLayouts.map((layout) =>
+          createElement(SlideLayout, { key: layout.id, layout }),
+        ),
+      ),
+      createElement(Slide, {
+        id: "av-footer-slide",
+        layout: styleLayouts[0]!,
+      }),
+    );
+  },
+  document() {
+    return deck({ width: 640, height: 360 }).append(
+      slideMaster({
+        id: "av-footer-master",
+        name: "Author Value Footer",
+      }).append(...styleLayouts.map((layout) => slideLayout(layout))),
+      slide({ id: "av-footer-slide", layout: styleLayouts[0]! }),
+    );
+  },
+  assert({ validation, preview }) {
+    assert.equal(validation.errors.length, 0);
+    for (const page of preview.pages) {
+      assert.deepEqual(page.errors, []);
+    }
+  },
+};
+
+const notesDateTimeFormats = [
+  "datetime1",
+  "datetime2",
+  "datetime4",
+  "datetime5",
+  "datetime6",
+  "datetime7",
+  "datetime8",
+  "datetime9",
+  "datetime10",
+  "datetime11",
+  "datetime12",
+  "datetime13",
+  "datetimeFigureOut",
+] as const;
+
+function notesFormatScenario(
+  format: (typeof notesDateTimeFormats)[number],
+): CapabilityScenario {
+  return {
+    id: `footer-placeholder-notes-format-${format}`,
+    capability: "footer-placeholder",
+    description: `Notes header footer with native ${format} date field format.`,
+    visualCheckpoints: ["The slide preview contains only its canvas objects."],
+    nativeCheckpoints: [
+      "The notes master date field uses the requested native format.",
+    ],
+    jsx() {
+      return createElement(
+        Deck,
+        {
+          width: 640,
+          height: 360,
+          notesHeaderFooter: { dateTime: { format } },
+        },
+        createElement(Slide, { id: `notes-${format}` }),
+      );
+    },
+    document() {
+      return deck({
+        width: 640,
+        height: 360,
+        notesHeaderFooter: { dateTime: { format } },
+      }).append(slide({ id: `notes-${format}` }));
+    },
+    assert({ validation }) {
+      assert.equal(validation.errors.length, 0);
+      assert.equal(validation.slides.length, 1);
+    },
+  };
+}
+
+export const footerAuthorValueScenarios: readonly CapabilityScenario[] = [
+  footerStyleAuthorValueScenario,
+  ...notesDateTimeFormats.map((format) => notesFormatScenario(format)),
+];

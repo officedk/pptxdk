@@ -28,11 +28,42 @@ import {
 } from "../acceptance/capabilities/chart/test/scenarios.ts";
 import { chartSchemaVocabularyScenario } from "../acceptance/capabilities/chart/test/schema-vocabulary-scenario.ts";
 import { stockScenario } from "../acceptance/capabilities/chart/test/stock-scenario.tsx";
+import { mastersAuthorValueScenario } from "../acceptance/capabilities/masters/test/author-value-mechanisms.ts";
+import { footerAuthorValueScenarios } from "../acceptance/capabilities/masters/test/footer-author-value-scenarios.ts";
+import {
+  footerBodyInheritanceScenario,
+  footerCapabilityOwnershipScenario,
+  footerPlaceholderScenario,
+} from "../acceptance/capabilities/masters/test/footer-mechanisms.ts";
+import {
+  masterLayoutOwnershipScenario,
+  layoutInheritanceOverrideScenario,
+} from "../acceptance/capabilities/masters/test/master-layout-mechanisms.ts";
+import { printHeaderFooterScenario } from "../acceptance/capabilities/masters/test/print-footer-mechanism.ts";
+import { masterSharedCanvasScenario } from "../acceptance/capabilities/masters/test/shared-canvas-mechanisms.ts";
+import { nativeThemesRoundtripScenario } from "../acceptance/capabilities/masters/test/theme-mechanisms.ts";
 import { motionRoundtripScenario } from "../acceptance/capabilities/motion/test/mechanisms.ts";
 import {
   motionPositiveScenario,
   motionVariantsScenario,
 } from "../acceptance/capabilities/motion/test/scenarios.ts";
+import { placeholderAuthorValueScenario } from "../acceptance/capabilities/placeholder/test/author-value-scenario.ts";
+import { contentPlaceholderRoundtripScenario } from "../acceptance/capabilities/placeholder/test/mechanisms.ts";
+import { textAuthorValueScenario } from "../acceptance/capabilities/text/test/author-value-scenario.tsx";
+import {
+  dynamicDateRoundtripScenario,
+  embeddedFontRoundtripScenario,
+  textBoxRoundtripScenario,
+  textFieldSlideNumRoundtripScenario,
+  textPlaceholderRoundtripScenario,
+} from "../acceptance/capabilities/text/test/mechanisms.ts";
+import {
+  textDualScriptScenario,
+  textPositiveScenario,
+  textProportionalLineHeightAndSupSubScenario,
+  textRejectionScenario,
+  textRtlListsAndFillsScenario,
+} from "../acceptance/capabilities/text/test/scenarios.ts";
 import { transitionRoundtripScenario } from "../acceptance/capabilities/transition/test/mechanisms.ts";
 import {
   transitionBaselineVariantsScenario,
@@ -78,22 +109,49 @@ export const authorValueScenarios: AuthorValueScenarioRegistry = {
     chartImportIntegrityScenario,
   ],
   comment: [],
-  "footer-placeholder": [],
+  "footer-placeholder": [
+    footerPlaceholderScenario,
+    footerBodyInheritanceScenario,
+    footerCapabilityOwnershipScenario,
+    printHeaderFooterScenario,
+    ...footerAuthorValueScenarios,
+  ],
   group: [],
   image: [],
   line: [],
-  masters: [],
+  masters: [
+    mastersAuthorValueScenario,
+    masterLayoutOwnershipScenario,
+    layoutInheritanceOverrideScenario,
+    masterSharedCanvasScenario,
+    nativeThemesRoundtripScenario,
+  ],
   motion: [
     motionPositiveScenario,
     motionVariantsScenario,
     motionRoundtripScenario,
   ],
   notes: [],
-  placeholder: [],
+  placeholder: [
+    placeholderAuthorValueScenario,
+    contentPlaceholderRoundtripScenario,
+  ],
   shape: [],
   "slide-background": [],
   table: [],
-  text: [],
+  text: [
+    textAuthorValueScenario,
+    textPositiveScenario,
+    textRtlListsAndFillsScenario,
+    textDualScriptScenario,
+    textProportionalLineHeightAndSupSubScenario,
+    textRejectionScenario,
+    textBoxRoundtripScenario,
+    textFieldSlideNumRoundtripScenario,
+    dynamicDateRoundtripScenario,
+    embeddedFontRoundtripScenario,
+    textPlaceholderRoundtripScenario,
+  ],
   transition: [
     transitionPositiveScenario,
     transitionBaselineVariantsScenario,
@@ -108,4 +166,12 @@ export const authorValueScenarios: AuthorValueScenarioRegistry = {
  * Tasks 07–10 append their area; task 12 removes this list and passes every official capability.
  */
 export const enabledAuthorValueCapabilities: readonly OfficialCapabilityName[] =
-  ["chart", "motion", "transition"];
+  [
+    "chart",
+    "footer-placeholder",
+    "masters",
+    "motion",
+    "placeholder",
+    "text",
+    "transition",
+  ];

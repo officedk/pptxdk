@@ -209,7 +209,10 @@ export type FileChartErrorBar = {
     | "standardDeviation"
     | "standardError"
     | "custom";
-  /** Set only when noEndCap is explicitly stored; false means no end cap is drawn. */
+  /**
+   * Set only when the file stores noEndCap="1"; false means no end cap is drawn.
+   * A stored default (noEndCap="0") is omitted so an unset cap stays unset.
+   */
   readonly endCap?: boolean;
   readonly value?: number;
   readonly line?: FileChartLine;
@@ -5992,7 +5995,7 @@ function readChartErrorBars(
       ...(declaredDirection === undefined ? {} : { declaredDirection }),
       include,
       type,
-      ...(noEndCap === undefined ? {} : { endCap: !noEndCap }),
+      ...(noEndCap === true ? { endCap: false } : {}),
       ...(value === undefined ? {} : { value }),
       ...(line === undefined ? {} : { line }),
       ...(plus === undefined ? {} : { plus }),

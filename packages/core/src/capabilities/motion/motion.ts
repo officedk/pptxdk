@@ -415,7 +415,7 @@ function isWholeShapeTextLifecycle(effect: TimingEffect): boolean {
 
 function wholeTextRanges(
   effect: TimingEffect,
-  mixedParagraphEffects: boolean,
+  mixedShapeText: boolean,
 ): readonly {
   readonly type: "paragraph";
   readonly start: number;
@@ -423,7 +423,7 @@ function wholeTextRanges(
 }[] {
   // A whole-object effect stays one native target unless the same object also carries
   // paragraph-level effects on this slide timeline; only then must its text split into builds.
-  if (!mixedParagraphEffects) return [];
+  if (!mixedShapeText) return [];
   if (isWholeShapeTextLifecycle(effect)) return [];
   if (
     !effect.targetTextBody ||
@@ -446,18 +446,17 @@ function wholeTextRanges(
 
 function isWholeTextProjection(
   effect: TimingEffect,
-  mixedParagraphEffects: boolean,
+  mixedShapeText: boolean,
 ): boolean {
-  return wholeTextRanges(effect, mixedParagraphEffects).length > 0;
+  return wholeTextRanges(effect, mixedShapeText).length > 0;
 }
 
 function hasWholeTextBackgroundBehaviors(
   effect: TimingEffect,
-  mixedParagraphEffects: boolean,
+  mixedShapeText: boolean,
 ): boolean {
   return (
-    isWholeTextProjection(effect, mixedParagraphEffects) &&
-    effect.targetHasBackground
+    isWholeTextProjection(effect, mixedShapeText) && effect.targetHasBackground
   );
 }
 
@@ -623,7 +622,7 @@ function behaviorIds(
     name: string,
     from: string | number,
     to: string | number,
-    additive: boolean | "sum" | "base",
+    additive: "sum" | "base" | undefined,
     targetElement: string,
     progressFormula?: string,
   ) =>
@@ -632,7 +631,7 @@ function behaviorIds(
       { calcmode: "lin", valueType: "num" },
       element(
         "p:cBhvr",
-        { additive: additive === true ? "base" : additive || undefined },
+        { additive },
         element("p:cTn", { id: ids.take(), dur: duration, fill: "hold" }),
         targetElement,
         attributeNames(name),
@@ -660,7 +659,7 @@ function behaviorIds(
     name: string,
     from: string | number,
     to: string | number,
-    additive: boolean | "sum" | "base",
+    additive: "sum" | "base" | undefined,
     targetElement = target(),
   ) => motion(name, from, to, additive, targetElement);
   // Common center displacement is already a full progress function; the formula receives 0->1 numeric progress to avoid function values being re-interpolated as endpoints.
@@ -672,7 +671,7 @@ function behaviorIds(
   ) => motion(name, 0, 1, additive, targetElement, formula);
   const rotation = (
     targetElement: string,
-    additive: boolean | "sum" = false,
+    additive?: "sum" | "base",
     fromOverride?: number,
     toOverride?: number,
   ) =>
@@ -696,14 +695,7 @@ function behaviorIds(
           },
       element(
         "p:cBhvr",
-        {
-          additive:
-            additive === false
-              ? undefined
-              : additive === true
-                ? "base"
-                : additive,
-        },
+        { additive },
         element("p:cTn", { id: ids.take(), dur: duration, fill: "hold" }),
         targetElement,
         attributeNames("r"),
@@ -726,6 +718,236 @@ function behaviorIds(
   const positionTargets = () => (wholeText ? paragraphTargets() : [target()]);
   const backgroundTargets = () =>
     wholeText && effect.targetHasBackground ? [backgroundTarget()] : [];
+  // Whole-text paragraph projection and mixed Shape companions repeat the same native geometry
+  // on every projected target. Background targets of spin effects keep the proven native
+  // progress order and additive rotation instead of the paragraph displacement order.
+  const projectedTargetGeometry = (
+    targetElement: string,
+    role: "paragraph" | "background" = "paragraph",
+  ): readonly string[] => {
+    switch (effect.preset) {
+      case "fly": {
+        const offset = flyOffset(effect, dimensions);
+        return [
+          singleMotion(
+            "ppt_x",
+            formulaOffset("#ppt_x", offset.x),
+            "#ppt_x",
+            "base",
+            targetElement,
+          ),
+          singleMotion(
+            "ppt_y",
+            formulaOffset("#ppt_y", offset.y),
+            "#ppt_y",
+            "base",
+            targetElement,
+          ),
+        ];
+      }
+      case "zoom":
+        return [
+          singleMotion(
+            "ppt_x",
+            "#ppt_x+#ppt_w/2",
+            "#ppt_x",
+            "base",
+            targetElement,
+          ),
+          singleMotion(
+            "ppt_y",
+            "#ppt_y+#ppt_h/2",
+            "#ppt_y",
+            "base",
+            targetElement,
+          ),
+          singleMotion("ppt_w", 0, "#ppt_w", undefined, targetElement),
+          singleMotion("ppt_h", 0, "#ppt_h", undefined, targetElement),
+        ];
+      case "spinIn": {
+        const center = serializedGeometryCenter(
+          targetBox(effect, "whole-text spin-in"),
+          dimensions,
+        );
+        // Mixed Shape paragraph companions use the absolute common-center position on a base
+        // behavior; the whole/Text/Group delta-sum expression stays unchanged.
+        const position = centerRotationDelta(
+          effect,
+          center,
+          dimensions,
+          true,
+          true,
+        );
+        if (role === "background") {
+          return [
+            progressMotion("ppt_x", position[0], targetElement, "base"),
+            progressMotion("ppt_y", position[1], targetElement, "base"),
+            singleMotion("ppt_w", 0, "#ppt_w", undefined, targetElement),
+            singleMotion("ppt_h", 0, "#ppt_h", undefined, targetElement),
+            rotation(targetElement, "sum"),
+          ];
+        }
+        return [
+          singleMotion("ppt_w", 0, "#ppt_w", undefined, targetElement),
+          singleMotion("ppt_h", 0, "#ppt_h", undefined, targetElement),
+          singleMotion("style.rotation", 360, 0, undefined, targetElement),
+          progressMotion("ppt_x", position[0], targetElement, "base"),
+          progressMotion("ppt_y", position[1], targetElement, "base"),
+        ];
+      }
+      case "spin": {
+        const center =
+          effect.groupSpinCenter ??
+          serializedGeometryCenter(
+            targetBox(effect, "whole-text spin"),
+            dimensions,
+          );
+        const position = centerRotationDelta(
+          effect,
+          center,
+          dimensions,
+          false,
+          true,
+        );
+        return [
+          rotation(targetElement, "sum"),
+          progressMotion("ppt_x", position[0], targetElement, "base"),
+          progressMotion("ppt_y", position[1], targetElement, "base"),
+        ];
+      }
+      case "stretch":
+        return [
+          singleMotion(
+            "ppt_x",
+            "#ppt_x+#ppt_w/2",
+            "#ppt_x",
+            "base",
+            targetElement,
+          ),
+          singleMotion("ppt_w", 0, "#ppt_w", undefined, targetElement),
+          singleMotion("ppt_h", "#ppt_h", "#ppt_h", undefined, targetElement),
+        ];
+      case "floatUp":
+      case "floatDown":
+        return [
+          singleMotion("ppt_x", "#ppt_x", "#ppt_x", "base", targetElement),
+          singleMotion(
+            "ppt_y",
+            effect.preset === "floatDown" ? "#ppt_y-.1" : "#ppt_y+.1",
+            "#ppt_y",
+            "base",
+            targetElement,
+          ),
+        ];
+      case "zoomOut":
+        return [
+          singleMotion(
+            "ppt_x",
+            "#ppt_x",
+            "#ppt_x+#ppt_w/2",
+            "base",
+            targetElement,
+          ),
+          singleMotion(
+            "ppt_y",
+            "#ppt_y",
+            "#ppt_y+#ppt_h/2",
+            "base",
+            targetElement,
+          ),
+          singleMotion("ppt_w", "#ppt_w", 0, undefined, targetElement),
+          singleMotion("ppt_h", "#ppt_h", 0, undefined, targetElement),
+        ];
+      case "flyOut": {
+        const offset = flyOffset(effect, dimensions);
+        return [
+          singleMotion(
+            "ppt_x",
+            "#ppt_x",
+            formulaOffset("#ppt_x", offset.x),
+            "base",
+            targetElement,
+          ),
+          singleMotion(
+            "ppt_y",
+            "#ppt_y",
+            formulaOffset("#ppt_y", offset.y),
+            "base",
+            targetElement,
+          ),
+        ];
+      }
+      case "floatOut":
+        return [
+          singleMotion("ppt_x", "#ppt_x", "#ppt_x", "base", targetElement),
+          singleMotion("ppt_y", "#ppt_y", "#ppt_y+.1", "base", targetElement),
+        ];
+      case "spinOut":
+        if (role === "background") {
+          return [
+            singleMotion(
+              "ppt_x",
+              "#ppt_x",
+              "#ppt_x+#ppt_w/2",
+              "base",
+              targetElement,
+            ),
+            singleMotion(
+              "ppt_y",
+              "#ppt_y",
+              "#ppt_y+#ppt_h/2",
+              "base",
+              targetElement,
+            ),
+            singleMotion("ppt_w", "#ppt_w", 0, undefined, targetElement),
+            singleMotion("ppt_h", "#ppt_h", 0, undefined, targetElement),
+            rotation(targetElement, "sum", 0, 360),
+          ];
+        }
+        return [
+          singleMotion("ppt_w", "#ppt_w", 0, undefined, targetElement),
+          singleMotion("ppt_h", "#ppt_h", 0, undefined, targetElement),
+          singleMotion("style.rotation", 0, 360, undefined, targetElement),
+          singleMotion(
+            "ppt_x",
+            "#ppt_x",
+            "#ppt_x+#ppt_w/2",
+            "base",
+            targetElement,
+          ),
+          singleMotion(
+            "ppt_y",
+            "#ppt_y",
+            "#ppt_y+#ppt_h/2",
+            "base",
+            targetElement,
+          ),
+        ];
+      case "collapse":
+        return [
+          singleMotion(
+            "ppt_x",
+            "#ppt_x",
+            "#ppt_x+#ppt_w/2",
+            "base",
+            targetElement,
+          ),
+          singleMotion("ppt_w", "#ppt_w", 0, undefined, targetElement),
+          singleMotion("ppt_h", "#ppt_h", "#ppt_h", undefined, targetElement),
+        ];
+      case "appear":
+      case "fade":
+      case "wipe":
+      case "breathe":
+      case "fillColor":
+      case "disappear":
+      case "fadeOut":
+      case "wipeOut":
+        return [];
+    }
+    const exhaustive: never = effect.preset;
+    throw new Error(`Unsupported projected effect: ${String(exhaustive)}`);
+  };
   // A whole Shape entrance owns the object target for visibility and fill geometry. When the same
   // shape also has paragraph-targeted effects, applications keep that text in separate paragraph
   // builds, so the shape displacement must be repeated on complete pRg targets. Relative formulas
@@ -743,114 +965,6 @@ function behaviorIds(
           }),
         )
       : [];
-  const mixedShapeGeometryForTarget = (targetElement: string): string[] => {
-    switch (effect.preset) {
-      case "fly": {
-        const offset = flyOffset(effect, dimensions);
-        return [
-          singleMotion(
-            "ppt_x",
-            formulaOffset("#ppt_x", offset.x),
-            "#ppt_x",
-            true,
-            targetElement,
-          ),
-          singleMotion(
-            "ppt_y",
-            formulaOffset("#ppt_y", offset.y),
-            "#ppt_y",
-            true,
-            targetElement,
-          ),
-        ];
-      }
-      case "zoom": {
-        return [
-          singleMotion(
-            "ppt_x",
-            "#ppt_x+#ppt_w/2",
-            "#ppt_x",
-            "base",
-            targetElement,
-          ),
-          singleMotion(
-            "ppt_y",
-            "#ppt_y+#ppt_h/2",
-            "#ppt_y",
-            "base",
-            targetElement,
-          ),
-          singleMotion("ppt_w", 0, "#ppt_w", false, targetElement),
-          singleMotion("ppt_h", 0, "#ppt_h", false, targetElement),
-        ];
-      }
-      case "spinIn": {
-        const center = serializedGeometryCenter(
-          targetBox(effect, "whole-text spin-in"),
-          dimensions,
-        );
-        // Mixed Shape paragraph companions use the absolute common-center position on a base
-        // behavior; the whole/Text/Group delta-sum expression stays unchanged.
-        const position = centerRotationDelta(
-          effect,
-          center,
-          dimensions,
-          true,
-          true,
-        );
-        return [
-          singleMotion("ppt_w", 0, "#ppt_w", false, targetElement),
-          singleMotion("ppt_h", 0, "#ppt_h", false, targetElement),
-          singleMotion("style.rotation", 360, 0, false, targetElement),
-          progressMotion("ppt_x", position[0], targetElement, "base"),
-          progressMotion("ppt_y", position[1], targetElement, "base"),
-        ];
-      }
-      case "stretch": {
-        return [
-          singleMotion(
-            "ppt_x",
-            "#ppt_x+#ppt_w/2",
-            "#ppt_x",
-            "base",
-            targetElement,
-          ),
-          singleMotion("ppt_w", 0, "#ppt_w", false, targetElement),
-          singleMotion("ppt_h", "#ppt_h", "#ppt_h", false, targetElement),
-        ];
-      }
-      case "floatUp":
-      case "floatDown": {
-        return [
-          singleMotion("ppt_x", "#ppt_x", "#ppt_x", "base", targetElement),
-          singleMotion(
-            "ppt_y",
-            effect.preset === "floatDown" ? "#ppt_y-.1" : "#ppt_y+.1",
-            "#ppt_y",
-            "base",
-            targetElement,
-          ),
-        ];
-      }
-      case "appear":
-      case "fade":
-      case "wipe":
-      case "spin":
-      case "breathe":
-      case "fillColor":
-      case "disappear":
-      case "fadeOut":
-      case "wipeOut":
-      case "flyOut":
-      case "zoomOut":
-      case "floatOut":
-      case "spinOut":
-      case "collapse":
-        return [];
-    }
-    const exhaustive: never = effect.preset;
-    throw new Error(`Unsupported mixed-shape effect: ${String(exhaustive)}`);
-  };
 
   const primaryBehaviors = (): readonly string[] => {
     switch (effect.preset) {
@@ -913,34 +1027,16 @@ function behaviorIds(
         ];
       }
       case "zoom": {
-        const targets = positionTargets();
         if (!wholeText) {
           return [
             showOnce(),
-            singleMotion("ppt_w", 0, "#ppt_w", false),
-            singleMotion("ppt_h", 0, "#ppt_h", false),
+            singleMotion("ppt_w", 0, "#ppt_w", undefined),
+            singleMotion("ppt_h", 0, "#ppt_h", undefined),
             filter("fade", target()),
           ];
         }
-        const geometry = [...targets, ...backgroundTargets()].flatMap(
-          (targetElement) => [
-            singleMotion(
-              "ppt_x",
-              "#ppt_x+#ppt_w/2",
-              "#ppt_x",
-              "base",
-              targetElement,
-            ),
-            singleMotion(
-              "ppt_y",
-              "#ppt_y+#ppt_h/2",
-              "#ppt_y",
-              "base",
-              targetElement,
-            ),
-            singleMotion("ppt_w", 0, "#ppt_w", false, targetElement),
-            singleMotion("ppt_h", 0, "#ppt_h", false, targetElement),
-          ],
+        const geometry = [...positionTargets(), ...backgroundTargets()].flatMap(
+          (targetElement) => projectedTargetGeometry(targetElement),
         );
         return [
           showOnce(),
@@ -964,68 +1060,35 @@ function behaviorIds(
           const [x, y] = flyFrom[direction(effect)];
           return [
             showOnce(),
-            singleMotion("ppt_x", x, "#ppt_x", true),
-            singleMotion("ppt_y", y, "#ppt_y", true),
+            singleMotion("ppt_x", x, "#ppt_x", "base"),
+            singleMotion("ppt_y", y, "#ppt_y", "base"),
           ];
         }
-        const offset = flyOffset(effect, dimensions);
         const geometries = [
           ...positionTargets(),
           ...backgroundTargets(),
-        ].flatMap((targetElement) => [
-          singleMotion(
-            "ppt_x",
-            formulaOffset("#ppt_x", offset.x),
-            "#ppt_x",
-            true,
-            targetElement,
-          ),
-          singleMotion(
-            "ppt_y",
-            formulaOffset("#ppt_y", offset.y),
-            "#ppt_y",
-            true,
-            targetElement,
-          ),
-        ]);
+        ].flatMap((targetElement) => projectedTargetGeometry(targetElement));
         return [showOnce(), ...geometries];
       }
       case "spinIn": {
         if (!wholeText) {
           return [
             showOnce(),
-            singleMotion("ppt_w", 0, "#ppt_w", false),
-            singleMotion("ppt_h", 0, "#ppt_h", false),
-            singleMotion("style.rotation", 360, 0, false),
+            singleMotion("ppt_w", 0, "#ppt_w", undefined),
+            singleMotion("ppt_h", 0, "#ppt_h", undefined),
+            singleMotion("style.rotation", 360, 0, undefined),
             filter("fade", target()),
           ];
         }
-        const box = targetBox(effect, "whole-text spin-in");
-        const center = serializedGeometryCenter(box, dimensions);
-        const position = centerRotationDelta(
-          effect,
-          center,
-          dimensions,
-          true,
-          true,
+        // Paragraph rotation is expressed relative to text box original angle; object angle must not be added to endpoints again.
+        const geometry = positionTargets().flatMap((targetElement) =>
+          projectedTargetGeometry(targetElement),
         );
-        const geometry = positionTargets().flatMap((targetElement) => [
-          singleMotion("ppt_w", 0, "#ppt_w", false, targetElement),
-          singleMotion("ppt_h", 0, "#ppt_h", false, targetElement),
-          // Paragraph rotation is expressed relative to text box original angle; object angle must not be added to endpoints again.
-          singleMotion("style.rotation", 360, 0, false, targetElement),
-          progressMotion("ppt_x", position[0], targetElement, "base"),
-          progressMotion("ppt_y", position[1], targetElement, "base"),
-        ]);
         return [
           showOnce(),
           ...geometry,
           ...backgroundTargets().flatMap((targetElement) => [
-            progressMotion("ppt_x", position[0], targetElement, "base"),
-            progressMotion("ppt_y", position[1], targetElement, "base"),
-            singleMotion("ppt_w", 0, "#ppt_w", false, targetElement),
-            singleMotion("ppt_h", 0, "#ppt_h", false, targetElement),
-            rotation(targetElement, "sum"),
+            ...projectedTargetGeometry(targetElement, "background"),
             filter("fade", targetElement),
           ]),
           ...filterTargets().map((targetElement) =>
@@ -1037,24 +1100,14 @@ function behaviorIds(
         if (!wholeText) {
           return [
             showOnce(),
-            singleMotion("ppt_w", 0, "#ppt_w", false),
-            singleMotion("ppt_h", "#ppt_h", "#ppt_h", false),
+            singleMotion("ppt_w", 0, "#ppt_w", undefined),
+            singleMotion("ppt_h", "#ppt_h", "#ppt_h", undefined),
           ];
         }
         return [
           showOnce(),
           ...[...positionTargets(), ...backgroundTargets()].flatMap(
-            (targetElement) => [
-              singleMotion(
-                "ppt_x",
-                "#ppt_x+#ppt_w/2",
-                "#ppt_x",
-                "base",
-                targetElement,
-              ),
-              singleMotion("ppt_w", 0, "#ppt_w", false, targetElement),
-              singleMotion("ppt_h", "#ppt_h", "#ppt_h", false, targetElement),
-            ],
+            (targetElement) => projectedTargetGeometry(targetElement),
           ),
         ];
       }
@@ -1064,16 +1117,15 @@ function behaviorIds(
           return [
             showOnce(),
             filter("fade", target()),
-            singleMotion("ppt_x", "#ppt_x", "#ppt_x", false),
+            singleMotion("ppt_x", "#ppt_x", "#ppt_x", undefined),
             singleMotion(
               "ppt_y",
               effect.preset === "floatDown" ? "#ppt_y-.1" : "#ppt_y+.1",
               "#ppt_y",
-              false,
+              undefined,
             ),
           ];
         }
-        const targets = [...positionTargets(), ...backgroundTargets()];
         return [
           showOnce(),
           ...filterTargets().map((targetElement) =>
@@ -1082,47 +1134,22 @@ function behaviorIds(
           ...backgroundTargets().map((targetElement) =>
             filter("fade", targetElement),
           ),
-          ...targets.flatMap((targetElement) => [
-            singleMotion("ppt_x", "#ppt_x", "#ppt_x", "base", targetElement),
-            singleMotion(
-              "ppt_y",
-              effect.preset === "floatDown" ? "#ppt_y-.1" : "#ppt_y+.1",
-              "#ppt_y",
-              "base",
-              targetElement,
-            ),
-          ]),
+          ...[...positionTargets(), ...backgroundTargets()].flatMap(
+            (targetElement) => projectedTargetGeometry(targetElement),
+          ),
         ];
       }
       case "zoomOut": {
-        const targets = positionTargets();
         if (!wholeText) {
           return [
-            singleMotion("ppt_w", "#ppt_w", 0, false),
-            singleMotion("ppt_h", "#ppt_h", 0, false),
+            singleMotion("ppt_w", "#ppt_w", 0, undefined),
+            singleMotion("ppt_h", "#ppt_h", 0, undefined),
             filter("fade", target(), "out"),
             hideOnce(),
           ];
         }
-        const geometry = [...targets, ...backgroundTargets()].flatMap(
-          (targetElement) => [
-            singleMotion(
-              "ppt_x",
-              "#ppt_x",
-              "#ppt_x+#ppt_w/2",
-              "base",
-              targetElement,
-            ),
-            singleMotion(
-              "ppt_y",
-              "#ppt_y",
-              "#ppt_y+#ppt_h/2",
-              "base",
-              targetElement,
-            ),
-            singleMotion("ppt_w", "#ppt_w", 0, false, targetElement),
-            singleMotion("ppt_h", "#ppt_h", 0, false, targetElement),
-          ],
+        const geometry = [...positionTargets(), ...backgroundTargets()].flatMap(
+          (targetElement) => projectedTargetGeometry(targetElement),
         );
         return [
           ...geometry,
@@ -1145,82 +1172,34 @@ function behaviorIds(
         if (!wholeText) {
           const [x, y] = flyTo[direction(effect)];
           return [
-            singleMotion("ppt_x", "#ppt_x", x, true),
-            singleMotion("ppt_y", "#ppt_y", y, true),
+            singleMotion("ppt_x", "#ppt_x", x, "base"),
+            singleMotion("ppt_y", "#ppt_y", y, "base"),
             hideOnce(),
           ];
         }
-        const offset = flyOffset(effect, dimensions);
         const geometries = [
           ...positionTargets(),
           ...backgroundTargets(),
-        ].flatMap((targetElement) => [
-          singleMotion(
-            "ppt_x",
-            "#ppt_x",
-            formulaOffset("#ppt_x", offset.x),
-            true,
-            targetElement,
-          ),
-          singleMotion(
-            "ppt_y",
-            "#ppt_y",
-            formulaOffset("#ppt_y", offset.y),
-            true,
-            targetElement,
-          ),
-        ]);
+        ].flatMap((targetElement) => projectedTargetGeometry(targetElement));
         return [...geometries, hideOnce()];
       }
       case "spinOut": {
         if (!wholeText) {
           return [
-            singleMotion("ppt_w", "#ppt_w", 0, false),
-            singleMotion("ppt_h", "#ppt_h", 0, false),
-            singleMotion("style.rotation", 0, 360, false),
+            singleMotion("ppt_w", "#ppt_w", 0, undefined),
+            singleMotion("ppt_h", "#ppt_h", 0, undefined),
+            singleMotion("style.rotation", 0, 360, undefined),
             filter("fade", target(), "out"),
             hideOnce(),
           ];
         }
-        const geometry = positionTargets().flatMap((targetElement) => [
-          singleMotion("ppt_w", "#ppt_w", 0, false, targetElement),
-          singleMotion("ppt_h", "#ppt_h", 0, false, targetElement),
-          singleMotion("style.rotation", 0, 360, false, targetElement),
-          singleMotion(
-            "ppt_x",
-            "#ppt_x",
-            "#ppt_x+#ppt_w/2",
-            "base",
-            targetElement,
-          ),
-          singleMotion(
-            "ppt_y",
-            "#ppt_y",
-            "#ppt_y+#ppt_h/2",
-            "base",
-            targetElement,
-          ),
-        ]);
+        const geometry = positionTargets().flatMap((targetElement) =>
+          projectedTargetGeometry(targetElement),
+        );
         return [
           ...geometry,
           ...backgroundTargets().flatMap((targetElement) => [
-            singleMotion(
-              "ppt_x",
-              "#ppt_x",
-              "#ppt_x+#ppt_w/2",
-              "base",
-              targetElement,
-            ),
-            singleMotion(
-              "ppt_y",
-              "#ppt_y",
-              "#ppt_y+#ppt_h/2",
-              "base",
-              targetElement,
-            ),
-            singleMotion("ppt_w", "#ppt_w", 0, false, targetElement),
-            singleMotion("ppt_h", "#ppt_h", 0, false, targetElement),
-            rotation(targetElement, "sum", 0, 360),
+            ...projectedTargetGeometry(targetElement, "background"),
             filter("fade", targetElement, "out"),
           ]),
           ...filterTargets().map((targetElement) =>
@@ -1232,24 +1211,14 @@ function behaviorIds(
       case "collapse": {
         if (!wholeText) {
           return [
-            singleMotion("ppt_w", "#ppt_w", 0, false),
-            singleMotion("ppt_h", "#ppt_h", "#ppt_h", false),
+            singleMotion("ppt_w", "#ppt_w", 0, undefined),
+            singleMotion("ppt_h", "#ppt_h", "#ppt_h", undefined),
             hideOnce(),
           ];
         }
         return [
           ...[...positionTargets(), ...backgroundTargets()].flatMap(
-            (targetElement) => [
-              singleMotion(
-                "ppt_x",
-                "#ppt_x",
-                "#ppt_x+#ppt_w/2",
-                "base",
-                targetElement,
-              ),
-              singleMotion("ppt_w", "#ppt_w", 0, false, targetElement),
-              singleMotion("ppt_h", "#ppt_h", "#ppt_h", false, targetElement),
-            ],
+            (targetElement) => projectedTargetGeometry(targetElement),
           ),
           hideOnce(),
         ];
@@ -1258,12 +1227,11 @@ function behaviorIds(
         if (!wholeText) {
           return [
             filter("fade", target(), "out"),
-            singleMotion("ppt_x", "#ppt_x", "#ppt_x", false),
-            singleMotion("ppt_y", "#ppt_y", "#ppt_y+.1", false),
+            singleMotion("ppt_x", "#ppt_x", "#ppt_x", undefined),
+            singleMotion("ppt_y", "#ppt_y", "#ppt_y+.1", undefined),
             hideOnce(),
           ];
         }
-        const targets = [...positionTargets(), ...backgroundTargets()];
         return [
           ...filterTargets().map((targetElement) =>
             filter("fade", targetElement, "out"),
@@ -1271,51 +1239,27 @@ function behaviorIds(
           ...backgroundTargets().map((targetElement) =>
             filter("fade", targetElement, "out"),
           ),
-          ...targets.flatMap((targetElement) => [
-            singleMotion("ppt_x", "#ppt_x", "#ppt_x", "base", targetElement),
-            singleMotion("ppt_y", "#ppt_y", "#ppt_y+.1", "base", targetElement),
-          ]),
+          ...[...positionTargets(), ...backgroundTargets()].flatMap(
+            (targetElement) => projectedTargetGeometry(targetElement),
+          ),
           hideOnce(),
         ];
       }
       case "spin": {
         if (!wholeText && effect.groupSpinCenter === undefined) {
           return [
-            rotation(target(), typeof effect.by === "number" ? "sum" : false),
+            rotation(
+              target(),
+              typeof effect.by === "number" ? "sum" : undefined,
+            ),
           ];
         }
-        const center =
-          effect.groupSpinCenter ??
-          serializedGeometryCenter(
-            targetBox(effect, "whole-text spin"),
-            dimensions,
-          );
-        const position = centerRotationDelta(
-          effect,
-          center,
-          dimensions,
-          false,
-          true,
+        const targets = wholeText
+          ? [...positionTargets(), ...backgroundTargets()]
+          : [target()];
+        return targets.flatMap((targetElement) =>
+          projectedTargetGeometry(targetElement),
         );
-        if (wholeText) {
-          return [
-            ...positionTargets().flatMap((targetElement) => [
-              rotation(targetElement, "sum"),
-              progressMotion("ppt_x", position[0], targetElement, "base"),
-              progressMotion("ppt_y", position[1], targetElement, "base"),
-            ]),
-            ...backgroundTargets().flatMap((targetElement) => [
-              rotation(targetElement, "sum"),
-              progressMotion("ppt_x", position[0], targetElement, "base"),
-              progressMotion("ppt_y", position[1], targetElement, "base"),
-            ]),
-          ];
-        }
-        return [
-          rotation(target(), "sum"),
-          progressMotion("ppt_x", position[0], target(), "base"),
-          progressMotion("ppt_y", position[1], target(), "base"),
-        ];
       }
       case "fillColor":
       case "breathe":
@@ -1361,7 +1305,7 @@ function behaviorIds(
   const companions = mixedShapeRanges
     .map((range) => ({
       range,
-      behaviors: mixedShapeGeometryForTarget(timingTarget(effect, range)),
+      behaviors: projectedTargetGeometry(timingTarget(effect, range)),
     }))
     // Effects such as Fade and Wipe have no displacement to project; an empty companion
     // would write an invalid empty childTnLst.

@@ -120,7 +120,6 @@ describe("native chart error bars", () => {
     assert.deepEqual(series?.errorBars, [
       {
         direction: "y",
-        endCap: true,
         include: "both",
         type: "fixed",
         value: 0.5,
@@ -186,7 +185,6 @@ describe("native chart error bars", () => {
       {
         direction: "y",
         declaredDirection: "y",
-        endCap: true,
         include: "plus",
         type: "percentage",
         value: 10,
@@ -251,7 +249,6 @@ describe("native chart error bars", () => {
       {
         direction: "x",
         declaredDirection: "x",
-        endCap: true,
         include: "both",
         type: "fixed",
         value: 0.5,
@@ -279,7 +276,6 @@ describe("native chart error bars", () => {
       {
         direction: "y",
         declaredDirection: "y",
-        endCap: true,
         include: "both",
         type: "standardDeviation",
         value: 2,
@@ -366,7 +362,6 @@ describe("native chart error bars", () => {
       [
         {
           direction: "y",
-          endCap: true,
           include: "both",
           type: "fixed",
           value: 7,
@@ -665,7 +660,6 @@ describe("native chart error bars", () => {
     assert.deepEqual(areaSeries(file)?.errorBars, [
       {
         direction: "y",
-        endCap: true,
         include: "plus",
         type: "standardError",
       },
@@ -673,7 +667,6 @@ describe("native chart error bars", () => {
     assert.deepEqual(stackedSeries(file)?.errorBars, [
       {
         direction: "y",
-        endCap: true,
         include: "minus",
         type: "custom",
         minus: {

@@ -120,7 +120,7 @@ it("writes zero master insets and preserves individual layout and slide override
     const masterXml = strFromU8(parts["ppt/slideMasters/slideMaster1.xml"]!);
     assert.match(
       masterXml,
-      /<a:bodyPr lIns="0" tIns="0" rIns="0" bIns="0"\/>/u,
+      /<a:bodyPr wrap="square" lIns="0" tIns="0" rIns="0" bIns="0" anchor="t"\/>/u,
     );
     const layoutXml = strFromU8(parts["ppt/slideLayouts/slideLayout1.xml"]!);
     assert.match(layoutXml, /<a:bodyPr tIns="0"\/>/u);
@@ -185,7 +185,7 @@ it("materializes omitted DrawingML insets while preserving a supplied zero side"
   const rebuiltMaster = strFromU8(rebuilt[masterPart]!);
   assert.match(
     rebuiltMaster,
-    /<a:bodyPr lIns="91440" tIns="45720" rIns="91440" bIns="45720"\/>/u,
+    /<a:bodyPr wrap="square" lIns="91440" tIns="45720" rIns="91440" bIns="45720" anchor="t"\/>/u,
   );
   const rebuiltSlide = strFromU8(rebuilt[slidePart]!);
   assert.equal(
@@ -325,12 +325,10 @@ it("preserves zero and inherited sides of a footer linked to master and layout s
   for (const archive of [pptx, rebuilt.pptx]) {
     const parts = unzipSync(archive);
     const layoutXml = strFromU8(parts["ppt/slideLayouts/slideLayout1.xml"]!);
-    assert.match(
-      layoutXml,
-      /<a:bodyPr wrap="square" lIns="0" anchor="ctr"\/?>/u,
-    );
+    // The layout and slide inherit the master footer body instead of restating it.
+    assert.match(layoutXml, /<a:bodyPr lIns="0"\/>/u);
     const slideXml = strFromU8(parts["ppt/slides/slide1.xml"]!);
-    assert.match(slideXml, /<a:bodyPr wrap="square" tIns="0" anchor="ctr">/u);
+    assert.match(slideXml, /<a:bodyPr tIns="0"\/>/u);
   }
 });
 

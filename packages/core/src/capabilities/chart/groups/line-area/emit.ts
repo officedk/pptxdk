@@ -32,9 +32,7 @@ function emitArea(
     "c:areaChart",
     null,
     el("c:grouping", { val: grouping(group.stacking) }),
-    group.varyColors === undefined
-      ? undefined
-      : el("c:varyColors", { val: group.varyColors }),
+    el("c:varyColors", { val: group.varyColors ?? false }),
     items,
     groupLabels,
     analysisLine("dropLines", group.dropLines, theme),

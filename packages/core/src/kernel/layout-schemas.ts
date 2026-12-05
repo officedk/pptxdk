@@ -254,22 +254,17 @@ export const paddingStyleSchema: z.ZodType<PaddingStyle> =
       : never
   >;
 
-/** Flex and Grid containers accept gaps. Block and hidden containers have no gap tracks. */
-export type ContainerGapMode =
-  | { readonly display: "flex" | "grid" }
-  | {
-      readonly display?: "block" | "none" | undefined;
-      readonly gap?: undefined;
-      readonly rowGap?: undefined;
-      readonly columnGap?: undefined;
-    };
-
-/** Adds display-dependent spacing to a container's own strict style schema. */
+/**
+ * Adds display-dependent spacing validation to a container's own strict style schema.
+ *
+ * Container styles stay flat object types so host components can spread them; the illegal
+ * combination of block or hidden display with gap tracks is rejected here at runtime.
+ */
 export function containerStyleSchema<Style extends LayoutStyle>(
   schema: z.ZodType<Style>,
-): z.ZodType<Style & ContainerGapMode> {
+): z.ZodType<Style> {
   return schema.refine(
-    (style): style is Style & ContainerGapMode =>
+    (style) =>
       style.display === "flex" ||
       style.display === "grid" ||
       (style.gap === undefined &&

@@ -12,7 +12,6 @@ import {
 import {
   authorIdSchema,
   containerStyleSchema,
-  type ContainerGapMode,
   layoutStyleShape,
   linkTargetSchema,
   textStyleShape,
@@ -30,8 +29,7 @@ type AssertExact<A, B> =
     ? true
     : never;
 
-export type GroupStyle = ContainerGapMode &
-  LayoutStyle &
+export type GroupStyle = LayoutStyle &
   TextStyle &
   Pick<VisualStyle, "rotate" | "flipH" | "flipV">;
 

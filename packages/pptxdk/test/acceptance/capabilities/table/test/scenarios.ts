@@ -590,7 +590,7 @@ export const tableRichTextBordersAndOversetScenario: CapabilityScenario = {
     "Page 2 (overset-cell-clipping): white canvas; fixed-height (24px) row with 4 lines of red text clipped cleanly to cell bounds so pixels below the cell remain pure white.",
   ],
   nativeCheckpoints: [
-    "Open exported PPTX and verify native <a:prstDash val='dash'/'dot'/> borders, rich text formatting, and preserved overset cell text with textMetrics.fits === false.",
+    "Open exported PPTX and verify native <a:prstDash val='dash'/'sysDot'/> borders, rich text formatting, and preserved overset cell text with textMetrics.fits === false.",
   ],
   jsx() {
     return createElement(
@@ -919,7 +919,7 @@ export const tableRichTextBordersAndOversetScenario: CapabilityScenario = {
     const zip = unzipSync(pptx);
     const slide1Xml = strFromU8(zip["ppt/slides/slide1.xml"]!);
     assert.match(slide1Xml, /<a:prstDash val="dash"\/>/u, author);
-    assert.match(slide1Xml, /<a:prstDash val="dot"\/>/u, author);
+    assert.match(slide1Xml, /<a:prstDash val="sysDot"\/>/u, author);
 
     const p2 = preview.pages[1];
     expect(p2.svg).toContain("<clipPath");

@@ -190,10 +190,14 @@ export function validateBlockFlexContainerProperties(
         supported.length === 1
           ? `"${supported[0]}"`
           : `"${supported[0]}" or ${supported.slice(1).join(", ")}`;
+      // Gap tracks on a block or hidden container are a style-level mistake, so they report the
+      // same invalid-style diagnostic as the container style schema instead of a structure error.
+      const isGap = key === "gap" || key === "rowGap" || key === "columnGap";
       fail(
         path,
-        "invalid-layout-context",
+        isGap ? "invalid-style" : "invalid-layout-context",
         `${key} is only applicable to display: ${label} containers`,
+        isGap ? { field: `style.${key}` } : undefined,
       );
     }
   }

@@ -124,9 +124,7 @@ export function bubbleChartSeries(
       strRef(`${sheet}!$${columnName(cells.nameColumn)}$1`, [series.name]),
     ),
     seriesShape("bubble", series.color, series.line, theme),
-    series.invertIfNegative === undefined
-      ? undefined
-      : el("c:invertIfNegative", { val: series.invertIfNegative }),
+    el("c:invertIfNegative", { val: series.invertIfNegative ?? false }),
     points,
     dataLabels(group, series, groupIndex, text, theme),
     (series.trendlines ?? []).map((trendline, index) =>
@@ -188,6 +186,9 @@ export function bubbleChartSeries(
             ),
           ),
         ],
+    // CT_BubbleSer places bubble3D after bubbleSize; the flat default keeps external
+    // engines from rendering three-dimensional spheres.
+    el("c:bubble3D", { val: false }),
   );
 }
 
@@ -201,12 +202,8 @@ export function emitBubble(
     el("c:varyColors", { val: group.varyColors ?? false }),
     items,
     groupLabels,
-    group.bubbleScale === undefined
-      ? undefined
-      : el("c:bubbleScale", { val: group.bubbleScale }),
-    group.showNegativeBubbles === undefined
-      ? undefined
-      : el("c:showNegBubbles", { val: group.showNegativeBubbles }),
+    el("c:bubbleScale", { val: group.bubbleScale ?? 100 }),
+    el("c:showNegBubbles", { val: group.showNegativeBubbles ?? false }),
     group.sizeRepresents === undefined
       ? undefined
       : el("c:sizeRepresents", {

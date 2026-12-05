@@ -1,5 +1,8 @@
 import { formatDateTime } from "#/capabilities/shared/date-time.ts";
-import { registerPrintMaster } from "#/capabilities/shared/print-xml.ts";
+import {
+  printMasterBodyPr,
+  registerPrintMaster,
+} from "#/capabilities/shared/print-xml.ts";
 import {
   zodIssueField,
   CapabilityError,
@@ -109,7 +112,7 @@ function renderCorner(
     run = `<a:fld id="${createFieldId()}" type="${type}">${runProps}<a:t>${xmlEscape(text)}</a:t></a:fld>`;
   }
   const textDefaults = master
-    ? `<a:bodyPr/><a:lstStyle><a:lvl1pPr algn="${corner.right === true ? "r" : "l"}"><a:defRPr sz="1200"/></a:lvl1pPr></a:lstStyle>`
+    ? `${printMasterBodyPr}<a:lstStyle><a:lvl1pPr algn="${corner.right === true ? "r" : "l"}"><a:defRPr sz="1200"/></a:lvl1pPr></a:lstStyle>`
     : "<a:bodyPr/><a:lstStyle/>";
   return `<p:sp><p:nvSpPr><p:cNvPr id="${corner.id}" name="${corner.name} Placeholder"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr><p:ph type="${corner.type}"${size}${index}/></p:nvPr></p:nvSpPr>${shape}<p:txBody>${textDefaults}<a:p>${run}<a:endParaRPr lang="${xmlEscape(textLang)}"/></a:p></p:txBody></p:sp>`;
 }

@@ -373,7 +373,9 @@ it("drops enabled 3D highlights locally while preserving editable bubble data", 
     unzipSync((await build(result.document)).pptx)[path]!,
   );
   assert.match(rebuilt, /<c:bubbleChart>/u);
-  assert.doesNotMatch(rebuilt, /<c:bubble3D/u);
+  // The dropped 3D highlight is replaced by the materialized flat default.
+  assert.match(rebuilt, /<c:bubble3D val="0"\/>/u);
+  assert.doesNotMatch(rebuilt, /<c:bubble3D val="1"\/>/u);
   assert.match(rebuilt, /<c:pt idx="0"><c:v>-9<\/c:v>/u);
   assert.match(rebuilt, /<c:pt idx="2"><c:v>16<\/c:v>/u);
   assert.match(rebuilt, /<c:trendline>/u);

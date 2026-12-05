@@ -171,6 +171,10 @@ export function readBubbleGroup(
       };
     },
     (ser) => {
+      // The flat bubble marker is a native default; consume every explicit marker so
+      // the import stays clean. A true 3D highlight is reported before this point.
+      for (const marker of ser.children(C_NS, "bubble3D"))
+        consumeSubtree(marker);
       const x = readNumericVector(ser, "xVal");
       const y = readNumericVector(ser, "yVal");
       const cached = readNumericVector(ser, "bubbleSize");

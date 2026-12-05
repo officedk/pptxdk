@@ -371,7 +371,7 @@ describe("Emit pure unit contract", () => {
     assert.equal(bgMatch[1]!.match(/<a:solidFill>/gu)?.length, 3);
   });
 
-  it("keeps <a:latin> and <a:ea> orthogonal in master/layout <a:defRPr> without leaking fontFamily into <a:ea>", () => {
+  it("materializes the East Asian slot beside the Latin face in master <a:defRPr> without leaking fontFamily into <a:ea>", () => {
     const theme = defineTheme({
       name: "DualScript",
       fonts: {
@@ -401,7 +401,7 @@ describe("Emit pure unit contract", () => {
     );
     assert.match(
       mXml,
-      /<p:titleStyle><a:lvl1pPr><a:defRPr><a:latin typeface="Arial"\/><a:cs typeface="Arial"\/><\/a:defRPr><\/a:lvl1pPr><\/p:titleStyle>/u,
+      /<p:titleStyle><a:lvl1pPr><a:defRPr><a:latin typeface="Arial"\/><a:ea typeface="\+mn-ea"\/><a:cs typeface="Arial"\/><\/a:defRPr><\/a:lvl1pPr><\/p:titleStyle>/u,
     );
     assert.doesNotMatch(mXml, /<a:ea typeface="Arial"\/>/u);
     assert.match(
@@ -431,6 +431,7 @@ describe("Emit pure unit contract", () => {
       },
       themeContext,
     );
+    // Layout levels stay below the master text styles and keep inheriting their East Asian face.
     assert.match(
       lXml,
       /<a:latin typeface="Georgia"\/><a:cs typeface="Georgia"\/>/u,

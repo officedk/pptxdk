@@ -10977,47 +10977,32 @@ function readSlideAnimations(
         );
         continue;
       }
-      // Mixed Shape SpinIn companions carry the absolute common-center position on a base
-      // behavior. Keep the sum/delta contract for every other spin/spinIn target role.
-      const mixedSpinInCompanion =
-        preset === "spinIn" &&
-        kind === "entrance" &&
-        nativeBuildGroupId === 0 &&
-        paragraphBuild?.build === "p" &&
-        paragraphBuild?.animBg === true &&
-        targetObject?.kind === "shape" &&
-        targetObject.text !== undefined &&
-        ranges.length > 0 &&
-        ranges.every((range) => range?.type === "paragraph") &&
-        ranges[0]?.type === "paragraph" &&
-        ranges[0].start === ranges[0].end &&
-        nativeBehaviors.length > 0 &&
-        nativeBehaviors.every(
-          ({ behavior, targetType }) =>
-            behavior !== "set" && targetType === "paragraph",
-        ) &&
-        nativeBehaviors.some(({ additive }) => additive === "base");
+      // Common-center rotation writes complete positions on base behaviors; legacy files may
+      // still carry the delta form on sum behaviors, so the mode follows the written attribute.
+      const rotationPositions = nativeBehaviors.filter(isPositionBehavior);
+      const absolutePositions = rotationPositions.every(
+        ({ additive }) => additive === "base",
+      );
+      const deltaPositions = rotationPositions.every(
+        ({ additive }) => additive === "sum",
+      );
       if (
         (preset === "spin" || preset === "spinIn") &&
-        nativeBehaviors.some(isPositionBehavior) &&
-        (!hasCompletePositionAxes(nativeBehaviors) ||
-          !hasConsistentPositionFormulas(
-            nativeBehaviors,
-            mixedSpinInCompanion,
+        rotationPositions.length > 0 &&
+        (!(absolutePositions || deltaPositions) ||
+          !hasCompletePositionAxes(nativeBehaviors) ||
+          !hasConsistentPositionFormulas(nativeBehaviors, absolutePositions) ||
+          rotationPositions.some(
+            (behavior) =>
+              !validCenterRotationProgress(behavior, absolutePositions),
           ) ||
-          nativeBehaviors
-            .filter(isPositionBehavior)
-            .some(
-              (behavior) =>
-                !validCenterRotationProgress(behavior, mixedSpinInCompanion),
-            ) ||
           !validCenterRotationGeometry(
             preset,
             nativeBehaviors,
             objects,
             slideSize.widthEmu,
             slideSize.heightEmu,
-            mixedSpinInCompanion,
+            absolutePositions,
           ))
       ) {
         issue(
@@ -12299,7 +12284,9 @@ function readPresentation(
       ...(slideThemeOverride?.snapshot === undefined
         ? {}
         : { themeOverride: slideThemeOverride.snapshot }),
-      ...(attribute(slideRoot, "show") === "false" ? { hidden: true } : {}),
+      ...(parseOptionalBooleanAttr(slideRoot, "show") === false
+        ? { hidden: true }
+        : {}),
       ...(slideShowMasterPlaceholderAnimations === undefined
         ? {}
         : {

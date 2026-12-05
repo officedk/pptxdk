@@ -207,7 +207,7 @@ describe("zero-observation custom error bars", () => {
     assert.ok(xml.includes('<c:errBarType val="minus"/>'));
     assert.ok(xml.includes(numLitZero("minus")));
     assert.ok(!xml.includes("<c:plus>"));
-    assert.ok(!xml.includes("<c:noEndCap"));
+    assert.ok(xml.includes('<c:noEndCap val="0"/>'));
   });
 
   it("writes zero X and Y custom error sources without inverse ranges", async () => {

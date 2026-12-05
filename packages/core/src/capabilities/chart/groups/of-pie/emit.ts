@@ -16,6 +16,9 @@ export function emitOfPie(
     items,
     groupLabels,
     el("c:gapWidth", { val: group.gapWidth }),
+    // Office writes no c:splitType for an automatic split, and the explicit
+    // "auto" enumeration is not supported by PowerPoint. Omit the element and
+    // keep the automatic split semantics.
     split.kind === "auto"
       ? undefined
       : el("c:splitType", {

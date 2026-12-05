@@ -237,7 +237,10 @@ function* buildFooterTextBody(args: {
   readonly format: DateTimeFormat | undefined;
   readonly referenceDate: Date | string | undefined;
   readonly style: Readonly<Record<string, unknown>> | undefined;
-  readonly localInsets?: Readonly<Record<string, unknown>>;
+  /** Style declared by this layer alone; inherited layers stay out of it. */
+  readonly localStyle?: Readonly<Record<string, unknown>>;
+  /** Writes the body in placeholder mode so the layer inherits the master text body. */
+  readonly inheritBodyProperties?: boolean;
   readonly box: Rect;
   readonly theme: ThemeContext;
   readonly slideNumber: number;
@@ -248,7 +251,8 @@ function* buildFooterTextBody(args: {
     format,
     referenceDate,
     style,
-    localInsets,
+    localStyle,
+    inheritBodyProperties,
     box,
     theme,
     slideNumber,
@@ -281,11 +285,23 @@ function* buildFooterTextBody(args: {
       insets,
     },
     "text-box",
-    localInsets === undefined
-      ? undefined
-      : {
-          localBodyDeclared: localDeclaredKeySet(localInsets, paddingStyleKeys),
-        },
+    inheritBodyProperties === true
+      ? {
+          inheritBodyProperties: true,
+          localBodyDeclared: localDeclaredKeySet(localStyle, [
+            "textWrap",
+            "verticalAlign",
+            ...paddingStyleKeys,
+          ]),
+        }
+      : localStyle === undefined
+        ? undefined
+        : {
+            localBodyDeclared: localDeclaredKeySet(
+              localStyle,
+              paddingStyleKeys,
+            ),
+          },
   );
 }
 
@@ -537,9 +553,10 @@ function* resolveSlideFooterModel(args: {
       ...(masterSpec === undefined && layoutSpec === undefined
         ? {}
         : {
-            localInsets: slideOverride.explicit
+            localStyle: slideOverride.explicit
               ? (slideOverride.style ?? {})
               : {},
+            inheritBodyProperties: true,
           }),
       box,
       theme,
@@ -595,7 +612,12 @@ function* resolveContainerFooterModel(args: {
       format,
       referenceDate,
       style: mergeFooterStyle(inherited?.style, spec.style),
-      ...(inherited === undefined ? {} : { localInsets: spec.style ?? {} }),
+      ...(inherited === undefined
+        ? {}
+        : {
+            localStyle: spec.style ?? {},
+            inheritBodyProperties: true,
+          }),
       box,
       theme,
       slideNumber: 1,

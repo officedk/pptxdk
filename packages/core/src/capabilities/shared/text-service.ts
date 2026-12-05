@@ -154,6 +154,7 @@ export type ResolvedTextBody = {
   readonly destination: TextBodyDestination;
   readonly isPlaceholder?: boolean;
   readonly localBodyDeclared?: ReadonlySet<string>;
+  readonly inheritBodyProperties?: boolean;
   readonly text: string;
   readonly paragraphCount: number;
   readonly resourceClaims: readonly TextResourceClaim[];
@@ -4713,6 +4714,11 @@ export function resolveTextBody(
   placeholderOptions?: {
     readonly isPlaceholder?: boolean;
     readonly localBodyDeclared?: ReadonlySet<string>;
+    /**
+     * Writes the body properties the way a bound placeholder inherits them, without
+     * switching the paragraph emission to differential mode.
+     */
+    readonly inheritBodyProperties?: boolean;
   },
 ): ResolvedTextBody {
   // Materialize hanging-indent defaults on non-placeholder lists so emit and paint consume identical geometry,
@@ -4813,6 +4819,9 @@ export function resolveTextBody(
     ...(placeholderOptions?.isPlaceholder === true
       ? { isPlaceholder: true }
       : {}),
+    ...(placeholderOptions?.inheritBodyProperties === true
+      ? { inheritBodyProperties: true }
+      : {}),
     ...(placeholderOptions?.localBodyDeclared === undefined
       ? {}
       : { localBodyDeclared: placeholderOptions.localBodyDeclared }),
@@ -4881,6 +4890,7 @@ export function emitTextBody(
     destination,
     isPlaceholder,
     localBodyDeclared,
+    inheritBodyProperties,
   } = resolved;
   const insetAttrs: string[] = [];
   for (const [side, key, attribute] of [
@@ -4900,7 +4910,7 @@ export function emitTextBody(
   let xml: string;
   if (destination === "table-cell") {
     xml = `<a:txBody><a:bodyPr/><a:lstStyle/>${emittedParagraphs.map((paragraph) => paragraphXml(paragraph, theme)).join("")}</a:txBody>`;
-  } else if (isPlaceholder) {
+  } else if (isPlaceholder || inheritBodyProperties === true) {
     const localBody = localBodyDeclared ?? new Set<string>();
     const bodyAttrs: string[] = [];
     if (localBody.has("textWrap")) {
@@ -4918,7 +4928,10 @@ export function emitTextBody(
       bodyAttrs.length === 0
         ? "<a:bodyPr/>"
         : `<a:bodyPr ${bodyAttrs.join(" ")}/>`;
-    xml = `<p:txBody>${bodyPr}<a:lstStyle/>${emittedParagraphs.map((paragraph) => paragraphXml(paragraph, theme, true)).join("")}</p:txBody>`;
+    // A bound placeholder keeps the master list defaults; an inheriting body keeps its own
+    // resolved run styles because its text body owns them.
+    const differential = isPlaceholder === true;
+    xml = `<p:txBody>${bodyPr}<a:lstStyle/>${emittedParagraphs.map((paragraph) => paragraphXml(paragraph, theme, differential)).join("")}</p:txBody>`;
   } else {
     const insetXml = insetAttrs.map((attr) => ` ${attr}`).join("");
     xml = `<p:txBody><a:bodyPr wrap="${style.textWrap === "nowrap" ? "none" : "square"}"${insetXml} anchor="${bodyAnchor(style.verticalAlign ?? verticalAlign)}"><a:noAutofit/></a:bodyPr><a:lstStyle/>${emittedParagraphs.map((paragraph) => paragraphXml(paragraph, theme)).join("")}</p:txBody>`;

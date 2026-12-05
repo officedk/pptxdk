@@ -74,7 +74,7 @@ export function errorBarXml(
       : el("c:errDir", { val: nativeDirection }),
     el("c:errBarType", { val: bars.include ?? "both" }),
     el("c:errValType", { val: chartErrorBarValueTypes[bars.type] }),
-    bars.endCap === false ? el("c:noEndCap", { val: true }) : undefined,
+    el("c:noEndCap", { val: bars.endCap === false }),
     plus,
     minus,
     bars.type === "custom" || bars.type === "standardError"
@@ -122,14 +122,10 @@ export function trendlineXml(
       : undefined,
     value.type === "movingAverage"
       ? undefined
-      : value.displayRSquared === undefined
-        ? undefined
-        : el("c:dispRSqr", { val: value.displayRSquared }),
+      : el("c:dispRSqr", { val: value.displayRSquared ?? false }),
     value.type === "movingAverage"
       ? undefined
-      : value.displayEquation === undefined
-        ? undefined
-        : el("c:dispEq", { val: value.displayEquation }),
+      : el("c:dispEq", { val: value.displayEquation ?? false }),
     value.label === undefined
       ? undefined
       : el(

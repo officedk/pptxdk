@@ -542,7 +542,11 @@ export const tableMechanismVerifications = {
       assert.match(slide1Xml, /hMerge="1"/u, `${stage} hMerge`);
       assert.match(slide1Xml, /vMerge="1"/u, `${stage} vMerge`);
       assert.match(slide1Xml, /<a:prstDash val="dash"\/>/u, `${stage} dashed`);
-      assert.match(slide1Xml, /<a:prstDash val="dot"\/>/u, `${stage} dotted`);
+      assert.match(
+        slide1Xml,
+        /<a:prstDash val="sysDot"\/>/u,
+        `${stage} dotted`,
+      );
       assert.match(slide1Xml, /type="slidenum"/u, `${stage} slidenum`);
 
       const wide = validation.slides[1]!.objects[0]!;

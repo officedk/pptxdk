@@ -549,4 +549,105 @@ describe("chart capability codegen", () => {
       `Expected invalid-xml-value @sz diagnostic on chart1.xml, got: ${JSON.stringify(imported.report.diagnostics)}`,
     );
   });
+
+  it("materializes explicit chart defaults for area, bubble, clustered column, of-pie, error bars, and trendlines", async () => {
+    const resolve = createResolver(documentCapabilities);
+    const resolution = await resolve(
+      deck({ width: 960, height: 540 }).append(
+        slide({ id: "area" }).append(
+          chart({
+            groups: [
+              {
+                kind: "area",
+                data: { kind: "shared-categories", categories: ["A", "B"] },
+                series: [{ name: "Area", values: [1, 2] }],
+              },
+            ],
+          }),
+        ),
+        slide({ id: "bubble" }).append(
+          chart({
+            groups: [
+              {
+                kind: "bubble",
+                data: { kind: "xy" },
+                series: [
+                  { name: "Bubbles", x: [1, 2], y: [3, 4], size: [5, 6] },
+                ],
+              },
+            ],
+          }),
+        ),
+        slide({ id: "clustered" }).append(
+          chart({
+            groups: [
+              {
+                kind: "column",
+                data: { kind: "shared-categories", categories: ["A", "B"] },
+                series: [{ name: "Columns", values: [1, 2] }],
+              },
+            ],
+          }),
+        ),
+        slide({ id: "ofpie" }).append(
+          chart({
+            groups: [
+              {
+                kind: "pieOfPie",
+                data: { kind: "shared-categories", categories: ["A", "B"] },
+                series: [{ name: "Slices", values: [1, 2] }],
+              },
+            ],
+          }),
+        ),
+        slide({ id: "analysis" }).append(
+          chart({
+            groups: [
+              {
+                kind: "column",
+                data: { kind: "shared-categories", categories: ["A", "B"] },
+                series: [
+                  {
+                    name: "Measured",
+                    values: [1, 2],
+                    trendlines: [{ type: "linear" }],
+                    errorBars: { type: "fixed", value: 1 },
+                  },
+                ],
+              },
+            ],
+          }),
+        ),
+      ),
+    );
+    const { pptx } = await emit(resolution);
+    const archive = unzipSync(pptx);
+    const chartXml = (index: number): string =>
+      strFromU8(archive[`ppt/charts/chart${index}.xml`]!);
+
+    const area = chartXml(1);
+    assert.match(area, /<c:areaChart>[\s\S]*?<c:varyColors val="0"\/>/u);
+    assert.match(area, /<c:areaChart>[\s\S]*?<c:grouping val="standard"\/>/u);
+
+    const bubble = chartXml(2);
+    assert.match(bubble, /<c:invertIfNegative val="0"\/>/u);
+    assert.match(bubble, /<c:bubble3D val="0"\/>/u);
+    assert.match(bubble, /<c:bubbleScale val="100"\/>/u);
+    assert.match(bubble, /<c:showNegBubbles val="0"\/>/u);
+    // Office drops the default sizeRepresents, so an undeclared group omits it.
+    assert.doesNotMatch(bubble, /<c:sizeRepresents/u);
+
+    const clustered = chartXml(3);
+    // Office drops the clustered default overlap, so an undeclared group omits it.
+    assert.doesNotMatch(clustered, /<c:overlap/u);
+
+    const ofPie = chartXml(4);
+    // Office omits c:splitType for an automatic split.
+    assert.doesNotMatch(ofPie, /<c:splitType/u);
+
+    const analysis = chartXml(5);
+    assert.match(analysis, /<c:noEndCap val="0"\/>/u);
+    assert.match(analysis, /<c:dispRSqr val="0"\/>/u);
+    assert.match(analysis, /<c:dispEq val="0"\/>/u);
+  });
 });

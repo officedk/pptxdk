@@ -173,7 +173,7 @@ describe("trendlines", () => {
       const xml = chartXml(await buildInEntry(entry, props));
       assert.match(
         xml,
-        /<c:trendline><c:name>Forecast<\/c:name><c:trendlineType val="linear"\/><c:trendlineLbl><c:tx>.*?<a:t>Expected<\/a:t>.*?<\/c:tx><c:numFmt formatCode="0.00" sourceLinked="0"\/><c:txPr>.*?val="824726".*?<\/c:trendlineLbl>/s,
+        /<c:trendline><c:name>Forecast<\/c:name><c:trendlineType val="linear"\/><c:dispRSqr val="0"\/><c:dispEq val="0"\/><c:trendlineLbl><c:tx>.*?<a:t>Expected<\/a:t>.*?<\/c:tx><c:numFmt formatCode="0.00" sourceLinked="0"\/><c:txPr>.*?val="824726".*?<\/c:trendlineLbl>/s,
       );
     }
   });

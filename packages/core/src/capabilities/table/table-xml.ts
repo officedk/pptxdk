@@ -29,7 +29,7 @@ export type TableCellPadding = {
 export type TableCellBorder = {
   readonly color: ResolvedColor;
   readonly width: number;
-  readonly dash: "solid" | "dash" | "dot";
+  readonly dash: "solid" | "dash" | "sysDot";
 };
 
 /** Resolved per-side borders for a table cell (`top`, `right`, `bottom`, `left`). */

@@ -158,4 +158,69 @@ describe("footer-placeholder and print-header-footer unit invariants", () => {
         error.diagnostics[0]?.code === "unexpressible-value",
     );
   });
+  it("inherits footer placeholder body properties from the master on layouts and slides", async () => {
+    const resolve = createResolver(documentCapabilities);
+    const resolution = await resolve(
+      deck({ width: 960, height: 540 }).append(
+        slideMaster({
+          id: "m1",
+          footerPlaceholders: {
+            footer: {
+              text: "Master footer",
+              style: { verticalAlign: "middle" },
+            },
+          },
+        }).append(
+          slideLayout({
+            id: "l1",
+            name: "Main",
+            footerPlaceholders: { footer: { text: "Layout footer" } },
+          }),
+          slideLayout({
+            id: "l2",
+            name: "Overridden",
+            footerPlaceholders: {
+              footer: {
+                text: "Layout footer",
+                style: { verticalAlign: "bottom" },
+              },
+            },
+          }),
+        ),
+        slide({ id: "s1", footer: "Slide footer" }),
+      ),
+    );
+    const { pptx } = await emit(resolution);
+    const archive = unzipSync(pptx);
+    const footerBody = (part: string): string => {
+      const xml = strFromU8(archive[part]!);
+      const match =
+        /<p:ph type="ftr"[^>]*\/>[\s\S]*?<p:txBody>(<a:bodyPr[^>]*\/>|<a:bodyPr[^>]*>[\s\S]*?<\/a:bodyPr>)/u.exec(
+          xml,
+        );
+      assert.ok(match, `Expected a footer placeholder text body in ${part}`);
+      return match[1]!;
+    };
+
+    // The master owns the footer text body defaults.
+    assert.match(
+      footerBody("ppt/slideMasters/slideMaster1.xml"),
+      /<a:bodyPr [^>]*wrap="square"/u,
+    );
+    assert.match(
+      footerBody("ppt/slideMasters/slideMaster1.xml"),
+      /<a:noAutofit\/>/u,
+    );
+    // Layout and slide inherit instead of restating the master defaults.
+    assert.equal(
+      footerBody("ppt/slideLayouts/slideLayout1.xml"),
+      "<a:bodyPr/>",
+    );
+    assert.equal(footerBody("ppt/slides/slide1.xml"), "<a:bodyPr/>");
+    // An explicit layout override still reaches the written text body.
+    assert.match(
+      footerBody("ppt/slideLayouts/slideLayout2.xml"),
+      /<a:bodyPr anchor="b"\/>/u,
+    );
+  });
 });

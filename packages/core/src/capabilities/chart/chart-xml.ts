@@ -138,9 +138,9 @@ function legendEntries(
       "c:legendEntry",
       null,
       el("c:idx", { val: index }),
-      entry.hidden === undefined
+      entry.style !== undefined
         ? raw(styles.legendEntries?.get(Number(index)))
-        : el("c:delete", { val: entry.hidden }),
+        : el("c:delete", { val: entry.hidden ?? false }),
     ),
   );
 }

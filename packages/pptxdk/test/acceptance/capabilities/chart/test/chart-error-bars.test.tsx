@@ -118,7 +118,13 @@ describe("native chart error bars", () => {
     assert.deepEqual(file.errors, []);
     const series = file.slides[0]?.objects[0]?.chart?.series[0];
     assert.deepEqual(series?.errorBars, [
-      { direction: "y", include: "both", type: "fixed", value: 0.5 },
+      {
+        direction: "y",
+        endCap: true,
+        include: "both",
+        type: "fixed",
+        value: 0.5,
+      },
     ]);
 
     const xml = chartParts(result.pptx).chart(1);
@@ -180,6 +186,7 @@ describe("native chart error bars", () => {
       {
         direction: "y",
         declaredDirection: "y",
+        endCap: true,
         include: "plus",
         type: "percentage",
         value: 10,
@@ -193,7 +200,7 @@ describe("native chart error bars", () => {
     assert.ok(barXml.includes('<a:prstDash val="dash"/>'));
     const lineXml = parts.chart(2);
     assert.ok(lineXml.includes('<c:errDir val="y"/>'));
-    assert.ok(!lineXml.includes("<c:noEndCap"));
+    assert.ok(lineXml.includes('<c:noEndCap val="0"/>'));
     assert.ok(lineXml.includes('<c:errBarType val="plus"/>'));
     assert.ok(lineXml.includes('<c:errValType val="percentage"/>'));
   });
@@ -244,6 +251,7 @@ describe("native chart error bars", () => {
       {
         direction: "x",
         declaredDirection: "x",
+        endCap: true,
         include: "both",
         type: "fixed",
         value: 0.5,
@@ -271,6 +279,7 @@ describe("native chart error bars", () => {
       {
         direction: "y",
         declaredDirection: "y",
+        endCap: true,
         include: "both",
         type: "standardDeviation",
         value: 2,
@@ -354,7 +363,15 @@ describe("native chart error bars", () => {
     const secondFile = await validatePptx(second.pptx);
     assert.deepEqual(
       secondFile.slides[0]?.objects[0]?.chart?.series[0]?.errorBars,
-      [{ direction: "y", include: "both", type: "fixed", value: 7 }],
+      [
+        {
+          direction: "y",
+          endCap: true,
+          include: "both",
+          type: "fixed",
+          value: 7,
+        },
+      ],
     );
     assert.deepEqual(
       firstFile.slides[0]?.objects[0]?.chart?.series[0]?.errorBars?.[0]?.plus
@@ -648,6 +665,7 @@ describe("native chart error bars", () => {
     assert.deepEqual(areaSeries(file)?.errorBars, [
       {
         direction: "y",
+        endCap: true,
         include: "plus",
         type: "standardError",
       },
@@ -655,6 +673,7 @@ describe("native chart error bars", () => {
     assert.deepEqual(stackedSeries(file)?.errorBars, [
       {
         direction: "y",
+        endCap: true,
         include: "minus",
         type: "custom",
         minus: {

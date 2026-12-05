@@ -561,7 +561,7 @@ function tableBorderAttributes(border: TableCellBorder): string {
     case "dash":
       dashAttr = ` stroke-dasharray="${roundSvgNumber(w * 4)} ${roundSvgNumber(w * 3)}"`;
       break;
-    case "dot":
+    case "sysDot":
       dashAttr = ` stroke-dasharray="${roundSvgNumber(w)} ${roundSvgNumber(w * 2)}"`;
       break;
   }

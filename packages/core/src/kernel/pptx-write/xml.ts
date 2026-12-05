@@ -35,11 +35,13 @@ import {
   type FormatScheme,
   type NativeColorSlot,
   type ResolvedColor,
+  type ResolvedThemeFont,
   type TextAlignment,
   type TextStyle,
   type Theme,
   type ThemeContext,
   type ThemeOverride,
+  themeContextOverride,
 } from "#/kernel/theme.ts";
 import type {
   EmittedSlideLayoutSpec,
@@ -275,7 +277,7 @@ function formatFillStyleXml(fill: FormatFillStyle): string {
 
 function formatLineStyleXml(line: FormatLineStyle): string {
   const attrs = [
-    line.widthEmu === undefined ? "" : ` w="${line.widthEmu}"`,
+    line.widthEmu === undefined ? ' w="6350"' : ` w="${line.widthEmu}"`,
     line.cap === undefined ? "" : ` cap="${line.cap}"`,
     line.compound === undefined ? "" : ` cmpd="${line.compound}"`,
     line.align === undefined ? "" : ` algn="${line.align}"`,
@@ -482,9 +484,32 @@ export function textDecorationAttributes(
   );
 }
 
+/**
+ * Resolves the East Asian typeface an ordinary text run persists for the same Latin face.
+ *
+ * A theme slot keeps its `+mj-ea`/`+mn-ea` reference; a literal face follows the minor East
+ * Asian slot when the theme declares one and otherwise mirrors the Latin face.
+ */
+function levelEastAsianTypeface(
+  themeContext: ThemeContext,
+  resolvedLatin: ResolvedThemeFont,
+): string {
+  const slot = resolvedLatin.themeFont ?? "minor";
+  const eastAsianKey = slot === "major" ? "majorEastAsian" : "minorEastAsian";
+  const override = themeContextOverride(themeContext);
+  if (
+    override?.fonts?.[eastAsianKey] !== undefined ||
+    themeContext.theme.fonts[eastAsianKey] !== undefined
+  ) {
+    return slot === "major" ? "+mj-ea" : "+mn-ea";
+  }
+  return resolvedLatin.family;
+}
+
 function levelDefRPrXml(
   style: PlaceholderLevelStyle,
   themeContext: ThemeContext,
+  materializeEastAsian: boolean,
 ): string {
   const attrs: string[] = [];
   if (style.lang !== undefined) attrs.push(`lang="${xmlEscape(style.lang)}"`);
@@ -550,21 +575,29 @@ function levelDefRPrXml(
       return `<a:latin typeface="${xmlEscape(latin)}"${clsAttrs}/>`;
     })();
     const eaPart = (() => {
-      if (style.eastAsianFontFamily === undefined) return "";
-      const resolvedEa = themeContext.resolveEastAsianFont(
-        style.eastAsianFontFamily,
-      );
-      const clsAttrs =
-        resolvedEa.themeFont === undefined
-          ? fontClassificationAttrs(resolvedEa.font, weight, style.fontStyle)
-          : "";
-      const ea =
-        resolvedEa.themeFont === "major"
-          ? "+mj-ea"
-          : resolvedEa.themeFont === "minor"
-            ? "+mn-ea"
-            : resolvedEa.family;
-      return `<a:ea typeface="${xmlEscape(ea)}"${clsAttrs}/>`;
+      if (style.eastAsianFontFamily !== undefined) {
+        const resolvedEa = themeContext.resolveEastAsianFont(
+          style.eastAsianFontFamily,
+        );
+        const clsAttrs =
+          resolvedEa.themeFont === undefined
+            ? fontClassificationAttrs(resolvedEa.font, weight, style.fontStyle)
+            : "";
+        const ea =
+          resolvedEa.themeFont === "major"
+            ? "+mj-ea"
+            : resolvedEa.themeFont === "minor"
+              ? "+mn-ea"
+              : resolvedEa.family;
+        return `<a:ea typeface="${xmlEscape(ea)}"${clsAttrs}/>`;
+      }
+      // A root level that declares only the Latin face still materializes the East Asian slot
+      // the same way ordinary text runs do, so external engines never fall back to their own
+      // default. Lower levels keep inheriting the face declared above them.
+      if (!materializeEastAsian || style.fontFamily === undefined) return "";
+      const resolved = themeContext.resolveFont(style.fontFamily);
+      const ea = levelEastAsianTypeface(themeContext, resolved);
+      return `<a:ea typeface="${xmlEscape(ea)}"/>`;
     })();
     const csPart = (() => {
       if (style.fontFamily === undefined) return "";
@@ -582,6 +615,7 @@ function levelDefRPrXml(
   if (
     attrs.length === 0 &&
     fillXml === "" &&
+    strokeXml === "" &&
     effectXml === "" &&
     fontXml === ""
   )
@@ -606,6 +640,7 @@ function levelParagraphPropertiesXml(
   tagName: string,
   level: PlaceholderLevelStyle,
   themeContext: ThemeContext,
+  materializeEastAsian: boolean,
 ): string {
   const attrs: string[] = [];
   if (level.marginLeft !== undefined) {
@@ -634,7 +669,7 @@ function levelParagraphPropertiesXml(
       listXml = `<a:buAutoNum type="${level.list.style ?? "arabicPeriod"}"${level.list.startAt === undefined ? "" : ` startAt="${level.list.startAt}"`}/>`;
     }
   }
-  const defRPr = levelDefRPrXml(level, themeContext);
+  const defRPr = levelDefRPrXml(level, themeContext, materializeEastAsian);
   const children = `${lnSpc}${spcBef}${spcAft}${listXml}${defRPr}`;
   if (attrs.length === 0 && children === "") return "";
   const attrText = attrs.length === 0 ? "" : ` ${attrs.join(" ")}`;
@@ -646,6 +681,7 @@ function levelParagraphPropertiesXml(
 function listStylesInnerXml(
   styles: PlaceholderListStyles | undefined,
   themeContext: ThemeContext,
+  materializeEastAsian: boolean,
 ): string {
   if (styles === undefined) return "";
   const parts: string[] = [];
@@ -656,6 +692,7 @@ function listStylesInnerXml(
       `a:lvl${levelNumber}pPr`,
       entry,
       themeContext,
+      materializeEastAsian,
     );
     if (xml !== "") parts.push(xml);
   }
@@ -696,6 +733,9 @@ function placeholderBodyPrXml(
   const attrs: string[] = [];
   if (style?.textWrap !== undefined) {
     attrs.push(`wrap="${style.textWrap === "nowrap" ? "none" : "square"}"`);
+  } else if (isMaster) {
+    // A master root placeholder fixes the wrap mode so external engines never apply their own default.
+    attrs.push('wrap="square"');
   }
   const padding = expandedSpacing(style ?? {}, "padding");
   // A master defines the initial insets. Layout overrides leave inherited sides absent.
@@ -710,6 +750,9 @@ function placeholderBodyPrXml(
     attrs.push(`bIns="${pxToEmu(padding.bottom)}"`);
   if (style?.verticalAlign !== undefined) {
     attrs.push(`anchor="${ooxmlAnchor(style.verticalAlign)}"`);
+  } else if (isMaster) {
+    // A master root placeholder fixes the vertical anchor for the same reason.
+    attrs.push('anchor="t"');
   }
   return attrs.length === 0 ? "<a:bodyPr/>" : `<a:bodyPr ${attrs.join(" ")}/>`;
 }
@@ -752,6 +795,7 @@ function placeholderShapesXml(
       const lstStyleInner = listStylesInnerXml(
         effectiveListStyles,
         themeContext,
+        false,
       );
       const lstStyle =
         lstStyleInner === ""
@@ -774,9 +818,21 @@ function masterTextStylesXml(
   if (textStyles === undefined) {
     return "<p:txStyles><p:titleStyle/><p:bodyStyle/><p:otherStyle/></p:txStyles>";
   }
-  const titleInner = listStylesInnerXml(textStyles.titleStyle, themeContext);
-  const bodyInner = listStylesInnerXml(textStyles.bodyStyle, themeContext);
-  const otherInner = listStylesInnerXml(textStyles.otherStyle, themeContext);
+  const titleInner = listStylesInnerXml(
+    textStyles.titleStyle,
+    themeContext,
+    true,
+  );
+  const bodyInner = listStylesInnerXml(
+    textStyles.bodyStyle,
+    themeContext,
+    true,
+  );
+  const otherInner = listStylesInnerXml(
+    textStyles.otherStyle,
+    themeContext,
+    true,
+  );
   const titleTag =
     titleInner === ""
       ? "<p:titleStyle/>"

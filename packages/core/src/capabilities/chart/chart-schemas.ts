@@ -250,14 +250,36 @@ const legendPositionSchema = z.enum([
   "right",
   "topRight",
 ]);
-/** Each native legend entry selects either c:delete or c:txPr. */
-export type ChartLegendEntryConfig =
-  | { readonly hidden: boolean; readonly style?: never }
-  | { readonly style: ChartTextStyle; readonly hidden?: never };
-const legendEntrySchema = z.union([
-  z.strictObject({ hidden: z.boolean() }).readonly(),
-  z.strictObject({ style: rawChartTextStyleSchema }).readonly(),
-]);
+/**
+ * Each native legend entry selects either c:delete or c:txPr, so the flat object stays spreadable
+ * while the combinations OOXML cannot express are rejected at runtime.
+ */
+export type ChartLegendEntryConfig = {
+  readonly hidden?: boolean | undefined;
+  readonly style?: ChartTextStyle | undefined;
+};
+const legendEntrySchema = z
+  .strictObject({
+    hidden: z.boolean().optional(),
+    style: rawChartTextStyleSchema.optional(),
+  })
+  .readonly()
+  .superRefine((entry, ctx) => {
+    if (entry.hidden === true && entry.style !== undefined) {
+      addChartIssue(
+        ctx,
+        "invalid-legend",
+        "Legend entry cannot combine hidden: true with style because native c:delete and c:txPr are mutually exclusive",
+      );
+    }
+    if (entry.hidden === undefined && entry.style === undefined) {
+      addChartIssue(
+        ctx,
+        "invalid-legend",
+        "Legend entry requires hidden or style",
+      );
+    }
+  });
 export type ChartLegendConfig = ChartFloatingFrame & {
   /** Docking position. Defaults to the right edge. */
   readonly position?: ChartLegendPosition | undefined;

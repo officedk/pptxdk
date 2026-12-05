@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
+import { strFromU8, unzipSync } from "fflate";
 import { describe, it } from "vitest";
 
 import { CodegenError, createCodegen } from "#/codegen/index.ts";
@@ -14,7 +15,7 @@ import {
   slideMaster,
   text,
 } from "#/document/document.ts";
-import { createResolver } from "#/document/stages.ts";
+import { createResolver, emit } from "#/document/stages.ts";
 import { createImporter } from "#/import/index.ts";
 import {
   BuildError,
@@ -400,6 +401,77 @@ describe("masters capability codegen", () => {
         error.diagnostics[0]?.code === "unexpressible-value" &&
         error.diagnostics[0]?.path ===
           "deck/slide-master[m1]@footerPlaceholders",
+    );
+  });
+  it("materializes level text stroke, the East Asian font slot, and master root placeholder defaults", async () => {
+    const resolve = createResolver(documentCapabilities);
+    const resolution = await resolve(
+      deck({
+        width: 960,
+        height: 540,
+        theme: defineTheme({
+          name: "DualScript",
+          fonts: { minorEastAsian: "Noto Sans SC" },
+        }),
+      }).append(
+        slideMaster({
+          id: "m1",
+          textStyles: {
+            titleStyle: {
+              1: { textStroke: { color: "#008000", width: 2 } },
+              2: { fontFamily: "Arial" },
+            },
+          },
+          placeholders: {
+            title: { type: "title" },
+          },
+        }).append(slideLayout({ id: "l1", name: "Main" })),
+        slide({ id: "s1" }).append(
+          text("East Asian slot", {
+            id: "t1",
+            style: {
+              fontFamily: "Arial",
+              position: "absolute",
+              left: 0,
+              top: 0,
+              width: 240,
+              height: 40,
+            },
+          }),
+        ),
+      ),
+    );
+    const { pptx } = await emit(resolution);
+    const archive = unzipSync(pptx);
+    const masterXml = strFromU8(archive["ppt/slideMasters/slideMaster1.xml"]!);
+    const slideXml = strFromU8(archive["ppt/slides/slide1.xml"]!);
+
+    // A level declaring only a stroke still writes the stroke line.
+    assert.match(
+      masterXml,
+      /<a:lvl1pPr><a:defRPr><a:ln w="\d+"><a:solidFill><a:srgbClr val="008000"\/><\/a:solidFill><\/a:ln><\/a:defRPr><\/a:lvl1pPr>/u,
+    );
+    // A level declaring only the Latin face materializes the East Asian slot.
+    const levelEa =
+      /<a:lvl2pPr><a:defRPr><a:latin typeface="Arial"\/><a:ea typeface="([^"]+)"\/>/u.exec(
+        masterXml,
+      );
+    assert.ok(
+      levelEa,
+      "Expected the level default run style to write an <a:ea> slot",
+    );
+    assert.equal(levelEa[1], "+mn-ea");
+    // The materialized slot matches what an ordinary text run persists for the same face.
+    const runEa =
+      /<a:rPr[^>]*>[\s\S]*?<a:latin typeface="Arial"\/><a:ea typeface="([^"]+)"\/>/u.exec(
+        slideXml,
+      );
+    assert.ok(runEa, "Expected the ordinary text run to write an <a:ea> slot");
+    assert.equal(levelEa[1], runEa[1]);
+    // The master root placeholder fixes the wrap mode and the vertical anchor.
+    assert.match(
+      masterXml,
+      /<p:ph type="title"\/>[\s\S]*?<a:bodyPr wrap="square" lIns="0" tIns="0" rIns="0" bIns="0" anchor="t"\/>/u,
     );
   });
 });

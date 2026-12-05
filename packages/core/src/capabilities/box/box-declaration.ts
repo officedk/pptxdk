@@ -11,7 +11,6 @@ import {
 import {
   authorIdSchema,
   containerStyleSchema,
-  type ContainerGapMode,
   layoutStyleShape,
   linkTargetSchema,
   textStyleShape,
@@ -29,7 +28,7 @@ type AssertExact<A, B> =
     ? true
     : never;
 
-export type BoxStyle = ContainerGapMode & LayoutStyle & TextStyle & VisualStyle;
+export type BoxStyle = LayoutStyle & TextStyle & VisualStyle;
 
 const boxStyleObjectSchema = z.strictObject({
   ...layoutStyleShape,

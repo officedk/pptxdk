@@ -302,9 +302,10 @@ await assert.rejects(
   (error: unknown) =>
     error instanceof BuildError &&
     error.diagnostics.some(
-      ({ code, path, message }) =>
-        code === "invalid-structure" &&
+      ({ code, path, message, field }) =>
+        code === "invalid-style" &&
         path.endsWith("/box[strip]") &&
+        field === "style.gap" &&
         message.includes("gap"),
     ),
 );

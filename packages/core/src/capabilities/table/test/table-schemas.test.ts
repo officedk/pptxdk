@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-import { strToU8, zipSync } from "fflate";
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { describe, it } from "vitest";
 
 import { tableCapability } from "#/capabilities/table/table.ts";
 import { documentCapabilities } from "#/document/all.ts";
 import { cell, deck, font, row, slide, table } from "#/document/document.ts";
-import { createResolver } from "#/document/stages.ts";
+import { createResolver, emit } from "#/document/stages.ts";
 import {
   createImporter,
   A_NS,
@@ -355,5 +355,63 @@ describe("table public contract schemas", () => {
     `);
     const invalidResult = await importTable(invalidGridPptx);
     assert.ok(invalidResult.report.diagnostics.length > 0);
+  });
+  it("writes dotted cell borders as the sysDot preset and imports both dotted presets", async () => {
+    const resolution = await resolveAll(
+      tableDoc(
+        table({
+          columns: ["1fr"],
+          style: { position: "absolute", left: 20, top: 30, width: 300 },
+        }).append(
+          row().append(
+            cell("Dotted", {
+              style: {
+                fontFamily: measurementFont,
+                border: { color: "#2563EB", width: 2, style: "dotted" },
+              },
+            }),
+          ),
+        ),
+      ),
+    );
+    const { pptx } = await emit(resolution);
+    const slideXml = strFromU8(unzipSync(pptx)["ppt/slides/slide1.xml"]!);
+    assert.match(slideXml, /<a:prstDash val="sysDot"\/>/u);
+
+    for (const preset of ["dot", "sysDot"]) {
+      const imported = await importTable(
+        buildMinimalTablePptx(`
+          <a:tbl>
+            <a:tblPr/>
+            <a:tblGrid><a:gridCol w="1714500"/></a:tblGrid>
+            <a:tr h="370840">
+              <a:tc><a:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:t>Dotted</a:t></a:r></a:p></a:txBody><a:tcPr><a:lnL w="19050"><a:solidFill><a:srgbClr val="2563EB"/></a:solidFill><a:prstDash val="${preset}"/></a:lnL><a:lnR w="19050"><a:solidFill><a:srgbClr val="2563EB"/></a:solidFill><a:prstDash val="${preset}"/></a:lnR><a:lnT w="19050"><a:solidFill><a:srgbClr val="2563EB"/></a:solidFill><a:prstDash val="${preset}"/></a:lnT><a:lnB w="19050"><a:solidFill><a:srgbClr val="2563EB"/></a:solidFill><a:prstDash val="${preset}"/></a:lnB></a:tcPr></a:tc>
+            </a:tr>
+          </a:tbl>
+        `),
+      );
+      assert.deepEqual(imported.report.diagnostics, []);
+      const slideNode = imported.document.children[0];
+      const importedTable =
+        slideNode !== undefined && "children" in slideNode
+          ? slideNode.children.find((node) => node.type === "table")
+          : undefined;
+      assert.ok(importedTable !== undefined);
+      const importedRow =
+        importedTable !== undefined && "children" in importedTable
+          ? importedTable.children[0]
+          : undefined;
+      const importedCell =
+        importedRow !== undefined && "children" in importedRow
+          ? importedRow.children[0]
+          : undefined;
+      const cellStyle =
+        importedCell !== undefined && "props" in importedCell
+          ? (importedCell.props["style"] as
+              | { readonly border?: { readonly style?: string } }
+              | undefined)
+          : undefined;
+      assert.equal(cellStyle?.border?.style, "dotted");
+    }
   });
 });

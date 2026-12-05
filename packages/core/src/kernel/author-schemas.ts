@@ -18,7 +18,6 @@ import type { SlideLayoutContainer } from "#/kernel/document.ts";
 import { isSlideLayoutDefinition } from "#/kernel/layout-definition.ts";
 import {
   containerStyleSchema,
-  type ContainerGapMode,
   layoutStyleShape,
   slideLayoutStyleShape,
   type LayoutStyle,
@@ -145,9 +144,7 @@ export const deckCorePropsSchema: z.ZodType<DeckCoreProps> =
       : never
   >;
 
-export type SlideCoreStyle = ContainerGapMode &
-  TextStyle &
-  Omit<LayoutStyle, "zIndex">;
+export type SlideCoreStyle = TextStyle & Omit<LayoutStyle, "zIndex">;
 
 export const slideCoreStyleObjectSchema = z.strictObject({
   ...textStyleShape,

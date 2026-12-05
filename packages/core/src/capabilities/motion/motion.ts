@@ -413,11 +413,17 @@ function isWholeShapeTextLifecycle(effect: TimingEffect): boolean {
   );
 }
 
-function wholeTextRanges(effect: TimingEffect): readonly {
+function wholeTextRanges(
+  effect: TimingEffect,
+  mixedParagraphEffects: boolean,
+): readonly {
   readonly type: "paragraph";
   readonly start: number;
   readonly end: number;
 }[] {
+  // A whole-object effect stays one native target unless the same object also carries
+  // paragraph-level effects on this slide timeline; only then must its text split into builds.
+  if (!mixedParagraphEffects) return [];
   if (isWholeShapeTextLifecycle(effect)) return [];
   if (
     !effect.targetTextBody ||
@@ -438,12 +444,21 @@ function wholeTextRanges(effect: TimingEffect): readonly {
   }));
 }
 
-function isWholeTextProjection(effect: TimingEffect): boolean {
-  return wholeTextRanges(effect).length > 0;
+function isWholeTextProjection(
+  effect: TimingEffect,
+  mixedParagraphEffects: boolean,
+): boolean {
+  return wholeTextRanges(effect, mixedParagraphEffects).length > 0;
 }
 
-function hasWholeTextBackgroundBehaviors(effect: TimingEffect): boolean {
-  return isWholeTextProjection(effect) && effect.targetHasBackground;
+function hasWholeTextBackgroundBehaviors(
+  effect: TimingEffect,
+  mixedParagraphEffects: boolean,
+): boolean {
+  return (
+    isWholeTextProjection(effect, mixedParagraphEffects) &&
+    effect.targetHasBackground
+  );
 }
 
 function formulaNumber(value: number): string {
@@ -453,22 +468,6 @@ function formulaNumber(value: number): string {
 function formulaOffset(value: string, offset: number): string {
   if (offset === 0) return value;
   return `${value}${offset < 0 ? "-" : "+"}${formulaNumber(Math.abs(offset))}`;
-}
-
-function geometryCenter(
-  box: Rect,
-  dimensions: { readonly width: number; readonly height: number },
-): { readonly x: number; readonly y: number } {
-  if (dimensions.width <= 0 || dimensions.height <= 0) {
-    throw new CapabilityError(
-      "invalid-motion-page-size",
-      "Slide dimensions must be greater than 0",
-    );
-  }
-  return {
-    x: (box.x + box.width / 2) / dimensions.width,
-    y: (box.y + box.height / 2) / dimensions.height,
-  };
 }
 
 /** Common rotation center is calculated using integer EMUs from serialized xfrm and sldSz to avoid differing rounding results on readback. */
@@ -576,7 +575,7 @@ function behaviorIds(
   dimensions: { readonly width: number; readonly height: number },
   mixedShapeText: boolean,
 ): BehaviorProjection {
-  const ranges = wholeTextRanges(effect);
+  const ranges = wholeTextRanges(effect, mixedShapeText);
   const wholeText = ranges.length > 0;
   const target = () => timingTarget(effect);
   const paragraphTargets = () =>
@@ -661,15 +660,15 @@ function behaviorIds(
     name: string,
     from: string | number,
     to: string | number,
-    additive: boolean | "sum",
+    additive: boolean | "sum" | "base",
     targetElement = target(),
   ) => motion(name, from, to, additive, targetElement);
   // Common center displacement is already a full progress function; the formula receives 0->1 numeric progress to avoid function values being re-interpolated as endpoints.
   const progressMotion = (
     name: string,
     formula: string,
-    targetElement = target(),
-    additive: "sum" | "base" = "sum",
+    targetElement: string,
+    additive: "sum" | "base",
   ) => motion(name, 0, 1, additive, targetElement, formula);
   const rotation = (
     targetElement: string,
@@ -766,23 +765,19 @@ function behaviorIds(
         ];
       }
       case "zoom": {
-        const center = geometryCenter(
-          targetBox(effect, "whole-text zoom"),
-          dimensions,
-        );
         return [
           singleMotion(
             "ppt_x",
-            `${formulaNumber(center.x)}-#ppt_x`,
-            0,
-            "sum",
+            "#ppt_x+#ppt_w/2",
+            "#ppt_x",
+            "base",
             targetElement,
           ),
           singleMotion(
             "ppt_y",
-            `${formulaNumber(center.y)}-#ppt_y`,
-            0,
-            "sum",
+            "#ppt_y+#ppt_h/2",
+            "#ppt_y",
+            "base",
             targetElement,
           ),
           singleMotion("ppt_w", 0, "#ppt_w", false, targetElement),
@@ -812,16 +807,12 @@ function behaviorIds(
         ];
       }
       case "stretch": {
-        const center = geometryCenter(
-          targetBox(effect, "whole-text stretch"),
-          dimensions,
-        );
         return [
           singleMotion(
             "ppt_x",
-            `${formulaNumber(center.x)}-#ppt_x`,
-            0,
-            "sum",
+            "#ppt_x+#ppt_w/2",
+            "#ppt_x",
+            "base",
             targetElement,
           ),
           singleMotion("ppt_w", 0, "#ppt_w", false, targetElement),
@@ -830,10 +821,15 @@ function behaviorIds(
       }
       case "floatUp":
       case "floatDown": {
-        const fromY = effect.preset === "floatDown" ? -0.1 : 0.1;
         return [
-          singleMotion("ppt_x", 0, 0, "sum", targetElement),
-          singleMotion("ppt_y", fromY, 0, "sum", targetElement),
+          singleMotion("ppt_x", "#ppt_x", "#ppt_x", "base", targetElement),
+          singleMotion(
+            "ppt_y",
+            effect.preset === "floatDown" ? "#ppt_y-.1" : "#ppt_y+.1",
+            "#ppt_y",
+            "base",
+            targetElement,
+          ),
         ];
       }
       case "appear":
@@ -926,42 +922,20 @@ function behaviorIds(
             filter("fade", target()),
           ];
         }
-        const center = geometryCenter(
-          targetBox(effect, "whole-text zoom"),
-          dimensions,
-        );
-        const geometry = targets.flatMap((targetElement) => [
-          singleMotion(
-            "ppt_x",
-            `${formulaNumber(center.x)}-#ppt_x`,
-            0,
-            "sum",
-            targetElement,
-          ),
-          singleMotion(
-            "ppt_y",
-            `${formulaNumber(center.y)}-#ppt_y`,
-            0,
-            "sum",
-            targetElement,
-          ),
-          singleMotion("ppt_w", 0, "#ppt_w", false, targetElement),
-          singleMotion("ppt_h", 0, "#ppt_h", false, targetElement),
-        ]);
-        const backgroundGeometry = backgroundTargets().flatMap(
+        const geometry = [...targets, ...backgroundTargets()].flatMap(
           (targetElement) => [
             singleMotion(
               "ppt_x",
-              `${formulaNumber(center.x)}-#ppt_x`,
-              0,
-              "sum",
+              "#ppt_x+#ppt_w/2",
+              "#ppt_x",
+              "base",
               targetElement,
             ),
             singleMotion(
               "ppt_y",
-              `${formulaNumber(center.y)}-#ppt_y`,
-              0,
-              "sum",
+              "#ppt_y+#ppt_h/2",
+              "#ppt_y",
+              "base",
               targetElement,
             ),
             singleMotion("ppt_w", 0, "#ppt_w", false, targetElement),
@@ -971,7 +945,6 @@ function behaviorIds(
         return [
           showOnce(),
           ...geometry,
-          ...backgroundGeometry,
           ...filterTargets().map((targetElement) =>
             filter("fade", targetElement),
           ),
@@ -1029,21 +1002,27 @@ function behaviorIds(
         }
         const box = targetBox(effect, "whole-text spin-in");
         const center = serializedGeometryCenter(box, dimensions);
-        const position = centerRotationDelta(effect, center, dimensions, true);
+        const position = centerRotationDelta(
+          effect,
+          center,
+          dimensions,
+          true,
+          true,
+        );
         const geometry = positionTargets().flatMap((targetElement) => [
           singleMotion("ppt_w", 0, "#ppt_w", false, targetElement),
           singleMotion("ppt_h", 0, "#ppt_h", false, targetElement),
           // Paragraph rotation is expressed relative to text box original angle; object angle must not be added to endpoints again.
           singleMotion("style.rotation", 360, 0, false, targetElement),
-          progressMotion("ppt_x", position[0], targetElement),
-          progressMotion("ppt_y", position[1], targetElement),
+          progressMotion("ppt_x", position[0], targetElement, "base"),
+          progressMotion("ppt_y", position[1], targetElement, "base"),
         ]);
         return [
           showOnce(),
           ...geometry,
           ...backgroundTargets().flatMap((targetElement) => [
-            progressMotion("ppt_x", position[0], targetElement),
-            progressMotion("ppt_y", position[1], targetElement),
+            progressMotion("ppt_x", position[0], targetElement, "base"),
+            progressMotion("ppt_y", position[1], targetElement, "base"),
             singleMotion("ppt_w", 0, "#ppt_w", false, targetElement),
             singleMotion("ppt_h", 0, "#ppt_h", false, targetElement),
             rotation(targetElement, "sum"),
@@ -1062,19 +1041,15 @@ function behaviorIds(
             singleMotion("ppt_h", "#ppt_h", "#ppt_h", false),
           ];
         }
-        const center = geometryCenter(
-          targetBox(effect, "whole-text stretch"),
-          dimensions,
-        );
         return [
           showOnce(),
           ...[...positionTargets(), ...backgroundTargets()].flatMap(
             (targetElement) => [
               singleMotion(
                 "ppt_x",
-                `${formulaNumber(center.x)}-#ppt_x`,
-                0,
-                "sum",
+                "#ppt_x+#ppt_w/2",
+                "#ppt_x",
+                "base",
                 targetElement,
               ),
               singleMotion("ppt_w", 0, "#ppt_w", false, targetElement),
@@ -1098,7 +1073,6 @@ function behaviorIds(
             ),
           ];
         }
-        const fromY = effect.preset === "floatDown" ? -0.1 : 0.1;
         const targets = [...positionTargets(), ...backgroundTargets()];
         return [
           showOnce(),
@@ -1109,8 +1083,14 @@ function behaviorIds(
             filter("fade", targetElement),
           ),
           ...targets.flatMap((targetElement) => [
-            singleMotion("ppt_x", 0, 0, "sum", targetElement),
-            singleMotion("ppt_y", fromY, 0, "sum", targetElement),
+            singleMotion("ppt_x", "#ppt_x", "#ppt_x", "base", targetElement),
+            singleMotion(
+              "ppt_y",
+              effect.preset === "floatDown" ? "#ppt_y-.1" : "#ppt_y+.1",
+              "#ppt_y",
+              "base",
+              targetElement,
+            ),
           ]),
         ];
       }
@@ -1124,24 +1104,20 @@ function behaviorIds(
             hideOnce(),
           ];
         }
-        const center = geometryCenter(
-          targetBox(effect, "whole-text zoom-out"),
-          dimensions,
-        );
         const geometry = [...targets, ...backgroundTargets()].flatMap(
           (targetElement) => [
             singleMotion(
               "ppt_x",
-              0,
-              `${formulaNumber(center.x)}-#ppt_x`,
-              "sum",
+              "#ppt_x",
+              "#ppt_x+#ppt_w/2",
+              "base",
               targetElement,
             ),
             singleMotion(
               "ppt_y",
-              0,
-              `${formulaNumber(center.y)}-#ppt_y`,
-              "sum",
+              "#ppt_y",
+              "#ppt_y+#ppt_h/2",
+              "base",
               targetElement,
             ),
             singleMotion("ppt_w", "#ppt_w", 0, false, targetElement),
@@ -1206,24 +1182,22 @@ function behaviorIds(
             hideOnce(),
           ];
         }
-        const box = targetBox(effect, "whole-text spin-out");
-        const center = serializedGeometryCenter(box, dimensions);
         const geometry = positionTargets().flatMap((targetElement) => [
           singleMotion("ppt_w", "#ppt_w", 0, false, targetElement),
           singleMotion("ppt_h", "#ppt_h", 0, false, targetElement),
           singleMotion("style.rotation", 0, 360, false, targetElement),
           singleMotion(
             "ppt_x",
-            0,
-            `${formulaNumber(center.x)}-#ppt_x`,
-            "sum",
+            "#ppt_x",
+            "#ppt_x+#ppt_w/2",
+            "base",
             targetElement,
           ),
           singleMotion(
             "ppt_y",
-            0,
-            `${formulaNumber(center.y)}-#ppt_y`,
-            "sum",
+            "#ppt_y",
+            "#ppt_y+#ppt_h/2",
+            "base",
             targetElement,
           ),
         ]);
@@ -1232,16 +1206,16 @@ function behaviorIds(
           ...backgroundTargets().flatMap((targetElement) => [
             singleMotion(
               "ppt_x",
-              0,
-              `${formulaNumber(center.x)}-#ppt_x`,
-              "sum",
+              "#ppt_x",
+              "#ppt_x+#ppt_w/2",
+              "base",
               targetElement,
             ),
             singleMotion(
               "ppt_y",
-              0,
-              `${formulaNumber(center.y)}-#ppt_y`,
-              "sum",
+              "#ppt_y",
+              "#ppt_y+#ppt_h/2",
+              "base",
               targetElement,
             ),
             singleMotion("ppt_w", "#ppt_w", 0, false, targetElement),
@@ -1263,18 +1237,14 @@ function behaviorIds(
             hideOnce(),
           ];
         }
-        const center = geometryCenter(
-          targetBox(effect, "whole-text collapse"),
-          dimensions,
-        );
         return [
           ...[...positionTargets(), ...backgroundTargets()].flatMap(
             (targetElement) => [
               singleMotion(
                 "ppt_x",
-                0,
-                `${formulaNumber(center.x)}-#ppt_x`,
-                "sum",
+                "#ppt_x",
+                "#ppt_x+#ppt_w/2",
+                "base",
                 targetElement,
               ),
               singleMotion("ppt_w", "#ppt_w", 0, false, targetElement),
@@ -1302,8 +1272,8 @@ function behaviorIds(
             filter("fade", targetElement, "out"),
           ),
           ...targets.flatMap((targetElement) => [
-            singleMotion("ppt_x", 0, 0, "sum", targetElement),
-            singleMotion("ppt_y", 0, 0.1, "sum", targetElement),
+            singleMotion("ppt_x", "#ppt_x", "#ppt_x", "base", targetElement),
+            singleMotion("ppt_y", "#ppt_y", "#ppt_y+.1", "base", targetElement),
           ]),
           hideOnce(),
         ];
@@ -1320,25 +1290,31 @@ function behaviorIds(
             targetBox(effect, "whole-text spin"),
             dimensions,
           );
-        const position = centerRotationDelta(effect, center, dimensions);
+        const position = centerRotationDelta(
+          effect,
+          center,
+          dimensions,
+          false,
+          true,
+        );
         if (wholeText) {
           return [
             ...positionTargets().flatMap((targetElement) => [
               rotation(targetElement, "sum"),
-              progressMotion("ppt_x", position[0], targetElement),
-              progressMotion("ppt_y", position[1], targetElement),
+              progressMotion("ppt_x", position[0], targetElement, "base"),
+              progressMotion("ppt_y", position[1], targetElement, "base"),
             ]),
             ...backgroundTargets().flatMap((targetElement) => [
               rotation(targetElement, "sum"),
-              progressMotion("ppt_x", position[0], targetElement),
-              progressMotion("ppt_y", position[1], targetElement),
+              progressMotion("ppt_x", position[0], targetElement, "base"),
+              progressMotion("ppt_y", position[1], targetElement, "base"),
             ]),
           ];
         }
         return [
           rotation(target(), "sum"),
-          progressMotion("ppt_x", position[0]),
-          progressMotion("ppt_y", position[1]),
+          progressMotion("ppt_x", position[0], target(), "base"),
+          progressMotion("ppt_y", position[1], target(), "base"),
         ];
       }
       case "fillColor":
@@ -2321,19 +2297,29 @@ function writeMotionTiming(
           ...(memberEffect?.targetParagraphCount === undefined
             ? {}
             : { targetParagraphCount: memberEffect.targetParagraphCount }),
-          ...(targetTextBody ? { buildGroupId: 1 } : {}),
           groupSpinCenter: center,
         };
-        collectNativeTextEffect(projected, effect);
+        // A projected text member only splits into paragraph builds when that member itself
+        // carries paragraph-level effects; otherwise the rotation stays one native target.
+        const memberMixed = paragraphTextTargets.has(member.id);
+        const projectedMember: TimingEffect = targetTextBody
+          ? {
+              ...projected,
+              buildGroupId: isWholeTextProjection(projected, memberMixed)
+                ? 1
+                : 0,
+            }
+          : projected;
+        collectNativeTextEffect(projectedMember, effect);
         return effectTree(
-          projected,
+          projectedMember,
           index === 0 ? nodeType : "withEffect",
           startCondition,
           ids,
           targetEffectId,
           undefined,
           dimensions,
-          false,
+          memberMixed,
         ).primary;
       });
       nativeProjections.push({
@@ -2345,7 +2331,7 @@ function writeMotionTiming(
       return { primary: rendered, companions: [] };
     }
     const textBuildGroupId = effect.targetTextBody
-      ? isWholeTextProjection(effect)
+      ? isWholeTextProjection(effect, mixedShapeText)
         ? 1
         : 0
       : undefined;
@@ -3035,7 +3021,13 @@ function writeMotionTiming(
     ) {
       continue;
     }
-    if (!isWholeTextProjection(declaration)) continue;
+    if (
+      !isWholeTextProjection(
+        declaration,
+        paragraphTextTargets.has(declaration.target.id),
+      )
+    )
+      continue;
     if (declaration.kind === "entrance" || declaration.kind === "exit") {
       wholeTextEntranceTargets.add(effect.target.id);
     }
@@ -3071,7 +3063,11 @@ function writeMotionTiming(
     // bldP aggregates by actually written text targets and build groups; does not alter author's orchestration identity.
     const animBg =
       previous?.animBg === true ||
-      (groupId === 1 && hasWholeTextBackgroundBehaviors(effect)) ||
+      (groupId === 1 &&
+        hasWholeTextBackgroundBehaviors(
+          effect,
+          paragraphTextTargets.has(effect.target.id),
+        )) ||
       (wholeShape && effect.targetHasBackground);
     paragraphBuilds.set(key, {
       effect,

@@ -700,7 +700,7 @@ export function parseTableBorderValue(
   const dashByBorderStyle = {
     solid: "solid",
     dashed: "dash",
-    dotted: "dot",
+    dotted: "sysDot",
   } as const satisfies Readonly<
     Record<NonNullable<typeof parsed.data.style>, TableCellBorder["dash"]>
   >;

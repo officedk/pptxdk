@@ -3504,55 +3504,53 @@ describe("object motion", () => {
         textEffect?.nativeBuildAnimBg,
         textEffect?.durationMs,
       ],
-      ["floatDown", "paragraph", 1, true, 250],
-    );
-    const textPositionYs = textEffect?.nativeBehaviors?.filter(
-      ({ behavior, targetType, attributeNames }) =>
-        behavior === "anim" &&
-        targetType === "paragraph" &&
-        attributeNames[0] === "ppt_y",
-    );
-    assert.deepEqual(
-      textPositionYs?.map(({ targetRange, from, to, durationMs }) => [
-        targetRange,
-        from,
-        to,
-        durationMs,
-      ]),
-      [
-        [{ type: "paragraph", start: 0, end: 0 }, "-0.1", "0", 250],
-        [{ type: "paragraph", start: 1, end: 1 }, "-0.1", "0", 250],
-      ],
-    );
-    const textBackgroundY = textEffect?.nativeBehaviors?.find(
-      ({ behavior, targetType, attributeNames }) =>
-        behavior === "anim" &&
-        targetType === "background" &&
-        attributeNames[0] === "ppt_y",
-    );
-    assert.deepEqual(
-      [textBackgroundY?.from, textBackgroundY?.to, textBackgroundY?.durationMs],
-      ["-0.1", "0", 250],
-    );
-    const textPositionX = textEffect?.nativeBehaviors?.find(
-      ({ behavior, targetType, attributeNames }) =>
-        behavior === "anim" &&
-        targetType === "paragraph" &&
-        attributeNames[0] === "ppt_x",
-    );
-    assert.deepEqual([textPositionX?.from, textPositionX?.to], ["0", "0"]);
-    assert.ok(
-      textEffect?.nativeBehaviors?.some(
-        ({ behavior, targetType, filter }) =>
-          behavior === "animEffect" &&
-          targetType === "background" &&
-          filter === "fade",
-      ),
+      ["floatDown", undefined, 0, false, 250],
     );
 
     const slideXml = strFromU8(
       unzipSync(result.pptx)["ppt/slides/slide1.xml"]!,
     );
+    // A whole Text without paragraph-level effects animates one native object target.
+    const wholeTarget = `<p:spTgt spid="${textId}"></p:spTgt>`;
+    assert.ok(slideXml.includes(wholeTarget));
+    assert.doesNotMatch(
+      slideXml,
+      new RegExp(`<p:spTgt spid="${textId}"><p:txEl>`, "u"),
+    );
+    assert.doesNotMatch(
+      slideXml,
+      new RegExp(`<p:spTgt spid="${textId}"><p:bg>`, "u"),
+    );
+    assert.doesNotMatch(
+      slideXml,
+      new RegExp(`<p:bldP spid="${textId}" grpId="1"`, "u"),
+    );
+    const textPositions = [
+      ...slideXml.matchAll(/<p:anim\b[\s\S]*?<\/p:anim>/gu),
+    ]
+      .map(([behavior]) => behavior ?? "")
+      .filter((behavior) => behavior.includes(wholeTarget));
+    assert.deepEqual(
+      textPositions.map((behavior) => [
+        /<p:attrName>([^<]+)<\/p:attrName>/u.exec(behavior)?.[1],
+        [...behavior.matchAll(/<p:strVal val="([^"]+)"><\/p:strVal>/gu)].map(
+          ([, value]) => value,
+        ),
+      ]),
+      [
+        ["ppt_x", ["#ppt_x", "#ppt_x"]],
+        ["ppt_y", ["#ppt_y-.1", "#ppt_y"]],
+      ],
+    );
+    for (const behavior of textPositions) {
+      assert.doesNotMatch(behavior, /additive="sum"/u);
+    }
+    const textFilter = [
+      ...slideXml.matchAll(/<p:animEffect\b[\s\S]*?<\/p:animEffect>/gu),
+    ]
+      .map(([behavior]) => behavior ?? "")
+      .find((behavior) => behavior.includes(wholeTarget));
+    assert.ok(textFilter?.includes('filter="fade"'));
     const groupY = [...slideXml.matchAll(/<p:anim\b[\s\S]*?<\/p:anim>/gu)].find(
       ([behavior]) =>
         behavior?.includes(`<p:spTgt spid="${groupId}">`) &&
@@ -3776,7 +3774,7 @@ describe("object motion", () => {
     );
   });
 
-  it("preserves background role of Fly in shared text build group of whole array", async () => {
+  it("preserves background role of Fly in shared text build group of mixed array", async () => {
     const result = await build(
       createElement(
         Deck,
@@ -3795,7 +3793,10 @@ describe("object motion", () => {
               background: "#38BDF8",
               border: { color: "#1D4ED8", width: 4 },
             },
-            enter: [fly({ from: "left", duration: 4000 }), fade()],
+            enter: [
+              fly({ from: "left", duration: 4000 }),
+              fade({ by: "paragraph", duration: 700 }),
+            ],
             children: [
               createElement(P, { key: "first" }, "First paragraph"),
               createElement(P, { key: "second" }, "Second paragraph"),
@@ -3816,7 +3817,8 @@ describe("object motion", () => {
       ),
       [
         ["fly", "paragraph", true],
-        ["fade", "paragraph", true],
+        ["fade", "paragraph", false],
+        ["fade", "paragraph", false],
       ],
     );
   });
@@ -3886,7 +3888,7 @@ describe("object motion", () => {
                 background: "#38BDF8",
                 border: { color: "#1D4ED8", width: 4 },
               },
-              enter: effect,
+              enter: [effect, fade({ by: "paragraph", duration: 300 })],
               children: [
                 createElement(P, { key: "long" }, "A long first paragraph"),
                 createElement(P, { key: "short" }, "SHORT"),
@@ -3996,7 +3998,10 @@ describe("object motion", () => {
               background: "#38BDF8",
               border: { color: "#1D4ED8", width: 4 },
             },
-            enter: stretch({ duration: 2000 }),
+            enter: [
+              stretch({ duration: 2000 }),
+              fade({ by: "paragraph", duration: 300 }),
+            ],
             children: [
               createElement(
                 P,
@@ -4027,18 +4032,18 @@ describe("object motion", () => {
         [
           "paragraph",
           { type: "paragraph", start: 0, end: 0 },
-          "0.78125-#ppt_x",
-          "0",
-          "sum",
+          "#ppt_x+#ppt_w/2",
+          "#ppt_x",
+          "base",
         ],
         [
           "paragraph",
           { type: "paragraph", start: 1, end: 1 },
-          "0.78125-#ppt_x",
-          "0",
-          "sum",
+          "#ppt_x+#ppt_w/2",
+          "#ppt_x",
+          "base",
         ],
-        ["background", undefined, "0.78125-#ppt_x", "0", "sum"],
+        ["background", undefined, "#ppt_x+#ppt_w/2", "#ppt_x", "base"],
       ],
     );
 
@@ -5345,7 +5350,10 @@ describe("object motion", () => {
                 background: "#FEF3C7",
                 border: { color: "#1D4ED8", width: 2 },
               },
-              enter: fade({ duration: 300 }),
+              enter: [
+                fade({ duration: 300 }),
+                fade({ by: "paragraph", duration: 300 }),
+              ],
               children: [
                 createElement(P, { key: "first" }, "First paragraph"),
                 createElement(P, { key: "second" }, "Second paragraph"),
@@ -5574,7 +5582,10 @@ describe("object motion", () => {
                 background: "#FEF3C7",
                 border: { color: "#1D4ED8", width: 2 },
               },
-              enter: fade({ duration: 500 }),
+              enter: [
+                fade({ duration: 500 }),
+                fade({ by: "paragraph", duration: 300 }),
+              ],
               children: [
                 createElement(P, { key: "first" }, "Visible on click two"),
                 createElement(
@@ -5720,17 +5731,30 @@ describe("object motion", () => {
       ),
     );
 
+    // The whole entrance owns its own timing node; the paragraph effect keeps a separate one.
+    const wholeFadeNode = [
+      ...futureXml.matchAll(
+        /<p:par><p:cTn id="\d+"[^>]*grpId="1"[^>]*>[\s\S]*?<\/p:par>/gu,
+      ),
+    ][0]?.[0];
+    assert.ok(wholeFadeNode !== undefined);
     const paragraphBehaviors = [
-      ...futureXml.matchAll(/<p:(set|animEffect)\b[^>]*>[\s\S]*?<\/p:\1>/gu),
+      ...wholeFadeNode.matchAll(
+        /<p:(set|animEffect)\b[^>]*>[\s\S]*?<\/p:\1>/gu,
+      ),
     ]
       .map(([nativeBehavior]) => nativeBehavior ?? "")
       .filter((nativeBehavior) =>
         nativeBehavior.includes(`<p:spTgt spid="${futureTextId}"><p:txEl>`),
       );
     assert.equal(paragraphBehaviors.length, 4);
-    const backgroundOnlyXml = paragraphBehaviors.reduce(
-      (xml, nativeBehavior) => xml.replace(nativeBehavior, ""),
-      futureXml,
+    const backgroundOnlyNode = paragraphBehaviors.reduce(
+      (node, nativeBehavior) => node.replace(nativeBehavior, ""),
+      wholeFadeNode,
+    );
+    const backgroundOnlyXml = futureXml.replace(
+      wholeFadeNode,
+      backgroundOnlyNode,
     );
     const missingAllParagraphRoles = await validatePptx(
       zipSync({
@@ -5819,7 +5843,10 @@ describe("object motion", () => {
                 background: "#FEF3C7",
                 border: { color: "#1D4ED8", width: 3 },
               },
-              enter: fade({ duration: 4000 }),
+              enter: [
+                fade({ duration: 4000 }),
+                fade({ by: "paragraph", duration: 300 }),
+              ],
               children: [
                 createElement(
                   P,
@@ -6104,18 +6131,16 @@ describe("object motion", () => {
       ({ preset, targetId }) => preset === "spin" && targetId === text.id,
     );
     assert.equal(wordFade?.nativeBuildGroupId, 0);
+    // A word-built member is not paragraph-level, so the projection keeps one object build group.
     assert.deepEqual(
       [projectedSpin?.nativeBuild, projectedSpin?.nativeBuildGroupId],
-      ["allAtOnce", 1],
+      [undefined, 0],
     );
 
     const xml = strFromU8(unzipSync(result.pptx)["ppt/slides/slide1.xml"]!);
     assert.match(
       xml,
-      new RegExp(
-        `<p:bldP spid="${text.id}" grpId="1" build="allAtOnce"></p:bldP>`,
-        "u",
-      ),
+      new RegExp(`<p:bldP spid="${text.id}" grpId="0"></p:bldP>`, "u"),
     );
     assert.match(xml, /<p:iterate type="wd">/u);
   });
@@ -6140,7 +6165,10 @@ describe("object motion", () => {
                 width: 330,
                 height: 160,
               },
-              enter: fade({ duration: 700 }),
+              enter: [
+                fade({ duration: 700 }),
+                fade({ by: "paragraph", duration: 300 }),
+              ],
               emphasis: spin({ duration: 900 }),
               children: [
                 createElement(P, { key: "first" }, "A first paragraph."),
@@ -6173,13 +6201,19 @@ describe("object motion", () => {
     const file = await validatePptx(result.pptx);
     assert.deepEqual(file.errors, []);
     const xml = strFromU8(unzipSync(result.pptx)["ppt/slides/slide1.xml"]!);
+    // The whole effect array shares one paragraph build group; the paragraph effect keeps its own.
     assert.match(
       xml,
       new RegExp(`<p:bldP spid="${text.id}" grpId="1" build="p">`, "u"),
     );
-    assert.doesNotMatch(
+    assert.equal(
+      [...xml.matchAll(new RegExp(`<p:bldP spid="${text.id}" grpId="1"`, "gu"))]
+        .length,
+      1,
+    );
+    assert.match(
       xml,
-      new RegExp(`<p:bldP spid="${text.id}" grpId="0"`, "u"),
+      new RegExp(`<p:bldP spid="${text.id}" grpId="0" build="p">`, "u"),
     );
   });
 
@@ -6398,8 +6432,8 @@ describe("object motion", () => {
       ),
       [
         ["animRot", ["r"], "sum", 1600],
-        ["anim", ["ppt_x"], "sum", 1600],
-        ["anim", ["ppt_y"], "sum", 1600],
+        ["anim", ["ppt_x"], "base", 1600],
+        ["anim", ["ppt_y"], "base", 1600],
       ],
     );
     assert.deepEqual(
@@ -6496,7 +6530,7 @@ describe("object motion", () => {
       [
         [
           ["ppt_x"],
-          "sum",
+          "base",
           "0",
           "1",
           "lin",
@@ -6507,7 +6541,7 @@ describe("object motion", () => {
         ],
         [
           ["ppt_y"],
-          "sum",
+          "base",
           "0",
           "1",
           "lin",
@@ -6518,7 +6552,7 @@ describe("object motion", () => {
         ],
         [
           ["ppt_x"],
-          "sum",
+          "base",
           "0",
           "1",
           "lin",
@@ -6529,7 +6563,7 @@ describe("object motion", () => {
         ],
         [
           ["ppt_y"],
-          "sum",
+          "base",
           "0",
           "1",
           "lin",
@@ -6550,7 +6584,7 @@ describe("object motion", () => {
     );
   });
 
-  it("adds native paragraph build layer for pure whole Text entrance array while preserving logical whole target", async () => {
+  it("keeps a pure whole Text entrance array on one native object target while preserving logical whole target", async () => {
     const result = await build(
       createElement(
         Deck,
@@ -6608,23 +6642,26 @@ describe("object motion", () => {
         nativeBuildGroupId,
       ]),
       [
-        ["fly", "paragraph", 1],
-        ["spinIn", "paragraph", 1],
+        ["fly", undefined, 0],
+        ["spinIn", undefined, 0],
       ],
     );
-    for (const effect of effects) {
-      const paragraphIndexes = new Set(
-        effect.nativeBehaviors?.flatMap(({ targetType, targetRange }) =>
-          targetType === "paragraph" && targetRange?.type === "paragraph"
-            ? [targetRange.start]
-            : [],
-        ),
-      );
-      assert.deepEqual(
-        [...paragraphIndexes].sort((left, right) => left - right),
-        [0, 1],
-      );
-    }
+    const textId = result.report.slides[0]?.objects[0]?.id;
+    assert.ok(textId !== undefined);
+    const slideXml = strFromU8(
+      unzipSync(result.pptx)["ppt/slides/slide1.xml"]!,
+    );
+    // A pure whole array animates the object itself and declares no paragraph build layer.
+    assert.ok(slideXml.includes(`<p:spTgt spid="${textId}"></p:spTgt>`));
+    assert.doesNotMatch(
+      slideXml,
+      new RegExp(`<p:spTgt spid="${textId}"><p:txEl>`, "u"),
+    );
+    assert.doesNotMatch(
+      slideXml,
+      new RegExp(`<p:bldP spid="${textId}" grpId="1"`, "u"),
+    );
+    assert.doesNotMatch(slideXml, /<p:bldP[^>]*build="p"/u);
   });
 
   it("writes eight existing whole Text presets paragraph by paragraph and independently reads back all native ranges", async () => {
@@ -6655,7 +6692,12 @@ describe("object motion", () => {
                 width: 400,
                 height: 160,
               },
-              [property]: effect,
+              ...(property === "enter"
+                ? { enter: [effect, fade({ by: "paragraph", duration: 300 })] }
+                : {
+                    emphasis: effect,
+                    exit: fadeOut({ by: "paragraph", duration: 300 }),
+                  }),
               children: [
                 createElement(
                   P,
@@ -6675,7 +6717,9 @@ describe("object motion", () => {
       file.slides.map((slide, index) => {
         const expected = scenarios[index];
         const textObject = result.report.slides[index]?.objects[0];
-        const effect = slide.animations?.[0]?.effects[0];
+        const effect = slide.animations
+          ?.flatMap(({ effects }) => effects)
+          .find(({ preset }) => preset === expected?.[0]);
         const behaviors = effect?.nativeBehaviors ?? [];
         const paragraphIndexes = new Set(
           behaviors.flatMap(({ targetType, targetRange }) =>
@@ -6743,16 +6787,32 @@ describe("object motion", () => {
     const file = await validatePptx(result.pptx);
     assert.deepEqual(file.errors, []);
     const spinInEffect = file.slides[0]?.animations?.[0]?.effects[0];
+    assert.equal(spinInEffect?.preset, "spinIn");
     assert.deepEqual(
-      spinInEffect?.nativeBehaviors
-        ?.filter(({ attributeNames }) =>
-          attributeNames.includes("style.rotation"),
-        )
-        .map(({ from, to, targetRange }) => [from, to, targetRange]),
-      [
-        ["360", "0", { type: "paragraph", start: 0, end: 0 }],
-        ["360", "0", { type: "paragraph", start: 1, end: 1 }],
-      ],
+      [spinInEffect?.nativeBuild, spinInEffect?.nativeBuildGroupId],
+      [undefined, 0],
+    );
+    const textId = result.report.slides[0]?.objects[0]?.id;
+    assert.ok(textId !== undefined);
+    const slideXml = strFromU8(
+      unzipSync(result.pptx)["ppt/slides/slide1.xml"]!,
+    );
+    const wholeTarget = `<p:spTgt spid="${textId}"></p:spTgt>`;
+    const rotations = [...slideXml.matchAll(/<p:anim\b[\s\S]*?<\/p:anim>/gu)]
+      .map(([behavior]) => behavior ?? "")
+      .filter(
+        (behavior) =>
+          behavior.includes(wholeTarget) &&
+          behavior.includes("<p:attrName>style.rotation</p:attrName>"),
+      );
+    assert.equal(rotations.length, 1);
+    const [rotation] = rotations;
+    assert.ok(rotation !== undefined);
+    assert.deepEqual(
+      [...rotation.matchAll(/<p:fltVal val="([^"]+)"><\/p:fltVal>/gu)].map(
+        ([, value]) => value,
+      ),
+      ["360", "0"],
     );
   });
 
@@ -6773,9 +6833,15 @@ describe("object motion", () => {
                 top: 83.12345,
                 width: 317.12345,
                 height: 127.12345,
+                background: "#38BDF8",
               },
               ...(slideId === "fractional-spin-in"
-                ? { enter: spinIn({ duration: 1234 }) }
+                ? {
+                    enter: [
+                      spinIn({ duration: 1234 }),
+                      fade({ by: "paragraph", duration: 300 }),
+                    ],
+                  }
                 : { emphasis: spin({ duration: 1234, from: 137.25 }) }),
               children: [
                 createElement(P, { key: "first" }, "First paragraph"),
@@ -6915,6 +6981,7 @@ describe("object motion", () => {
             enter: [
               fly({ from: "left", duration: 4000 }),
               spinIn({ duration: 4000 }),
+              fade({ by: "paragraph", duration: 300 }),
             ],
             children: [
               createElement(P, { key: "long" }, "A long first paragraph"),
@@ -6996,12 +7063,12 @@ describe("object motion", () => {
         to,
       ]),
       [
-        [["ppt_x"], "sum", "0", "1"],
-        [["ppt_y"], "sum", "0", "1"],
-        [["ppt_x"], "sum", "0", "1"],
-        [["ppt_y"], "sum", "0", "1"],
-        [["ppt_x"], "sum", "0", "1"],
-        [["ppt_y"], "sum", "0", "1"],
+        [["ppt_x"], "base", "0", "1"],
+        [["ppt_y"], "base", "0", "1"],
+        [["ppt_x"], "base", "0", "1"],
+        [["ppt_y"], "base", "0", "1"],
+        [["ppt_x"], "base", "0", "1"],
+        [["ppt_y"], "base", "0", "1"],
       ],
     );
     for (const behavior of spinInPositions ?? []) {
@@ -7021,8 +7088,8 @@ describe("object motion", () => {
       assert.equal(
         formula,
         behavior.attributeNames[0] === "ppt_x"
-          ? "0.40625+$*((#ppt_x-0.40625)*cos((360*pi/180)*(1-$))-(#ppt_y-0.407407407407407)*0.5625*sin((360*pi/180)*(1-$)))-#ppt_x"
-          : "0.407407407407407+$*((#ppt_x-0.40625)*1.77777777777778*sin((360*pi/180)*(1-$))+(#ppt_y-0.407407407407407)*cos((360*pi/180)*(1-$)))-#ppt_y",
+          ? "0.40625+$*((#ppt_x-0.40625)*cos((360*pi/180)*(1-$))-(#ppt_y-0.407407407407407)*0.5625*sin((360*pi/180)*(1-$)))"
+          : "0.407407407407407+$*((#ppt_x-0.40625)*1.77777777777778*sin((360*pi/180)*(1-$))+(#ppt_y-0.407407407407407)*cos((360*pi/180)*(1-$)))",
       );
       assert.ok(firstSlideXml.includes(`fmla="${formula}"`));
     }
@@ -7047,7 +7114,7 @@ describe("object motion", () => {
           )
           .every(
             (behavior) =>
-              behavior.additive === "sum" &&
+              behavior.additive === "base" &&
               behavior.calculationMode === "lin" &&
               behavior.keyframes?.length === 2 &&
               behavior.keyframes[0]?.time === 0 &&
@@ -7117,16 +7184,30 @@ describe("object motion", () => {
       ),
     );
 
-    const wrongSum = await validateSlide(
+    const absoluteOnSum = await validateSlide(
       firstSlideXml.replace(
         geometryXml,
-        geometryXml.replace('additive="sum"', 'additive="base"'),
+        geometryXml.replace('additive="base"', 'additive="sum"'),
       ),
     );
     assert.ok(
-      wrongSum.errors.some(
+      absoluteOnSum.errors.some(
         ({ code }) => code === "invalid-animation-progress-formula",
       ),
+      "an absolute formula on a sum behavior must be rejected",
+    );
+
+    const deltaOnBase = await validateSlide(
+      firstSlideXml.replace(
+        geometryXml,
+        geometryXml.replace(`fmla="${formula}"`, `fmla="${formula}-#ppt_x"`),
+      ),
+    );
+    assert.ok(
+      deltaOnBase.errors.some(
+        ({ code }) => code === "invalid-animation-progress-formula",
+      ),
+      "a delta formula on a base behavior must be rejected",
     );
 
     const missingPositionRole = await validateSlide(

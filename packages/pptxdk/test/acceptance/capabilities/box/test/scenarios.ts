@@ -1048,6 +1048,7 @@ export const boxRejectionScenario: CapabilityScenario = {
       const page = preview.pages[idx]!;
       assert.equal(page.svg, undefined);
       assert.equal(page.errors[0]?.code, "preview-corrupt-image");
+      assert.equal(page.errors[0]?.field, "style.background");
       assert.match(page.errors[0]?.path ?? "", new RegExp(`box\\[${boxId}\\]`));
     }
     assert.ok(preview.pages[3]?.svg?.includes("<svg"));

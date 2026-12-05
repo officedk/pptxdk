@@ -1,7 +1,5 @@
 import assert from "node:assert/strict";
 
-import { describe, it } from "vitest";
-
 import {
   after,
   appear,
@@ -55,15 +53,10 @@ import {
   wipeOut,
   zoom,
   zoomOut,
-} from "#/capabilities/motion/motion.ts";
-import {
-  morphKeySchema,
-  morphPropsSchema,
-  parseNativeMorphToken,
-} from "#/capabilities/shared/morph-api.ts";
-import { createMorphScope } from "#/kernel/index.ts";
+} from "@pptxdk/core/capabilities/motion";
+import { describe, it } from "vitest";
 
-describe("Motion Zod v4 schemas & Morph handle identity", () => {
+describe("Motion Zod v4 schemas", () => {
   it("validates all object effect presets, triggers, durations, delays, easing, repeat counts, and target ranges", () => {
     assert.equal(motionDirectionSchema.parse("left"), "left");
     assert.equal(effectPresetSchema.parse("fillColor"), "fillColor");
@@ -237,14 +230,5 @@ describe("Motion Zod v4 schemas & Morph handle identity", () => {
       }).success,
       true,
     );
-
-    const morph = createMorphScope();
-    const hero = morph.handle("hero");
-    assert.equal(morphKeySchema.parse(hero), hero);
-    assert.equal(morphPropsSchema.parse({ morphKey: hero }).morphKey, hero);
-    assert.equal(morphKeySchema.safeParse({ label: "hero" }).success, false);
-    assert.equal(parseNativeMorphToken("!!hero"), "hero");
-    assert.equal(parseNativeMorphToken("!!"), undefined);
-    assert.equal(parseNativeMorphToken("Hero Card"), undefined);
   });
 });

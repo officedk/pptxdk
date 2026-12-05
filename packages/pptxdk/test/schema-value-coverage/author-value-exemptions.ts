@@ -21,6 +21,16 @@ export const authorValueExemptions: readonly AuthorValueExemption[] = [
       "Font face bytes are resource data, not author-selectable literal values.",
   },
   {
+    path: "scope",
+    reason:
+      "MotionScope identity is an opaque runtime handle; only its generated native ids reach the PPTX, so no enumerable author value exists.",
+  },
+  {
+    path: "enter.fromColor",
+    reason:
+      "The motion color schema pipes the shared color vocabulary through an RGB-hex transform. Scheme color names enumerated from the pipe input are rejected before authoring and never reach written output.",
+  },
+  {
     path: "morphKey",
     reason:
       "Morph keys are runtime handles created by morphKey(); their identity is generated per object and has no enumerable literal vocabulary.",
@@ -31,18 +41,28 @@ export const authorValueExemptions: readonly AuthorValueExemption[] = [
       "Theme fonts are runtime Font objects validated by a custom schema; concrete families are authored but not enumerable as literals.",
   },
   {
-    path: "enter.type",
-    reason:
-      "Repeated entrance effects are declared by the schema but resolve only supports repeated emphasis; repeated entrance declarations are rejected before any output is written.",
-  },
-  {
     path: "enter.count",
     reason:
-      "Entrance repetition is rejected by resolve; only emphasis breathing accepts a repeat count, so no passing chart scenario can author this field.",
+      "Entrance and exit effects reject repetition during resolve; only emphasis spin and breathe accept repeat counts, which the emphasis path covers.",
+  },
+  {
+    path: "enter.type",
+    reason:
+      "The repeated-entrance union branch is rejected during resolve because no entrance preset supports repetition. The effect and stepped-effect branches are exercised by every authored entrance.",
   },
   {
     path: "exit.type",
     reason:
-      "Repeated exit effects are declared by the schema but resolve only supports repeated emphasis; repeated exit declarations are rejected before any output is written.",
+      "The repeated-exit union branch is rejected during resolve because no exit preset supports repetition. The effect and stepped-effect branches are exercised by authored exits.",
+  },
+  {
+    path: "motion.steps[].effects[].range.step",
+    reason:
+      "Owner-motion chart targets only accept the gridLegend sentinel range; series, category, and point ranges are rejected by validation for every owner target, so those schema values cannot reach written output.",
+  },
+  {
+    path: "motion.steps[].effects[].range.type",
+    reason:
+      "Owner-motion paragraph ranges require a native paragraph build that owner timing does not emit, and non-sentinel chart ranges are rejected by validation, so only the gridLegend sentinel is writable.",
   },
 ];

@@ -28,6 +28,17 @@ import {
 } from "../acceptance/capabilities/chart/test/scenarios.ts";
 import { chartSchemaVocabularyScenario } from "../acceptance/capabilities/chart/test/schema-vocabulary-scenario.ts";
 import { stockScenario } from "../acceptance/capabilities/chart/test/stock-scenario.tsx";
+import { motionRoundtripScenario } from "../acceptance/capabilities/motion/test/mechanisms.ts";
+import {
+  motionPositiveScenario,
+  motionVariantsScenario,
+} from "../acceptance/capabilities/motion/test/scenarios.ts";
+import { transitionRoundtripScenario } from "../acceptance/capabilities/transition/test/mechanisms.ts";
+import {
+  transitionBaselineVariantsScenario,
+  transitionPositiveScenario,
+  transitionValueVariantsScenario,
+} from "../acceptance/capabilities/transition/test/scenarios.ts";
 import type { AuthorValueScenarioRegistry } from "./author-value-coverage.ts";
 
 /**
@@ -72,14 +83,23 @@ export const authorValueScenarios: AuthorValueScenarioRegistry = {
   image: [],
   line: [],
   masters: [],
-  motion: [],
+  motion: [
+    motionPositiveScenario,
+    motionVariantsScenario,
+    motionRoundtripScenario,
+  ],
   notes: [],
   placeholder: [],
   shape: [],
   "slide-background": [],
   table: [],
   text: [],
-  transition: [],
+  transition: [
+    transitionPositiveScenario,
+    transitionBaselineVariantsScenario,
+    transitionValueVariantsScenario,
+    transitionRoundtripScenario,
+  ],
   video: [],
 };
 
@@ -88,4 +108,4 @@ export const authorValueScenarios: AuthorValueScenarioRegistry = {
  * Tasks 07–10 append their area; task 12 removes this list and passes every official capability.
  */
 export const enabledAuthorValueCapabilities: readonly OfficialCapabilityName[] =
-  ["chart"];
+  ["chart", "motion", "transition"];

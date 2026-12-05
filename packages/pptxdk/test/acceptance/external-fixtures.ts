@@ -6,6 +6,7 @@ import {
   SlideContainer,
   defaultColorMap,
   isTheme,
+  type PlaceholderMap,
   type Theme,
 } from "@officedk/pptxdk";
 import type { ChartProps } from "@officedk/pptxdk/react";
@@ -627,6 +628,62 @@ export const externalFixtureScenarios: readonly ExternalFixtureScenario[] = [
         strFromU8(entries["ppt/slides/slide1.xml"]!),
         /00FFFF|sz="3500"/u,
       );
+    },
+  },
+  {
+    id: "fixture-masters-layout-header-recovery",
+    description:
+      "Slide layout declaring the PowerPoint-rejected header placeholder type recovers to a generic object and rebuilds cleanly.",
+    file: "layout-header-placeholder-recovery.pptx",
+    diagnostics: {
+      total: 1,
+      allowedCodes: ["invalid-xml-value"],
+      notable: [
+        {
+          code: "invalid-xml-value",
+          category: "corrupt-input",
+          disposition: "recovered",
+          part: "ppt/slideLayouts/slideLayout1.xml",
+          xpath: "/p:sldLayout/p:cSld/p:spTree/p:sp/p:nvSpPr/p:nvPr/p:ph",
+          exactCount: 1,
+        },
+      ],
+    },
+    assertImported({ document, report }) {
+      const diagnostic = report.diagnostics[0];
+      assert.ok(
+        diagnostic !== undefined,
+        "Expected one layout recovery diagnostic",
+      );
+      assert.ok(diagnostic.code === "invalid-xml-value");
+      assert.equal(diagnostic.attributeOrElement, "p:ph/@type");
+      assert.equal(diagnostic.rawValue, "hdr");
+      const layout = masterList(document)[0]?.layouts[0];
+      assert.ok(layout !== undefined, "Expected the imported slide layout");
+      assert.deepEqual(
+        Object.values(
+          (layout.props["placeholders"] ?? {}) as PlaceholderMap,
+        ).map((placeholder) => placeholder.type),
+        ["obj"],
+      );
+    },
+    assertRebuilt({ validation }) {
+      assert.deepEqual(validation.errors, []);
+      const layouts = validation.masters?.flatMap((master) => master.layouts);
+      assert.equal(layouts?.length, 1);
+      assert.deepEqual(
+        layouts?.[0]?.placeholders?.map((placeholder) => placeholder.type),
+        ["obj"],
+      );
+      for (const layout of layouts ?? []) {
+        assert.equal(
+          layout.placeholders?.some(
+            (placeholder) => placeholder.type === "hdr",
+          ),
+          false,
+          "Rebuilt slide layout must not declare hdr",
+        );
+      }
     },
   },
   {

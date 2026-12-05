@@ -32,9 +32,16 @@ function resultTypeName(
     }
     return undefined;
   }
-  const symbol = type.getAliasSymbol() ?? type.getSymbol();
-  if (symbol !== undefined && resultTypeNames.has(symbol.name)) {
-    return symbol.name;
+  // A type alias may hide the result type behind its own name, so check both the alias and the
+  // resolved symbol. Aliases that wrap a result type are also reached through their type arguments.
+  for (const symbol of [type.getAliasSymbol(), type.getSymbol()]) {
+    if (symbol !== undefined && resultTypeNames.has(symbol.name)) {
+      return symbol.name;
+    }
+  }
+  for (const argument of type.getAliasTypeArguments()) {
+    const name = resultTypeName(checker, argument, visited);
+    if (name !== undefined) return name;
   }
   if (type.isTypeReference()) {
     for (const argument of checker.getTypeArguments(type)) {

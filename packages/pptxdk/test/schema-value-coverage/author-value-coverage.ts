@@ -1,10 +1,8 @@
 import assert from "node:assert/strict";
 
 import { BuildError, type CommonNode } from "@officedk/pptxdk";
-import type {
-  AuthorSchemaRoot,
-  OfficialCapabilityName,
-} from "@officedk/pptxdk/capabilities";
+import type { OfficialCapabilityName } from "@officedk/pptxdk/capabilities";
+import type { AuthorSchemaRoot } from "@pptxdk/core/author-schema-roots";
 import type { z } from "zod";
 
 import type { CapabilityScenario } from "../acceptance/acceptance-runner.ts";

@@ -2,12 +2,14 @@ import assert from "node:assert/strict";
 
 import { BuildError, CommonNode, resolve } from "@officedk/pptxdk";
 import {
-  loadAuthorSchemaRoots,
   officialCapabilityNames,
-  type AuthorSchemaRoot,
   type OfficialCapabilityName,
 } from "@officedk/pptxdk/capabilities";
 import { Deck, Shape, Slide } from "@officedk/pptxdk/react";
+import {
+  authorSchemaRoots,
+  type AuthorSchemaRoot,
+} from "@pptxdk/core/author-schema-roots";
 import { unzipSync } from "fflate";
 import { createElement } from "react";
 import { test } from "vitest";
@@ -448,7 +450,7 @@ test("constructs both author entries for a registered scenario without resolving
 });
 
 test("public author schema roots cover every official capability without checker gaps", async () => {
-  const roots = await loadAuthorSchemaRoots();
+  const roots = authorSchemaRoots;
   for (const capability of officialCapabilityNames) {
     assert.ok(
       roots.some((root) => root.capability === capability),
@@ -508,7 +510,7 @@ test("public author schema roots cover every official capability without checker
 
 test("real custom schemas are reported as opaque instead of silently skipped", async () => {
   const report = analyzeAuthorValueCoverage({
-    roots: await loadAuthorSchemaRoots(),
+    roots: authorSchemaRoots,
     documents: [],
     exemptions: [],
   });

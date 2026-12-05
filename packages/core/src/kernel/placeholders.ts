@@ -593,12 +593,17 @@ export function allocatePlaceholderAuthorKeys(
   });
 }
 
+/** Minimal placeholder shape needed to match a slide `<p:ph>` reference onto a slot. */
+type PlaceholderKeyLookup = Readonly<
+  Record<string, Pick<MasterPlaceholderSpec, "type" | "idx">>
+>;
+
 /**
  * Matches a slide `<p:ph>` reference onto a layout placeholder slot per ECMA-376 §19.3.1.36:
  * `@idx` matches first; when `@idx` is absent, matches `@type` (preferring an unindexed slot).
  */
 export function matchLayoutPlaceholderKey(
-  placeholders: MasterPlaceholderMap | undefined,
+  placeholders: PlaceholderKeyLookup | undefined,
   ref: {
     readonly type?: ContentPlaceholderRole | undefined;
     readonly idx?: number | undefined;

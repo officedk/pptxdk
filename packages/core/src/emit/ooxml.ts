@@ -187,7 +187,7 @@ function coreProperties(title: string): string {
  * Every master owns its theme part. PowerPoint rejects a package in which two masters share one
  * theme part, even when the theme values are identical.
  */
-export function countAllocatedMasterThemeParts(
+export function masterThemePartCount(
   mastersInput: readonly EmittedSlideMasterSpec[] | undefined,
 ): number {
   return mastersInput !== undefined && mastersInput.length > 0

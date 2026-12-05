@@ -66,11 +66,6 @@ export const authorValueExemptions: readonly AuthorValueExemption[] = [
       "Owner-motion paragraph ranges require a native paragraph build that owner timing does not emit, and non-sentinel chart ranges are rejected by validation, so only the gridLegend sentinel is writable.",
   },
   {
-    path: "morphKey",
-    reason:
-      "Morph continuity handles are opaque z.custom identities resolved to selection-pane names; their interior string is not an enumerable author value.",
-  },
-  {
     path: "src",
     reason:
       "ResourceSource is an opaque z.custom union of embedded media bytes and external URLs validated at runtime; its payload is not an enumerable author value.",

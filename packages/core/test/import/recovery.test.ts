@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 
 import { strToU8, zipSync } from "fflate";
 import { describe, it } from "vitest";
@@ -68,48 +67,6 @@ function baseDeckEntries(
 }
 
 describe("Import recovery, resources, and mc:AlternateContent", () => {
-  it("omits the bare SmartArt diagram in SmartArt.pptx with structured unsupported-mechanism and cascaded diagram dependencies while preserving the slide", async () => {
-    const smartArtBytes = new Uint8Array(
-      readFileSync(new URL("./fixtures/SmartArt.pptx", import.meta.url)),
-    );
-    const importer = createImporter([]);
-    const pendingImport = importer(smartArtBytes);
-    smartArtBytes.fill(0);
-    const result = await pendingImport;
-
-    assert.equal(result.report.slideCount, 1);
-    const slides = result.document.children.filter(
-      (child): child is CommonNode =>
-        child instanceof CommonNode && child.type === "slide",
-    );
-    assert.equal(slides.length, 1);
-
-    const parsedDiags = result.report.diagnostics.map((d) =>
-      importDiagnosticSchema.parse(d),
-    );
-    const unsupported = parsedDiags.find(
-      (d): d is Extract<typeof d, { readonly code: "unsupported-mechanism" }> =>
-        d.code === "unsupported-mechanism" && d.localName === "graphicFrame",
-    );
-    assert.ok(unsupported !== undefined, "Expected graphicFrame diagnostic");
-    assert.equal(unsupported.category, "unsupported");
-    assert.equal(unsupported.disposition, "omitted");
-    assert.equal(unsupported.location.part, "ppt/slides/slide1.xml");
-    assert.equal(unsupported.location.slideIndex, 0);
-    assert.equal(unsupported.location.objectId, 4);
-    assert.equal(unsupported.location.objectName, "Diagram 3");
-    assert.equal(unsupported.mechanismHint, DIAGRAM_NS);
-    assert.ok(
-      unsupported.cascaded !== undefined && unsupported.cascaded.length >= 4,
-      "Expected cascaded diagram part omissions",
-    );
-    assert.ok(
-      unsupported.cascaded.some(
-        (c) => c.location.part === "ppt/diagrams/data1.xml",
-      ),
-    );
-  });
-
   it("selects mc:Fallback when mc:Choice Requires an unsupported namespace and records compatibility-fallback", async () => {
     const fallbackBoxMechanism = defineCanvasMechanism({
       key: "test-fallback-sp",

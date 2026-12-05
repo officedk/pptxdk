@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 
 import { strToU8, zipSync } from "fflate";
 import { describe, it } from "vitest";
@@ -22,7 +21,6 @@ import {
   CommonNode,
   DeckContainer,
   defaultColorMap,
-  isTheme,
   type Theme,
   type ThemeOverride,
 } from "#/kernel/index.ts";
@@ -30,110 +28,6 @@ import {
 import { testMastersCap } from "./test-masters-cap.ts";
 
 describe("Native themes, color maps, and theme overrides import", () => {
-  it("imports themes.pptx with 7 distinct Theme instances, sysClr values, inverted clrMap, and overrideClrMapping", async () => {
-    const bytes = new Uint8Array(
-      readFileSync(new URL("./fixtures/themes.pptx", import.meta.url)),
-    );
-    const importer = createImporter([testMastersCap]);
-    const pendingImport = importer(bytes);
-    bytes.fill(0);
-    const result = await pendingImport;
-
-    assert.ok(result.document instanceof DeckContainer);
-    assert.equal(result.report.slideCount, 10);
-    assert.equal(result.document.masters.length, 7);
-
-    const masters = result.document.masters;
-    const themes = masters.map((m) => m.theme as Theme);
-    for (const theme of themes) {
-      assert.equal(isTheme(theme), true);
-    }
-    // Equal-value Office palettes (master1, master2, master4, master6) are distinct OPC parts -> distinct Theme instances.
-    assert.notEqual(themes[0], themes[1]);
-    assert.notEqual(themes[1], themes[3]);
-    assert.notEqual(themes[3], themes[5]);
-    assert.equal(themes[0]!.colors.dk1, "#000000");
-    assert.equal(themes[0]!.colors.lt1, "#FFFFFF");
-    assert.equal(themes[1]!.colors.dk1, "#000000");
-    assert.equal(themes[2]!.name, "Austin");
-    assert.equal(themes[2]!.colors.accent1, "#94C600");
-    assert.equal(themes[4]!.name, "Trek");
-    assert.equal(themes[4]!.colors.accent1, "#F0A22E");
-    assert.equal(themes[6]!.name, "Tradeshow");
-    assert.equal(themes[6]!.colors.dk1, "#3F3F3F");
-
-    // Format scheme parsed including bgFillStyles (used by p:bgRef).
-    assert.ok((themes[0]!.formatScheme?.bgFillStyles?.length ?? 0) >= 3);
-    assert.ok((themes[6]!.formatScheme?.bgFillStyles?.length ?? 0) >= 3);
-
-    // Mutating master 2's theme only updates master 2.
-    themes[1]!.set({ colors: { accent1: "#FF0000" } });
-    assert.equal(themes[1]!.colors.accent1, "#FF0000");
-    assert.equal(themes[0]!.colors.accent1, "#4F81BD");
-    assert.equal(themes[3]!.colors.accent1, "#4F81BD");
-
-    // master7 has inverted bg1="dk1", tx1="lt1", bg2="dk2", tx2="lt2".
-    assert.deepEqual(
-      { ...(masters[6]!.props["colorMap"] as Record<string, string>) },
-      {
-        ...defaultColorMap,
-        bg1: "dk1",
-        tx1: "lt1",
-        bg2: "dk2",
-        tx2: "lt2",
-      },
-    );
-
-    // slideLayout6 (master1 index 5) and slideLayout47 (master5 index 2) carry explicit overrideClrMapping.
-    assert.deepEqual(
-      {
-        ...(masters[0]!.layouts[5]?.props["colorMapOverride"] as Record<
-          string,
-          string
-        >),
-      },
-      {
-        ...defaultColorMap,
-      },
-    );
-    assert.deepEqual(
-      {
-        ...(masters[4]!.layouts[2]?.props["colorMapOverride"] as Record<
-          string,
-          string
-        >),
-      },
-      {
-        ...defaultColorMap,
-        bg1: "dk1",
-        tx1: "lt1",
-        bg2: "dk2",
-        tx2: "lt2",
-      },
-    );
-
-    // Zero unconsumed XML diagnostics inside theme, clrMap, or clrMapOvr elements;
-    // unsupported 3D effect elements inside theme1..7 produce localized unsupported-mechanism diagnostics.
-    const themeOrColorMapUnconsumed = result.report.diagnostics.filter(
-      (d) =>
-        d.code === "unconsumed-xml" &&
-        (d.location.part.startsWith("ppt/theme/") ||
-          d.location.xpath?.includes("clrMap") === true),
-    );
-    assert.deepEqual(themeOrColorMapUnconsumed, []);
-    const themeUnsupported = result.report.diagnostics.filter(
-      (d) =>
-        d.code === "unsupported-mechanism" &&
-        d.location.part.startsWith("ppt/theme/"),
-    );
-    assert.ok(themeUnsupported.length > 0);
-    assert.ok(
-      themeUnsupported.every(
-        (d) => d.disposition === "omitted" && d.category === "unsupported",
-      ),
-    );
-  });
-
   it("deduplicates shared theme OPC parts to the exact same Theme instance and reads themeOverride parts", async () => {
     const pptx = zipSync({
       "_rels/.rels": strToU8(

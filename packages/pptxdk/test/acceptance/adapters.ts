@@ -4,7 +4,6 @@ import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import type { SlideLayoutSource, SlidePropsBase } from "@pptxdk/core/document";
 import type {
   CommonNode,
   PreviewError,
@@ -15,15 +14,23 @@ import type {
   ResolvedObject,
   ScreenPoint,
   SlideLocator,
-} from "@pptxdk/core/kernel";
-import { paint, validatePaintOptions } from "@pptxdk/preview";
+} from "@officedk/pptxdk";
+import { paint } from "@officedk/pptxdk/preview";
+import * as author from "@officedk/pptxdk/react";
+import type {
+  SlideLayoutSource,
+  SlideProps as AuthorSlideProps,
+} from "@officedk/pptxdk/react";
+import { validatePaintOptions } from "@pptxdk/preview";
 import type { Key, ReactElement, ReactNode } from "react";
-
-import * as author from "../../src/react.ts";
 
 export type ElementProps = { readonly children?: ReactNode };
 
-export type SlideProps = SlidePropsBase & {
+/**
+ * Acceptance slide props deliberately loosen placeholder fill types so rejection scenarios can
+ * supply invalid runtime bindings while every other prop still comes from the public author API.
+ */
+export type SlideProps = Omit<AuthorSlideProps, "layout" | "placeholders"> & {
   readonly layout?: SlideLayoutSource | undefined;
   readonly placeholders?: Readonly<
     Record<

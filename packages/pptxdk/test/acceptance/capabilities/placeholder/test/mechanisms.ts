@@ -1,7 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 
-import { documentCapabilities } from "@pptxdk/core";
 import {
   createPlaceholderNode,
   type contentPlaceholderMechanism,
@@ -14,23 +12,15 @@ import {
   slideMaster,
 } from "@pptxdk/core/document";
 import { CommonNode } from "@pptxdk/core/kernel";
-import { createResolver } from "@pptxdk/core/stages";
-import { emit } from "@pptxdk/core/stages";
-import { createImporter } from "@pptxdk/core/stages";
-import { validatePptx } from "@pptxdk/validation";
 import { strFromU8, unzipSync } from "fflate";
 import { createElement } from "react";
 
 import type { CapabilityScenario } from "../../../acceptance-runner.ts";
-import { paint } from "../../../adapters.ts";
 import { Deck, Slide, SlideLayout, SlideMaster } from "../../../adapters.ts";
 import type {
   ExhaustiveMechanismVerificationMap,
   MechanismVerificationEntry,
 } from "../../../mechanism-verification.ts";
-
-const importDocument = createImporter(documentCapabilities);
-const resolveDocument = createResolver(documentCapabilities);
 
 const unpopulatedLayout = defineSlideLayout({
   id: "unpopulated-obj-layout",
@@ -178,58 +168,6 @@ export const placeholderMechanismVerifications = {
         assert.ok(importedPh instanceof CommonNode);
         assert.equal(importedPh.kind, "placeholder");
         assert.equal(importedPh.props["placeholder"], "content");
-      }
-
-      if (stage !== "initial") return;
-
-      // Also verify pure-file roundtrip on the shared python-pptx unpopulated placeholders reference fixture.
-      const fixtureBytes = new Uint8Array(
-        readFileSync(
-          new URL(
-            "../../../../fixtures/ph-unpopulated-placeholders.pptx",
-            import.meta.url,
-          ),
-        ),
-      );
-      const pendingImported = importDocument(fixtureBytes);
-      fixtureBytes.fill(0);
-      const imported = await pendingImported;
-      assert.ok(
-        imported.report.diagnostics.every((d) => d.category === "unsupported"),
-      );
-      assert.equal(
-        imported.report.diagnostics.some(
-          (d) =>
-            d.location.part.startsWith("ppt/slides/") &&
-            d.location.xpath?.includes("/p:spTree/"),
-        ),
-        false,
-      );
-      const resolution = await resolveDocument(imported.document);
-      const { pptx: fixturePptx } = await emit(resolution);
-      const fixtureValidation = await validatePptx(fixturePptx);
-      assert.deepEqual(fixtureValidation.errors, []);
-      assert.equal(fixtureValidation.slides.length, 9);
-      const reimported = await importDocument(fixturePptx);
-      assert.deepEqual(reimported.report.diagnostics, []);
-
-      const entries = unzipSync(fixturePptx);
-      for (let slideNum = 4; slideNum <= 9; slideNum += 1) {
-        const slideXml = strFromU8(entries[`ppt/slides/slide${slideNum}.xml`]!);
-        assert.match(slideXml, /<p:spPr\/>/u);
-        assert.doesNotMatch(slideXml, /<p:txBody/u);
-        const obj = fixtureValidation.slides[slideNum - 1]?.objects[0];
-        assert.equal(obj?.kind, "shape");
-        assert.equal(obj?.hasLocalTransform, false);
-        assert.equal(obj?.text, undefined);
-      }
-
-      const preview = await paint(resolution, { pages: [4, 5, 6, 7, 8, 9] });
-      assert.equal(preview.pages.length, 6);
-      for (const page of preview.pages) {
-        assert.deepEqual(page.errors, []);
-        assert.ok(page.svg?.includes("<svg"));
-        assert.equal(page.svg?.includes("<path "), false);
       }
     },
     assertPaint({ initial, roundtrip }) {

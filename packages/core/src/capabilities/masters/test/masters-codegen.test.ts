@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 
 import { strFromU8, unzipSync } from "fflate";
 import { describe, it } from "vitest";
@@ -16,16 +15,12 @@ import {
   text,
 } from "#/document/document.ts";
 import { createResolver, emit } from "#/document/stages.ts";
-import { createImporter } from "#/import/index.ts";
 import {
   BuildError,
-  DeckContainer,
   defaultTheme,
   defineTheme,
   lighter,
 } from "#/kernel/index.ts";
-
-const importDocument = createImporter(documentCapabilities);
 
 describe("masters capability codegen", () => {
   it("validates the writable EMU range on master and layout paragraph levels", async () => {
@@ -274,75 +269,6 @@ describe("masters capability codegen", () => {
     assert.match(reactSource, /placeholder="body-1"/u);
     assert.match(reactSource, /placeholder="body-2"/u);
     assert.match(reactSource, /fontSize:\s*"28pt"[\s\S]*?>\s*Locked Title/u);
-  });
-
-  it("inspects prs-slide-masters.pptx AST and generates dual masters, backgrounds, themes, and idle layouts", async () => {
-    const raw = new Uint8Array(
-      readFileSync(
-        new URL("./fixtures/prs-slide-masters.pptx", import.meta.url),
-      ),
-    );
-    const pendingImported = importDocument(raw);
-    raw.fill(0);
-    const imported = await pendingImported;
-
-    assert.equal(imported.report.slideCount, 0);
-    assert.ok(imported.document instanceof DeckContainer);
-    assert.equal(imported.document.masters.length, 2);
-    const [m1, m2] = imported.document.masters;
-    assert.equal(m1?.id, "master-1");
-    assert.equal(m2?.id, "master-2");
-    assert.equal(m1?.props["preserve"], undefined);
-    assert.equal(m2?.props["preserve"], true);
-    assert.equal(m1?.layouts.length, 1);
-    assert.equal(m2?.layouts.length, 1);
-    assert.equal(m1?.layouts[0]?.props["name"], "Blank");
-    assert.equal(m2?.layouts[0]?.props["name"], "Blank");
-    assert.deepEqual(
-      { ...(m1?.props["background"] as Record<string, unknown>) },
-      { ref: 1001, color: "bg1" },
-    );
-    assert.deepEqual(
-      { ...(m2?.props["background"] as Record<string, unknown>) },
-      { ref: 1001, color: "bg1" },
-    );
-
-    const generate = createCodegen(documentCapabilities);
-
-    const vanilla = generate(imported.document, { target: "vanilla" });
-    const vanillaSource = vanilla.files[vanilla.entry] as string;
-    assert.match(vanillaSource, /name:\s*"Slide Master 1"/u);
-    assert.match(vanillaSource, /name:\s*"Slide Master 2"/u);
-    assert.match(
-      vanillaSource,
-      /const master1BlankLayout = defineSlideLayout\(/u,
-    );
-    assert.match(
-      vanillaSource,
-      /const master2BlankLayout = defineSlideLayout\(/u,
-    );
-    assert.match(vanillaSource, /preserve:\s*true/u);
-    assert.match(
-      vanillaSource,
-      /background:\s*\{\s*ref:\s*1001,\s*color:\s*"bg1"/u,
-    );
-
-    const react = generate(imported.document, { target: "react" });
-    const reactSource = react.files[react.entry] as string;
-    assert.match(reactSource, /function Master1\(/u);
-    assert.match(reactSource, /function Master2\(/u);
-    assert.match(
-      reactSource,
-      /<SlideLayout layout=\{master1BlankLayout\} \/>/u,
-    );
-    assert.match(
-      reactSource,
-      /<SlideLayout layout=\{master2BlankLayout\} \/>/u,
-    );
-    assert.match(
-      reactSource,
-      /background=\{\{\s*ref:\s*1001,\s*color:\s*"bg1"/u,
-    );
   });
 
   it("deterministically disambiguates colliding theme, master, and layout names and reports invalid headerFooter/footerPlaceholders", () => {

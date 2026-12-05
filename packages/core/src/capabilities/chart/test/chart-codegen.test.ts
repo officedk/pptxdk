@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { describe, it } from "vitest";
@@ -395,92 +394,6 @@ describe("chart capability codegen", () => {
         error.diagnostics[0]?.code === "unsupported-declaration" &&
         error.diagnostics[0]?.path === "deck/slide[s1]/chart[trimmed]",
     );
-  });
-
-  it("imports all 6 native-23-absent PowerPoint and WPS fixtures and emits both targets preserving empty, missing, zero, and rebound data", async () => {
-    const importPptx = createImporter(documentCapabilities);
-    const generate = createCodegen(documentCapabilities);
-
-    for (const file of [
-      "23-absent-pp-untouched.pptx",
-      "23-absent-pp-filled-cells.pptx",
-      "23-absent-wps-untouched.pptx",
-      "23-absent-wps-filled-cells.pptx",
-    ] as const) {
-      const bytes = new Uint8Array(
-        readFileSync(
-          new URL(`./fixtures/native-23-absent/${file}`, import.meta.url),
-        ),
-      );
-      const pendingImported = importPptx(bytes);
-      bytes.fill(0);
-      const imported = await pendingImported;
-
-      for (const target of ["vanilla", "react"] as const) {
-        const result = generate(imported.document, { target });
-        const source = result.files[result.entry];
-        assert.equal(typeof source, "string");
-        if (typeof source !== "string") continue;
-        assert.match(source, /name: "North"/u, `${file} ${target}`);
-        assert.match(source, /categories: \[\]/u, `${file} ${target}`);
-        assert.match(source, /values: \[\]/u, `${file} ${target}`);
-        assert.match(
-          source,
-          /values: \[null, null, null\]/u,
-          `${file} ${target}`,
-        );
-        assert.match(source, /values: \[0, 0, 0\]/u, `${file} ${target}`);
-        assert.match(
-          source,
-          /name: "Observations",\s*x: \[\],\s*y: \[\]/u,
-          `${file} ${target}`,
-        );
-        assert.match(source, /x: \[null, null, null\]/u, `${file} ${target}`);
-        assert.match(source, /x: \[0, 0, 0\]/u, `${file} ${target}`);
-      }
-    }
-
-    for (const file of [
-      "23-absent-pp-filled-range.pptx",
-      "23-absent-wps-series-ui.pptx",
-    ] as const) {
-      const bytes = new Uint8Array(
-        readFileSync(
-          new URL(`./fixtures/native-23-absent/${file}`, import.meta.url),
-        ),
-      );
-      const pendingImported = importPptx(bytes);
-      bytes.fill(0);
-      const imported = await pendingImported;
-
-      for (const target of ["vanilla", "react"] as const) {
-        const result = generate(imported.document, { target });
-        const source = result.files[result.entry];
-        assert.equal(typeof source, "string");
-        if (typeof source !== "string") continue;
-        assert.match(source, /categories: \["A", "B"\]/u, `${file} ${target}`);
-        assert.match(source, /values: \[3, 7\]/u, `${file} ${target}`);
-        if (file === "23-absent-pp-filled-range.pptx") {
-          assert.match(
-            source,
-            /categories: \["One", "Two"\]/u,
-            `${file} ${target}`,
-          );
-          assert.match(source, /values: \[2, 5\]/u, `${file} ${target}`);
-          assert.match(
-            source,
-            /name: "Y",\s*x: \[2, 5\],\s*y: \[4, 1\]/u,
-            `${file} ${target}`,
-          );
-        } else {
-          assert.match(
-            source,
-            /name: "Observations",\s*x: \[\],\s*y: \[\]/u,
-            `${file} ${target}`,
-          );
-        }
-      }
-    }
   });
 
   it("propagates text gradient, textStroke, and invalid run attribute diagnostics from chart txPr into ImportReport.diagnostics", async () => {

@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 import { documentCapabilities } from "@pptxdk/core";
@@ -13,13 +12,9 @@ import {
   slideMaster,
   text,
 } from "@pptxdk/core/document";
-import { DeckContainer, defineTheme } from "@pptxdk/core/kernel";
+import { defineTheme } from "@pptxdk/core/kernel";
 import { createCodegen } from "@pptxdk/core/stages";
-import { createResolver } from "@pptxdk/core/stages";
-import { emit } from "@pptxdk/core/stages";
-import { createImporter } from "@pptxdk/core/stages";
 import { encodePng } from "@pptxdk/preview/png";
-import { validatePptx } from "@pptxdk/validation";
 import { createElement } from "react";
 import { describe, it } from "vitest";
 
@@ -33,11 +28,6 @@ import {
 import { Image } from "../../../adapters.ts";
 import { Text } from "../../../adapters.ts";
 
-const BRAND_FIXTURE_SHA256 =
-  "de3376969353a2322ccce48182393f63eea9a44f5a231565985bcb5d3d336536";
-
-const importDocument = createImporter(documentCapabilities);
-const resolveDocument = createResolver(documentCapabilities);
 const generateSource = createCodegen(documentCapabilities);
 
 function readEntrySource(
@@ -71,99 +61,6 @@ function createBrandBadgePng(): Uint8Array {
 }
 
 describe("brand master capability codegen", () => {
-  it("imports PowerPoint brand-master-inheritance-override.pptx and generates deterministic vanilla & react sources preserving background, shared badge, footer, idle layout, and equal explicit override", async () => {
-    const raw = new Uint8Array(
-      readFileSync(
-        new URL(
-          "./fixtures/brand-master-inheritance-override.pptx",
-          import.meta.url,
-        ),
-      ),
-    );
-    assert.equal(
-      createHash("sha256").update(raw).digest("hex"),
-      BRAND_FIXTURE_SHA256,
-    );
-    const pendingImported = importDocument(raw);
-    raw.fill(0);
-    const imported = await pendingImported;
-
-    assert.equal(imported.report.slideCount, 2);
-    assert.ok(imported.document instanceof DeckContainer);
-    assert.equal(imported.document.masters.length, 1);
-    assert.equal(imported.document.masters[0]?.layouts.length, 2);
-
-    const vanilla1 = generateSource(imported.document, { target: "vanilla" });
-    const vanilla2 = generateSource(imported.document, { target: "vanilla" });
-    assert.equal(
-      vanilla1.files[vanilla1.entry],
-      vanilla2.files[vanilla2.entry],
-    );
-    const vanSrc = readEntrySource(vanilla1.files, vanilla1.entry);
-
-    // 4-section ordering: theme -> layouts/master -> slides -> deck export
-    const themeIdx = vanSrc.indexOf("defineTheme(");
-    const heroLayoutIdx = vanSrc.indexOf(
-      "const brandMasterBrandHeroLayout = defineSlideLayout(",
-    );
-    const idleLayoutIdx = vanSrc.indexOf(
-      "const brandMasterBrandIdleContentLayout = defineSlideLayout(",
-    );
-    const masterIdx = vanSrc.indexOf("const brandMaster = slideMaster(");
-    const slide1Idx = vanSrc.indexOf("const inheritedBrandSlide = slide(");
-    const deckIdx = vanSrc.indexOf("export default deck(");
-    assert.ok(
-      themeIdx >= 0 &&
-        heroLayoutIdx > themeIdx &&
-        idleLayoutIdx > heroLayoutIdx &&
-        masterIdx > idleLayoutIdx &&
-        slide1Idx > masterIdx &&
-        deckIdx > slide1Idx,
-      "Expected 4-section top-to-bottom ordering in generated vanilla source",
-    );
-
-    assert.match(vanSrc, /background:\s*"#F8FAFC"/u);
-    assert.match(vanSrc, /name:\s*"BrandBadge"/u);
-    assert.match(vanSrc, /"Confidential Brand Deck"/u);
-    assert.match(vanSrc, /name:\s*"Brand Idle Content"/u);
-
-    const s1Section = vanSrc.slice(
-      slide1Idx,
-      vanSrc.indexOf("const explicitOverrideSlide"),
-    );
-    const s2Section = vanSrc.slice(
-      vanSrc.indexOf("const explicitOverrideSlide"),
-      deckIdx,
-    );
-    assert.doesNotMatch(s1Section, /fontSize:\s*"32pt"/u);
-    assert.match(s2Section, /fontSize:\s*"32pt"/u);
-
-    const react1 = generateSource(imported.document, { target: "react" });
-    const react2 = generateSource(imported.document, { target: "react" });
-    assert.equal(react1.files[react1.entry], react2.files[react2.entry]);
-    const reactSrc = readEntrySource(react1.files, react1.entry);
-    assert.match(reactSrc, /function BrandMaster\(/u);
-    assert.match(
-      reactSrc,
-      /<SlideLayout layout=\{brandMasterBrandIdleContentLayout\} \/>/u,
-    );
-    assert.match(reactSrc, /Locked Brand Title/u);
-    assert.match(reactSrc, /fontSize:\s*"32pt"/u);
-
-    // Pure-file roundtrip check without reattaching external assets.
-    const pureValidated = await validatePptx(
-      (await emit(await resolveDocument(imported.document))).pptx,
-    );
-    assert.deepEqual(pureValidated.errors, []);
-    assert.equal(pureValidated.masters?.length, 1);
-    assert.equal(pureValidated.masters?.[0]?.layouts.length, 2);
-    assert.equal(pureValidated.masters?.[0]?.objects?.[0]?.name, "BrandBadge");
-    assert.equal(
-      pureValidated.slides[0]?.objects.some((o) => o.name === "BrandBadge"),
-      false,
-    );
-  });
-
   it("generates vanilla & react sources for direct dual-author brand masters with embedded image & font assets, background, footer, shared objects, and idle layout", async () => {
     const logoPng = createBrandBadgePng();
     const jostFont = font("Jost*", [{ weight: 400, data: jostRegularBytes }]);

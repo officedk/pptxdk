@@ -485,23 +485,27 @@ export function textDecorationAttributes(
 }
 
 /**
- * Resolves the East Asian typeface an ordinary text run persists for the same Latin face.
+ * Resolves the East Asian typeface a master text-style level persists for its Latin face.
  *
- * A theme slot keeps its `+mj-ea`/`+mn-ea` reference; a literal face follows the minor East
- * Asian slot when the theme declares one and otherwise mirrors the Latin face.
+ * An effective theme slot keeps its `+mj-ea`/`+mn-ea` reference so it follows the theme part,
+ * which mirrors the Latin face when no distinct East Asian face is declared. A literal Latin
+ * face follows the declared East Asian slot when the theme names one and otherwise mirrors the
+ * literal Latin face, matching the ordinary text run writer.
  */
 function levelEastAsianTypeface(
   themeContext: ThemeContext,
   resolvedLatin: ResolvedThemeFont,
 ): string {
   const slot = resolvedLatin.themeFont ?? "minor";
+  const themeReference = slot === "major" ? "+mj-ea" : "+mn-ea";
+  if (resolvedLatin.themeFont !== undefined) return themeReference;
   const eastAsianKey = slot === "major" ? "majorEastAsian" : "minorEastAsian";
   const override = themeContextOverride(themeContext);
   if (
     override?.fonts?.[eastAsianKey] !== undefined ||
     themeContext.theme.fonts[eastAsianKey] !== undefined
   ) {
-    return slot === "major" ? "+mj-ea" : "+mn-ea";
+    return themeReference;
   }
   return resolvedLatin.family;
 }

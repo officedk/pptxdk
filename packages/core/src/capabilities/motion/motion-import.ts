@@ -1865,15 +1865,7 @@ export function readSlideMotionImport(
     if (consumedIndices.has(i)) continue;
     const head = survivingEffects[i]!;
 
-    // 6a. Whole-text paragraph projection (grpId=1, single effect already represents whole object)
-    if (head.targetRange?.type === "paragraph" && head.buildGroupId === 1) {
-      consumedIndices.add(i);
-      const { targetRange: _omittedRange, ...rest } = head;
-      collapsedEffects.push(rest);
-      continue;
-    }
-
-    // 6b. Chart granular expansion (series / category / seriesElements / categoryElements)
+    // 6a. Chart granular expansion (series / category / seriesElements / categoryElements)
     if (head.targetRange?.type === "chart") {
       const chartBuild = chartBuilds.get(
         `${head.targetId}:${head.buildGroupId ?? 0}`,
@@ -1961,7 +1953,7 @@ export function readSlideMotionImport(
       continue;
     }
 
-    // 6c. Paragraph-by-paragraph expansion (grpId=0, build=p, full staggered pRg 0..N-1)
+    // 6b. Paragraph-by-paragraph expansion (grpId=0, build=p, full staggered pRg 0..N-1)
     if (
       head.targetRange?.type === "paragraph" &&
       head.targetRange.start === 0 &&

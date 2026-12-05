@@ -2033,6 +2033,8 @@ export function readSingleErrorBars(
       : chartErrorBarValueTypeFromNative[errValTypeRaw];
 
   const noEndCap = readBoolVal(errCursor.child(C_NS, "noEndCap"));
+  // Office stores noEndCap="0" for its default capped error bar; only noEndCap="1" is an
+  // explicit author choice that must survive a roundtrip.
   const endCap = noEndCap === true ? false : undefined;
 
   const plusCursor = errCursor.child(C_NS, "plus");

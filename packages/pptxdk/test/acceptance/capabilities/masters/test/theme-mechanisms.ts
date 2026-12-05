@@ -69,7 +69,13 @@ const betaEqualTheme = defineTheme({
 const alphaDefaultLayout = defineSlideLayout({
   id: "alpha-default",
   name: "Alpha Default",
-  type: "blank",
+  type: "title",
+  placeholders: {
+    title: {
+      type: "title",
+      style: { fontFamily: "major" },
+    },
+  },
 });
 
 const alphaOverrideLayout = defineSlideLayout({
@@ -102,7 +108,7 @@ export const nativeThemesRoundtripScenario: CapabilityScenario = {
   id: "mechanism-native-theme-clrMap-override",
   capability: "masters",
   description:
-    "Multi-master themes, equal-value independent theme parts, master clrMap inversion, layout clrMapOvr, and layout/slide themeOverride roundtrip.",
+    "Multi-master themes, equal-value independent theme parts, master clrMap inversion, layout clrMapOvr, layout/slide themeOverride roundtrip, and master East Asian font slots with layout inheritance.",
   visualCheckpoints: [
     "Page 1 shape resolves tx1 through inverted master clrMap (tx1 -> lt1 = #F8FAFC) while text uses accent1 (#2563EB).",
     "Page 2 shape resolves tx1 through layout clrMapOvr + layout themeOverride (tx1 -> accent2 = #DC2626) while text uses slide themeOverride accent1 (#9333EA).",
@@ -110,6 +116,7 @@ export const nativeThemesRoundtripScenario: CapabilityScenario = {
   ],
   nativeCheckpoints: [
     "Two equal-value Theme instances emit distinct theme1.xml and theme2.xml, preserve clrMap, clrMapOvr, and themeOverride parts across roundtrip.",
+    "Master title levels follow the theme East Asian slot (+mj-ea) while an author-specified East Asian face stays literal; layout levels inherit without restating <a:ea>, matching ordinary text runs.",
   ],
   jsx() {
     return createElement(
@@ -122,6 +129,15 @@ export const nativeThemesRoundtripScenario: CapabilityScenario = {
           name: "Master Alpha",
           theme: alphaTheme,
           colorMap: invertedColorMap,
+          textStyles: {
+            titleStyle: { 1: { fontFamily: "major" } },
+            bodyStyle: {
+              1: {
+                fontFamily: "major",
+                eastAsianFontFamily: "Noto Serif CJK SC",
+              },
+            },
+          },
         },
         createElement(SlideLayout, { layout: alphaDefaultLayout }),
         createElement(SlideLayout, { layout: alphaOverrideLayout }),
@@ -244,6 +260,15 @@ export const nativeThemesRoundtripScenario: CapabilityScenario = {
         name: "Master Alpha",
         theme: alphaTheme,
         colorMap: invertedColorMap,
+        textStyles: {
+          titleStyle: { 1: { fontFamily: "major" } },
+          bodyStyle: {
+            1: {
+              fontFamily: "major",
+              eastAsianFontFamily: "Noto Serif CJK SC",
+            },
+          },
+        },
       }).append(
         slideLayout(alphaDefaultLayout),
         slideLayout(alphaOverrideLayout),
@@ -370,6 +395,57 @@ export const themeMechanismVerifications: Pick<
       const parts = unzipSync(pptx);
       assert.ok(parts["ppt/theme/theme1.xml"], `${stage} theme1.xml exists`);
       assert.ok(parts["ppt/theme/theme2.xml"], `${stage} theme2.xml exists`);
+      const masterXml = strFromU8(parts["ppt/slideMasters/slideMaster1.xml"]!);
+      const titleSlot =
+        /<p:titleStyle><a:lvl1pPr><a:defRPr><a:latin typeface="([^"]+)"\/><a:ea typeface="([^"]+)"\/>/u.exec(
+          masterXml,
+        );
+      assert.ok(
+        titleSlot,
+        `${stage} master title level must write Latin and East Asian slots`,
+      );
+      assert.equal(titleSlot[1], "+mj-lt", `${stage} title Latin slot`);
+      assert.equal(
+        titleSlot[2],
+        "+mj-ea",
+        `${stage} title level follows the theme East Asian slot`,
+      );
+      const bodySlot =
+        /<p:bodyStyle><a:lvl1pPr><a:defRPr><a:latin typeface="\+mj-lt"\/><a:ea typeface="([^"]+)"\/>/u.exec(
+          masterXml,
+        );
+      assert.ok(
+        bodySlot,
+        `${stage} master body level must write Latin and East Asian slots`,
+      );
+      assert.equal(
+        bodySlot[1],
+        "Noto Serif CJK SC",
+        `${stage} author-specified East Asian face stays literal`,
+      );
+      const layoutXml = strFromU8(parts["ppt/slideLayouts/slideLayout1.xml"]!);
+      assert.match(
+        layoutXml,
+        /<a:defRPr><a:latin typeface="\+mj-lt"\/><a:cs typeface="\+mj-cs"\/><\/a:defRPr>/u,
+        `${stage} layout level keeps inheriting the master East Asian slot`,
+      );
+      assert.doesNotMatch(
+        layoutXml,
+        /<a:ea /u,
+        `${stage} layout level must not restate the East Asian slot`,
+      );
+      const slide1Xml = strFromU8(parts["ppt/slides/slide1.xml"]!);
+      const run =
+        /<a:r><a:rPr[^>]*>([\s\S]*?)<\/a:rPr><a:t xml:space="preserve">Master clrMap Slide<\/a:t>/u.exec(
+          slide1Xml,
+        );
+      assert.ok(run, `${stage} slide1 free-text run must be present`);
+      const runSlot = /<a:ea typeface="([^"]+)"[^>]*\/>/u.exec(run[1]!);
+      assert.equal(
+        runSlot?.[1],
+        titleSlot[2],
+        `${stage} ordinary text run matches the master level slot`,
+      );
       const s3 = validation.slides[2];
       assert.equal(
         s3?.objects[1]?.text?.paragraphs[0]?.runs[0]?.color,

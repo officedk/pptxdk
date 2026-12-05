@@ -477,6 +477,13 @@ export const externalFixtureScenarios: readonly ExternalFixtureScenario[] = [
         /Inherited Brand Title/u,
         `${target} inherited title`,
       );
+      assert.match(source as string, /BrandBadge/u, `${target} shared badge`);
+      assert.match(
+        source as string,
+        /Brand Idle Content/u,
+        `${target} idle layout`,
+      );
+      assert.match(source as string, /#F8FAFC/u, `${target} master background`);
     },
     assertRebuilt({ validation }) {
       assert.equal(validation.masters?.length, 1);

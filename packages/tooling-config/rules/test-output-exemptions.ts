@@ -12,6 +12,11 @@ export const testOutputExemptions: readonly VerificationExemption[] = [
       "Generative property oracle runner: executes the total-function binary contract (emit, validatePptx, paint, and pure-file roundtrip) and byte-diff perturbation checks without inspecting business XML semantics.",
   },
   {
+    file: "packages/pptxdk/scripts/check-external-corpus.ts",
+    reason:
+      "External corpus gate: imports, re-resolves, emits, paints, and validates corpus decks to prove compatibility; it verifies shipped bytes only through validatePptx and stage reports.",
+  },
+  {
     file: "packages/pptxdk/test/acceptance/acceptance-runner.ts",
     reason:
       "Capability scenario runner: the single test module that builds, emits, validates, paints, round-trips, and generates source for every capability scenario.",

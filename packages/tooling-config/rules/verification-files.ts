@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync, type Dirent } from "node:fs";
 import path from "node:path";
 
 import type { DiagnosticLocation, RuleContext } from "@boringparts/verule";
@@ -8,6 +8,28 @@ export type VerificationExemption = {
   readonly file: string;
   readonly reason: string;
 };
+
+/** The only legitimate reasons a test module may bypass the public-seam rule. */
+export const testSeamExemptionCategories = [
+  "binary-codec",
+  "algorithmic-kernel",
+  "foreign-os-adapter",
+  "tooling-rule",
+] as const;
+
+export type TestSeamExemptionCategory =
+  (typeof testSeamExemptionCategories)[number];
+
+/** A seam exemption that must also state which deep-module category it belongs to. */
+export type TestSeamExemption = VerificationExemption & {
+  readonly category: TestSeamExemptionCategory;
+};
+
+const rootConfigFile = "tsconfig.json";
+const workspaceGroups = ["packages", "examples"] as const;
+const testSeamCategorySet: ReadonlySet<string> = new Set(
+  testSeamExemptionCategories,
+);
 
 /**
  * Test files include every tracked file under a `test` directory, every `.test.ts(x)` file, the
@@ -21,10 +43,38 @@ export function isVerificationFile(file: string): boolean {
     /\.test\.tsx?$/u.test(normalized) ||
     normalized.startsWith("packages/pptxdk/scripts/consumer/") ||
     normalized === "packages/pptxdk/scripts/check-consumer.ts" ||
+    normalized === "packages/pptxdk/scripts/check-external-corpus.ts" ||
     normalized === "packages/pptxdk/scripts/check-readme.ts" ||
     normalized === "packages/pptxdk/scripts/export-acceptance-artifacts.ts" ||
+    normalized === "packages/pptxdk/scripts/static-http-server.ts" ||
     normalized === "packages/pptxdk/scripts/sweep-generative.ts"
   );
+}
+
+function directoryEntries(directory: string): readonly Dirent[] {
+  try {
+    return readdirSync(directory, { withFileTypes: true });
+  } catch {
+    // A fixture without this workspace group simply owns no packages in that group.
+    return [];
+  }
+}
+
+/**
+ * Workspace package directories discovered from the filesystem. Reading the actual tree instead
+ * of hardcoding package names keeps the global exemption check honest when packages are added,
+ * renamed, or removed.
+ */
+export function workspacePackageDirectories(): readonly string[] {
+  const directories: string[] = [];
+  for (const group of workspaceGroups) {
+    for (const entry of directoryEntries(group)) {
+      if (!entry.isDirectory()) continue;
+      const directory = `${group}/${entry.name}`;
+      if (existsSync(`${directory}/package.json`)) directories.push(directory);
+    }
+  }
+  return directories.toSorted();
 }
 
 /** Package directory owned by a tsconfig project; the root project owns only root test files. */
@@ -60,31 +110,104 @@ export function exemptionLocation(file: string): DiagnosticLocation {
 }
 
 /**
- * Fails when a scoped exemption points at a missing or out-of-scope module, or omits its reason.
+ * Fails when an exemption points at a missing or out-of-scope module, or omits its reason.
  * Stale entries must be removed instead of lingering as misleading exceptions.
  */
-export function reportExemptionProblems(
+function reportExemptionFileProblems(
   ctx: RuleContext,
-  exemptions: readonly VerificationExemption[],
+  exemption: VerificationExemption,
 ): void {
-  for (const exemption of exemptions) {
-    const at = exemptionLocation(exemption.file);
-    if (!existsSync(exemption.file)) {
-      ctx.report({
-        at,
-        message: `Exemption ${JSON.stringify(exemption.file)} no longer exists; remove the stale entry.`,
-      });
-    } else if (!isVerificationFile(exemption.file)) {
-      ctx.report({
-        at,
-        message: `Exemption ${JSON.stringify(exemption.file)} is no longer a test-scope module; remove the stale entry.`,
-      });
+  const at = exemptionLocation(exemption.file);
+  if (!existsSync(exemption.file)) {
+    ctx.report({
+      at,
+      message: `Exemption ${JSON.stringify(exemption.file)} no longer exists; remove the stale entry.`,
+    });
+  } else if (!isVerificationFile(exemption.file)) {
+    ctx.report({
+      at,
+      message: `Exemption ${JSON.stringify(exemption.file)} is no longer a test-scope module; remove the stale entry.`,
+    });
+  }
+  if (exemption.reason.trim() === "") {
+    ctx.report({
+      at,
+      message: `Exemption ${JSON.stringify(exemption.file)} must state a reason.`,
+    });
+  }
+}
+
+/** Rejects a missing, unknown, or blank seam category. */
+export function testSeamCategoryProblem(
+  exemption: VerificationExemption & { readonly category?: string },
+): string | undefined {
+  if (
+    exemption.category === undefined ||
+    !testSeamCategorySet.has(exemption.category)
+  ) {
+    return `Exemption ${JSON.stringify(exemption.file)} must declare a valid seam category (${testSeamExemptionCategories.join(", ")}).`;
+  }
+  return undefined;
+}
+
+function reportCategoryProblem<Exemption extends VerificationExemption>(
+  ctx: RuleContext,
+  exemption: Exemption,
+  categoryProblem: ((exemption: Exemption) => string | undefined) | undefined,
+): void {
+  const problem = categoryProblem?.(exemption);
+  if (problem !== undefined) {
+    ctx.report({ at: exemptionLocation(exemption.file), message: problem });
+  }
+}
+
+/**
+ * Validates every entry once when the root project runs, including entries that no subpackage
+ * project can see. Without a root project (unit-test fixtures), each package checks its own
+ * entries before any no-test-file early return.
+ */
+export function reportExemptionTableProblems<
+  Exemption extends VerificationExemption,
+>(
+  ctx: RuleContext,
+  exemptions: readonly Exemption[],
+  categoryProblem?: (exemption: Exemption) => string | undefined,
+): void {
+  const configFile = ctx.project.configFile.split(path.sep).join("/");
+  if (configFile === rootConfigFile) {
+    const ownerPrefixes = [
+      "test/",
+      ...workspacePackageDirectories().map((directory) => `${directory}/`),
+    ];
+    const seen = new Set<string>();
+    for (const exemption of exemptions) {
+      const at = exemptionLocation(exemption.file);
+      if (!ownerPrefixes.some((prefix) => exemption.file.startsWith(prefix))) {
+        ctx.report({
+          at,
+          message: `Exemption ${JSON.stringify(exemption.file)} does not belong to the root test directory or any workspace package.`,
+        });
+      }
+      if (seen.has(exemption.file)) {
+        ctx.report({
+          at,
+          message: `Duplicate exemption for ${JSON.stringify(exemption.file)}.`,
+        });
+      }
+      seen.add(exemption.file);
+      reportExemptionFileProblems(ctx, exemption);
+      reportCategoryProblem(ctx, exemption, categoryProblem);
     }
-    if (exemption.reason.trim() === "") {
-      ctx.report({
-        at,
-        message: `Exemption ${JSON.stringify(exemption.file)} must state a reason.`,
-      });
-    }
+    return;
+  }
+  // A root project exists in the real repository and owned the global check above.
+  if (existsSync(rootConfigFile)) return;
+  if (projectDirectory(ctx.project.configFile) === ".") return;
+  for (const exemption of exemptionsForProject(
+    ctx.project.configFile,
+    exemptions,
+  )) {
+    reportExemptionFileProblems(ctx, exemption);
+    reportCategoryProblem(ctx, exemption, categoryProblem);
   }
 }

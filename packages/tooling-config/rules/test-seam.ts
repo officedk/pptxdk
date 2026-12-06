@@ -8,10 +8,11 @@ import {
 } from "@boringparts/verule";
 
 import {
-  exemptionsForProject,
   isVerificationFile,
-  reportExemptionProblems,
-  type VerificationExemption,
+  reportExemptionTableProblems,
+  testSeamCategoryProblem,
+  workspacePackageDirectories,
+  type TestSeamExemption,
 } from "./verification-files.ts";
 
 type ExportEntry = {
@@ -22,30 +23,29 @@ type ExportEntry = {
 type WorkspacePackage = {
   readonly name: string;
   readonly directory: string;
+  readonly private: boolean;
   readonly exports: readonly ExportEntry[];
 };
 
-const workspaceManifests = [
-  "packages/core/package.json",
-  "packages/pptxdk/package.json",
-  "packages/preview/package.json",
-  "packages/react/package.json",
-  "packages/tooling-config/package.json",
-  "packages/validation/package.json",
-  "examples/aether-link/package.json",
-  "examples/deepseek-systems/package.json",
-] as const;
+type PackageTarget = {
+  readonly pkg: WorkspacePackage;
+  readonly target: string;
+};
+
+const publishedPackageName = "@officedk/pptxdk";
+const validationPackageName = "@pptxdk/validation";
 
 function readPackages(ctx: RuleContext): readonly WorkspacePackage[] {
   const packages: WorkspacePackage[] = [];
-  for (const manifestPath of workspaceManifests) {
+  for (const directory of workspacePackageDirectories()) {
     let manifest: {
       name?: string;
+      private?: boolean;
       exports?: Record<string, string | { source?: string }>;
     };
     try {
       manifest = JSON.parse(
-        ctx.readAdditionalInput(manifestPath),
+        ctx.readAdditionalInput(`${directory}/package.json`),
       ) as typeof manifest;
     } catch {
       continue;
@@ -58,7 +58,8 @@ function readPackages(ctx: RuleContext): readonly WorkspacePackage[] {
     }
     packages.push({
       name: manifest.name,
-      directory: path.posix.dirname(manifestPath),
+      directory,
+      private: manifest.private === true,
       exports: entries,
     });
   }
@@ -105,20 +106,39 @@ function matchesExport(
   return withoutDotSlash(target) === expanded;
 }
 
-function packageLocation(
-  dependency: ModuleDependency,
+function packageContaining(
+  file: string,
   packages: readonly WorkspacePackage[],
-): { readonly pkg: WorkspacePackage; readonly target: string } | undefined {
-  if (dependency.status !== "resolved" || dependency.targetFile === null) {
-    return undefined;
-  }
+): PackageTarget | undefined {
+  const normalized = file.split(path.sep).join("/");
   for (const pkg of packages) {
     const prefix = pkg.directory + "/";
-    if (dependency.targetFile.startsWith(prefix)) {
-      return { pkg, target: dependency.targetFile.slice(prefix.length) };
+    if (normalized.startsWith(prefix)) {
+      return { pkg, target: normalized.slice(prefix.length) };
     }
   }
   return undefined;
+}
+
+/**
+ * Resolved target when the compiler found the file, or a reconstructed path when a dangling
+ * relative import has no module on disk. The fallback keeps missing private targets visible.
+ */
+function dependencyTarget(
+  dependency: ModuleDependency,
+  packages: readonly WorkspacePackage[],
+): PackageTarget | undefined {
+  if (dependency.status === "resolved" && dependency.targetFile !== null) {
+    return packageContaining(dependency.targetFile, packages);
+  }
+  const specifier = dependency.specifier;
+  if (specifier === null || !/^\.\.?\//u.test(specifier)) return undefined;
+  return packageContaining(
+    path.posix.normalize(
+      path.posix.join(path.posix.dirname(dependency.file), specifier),
+    ),
+    packages,
+  );
 }
 
 function classifyDependency(
@@ -130,16 +150,29 @@ function classifyDependency(
   if (specifier.startsWith("#")) {
     return `Test import ${JSON.stringify(specifier)} uses a package-internal imports mapping instead of a public export.`;
   }
-  const resolved = packageLocation(dependency, packages);
+  const resolved = dependencyTarget(dependency, packages);
   if (specifier.startsWith("./") || specifier.startsWith("../")) {
-    if (resolved?.target.startsWith("src/")) {
-      return `Relative test import reaches ${resolved.pkg.name}/${resolved.target}; import a public package export instead.`;
+    if (resolved === undefined) return undefined;
+    const source = packageContaining(dependency.file, packages);
+    if (source === undefined || source.pkg !== resolved.pkg) {
+      return `Relative test import crosses into ${resolved.pkg.name}/${resolved.target}; import a published package export instead.`;
     }
-    return undefined;
+    const targetFile = `${resolved.pkg.directory}/${resolved.target}`;
+    if (isVerificationFile(targetFile)) return undefined;
+    if (
+      resolved.pkg.directory.startsWith("examples/") &&
+      resolved.target.startsWith("src/")
+    ) {
+      return undefined;
+    }
+    return `Relative test import reaches ${resolved.pkg.name}/${resolved.target}; import a published package export instead.`;
   }
   const packageName = packageNameOf(specifier);
   const pkg = packages.find((candidate) => candidate.name === packageName);
   if (pkg === undefined) return undefined;
+  if (pkg.private && pkg.name !== validationPackageName) {
+    return `Test import ${JSON.stringify(specifier)} targets private workspace package ${packageName}; import a published ${publishedPackageName} subpath instead.`;
+  }
   const subpath = subpathOf(specifier);
   const entry = pkg.exports.find(
     (candidate) => wildcardCapture(candidate.key, subpath) !== undefined,
@@ -163,18 +196,17 @@ function classifyDependency(
 }
 
 export function createTestSeamRule(
-  exemptions: readonly VerificationExemption[] = [],
+  exemptions: readonly TestSeamExemption[] = [],
 ) {
   return defineRule({
     id: "test-seam",
     description:
-      "Restrict test imports to the public exports declared by each workspace package.",
+      "Restrict test imports to published workspace exports; private packages and internal module paths are closed.",
     async run(ctx) {
       const files = ctx.project.sourceFiles.filter(isVerificationFile);
+      reportExemptionTableProblems(ctx, exemptions, testSeamCategoryProblem);
       if (!files.length) return;
-      const scoped = exemptionsForProject(ctx.project.configFile, exemptions);
-      reportExemptionProblems(ctx, scoped);
-      const exempted = new Set(scoped.map((exemption) => exemption.file));
+      const exempted = new Set(exemptions.map((exemption) => exemption.file));
       const packages = readPackages(ctx);
       const dependencies = await ctx.moduleDependencies({ files });
       for (const dependency of dependencies) {

@@ -30,7 +30,12 @@ async function checkFixture(
           target: "ESNext",
           ...compilerOptions,
         },
-        include: ["src/**/*.ts", "test/**/*.ts", "test/**/*.tsx"],
+        include: [
+          "src/**/*.ts",
+          "test/**/*.ts",
+          "test/**/*.tsx",
+          "scripts/**/*.ts",
+        ],
       });
     }
     for (const [path, source] of Object.entries(files)) {
@@ -470,7 +475,6 @@ const outputFixture = {
     "import type { BuildResult, EmitResult, Structured } from './results';",
     "export declare function build(): Promise<BuildResult>;",
     "export declare function emit(): Promise<EmitResult>;",
-    "export declare function buildStructured(): Promise<Structured>;",
     "export declare function createPresentation(): Promise<BuildResult>;",
     "export type AliasedBuild = Promise<BuildResult>;",
     "export declare function aliasBuild(): AliasedBuild;",
@@ -478,11 +482,32 @@ const outputFixture = {
     "export declare function directBuild(): DirectBuild;",
     "export type Boxed<T> = { readonly value: T };",
     "export declare function boxedBuild(): Boxed<BuildResult>;",
+    "export interface Wrapper { readonly item: BuildResult }",
+    "export declare function interfaceBuild(): Wrapper;",
+    "export declare function objectBuild(): { readonly out: BuildResult };",
+    "export declare function nestedObjectEmit(): Promise<{ readonly nested: { readonly res: EmitResult } }>;",
+    "export declare function tupleBuild(): [string, BuildResult];",
+    "export declare function readonlyTupleEmit(): readonly [number, Promise<EmitResult>];",
+    "export declare function arrayBuild(): BuildResult[];",
+    "export declare function readonlyArrayBuild(): ReadonlyArray<BuildResult>;",
+    "export declare function recordEmit(): Record<string, EmitResult>;",
+    "export declare function indexSignatureEmit(): { readonly [key: string]: EmitResult };",
+    "export declare function mapBuild(): Map<string, BuildResult>;",
+    "export declare function unionBuild(): { readonly ok: false } | { readonly ok: true; readonly data: BuildResult };",
+    "export interface Meta { readonly version: number }",
+    "export declare function intersectionEmit(): Meta & { readonly result: EmitResult };",
+    "export declare function buildStructured(): Promise<Structured>;",
     "export type UnrelatedAlias = Structured;",
     "export declare function unrelatedAlias(): UnrelatedAlias;",
+    "export interface CyclicNode { readonly self: CyclicNode; readonly children: CyclicNode[]; readonly label: string }",
+    "export declare function cyclic(): CyclicNode;",
+    "export type RecursiveTuple = [string, RecursiveTuple][];",
+    "export declare function recursiveTuple(): RecursiveTuple;",
+    "export declare function bytes(): Uint8Array;",
+    "export declare function bufferBytes(): Buffer;",
   ].join("\n"),
   "packages/pptxdk/test/ordinary.test.ts": [
-    "import { aliasBuild, boxedBuild, build, buildStructured, createPresentation, directBuild, emit, unrelatedAlias } from '../src/api';",
+    "import { aliasBuild, arrayBuild, boxedBuild, bufferBytes, build, buildStructured, bytes, createPresentation, cyclic, directBuild, emit, indexSignatureEmit, interfaceBuild, intersectionEmit, mapBuild, nestedObjectEmit, objectBuild, readonlyArrayBuild, readonlyTupleEmit, recordEmit, recursiveTuple, tupleBuild, unionBuild, unrelatedAlias } from '../src/api';",
     "export async function run() {",
     "  await build();",
     "  await emit();",
@@ -491,7 +516,23 @@ const outputFixture = {
     "  await buildStructured();",
     "  await directBuild();",
     "  await boxedBuild();",
+    "  await objectBuild();",
+    "  await nestedObjectEmit();",
+    "  await interfaceBuild();",
+    "  await tupleBuild();",
+    "  await readonlyTupleEmit();",
+    "  await arrayBuild();",
+    "  await recordEmit();",
+    "  await mapBuild();",
+    "  await unionBuild();",
+    "  await intersectionEmit();",
+    "  await readonlyArrayBuild();",
+    "  await indexSignatureEmit();",
     "  await unrelatedAlias();",
+    "  cyclic().self.children.length;",
+    "  recursiveTuple().length;",
+    "  bytes().subarray(0);",
+    "  bufferBytes().subarray(0);",
     "}",
   ].join("\n"),
   "packages/pptxdk/test/support/helper.ts": [
@@ -507,47 +548,69 @@ const outputFixture = {
     "  await emit();",
     "}",
   ].join("\n"),
+  "packages/pptxdk/test/generative/oracle-runner.ts": [
+    "import { build, emit } from '../../src/api';",
+    "export async function runOracle() {",
+    "  await build();",
+    "  await emit();",
+    "}",
+  ].join("\n"),
+  "packages/pptxdk/test/cli/cli.test.ts": [
+    "import { build } from '../../src/api';",
+    "export async function runCli() {",
+    "  await build();",
+    "}",
+  ].join("\n"),
   "packages/pptxdk/src/production.ts": [
     "import { build } from './api';",
     "export async function generate() { return build(); }",
   ].join("\n"),
 };
 
-it("allows BuildResult and EmitResult calls only in an exempted scenario runner and governs new wrappers by return type", async () => {
+it("allows BuildResult and EmitResult calls only in registered scenario, property oracle, and CLI exits and governs object, tuple, alias, and Promise wrappers by return type", async () => {
   const rule = createTestOutputExitRule([
     {
       file: "packages/pptxdk/test/acceptance/acceptance-runner.ts",
       reason: "Capability scenario runner fixture",
+    },
+    {
+      file: "packages/pptxdk/test/generative/oracle-runner.ts",
+      reason: "Generative property oracle runner fixture",
+    },
+    {
+      file: "packages/pptxdk/test/cli/cli.test.ts",
+      reason: "CLI behavior fixture",
     },
   ]);
   const report = await checkFixture(
     "test-output-exit",
     { ...outputFixture },
     ["packages/pptxdk/tsconfig.json"],
-    {},
+    { types: ["node"] },
     rule,
   );
   assert.deepEqual(
-    report.diagnostics.map((d) => [d.at.file, d.at.line]),
+    [...new Set(report.diagnostics.map((d) => d.at.file))],
     [
-      ["packages/pptxdk/test/ordinary.test.ts", 3],
-      ["packages/pptxdk/test/ordinary.test.ts", 4],
-      ["packages/pptxdk/test/ordinary.test.ts", 5],
-      ["packages/pptxdk/test/ordinary.test.ts", 6],
-      ["packages/pptxdk/test/ordinary.test.ts", 8],
-      ["packages/pptxdk/test/ordinary.test.ts", 9],
-      ["packages/pptxdk/test/support/helper.ts", 3],
+      "packages/pptxdk/test/ordinary.test.ts",
+      "packages/pptxdk/test/support/helper.ts",
     ],
+  );
+  assert.deepEqual(
+    report.diagnostics
+      .filter((d) => d.at.file === "packages/pptxdk/test/ordinary.test.ts")
+      .map((d) => d.at.line),
+    [3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21],
+  );
+  assert.deepEqual(
+    report.diagnostics
+      .filter((d) => d.at.file === "packages/pptxdk/test/support/helper.ts")
+      .map((d) => d.at.line),
+    [3],
   );
   assert.ok(
     !report.diagnostics.some(
       (d) => d.at.file === "packages/pptxdk/src/production.ts",
-    ),
-  );
-  assert.ok(
-    !report.diagnostics.some(
-      (d) =>
-        d.at.file === "packages/pptxdk/test/acceptance/acceptance-runner.ts",
     ),
   );
 });
@@ -589,81 +652,254 @@ it("fails on stale or unexplained test-output exemptions", async () => {
   );
 });
 
+it("reports test-output exemptions scoped to a test-less project before the early return", async () => {
+  const report = await checkFixture(
+    "test-output-exit",
+    {
+      "packages/react/src/index.ts": "export const react = 1;",
+    },
+    ["packages/react/tsconfig.json"],
+    {},
+    createTestOutputExitRule([
+      {
+        file: "packages/react/test/stale.test.ts",
+        reason: "Stale exemption",
+      },
+    ]),
+  );
+  assert.deepEqual(
+    report.diagnostics.map((d) => [d.at.file, d.message]),
+    [
+      [
+        "packages/react/test/stale.test.ts",
+        'Exemption "packages/react/test/stale.test.ts" no longer exists; remove the stale entry.',
+      ],
+    ],
+  );
+});
+
 const seamFixture = {
   "packages/pptxdk/package.json": JSON.stringify({
     name: "@officedk/pptxdk",
+    imports: {
+      "#/*": { source: "./src/*" },
+    },
+    bin: { pptxdk: "./dist/cli.js" },
     exports: {
       ".": { source: "./src/index.ts" },
       "./capabilities": { source: "./src/capabilities.ts" },
       "./capabilities/*": { source: "./src/capabilities/*/entry.ts" },
+      "./react": { source: "./src/react.ts" },
+      "./vanilla": { source: "./src/vanilla.ts" },
+      "./node": { source: "./src/node.ts" },
+      "./preview": { source: "./src/preview.ts" },
     },
   }),
   "packages/core/package.json": JSON.stringify({
     name: "@pptxdk/core",
+    private: true,
     imports: {
-      "#/*.ts": { source: "./src/*.ts" },
+      "#/*": { source: "./src/*" },
     },
     exports: {
       ".": { source: "./src/index.ts" },
+      "./kernel": { source: "./src/kernel.ts" },
+      "./document": { source: "./src/document.ts" },
       "./capabilities/*": { source: "./src/capabilities/*/entry.ts" },
+    },
+  }),
+  "packages/preview/package.json": JSON.stringify({
+    name: "@pptxdk/preview",
+    private: true,
+    exports: {
+      ".": { source: "./src/index.ts" },
+      "./png": { source: "./src/png.ts" },
+    },
+  }),
+  "packages/react/package.json": JSON.stringify({
+    name: "@pptxdk/react",
+    private: true,
+    exports: {
+      ".": { source: "./src/index.ts" },
+    },
+  }),
+  "packages/tooling-config/package.json": JSON.stringify({
+    name: "@pptxdk/tooling-config",
+    private: true,
+    exports: {
+      ".": { source: "./verule.ts" },
+      "./rules/test-seam": { source: "./rules/test-seam.ts" },
+    },
+  }),
+  "packages/validation/package.json": JSON.stringify({
+    name: "@pptxdk/validation",
+    private: true,
+    exports: {
+      ".": { source: "./src/index.ts" },
+    },
+  }),
+  "examples/aether-link/package.json": JSON.stringify({
+    name: "@pptxdk/aether-link",
+    private: true,
+    exports: {
+      ".": { source: "./src/index.ts" },
     },
   }),
   "packages/pptxdk/src/index.ts": "export const publicValue = 1;",
   "packages/pptxdk/src/capabilities.ts": "export const capabilityValue = 1;",
   "packages/pptxdk/src/capabilities/shape/entry.ts":
     "export const shapeValue = 1;",
+  "packages/pptxdk/src/react.ts": "export const reactValue = 1;",
+  "packages/pptxdk/src/vanilla.ts": "export const vanillaValue = 1;",
+  "packages/pptxdk/src/node.ts": "export const nodeValue = 1;",
+  "packages/pptxdk/src/preview.ts": "export const previewValue = 1;",
   "packages/pptxdk/src/internal.ts": "export const internalValue = 1;",
   "packages/core/src/index.ts": "export const coreValue = 1;",
-  "packages/core/src/internal.ts": "export const coreInternal = 1;",
+  "packages/core/src/kernel.ts": "export const kernelValue = 1;",
+  "packages/core/src/document.ts": "export const documentValue = 1;",
   "packages/core/src/capabilities/shape/entry.ts":
     "export const coreShapeValue = 1;",
   "packages/core/src/capabilities/chart/private.ts":
     "export const privateChart = 1;",
+  "packages/preview/src/index.ts": "export const previewPackageValue = 1;",
+  "packages/preview/src/png.ts": "export const pngValue = 1;",
+  "packages/react/src/index.ts": "export const reactPackageValue = 1;",
+  "packages/tooling-config/verule.ts": "export default {};",
+  "packages/tooling-config/rules/test-seam.ts":
+    "export const createTestSeamRule = () => undefined;",
+  "packages/validation/src/index.ts":
+    "export const validate = () => undefined;",
+  "examples/aether-link/src/index.ts": "export const AetherLinkDeck = 1;",
+  "examples/aether-link/src/components/cards.ts": "export const cards = 1;",
   "packages/pptxdk/test/public-imports.test.ts": [
-    "import { publicValue } from '@officedk/pptxdk';",
+    'import { publicValue } from "@officedk/pptxdk";',
     'import { capabilityValue } from "@officedk/pptxdk/capabilities";',
     'import { shapeValue } from "@officedk/pptxdk/capabilities/shape";',
+    'import { reactValue } from "@officedk/pptxdk/react";',
+    'import { vanillaValue } from "@officedk/pptxdk/vanilla";',
+    'import { nodeValue } from "@officedk/pptxdk/node";',
+    'import { previewValue } from "@officedk/pptxdk/preview";',
+    'import { validate } from "@pptxdk/validation";',
     'import { internalValue } from "../src/internal";',
-    'import { leaked } from "@pptxdk/core/capabilities/chart/private";',
-    "export const values = [publicValue, capabilityValue, shapeValue];",
-    "export { internalValue, leaked };",
+    'import { coreValue } from "@pptxdk/core";',
+    'import { kernelValue } from "@pptxdk/core/kernel";',
+    'import { coreShapeValue } from "@pptxdk/core/capabilities/shape";',
+    'import { pngValue } from "@pptxdk/preview/png";',
+    'import { reactPackageValue } from "@pptxdk/react";',
+    'import { createTestSeamRule } from "@pptxdk/tooling-config/rules/test-seam";',
+    'import { missing } from "@officedk/pptxdk/src/index";',
+    'import { invalid } from "@pptxdk/validation/src/index";',
+    'import { mapped } from "#/internal.ts";',
+    "export const values = [publicValue, capabilityValue, shapeValue, reactValue, vanillaValue, nodeValue, previewValue, validate];",
+    "export async function load(name: string) { return import(name); }",
   ].join("\n"),
-  "packages/core/test/internal-import.test.ts": [
-    'import { coreInternal } from "#/internal.ts";',
-    `import { coreShapeValue } from "@pptxdk/core/capabilities/shape";`,
-    "export { coreInternal, coreShapeValue };",
+  "packages/pptxdk/test/helpers/png.ts": "export const png = 1;",
+  "packages/pptxdk/test/helpers/usage.test.ts": [
+    'import { png } from "./png";',
+    "export const value = png;",
   ].join("\n"),
   "packages/pptxdk/test/cli/runner.test.ts": [
     'import { internalValue } from "../../src/internal";',
-    "export { internalValue };",
+    "export const value = internalValue;",
+  ].join("\n"),
+  "packages/pptxdk/scripts/check-consumer.ts": [
+    'import { kernelValue } from "@pptxdk/core/kernel";',
+    "export const value = kernelValue;",
+  ].join("\n"),
+  "packages/pptxdk/scripts/unmanaged.ts": "export const unmanaged = 1;",
+  "packages/pptxdk/test/scripts-import.test.ts": [
+    'import { unmanaged } from "../scripts/unmanaged";',
+    "export const value = unmanaged;",
+  ].join("\n"),
+  "packages/core/test/internal-import.test.ts": [
+    'import { mapped } from "#/internal.ts";',
+    'import { coreShapeValue } from "@pptxdk/core/capabilities/shape";',
+    "export { mapped, coreShapeValue };",
+  ].join("\n"),
+  "packages/tooling-config/test/unexempted.test.ts": [
+    'import { createTestSeamRule } from "../rules/test-seam";',
+    'import config from "../verule";',
+    "export { createTestSeamRule, config };",
+  ].join("\n"),
+  "packages/tooling-config/test/architecture-rules.test.ts": [
+    'import { createTestSeamRule } from "../rules/test-seam";',
+    'import config from "../verule";',
+    "export { createTestSeamRule, config };",
+  ].join("\n"),
+  "examples/aether-link/test/aether-link.test.tsx": [
+    'import { AetherLinkDeck } from "../src/index";',
+    'import { cards } from "../src/components/cards";',
+    'import { coreValue } from "../../../packages/core/src/index";',
+    'import { core } from "@pptxdk/core";',
+    "export const deck = [AetherLinkDeck, cards, coreValue, core];",
   ].join("\n"),
 };
 
-it("restricts test imports to package exports and flags imports mapping, relative source, and deep package paths", async () => {
+it("restricts test imports to public exports, rejects every private workspace package and non-verification relative target, and allows consumer and helper seams", async () => {
   const rule = createTestSeamRule([
     {
-      file: "packages/pptxdk/test/cli/runner.test.ts",
-      reason: "CLI fixture",
+      file: "packages/tooling-config/test/architecture-rules.test.ts",
+      category: "tooling-rule",
+      reason: "Tooling rule fixture",
     },
   ]);
   const report = await checkFixture(
     "test-seam",
     { ...seamFixture },
-    ["packages/pptxdk/tsconfig.json", "packages/core/tsconfig.json"],
+    [
+      "packages/pptxdk/tsconfig.json",
+      "packages/core/tsconfig.json",
+      "packages/tooling-config/tsconfig.json",
+      "examples/aether-link/tsconfig.json",
+    ],
     {},
     rule,
   );
   assert.deepEqual(
     report.diagnostics.map((d) => [d.at.file, d.at.line]),
     [
+      ["examples/aether-link/test/aether-link.test.tsx", 3],
+      ["examples/aether-link/test/aether-link.test.tsx", 4],
       ["packages/core/test/internal-import.test.ts", 1],
-      ["packages/pptxdk/test/public-imports.test.ts", 4],
-      ["packages/pptxdk/test/public-imports.test.ts", 5],
+      ["packages/core/test/internal-import.test.ts", 2],
+      ["packages/pptxdk/scripts/check-consumer.ts", 1],
+      ["packages/pptxdk/test/cli/runner.test.ts", 1],
+      ["packages/pptxdk/test/public-imports.test.ts", 9],
+      ["packages/pptxdk/test/public-imports.test.ts", 10],
+      ["packages/pptxdk/test/public-imports.test.ts", 11],
+      ["packages/pptxdk/test/public-imports.test.ts", 12],
+      ["packages/pptxdk/test/public-imports.test.ts", 13],
+      ["packages/pptxdk/test/public-imports.test.ts", 14],
+      ["packages/pptxdk/test/public-imports.test.ts", 15],
+      ["packages/pptxdk/test/public-imports.test.ts", 16],
+      ["packages/pptxdk/test/public-imports.test.ts", 17],
+      ["packages/pptxdk/test/public-imports.test.ts", 18],
+      ["packages/pptxdk/test/scripts-import.test.ts", 1],
+      ["packages/tooling-config/test/unexempted.test.ts", 1],
+      ["packages/tooling-config/test/unexempted.test.ts", 2],
     ],
   );
   assert.ok(
-    !report.diagnostics.some(
-      (d) => d.at.file === "packages/pptxdk/test/cli/runner.test.ts",
+    report.diagnostics.some(
+      (d) =>
+        d.at.file === "packages/pptxdk/test/public-imports.test.ts" &&
+        d.at.line === 10 &&
+        d.message.includes("private workspace package @pptxdk/core"),
+    ),
+  );
+  assert.ok(
+    report.diagnostics.some(
+      (d) =>
+        d.at.file === "packages/pptxdk/test/public-imports.test.ts" &&
+        d.at.line === 15 &&
+        d.message.includes("@pptxdk/tooling-config"),
+    ),
+  );
+  assert.ok(
+    report.gaps.some(
+      (g) =>
+        g.kind === "dynamic-module-specifier" &&
+        g.at?.file === "packages/pptxdk/test/public-imports.test.ts",
     ),
   );
 });
@@ -672,6 +908,11 @@ it("fails on stale or unexplained test-seam exemptions", async () => {
   const report = await checkFixture(
     "test-seam",
     {
+      "packages/pptxdk/package.json": JSON.stringify({
+        name: "@officedk/pptxdk",
+        exports: { ".": { source: "./src/index.ts" } },
+      }),
+      "packages/pptxdk/src/index.ts": "export const value = 1;",
       "packages/pptxdk/test/runner.test.ts": "export const runner = 1;",
     },
     ["packages/pptxdk/tsconfig.json"],
@@ -679,10 +920,12 @@ it("fails on stale or unexplained test-seam exemptions", async () => {
     createTestSeamRule([
       {
         file: "packages/pptxdk/test/removed.test.ts",
+        category: "binary-codec",
         reason: "Removed test",
       },
       {
         file: "packages/pptxdk/test/runner.test.ts",
+        category: "binary-codec",
         reason: "",
       },
     ]),
@@ -702,4 +945,322 @@ it("fails on stale or unexplained test-seam exemptions", async () => {
       ],
     ],
   );
+});
+
+it("reports test-seam exemptions scoped to a test-less project before the early return", async () => {
+  const report = await checkFixture(
+    "test-seam",
+    {
+      "packages/react/src/index.ts": "export const react = 1;",
+    },
+    ["packages/react/tsconfig.json"],
+    {},
+    createTestSeamRule([
+      {
+        file: "packages/react/test/stale.test.ts",
+        category: "algorithmic-kernel",
+        reason: "Stale exemption",
+      },
+    ]),
+  );
+  assert.deepEqual(
+    report.diagnostics.map((d) => [d.at.file, d.message]),
+    [
+      [
+        "packages/react/test/stale.test.ts",
+        'Exemption "packages/react/test/stale.test.ts" no longer exists; remove the stale entry.',
+      ],
+    ],
+  );
+});
+
+const globalFixture = {
+  "test/root.test.ts": "export const root = 1;",
+  "packages/pptxdk/package.json": JSON.stringify({
+    name: "@officedk/pptxdk",
+  }),
+  "packages/react/package.json": JSON.stringify({
+    name: "@pptxdk/react",
+    private: true,
+  }),
+  "packages/pptxdk/src/index.ts": "export const production = 1;",
+  "packages/react/src/index.ts": "export const react = 1;",
+  "packages/pptxdk/test/valid.test.ts": "export const valid = 1;",
+  "packages/pptxdk/test/blank.test.ts": "export const blank = 1;",
+  "packages/pptxdk/test/bad-category.test.ts": "export const bad = 1;",
+  "packages/pptxdk/test/duplicate.test.ts": "export const duplicate = 1;",
+  "wrong-prefix/foo.test.ts": "export const misplaced = 1;",
+  "packages/nonexistent-pkg/test/foo.test.ts": "export const unknown = 1;",
+};
+
+const globalProjects = [
+  "tsconfig.json",
+  "packages/pptxdk/tsconfig.json",
+  "packages/react/tsconfig.json",
+];
+
+it("verifies the whole test-output exemption table once from the root project", async () => {
+  const report = await checkFixture(
+    "test-output-exit",
+    { ...globalFixture },
+    globalProjects,
+    {},
+    createTestOutputExitRule([
+      {
+        file: "packages/pptxdk/test/valid.test.ts",
+        reason: "Valid exemption",
+      },
+      {
+        file: "packages/react/test/stale.test.ts",
+        reason: "Stale subpackage exemption",
+      },
+      {
+        file: "wrong-prefix/foo.test.ts",
+        reason: "Unknown owner",
+      },
+      {
+        file: "packages/nonexistent-pkg/test/foo.test.ts",
+        reason: "Unknown package",
+      },
+      {
+        file: "packages/pptxdk/src/index.ts",
+        reason: "Production module",
+      },
+      {
+        file: "packages/pptxdk/test/blank.test.ts",
+        reason: "   ",
+      },
+      {
+        file: "packages/pptxdk/test/duplicate.test.ts",
+        reason: "First entry",
+      },
+      {
+        file: "packages/pptxdk/test/duplicate.test.ts",
+        reason: "Second entry",
+      },
+      {
+        file: "packages/pptxdk/test/removed.test.ts",
+        reason: "Removed test",
+      },
+    ]),
+  );
+  const messages = report.diagnostics.map((d) => d.message);
+  assert.equal(
+    messages.filter((message) => message.includes("no longer exists")).length,
+    2,
+  );
+  assert.equal(
+    messages.filter((message) =>
+      message.includes("does not belong to the root test directory"),
+    ).length,
+    2,
+  );
+  assert.equal(
+    messages.filter((message) => message.includes("no longer a test-scope"))
+      .length,
+    1,
+  );
+  assert.equal(
+    messages.filter((message) => message.includes("must state a reason"))
+      .length,
+    1,
+  );
+  assert.equal(
+    messages.filter((message) => message.includes("Duplicate exemption"))
+      .length,
+    1,
+  );
+  assert.equal(report.diagnostics.length, 7);
+  assert.ok(
+    messages.includes(
+      'Exemption "packages/nonexistent-pkg/test/foo.test.ts" does not belong to the root test directory or any workspace package.',
+    ),
+  );
+  assert.ok(
+    messages.includes(
+      'Exemption "wrong-prefix/foo.test.ts" does not belong to the root test directory or any workspace package.',
+    ),
+  );
+  assert.ok(
+    messages.includes(
+      'Exemption "packages/react/test/stale.test.ts" no longer exists; remove the stale entry.',
+    ),
+  );
+  assert.ok(
+    messages.includes(
+      'Exemption "packages/pptxdk/src/index.ts" is no longer a test-scope module; remove the stale entry.',
+    ),
+  );
+  assert.ok(
+    messages.includes(
+      'Exemption "packages/pptxdk/test/blank.test.ts" must state a reason.',
+    ),
+  );
+  assert.ok(
+    messages.includes(
+      'Duplicate exemption for "packages/pptxdk/test/duplicate.test.ts".',
+    ),
+  );
+});
+
+it("verifies the whole test-seam exemption table once from the root project, including seam categories", async () => {
+  const report = await checkFixture(
+    "test-seam",
+    { ...globalFixture },
+    globalProjects,
+    {},
+    createTestSeamRule([
+      {
+        file: "packages/pptxdk/test/valid.test.ts",
+        category: "binary-codec",
+        reason: "Valid exemption",
+      },
+      {
+        file: "packages/react/test/stale.test.ts",
+        category: "algorithmic-kernel",
+        reason: "Stale subpackage exemption",
+      },
+      {
+        file: "wrong-prefix/foo.test.ts",
+        category: "foreign-os-adapter",
+        reason: "Unknown owner",
+      },
+      {
+        file: "packages/nonexistent-pkg/test/foo.test.ts",
+        category: "tooling-rule",
+        reason: "Unknown package",
+      },
+      {
+        file: "packages/pptxdk/src/index.ts",
+        category: "binary-codec",
+        reason: "Production module",
+      },
+      {
+        file: "packages/pptxdk/test/blank.test.ts",
+        category: "binary-codec",
+        reason: "   ",
+      },
+      {
+        file: "packages/pptxdk/test/bad-category.test.ts",
+        category: "legacy" as never,
+        reason: "Invalid category",
+      },
+      {
+        file: "packages/pptxdk/test/duplicate.test.ts",
+        category: "algorithmic-kernel",
+        reason: "First entry",
+      },
+      {
+        file: "packages/pptxdk/test/duplicate.test.ts",
+        category: "algorithmic-kernel",
+        reason: "Second entry",
+      },
+      {
+        file: "packages/pptxdk/test/removed.test.ts",
+        category: "foreign-os-adapter",
+        reason: "Removed test",
+      },
+    ]),
+  );
+  const messages = report.diagnostics.map((d) => d.message);
+  assert.equal(
+    messages.filter((message) => message.includes("no longer exists")).length,
+    2,
+  );
+  assert.equal(
+    messages.filter((message) =>
+      message.includes("does not belong to the root test directory"),
+    ).length,
+    2,
+  );
+  assert.equal(
+    messages.filter((message) => message.includes("no longer a test-scope"))
+      .length,
+    1,
+  );
+  assert.equal(
+    messages.filter((message) => message.includes("must state a reason"))
+      .length,
+    1,
+  );
+  assert.equal(
+    messages.filter((message) => message.includes("Duplicate exemption"))
+      .length,
+    1,
+  );
+  assert.equal(
+    messages.filter((message) =>
+      message.includes("must declare a valid seam category"),
+    ).length,
+    1,
+  );
+  assert.equal(report.diagnostics.length, 8);
+  assert.ok(
+    messages.includes(
+      'Exemption "packages/pptxdk/test/bad-category.test.ts" must declare a valid seam category (binary-codec, algorithmic-kernel, foreign-os-adapter, tooling-rule).',
+    ),
+  );
+  assert.ok(
+    messages.includes(
+      'Exemption "packages/react/test/stale.test.ts" no longer exists; remove the stale entry.',
+    ),
+  );
+  assert.ok(
+    messages.includes(
+      'Exemption "packages/nonexistent-pkg/test/foo.test.ts" does not belong to the root test directory or any workspace package.',
+    ),
+  );
+  assert.ok(
+    messages.includes(
+      'Exemption "packages/pptxdk/src/index.ts" is no longer a test-scope module; remove the stale entry.',
+    ),
+  );
+  assert.ok(
+    messages.includes(
+      'Duplicate exemption for "packages/pptxdk/test/duplicate.test.ts".',
+    ),
+  );
+});
+
+it("accepts a fully valid global exemption table under every root and subpackage project", async () => {
+  const files = {
+    "test/root.test.ts": "export const root = 1;",
+    "packages/pptxdk/package.json": JSON.stringify({
+      name: "@officedk/pptxdk",
+    }),
+    "packages/react/package.json": JSON.stringify({
+      name: "@pptxdk/react",
+      private: true,
+    }),
+    "packages/pptxdk/test/valid.test.ts": "export const valid = 1;",
+    "packages/react/test/valid.test.ts": "export const reactValid = 1;",
+  };
+  const exemptions = [
+    {
+      file: "packages/pptxdk/test/valid.test.ts",
+      category: "binary-codec" as const,
+      reason: "Valid exemption",
+    },
+    {
+      file: "packages/react/test/valid.test.ts",
+      category: "algorithmic-kernel" as const,
+      reason: "Valid exemption",
+    },
+  ];
+  const outputReport = await checkFixture(
+    "test-output-exit",
+    { ...files },
+    globalProjects,
+    {},
+    createTestOutputExitRule(exemptions),
+  );
+  const seamReport = await checkFixture(
+    "test-seam",
+    { ...files },
+    globalProjects,
+    {},
+    createTestSeamRule(exemptions),
+  );
+  assert.deepEqual(outputReport.diagnostics, []);
+  assert.deepEqual(seamReport.diagnostics, []);
 });

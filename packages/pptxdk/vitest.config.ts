@@ -31,6 +31,7 @@ export default defineConfig({
             "test/browser/**",
             "test/schema-value-coverage/**",
             "test/public-type-extractor/**",
+            "test/generative/**",
           ],
         },
       },

@@ -7,6 +7,11 @@ import type { VerificationExemption } from "./verification-files.ts";
  */
 export const testOutputExemptions: readonly VerificationExemption[] = [
   {
+    file: "packages/pptxdk/test/generative/oracle-runner.ts",
+    reason:
+      "Generative property oracle runner: executes the total-function binary contract (emit, validatePptx, paint, and pure-file roundtrip) and byte-diff perturbation checks without inspecting business XML semantics.",
+  },
+  {
     file: "packages/pptxdk/test/acceptance/acceptance-runner.ts",
     reason:
       "Capability scenario runner: the single test module that builds, emits, validates, paints, round-trips, and generates source for every capability scenario.",

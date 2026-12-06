@@ -22,7 +22,8 @@ export function isVerificationFile(file: string): boolean {
     normalized.startsWith("packages/pptxdk/scripts/consumer/") ||
     normalized === "packages/pptxdk/scripts/check-consumer.ts" ||
     normalized === "packages/pptxdk/scripts/check-readme.ts" ||
-    normalized === "packages/pptxdk/scripts/export-acceptance-artifacts.ts"
+    normalized === "packages/pptxdk/scripts/export-acceptance-artifacts.ts" ||
+    normalized === "packages/pptxdk/scripts/sweep-generative.ts"
   );
 }
 

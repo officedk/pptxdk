@@ -524,19 +524,52 @@ function isTraversable(value: unknown): value is Record<string, unknown> {
 }
 
 type ActualTarget = {
+  readonly declaration: string;
   readonly segments: readonly PathSegment[];
   readonly value: unknown;
   readonly canonical: string | undefined;
 };
 
+type AccessorCache = WeakMap<object, Map<string, unknown>>;
+
+/**
+ * Reads an own property while memoizing getter results per object identity.
+ * Sealed font faces expose `data` as a copying getter; caching once per face prevents walking
+ * thousands of nodes that share one `Font` handle from duplicating gigabytes of font bytes.
+ */
+function readOwnPropertyCached(
+  record: Record<string, unknown>,
+  key: string,
+  accessorCache: AccessorCache,
+): unknown {
+  const descriptor = Object.getOwnPropertyDescriptor(record, key);
+  if (descriptor !== undefined && descriptor.get !== undefined) {
+    let cachedByKey = accessorCache.get(record);
+    if (cachedByKey === undefined) {
+      cachedByKey = new Map();
+      accessorCache.set(record, cachedByKey);
+    }
+    if (cachedByKey.has(key)) return cachedByKey.get(key);
+    const value = record[key];
+    cachedByKey.set(key, value);
+    return value;
+  }
+  return record[key];
+}
+
 function collectActualTargets(
+  declaration: string,
   value: unknown,
   path: readonly PathSegment[],
   values: ActualTarget[],
   stack: Set<unknown>,
+  accessorCache: AccessorCache,
+  includeNonCanonical: boolean,
 ): void {
   const canonical = canonicalValue(value);
-  values.push({ segments: path, value, canonical });
+  if (includeNonCanonical || canonical !== undefined) {
+    values.push({ declaration, segments: path, value, canonical });
+  }
   if (
     typeof value === "string" ||
     typeof value === "number" ||
@@ -558,8 +591,17 @@ function collectActualTargets(
     if (stack.has(value)) return;
     stack.add(value);
     try {
-      for (const item of value)
-        collectActualTargets(item, appendItem(path), values, stack);
+      for (const item of value) {
+        collectActualTargets(
+          declaration,
+          item,
+          appendItem(path),
+          values,
+          stack,
+          accessorCache,
+          includeNonCanonical,
+        );
+      }
     } finally {
       stack.delete(value);
     }
@@ -569,8 +611,17 @@ function collectActualTargets(
   if (stack.has(value)) return;
   stack.add(value);
   try {
-    for (const [key, item] of Object.entries(value)) {
-      collectActualTargets(item, appendKey(path, key), values, stack);
+    for (const key of Object.keys(value)) {
+      const item = readOwnPropertyCached(value, key, accessorCache);
+      collectActualTargets(
+        declaration,
+        item,
+        appendKey(path, key),
+        values,
+        stack,
+        accessorCache,
+        includeNonCanonical,
+      );
     }
   } finally {
     stack.delete(value);
@@ -583,18 +634,30 @@ type DocumentValues = {
 };
 
 /**
- * Observations stay attributed to the capability whose scenario authored them. A document
- * registered under `box` can never satisfy a `shape` domain even when both mount a value at the
- * same property path.
+ * Observations stay attributed to both the capability whose scenario authored them and the exact
+ * public declaration (`node.type`) that mounted the prop. A document registered under `box` cannot
+ * satisfy a `shape` domain, and within one capability a `slide-layout` node cannot satisfy a
+ * `slide-master` or `slide` domain at a shared top-level root.
  */
 function collectDocumentValues(
   documents: readonly AuthorValueDocument[],
+  options: { readonly includeNonCanonical?: boolean } = {},
 ): ReadonlyMap<OfficialCapabilityName, DocumentValues> {
+  const includeNonCanonical = options.includeNonCanonical ?? true;
+  const accessorCache: AccessorCache = new WeakMap();
   const valuesByCapability = new Map<OfficialCapabilityName, ActualTarget[]>();
   for (const document of documents) {
     const values = valuesByCapability.get(document.capability) ?? [];
     walkDocumentNodes(document.document, (node) => {
-      collectActualTargets(node.props, [], values, new Set());
+      collectActualTargets(
+        node.type,
+        node.props,
+        [],
+        values,
+        new Set(),
+        accessorCache,
+        includeNonCanonical,
+      );
     });
     valuesByCapability.set(document.capability, values);
   }
@@ -671,7 +734,9 @@ export function analyzeAuthorValueCoverage(
   input: AuthorValueCoverageInput,
 ): AuthorValueCoverageReport {
   const walked = walkRoots(input.roots);
-  const actual = collectDocumentValues(input.documents);
+  const actual = collectDocumentValues(input.documents, {
+    includeNonCanonical: false,
+  });
   const opaquePaths = new Set(walked.opaque.map((target) => target.path));
   const exemptedValues = new Map<string, Set<string>>();
   const exemptedOpaque: AuthorValueExemption[] = [];
@@ -747,8 +812,10 @@ export function analyzeAuthorValueCoverage(
         actual.get(domain.capability)?.canonicalByValue.get(value) ?? [];
       const covered = remaining.some((path) => {
         const segments = domain.segmentsByPath.get(path) ?? parsePath(path);
-        return candidates.some((candidate) =>
-          matchesPath(segments, candidate.segments),
+        return candidates.some(
+          (candidate) =>
+            candidate.declaration === domain.declaration &&
+            matchesPath(segments, candidate.segments),
         );
       });
       if (!covered) {
@@ -1022,7 +1089,7 @@ function injectAtPath(
 function injectValue(candidate: InjectionCandidate, value: unknown): void {
   const first = candidate.parent[0];
   if (first === undefined) {
-    candidate.node.set({ [candidate.key]: value } as never);
+    candidate.node.set({ [candidate.key]: value });
     return;
   }
   if (first.kind !== "key") {
@@ -1041,7 +1108,68 @@ function injectValue(candidate: InjectionCandidate, value: unknown): void {
   if (first.key === "children") {
     throw new Error("Cannot inject a child node value.");
   }
-  candidate.node.set({ [first.key]: nextValue } as never);
+  candidate.node.set({ [first.key]: nextValue });
+}
+
+/**
+ * Injects one value into a node and returns an undo callback that restores the exact prior
+ * top-level property or style field. Mutating and restoring one freshly built document per
+ * `(scenarioId, author)` lets `verifyUnusable` test every candidate through real `resolve`
+ * without re-running React expansion tens of thousands of times.
+ */
+function injectValueWithRestore(
+  node: CommonNode,
+  originalProps: Readonly<Record<string, unknown>>,
+  parent: readonly PathSegment[],
+  key: string,
+  value: unknown,
+): () => void {
+  const first = parent[0];
+  if (first === undefined) {
+    const previous = originalProps[key];
+    node.set({ [key]: value });
+    return () => {
+      node.set({ [key]: previous });
+    };
+  }
+  if (first.kind !== "key") {
+    throw new Error("Cannot inject a value without a root property.");
+  }
+  if (first.key === "children") {
+    throw new Error("Cannot inject a child node value.");
+  }
+  if (first.key === "style") {
+    const originalStyle = originalProps["style"];
+    const styleRecord = isRecordLike(originalStyle) ? originalStyle : {};
+    const rest = parent.slice(1);
+    if (rest.length === 0) {
+      const previous = styleRecord[key];
+      node.style({ [key]: value });
+      return () => {
+        node.style({ [key]: previous });
+      };
+    }
+    const styleSegment = rest[0];
+    if (styleSegment?.kind === "key") {
+      const previous = styleRecord[styleSegment.key];
+      const nextNested = injectAtPath(previous, rest.slice(1), key, value);
+      node.style({ [styleSegment.key]: nextNested });
+      return () => {
+        node.style({ [styleSegment.key]: previous });
+      };
+    }
+    const nextStyle = injectAtPath(originalStyle, rest, key, value);
+    node.style(nextStyle as never);
+    return () => {
+      node.style(styleRecord);
+    };
+  }
+  const previous = originalProps[first.key];
+  const nextValue = injectAtPath(previous, parent.slice(1), key, value);
+  node.set({ [first.key]: nextValue });
+  return () => {
+    node.set({ [first.key]: previous });
+  };
 }
 
 function samePackage(
@@ -1085,169 +1213,319 @@ async function createSourceDocument(
   return source.create();
 }
 
-type PathSourceIndex = {
-  readonly byPath: ReadonlyMap<
-    string,
-    readonly AuthorValueVerificationSource[]
-  >;
+type UniqueVerificationSource = {
+  readonly source: AuthorValueVerificationSource;
+  readonly capabilities: ReadonlySet<OfficialCapabilityName>;
 };
 
-function sourceKey(
-  capability: OfficialCapabilityName,
-  scenarioId: string,
-  author: "jsx" | "document",
-): string {
-  return `${capability}\u0000${scenarioId}\u0000${author}`;
-}
-
-function buildPathSourceIndex(
-  documents: readonly AuthorValueDocument[],
+/**
+ * Deduplicates shared scenarios across capabilities by `(scenarioId, author)` while keeping
+ * every capability scope attached to that source. Unscoped exemptions test each unique
+ * `(scenarioId, author)` once; capability-scoped exemptions still match every capability that
+ * registered the scenario.
+ */
+function deduplicateVerificationSources(
   sources: readonly AuthorValueVerificationSource[],
-): PathSourceIndex {
-  const sourcesByKey = new Map(
-    sources.map((source) => [
-      sourceKey(source.capability, source.scenarioId, source.author),
-      source,
-    ]),
-  );
-  const byPath = new Map<string, AuthorValueVerificationSource[]>();
-  for (const document of documents) {
-    const source = sourcesByKey.get(
-      sourceKey(document.capability, document.scenarioId, document.author),
-    );
-    if (source === undefined) continue;
-    const paths = new Set<string>();
-    walkDocumentNodes(document.document, (node) => {
-      const targets: ActualTarget[] = [];
-      collectActualTargets(node.props, [], targets, new Set());
-      for (const target of targets) {
-        if (target.canonical === undefined) {
-          paths.add(formatPath(target.segments));
-        }
-      }
-    });
-    for (const path of paths) {
-      const bucket = byPath.get(path);
-      if (bucket === undefined) byPath.set(path, [source]);
-      else bucket.push(source);
+): readonly UniqueVerificationSource[] {
+  const byKey = new Map<
+    string,
+    {
+      readonly source: AuthorValueVerificationSource;
+      readonly capabilities: Set<OfficialCapabilityName>;
     }
-  }
-  return { byPath };
-}
-
-function sourcesForParent(
-  index: PathSourceIndex,
-  parent: readonly PathSegment[],
-): readonly AuthorValueVerificationSource[] {
-  const key = formatPath(parent);
-  if (!key.includes("*") && !key.includes("[]")) {
-    return index.byPath.get(key) ?? [];
-  }
-  const sources = new Set<AuthorValueVerificationSource>();
-  for (const [path, candidates] of index.byPath) {
-    if (matchesPath(parent, parsePath(path))) {
-      for (const candidate of candidates) sources.add(candidate);
-    }
-  }
-  return [...sources];
-}
-
-async function verifyUnusable(
-  exemption: Extract<AuthorValueExemption, { type: "unusable" }>,
-  path: readonly PathSegment[],
-  sources: readonly AuthorValueVerificationSource[],
-  harness: AuthorValueExemptionHarness,
-): Promise<AuthorValueExemptionFailure | undefined> {
-  let injectedCount = 0;
-  let rejectedByBuildErrorCount = 0;
-  const acceptedSites: string[] = [];
-  let lastUnexpectedError: unknown;
-
+  >();
   for (const source of sources) {
-    let probe: CommonNode | undefined;
-    const representativeIndices: number[] = [];
-    const candidateTypes = new Set<string>();
-    const scan = await createSourceDocument(source);
-    probe = scan;
-    const scanned = findInjectionCandidates(scan, path);
-    for (const [index, candidate] of scanned.entries()) {
-      if (
-        exemption.declaration !== undefined &&
-        candidate.node.type !== exemption.declaration
-      ) {
-        continue;
-      }
-      // Style/parameter validation is uniform per declaration kind. One representative per kind
-      // proves every candidate kind rejects without re-resolving hundreds of identical nodes.
-      if (candidateTypes.has(candidate.node.type)) continue;
-      candidateTypes.add(candidate.node.type);
-      representativeIndices.push(index);
+    const key = `${source.scenarioId}\u0000${source.author}`;
+    const existing = byKey.get(key);
+    if (existing === undefined) {
+      byKey.set(key, {
+        source,
+        capabilities: new Set([source.capability]),
+      });
+    } else {
+      existing.capabilities.add(source.capability);
     }
-    if (representativeIndices.length === 0) continue;
-    for (const index of representativeIndices) {
-      const document =
-        probe !== undefined ? probe : await createSourceDocument(source);
-      probe = undefined;
-      const candidate = findInjectionCandidates(document, path)[index];
-      if (candidate === undefined) continue;
-      // A node with `motion: false` opts out of effect processing entirely; it neither accepts
-      // nor rejects the value, so it is not a candidate site for motion-effect exemptions.
+  }
+  return [...byKey.values()];
+}
+
+const motionEffectRootKeys = new Set([
+  "enter",
+  "emphasis",
+  "exit",
+  "startAt",
+  "publishStart",
+  "publishEnd",
+]);
+
+function isMotionEffectPath(path: readonly PathSegment[]): boolean {
+  const first = path[0];
+  return first?.kind === "key" && motionEffectRootKeys.has(first.key);
+}
+
+type ScannedNode = {
+  readonly node: CommonNode;
+  props: Readonly<Record<string, unknown>> | undefined;
+};
+
+function getScannedNodeProps(
+  entry: ScannedNode,
+): Readonly<Record<string, unknown>> {
+  if (entry.props === undefined) {
+    entry.props = entry.node.props;
+  }
+  return entry.props;
+}
+
+type UnusableExemptionState = {
+  readonly index: number;
+  readonly exemption: Extract<AuthorValueExemption, { type: "unusable" }>;
+  readonly parent: readonly PathSegment[];
+  readonly leafKey: string;
+  injectedCount: number;
+  rejectedByBuildErrorCount: number;
+  readonly acceptedSites: string[];
+  lastUnexpectedError: unknown;
+};
+
+type UnusableCandidateGroup = {
+  readonly parentKey: string;
+  readonly parent: readonly PathSegment[];
+  readonly declaration: string | undefined;
+  readonly isMotionRoot: boolean;
+  readonly items: UnusableExemptionState[];
+};
+
+/**
+ * Temporarily moves a direct deck slide containing `targetNode` to the front of the slide list so
+ * `resolve` reaches the injected slide immediately instead of resolving unrelated earlier slides on
+ * every exemption check. All slides, masters, layouts, and ids remain intact in the deck.
+ */
+function prioritizeTargetSlide(
+  document: CommonNode,
+  targetNode: CommonNode,
+): () => void {
+  if (document.type !== "deck") return () => {};
+  let slideNode: CommonNode | undefined = targetNode;
+  while (slideNode !== undefined && slideNode.parent !== document) {
+    slideNode = slideNode.parent;
+  }
+  if (slideNode === undefined || slideNode.type !== "slide") return () => {};
+  const deckChildren = document.children;
+  const firstSlide = deckChildren.find(
+    (child): child is CommonNode =>
+      isCommonNodeLike(child) && child.type === "slide",
+  );
+  if (firstSlide === undefined || firstSlide === slideNode) return () => {};
+  const currentIndex = deckChildren.indexOf(slideNode);
+  if (currentIndex === -1) return () => {};
+  const nextSibling = deckChildren
+    .slice(currentIndex + 1)
+    .find((child): child is CommonNode => isCommonNodeLike(child));
+  (
+    slideNode as unknown as {
+      moveTo(parent: CommonNode, before?: CommonNode): unknown;
+    }
+  ).moveTo(document, firstSlide);
+  return () => {
+    (
+      slideNode as unknown as {
+        moveTo(parent: CommonNode, before?: CommonNode): unknown;
+      }
+    ).moveTo(document, nextSibling);
+  };
+}
+
+async function verifyUnusableExemptions(
+  exemptions: readonly {
+    readonly index: number;
+    readonly exemption: Extract<AuthorValueExemption, { type: "unusable" }>;
+    readonly path: readonly PathSegment[];
+  }[],
+  uniqueSources: readonly UniqueVerificationSource[],
+  harness: AuthorValueExemptionHarness,
+): Promise<ReadonlyMap<number, AuthorValueExemptionFailure>> {
+  const failures = new Map<number, AuthorValueExemptionFailure>();
+  if (exemptions.length === 0) return failures;
+
+  const states: UnusableExemptionState[] = [];
+  const groupsByKey = new Map<string, UnusableCandidateGroup>();
+  for (const entry of exemptions) {
+    const leaf = entry.path.at(-1);
+    if (leaf?.kind !== "key") continue;
+    const parent = entry.path.slice(0, -1);
+    const parentKey = formatPath(parent);
+    const isMotionRoot = isMotionEffectPath(entry.path);
+    const state: UnusableExemptionState = {
+      index: entry.index,
+      exemption: entry.exemption,
+      parent,
+      leafKey: leaf.key,
+      injectedCount: 0,
+      rejectedByBuildErrorCount: 0,
+      acceptedSites: [],
+      lastUnexpectedError: undefined,
+    };
+    states.push(state);
+    const groupKey = `${parentKey}\u0000${entry.exemption.declaration ?? "*"}\u0000${isMotionRoot ? "1" : "0"}`;
+    let group = groupsByKey.get(groupKey);
+    if (group === undefined) {
+      group = {
+        parentKey,
+        parent,
+        declaration: entry.exemption.declaration,
+        isMotionRoot,
+        items: [],
+      };
+      groupsByKey.set(groupKey, group);
+    }
+    group.items.push(state);
+  }
+  const groups = [...groupsByKey.values()];
+
+  for (const unique of uniqueSources) {
+    const document = await createSourceDocument(unique.source);
+    const scannedNodes: ScannedNode[] = [];
+    const presentTypes = new Set<string>();
+    walkDocumentNodes(document, (node) => {
+      scannedNodes.push({ node, props: undefined });
+      presentTypes.add(node.type);
+    });
+
+    const parentMatches = new Map<
+      string,
+      readonly {
+        readonly entry: ScannedNode;
+        readonly candidateIndex: number;
+      }[]
+    >();
+    const matchesForParent = (
+      parentKey: string,
+      parent: readonly PathSegment[],
+    ): readonly {
+      readonly entry: ScannedNode;
+      readonly candidateIndex: number;
+    }[] => {
+      const cached = parentMatches.get(parentKey);
+      if (cached !== undefined) return cached;
+      const matched: {
+        readonly entry: ScannedNode;
+        readonly candidateIndex: number;
+      }[] = [];
+      let candidateIndex = 0;
+      for (const entry of scannedNodes) {
+        if (locateParent(getScannedNodeProps(entry), parent) !== undefined) {
+          matched.push({ entry, candidateIndex });
+          candidateIndex += 1;
+        }
+      }
+      parentMatches.set(parentKey, matched);
+      return matched;
+    };
+
+    for (const group of groups) {
       if (
-        candidate.node.props["motion"] === false &&
-        (path[0]?.kind === "key"
-          ? [
-              "enter",
-              "emphasis",
-              "exit",
-              "startAt",
-              "publishStart",
-              "publishEnd",
-            ].includes(path[0].key)
-          : false)
+        group.declaration !== undefined &&
+        !presentTypes.has(group.declaration)
       ) {
         continue;
       }
-      try {
-        injectValue(candidate, exemption.value);
-      } catch (error) {
-        lastUnexpectedError = error;
-        continue;
+      const matchingItems = group.items.filter(
+        (item) =>
+          item.exemption.capability === undefined ||
+          unique.capabilities.has(item.exemption.capability),
+      );
+      if (matchingItems.length === 0) continue;
+
+      const representatives: {
+        readonly entry: ScannedNode;
+        readonly candidateIndex: number;
+      }[] = [];
+      const candidateTypes = new Set<string>();
+      for (const candidate of matchesForParent(group.parentKey, group.parent)) {
+        const nodeType = candidate.entry.node.type;
+        if (group.declaration !== undefined && nodeType !== group.declaration) {
+          continue;
+        }
+        // A node with `motion: false` opts out of effect processing entirely; it neither accepts
+        // nor rejects the value, so it is not a candidate site for motion-effect exemptions.
+        if (
+          group.isMotionRoot &&
+          getScannedNodeProps(candidate.entry)["motion"] === false
+        ) {
+          continue;
+        }
+        // Style/parameter validation is uniform per declaration kind. One representative per kind
+        // proves every candidate kind rejects without re-resolving hundreds of identical nodes.
+        if (candidateTypes.has(nodeType)) continue;
+        candidateTypes.add(nodeType);
+        representatives.push(candidate);
       }
-      injectedCount += 1;
-      try {
-        await harness.resolve(document);
-        acceptedSites.push(
-          `${source.scenarioId} (${source.author}) candidate#${index}`,
-        );
-      } catch (error) {
-        if (error instanceof BuildError) {
-          rejectedByBuildErrorCount += 1;
-        } else {
-          lastUnexpectedError = error;
+      if (representatives.length === 0) continue;
+
+      for (const { entry, candidateIndex } of representatives) {
+        const restoreOrder = prioritizeTargetSlide(document, entry.node);
+        try {
+          for (const item of matchingItems) {
+            let restore: (() => void) | undefined;
+            try {
+              restore = injectValueWithRestore(
+                entry.node,
+                getScannedNodeProps(entry),
+                group.parent,
+                item.leafKey,
+                item.exemption.value,
+              );
+            } catch (error) {
+              item.lastUnexpectedError = error;
+              continue;
+            }
+            item.injectedCount += 1;
+            try {
+              await harness.resolve(document);
+              item.acceptedSites.push(
+                `${unique.source.scenarioId} (${unique.source.author}) candidate#${candidateIndex}`,
+              );
+            } catch (error) {
+              if (error instanceof BuildError) {
+                item.rejectedByBuildErrorCount += 1;
+              } else {
+                item.lastUnexpectedError = error;
+              }
+            } finally {
+              restore();
+            }
+          }
+        } finally {
+          restoreOrder();
         }
       }
     }
   }
 
-  if (injectedCount === 0) {
-    // The path is not mounted by any registered scenario, so no candidate can accept the value.
-    // Treat the universal claim as vacuously true; if a future scenario mounts the slot, this
-    // exemption is re-tested against it and fails loudly when resolve accepts the value.
-    return undefined;
+  for (const state of states) {
+    if (state.injectedCount === 0) {
+      // The path is not mounted by any registered scenario, so no candidate can accept the value.
+      // Treat the universal claim as vacuously true; if a future scenario mounts the slot, this
+      // exemption is re-tested against it and fails loudly when resolve accepts the value.
+      continue;
+    }
+    if (state.acceptedSites.length > 0) {
+      failures.set(state.index, {
+        exemption: state.exemption,
+        message: `The value was accepted during resolve at ${state.acceptedSites.slice(0, 3).join(", ")}; every candidate site must reject with BuildError.`,
+      });
+      continue;
+    }
+    if (state.rejectedByBuildErrorCount !== state.injectedCount) {
+      failures.set(state.index, {
+        exemption: state.exemption,
+        message: `Expected every injected candidate (${state.injectedCount}) to fail with BuildError, but only ${state.rejectedByBuildErrorCount} threw BuildError${state.lastUnexpectedError === undefined ? "" : ` (last error: ${describeError(state.lastUnexpectedError)})`}.`,
+      });
+    }
   }
-  if (acceptedSites.length > 0) {
-    return {
-      exemption,
-      message: `The value was accepted during resolve at ${acceptedSites.slice(0, 3).join(", ")}; every candidate site must reject with BuildError.`,
-    };
-  }
-  if (rejectedByBuildErrorCount !== injectedCount) {
-    return {
-      exemption,
-      message: `Expected every injected candidate (${injectedCount}) to fail with BuildError, but only ${rejectedByBuildErrorCount} threw BuildError${lastUnexpectedError === undefined ? "" : ` (last error: ${describeError(lastUnexpectedError)})`}.`,
-    };
-  }
-  return undefined;
+
+  return failures;
 }
 
 function describeError(error: unknown): string {
@@ -1258,13 +1536,25 @@ function describeError(error: unknown): string {
 async function verifyDoesNotAffectOutput(
   exemption: Extract<AuthorValueExemption, { type: "does-not-affect-output" }>,
   path: readonly PathSegment[],
-  sources: readonly AuthorValueVerificationSource[],
+  sources: readonly UniqueVerificationSource[],
   harness: AuthorValueExemptionHarness,
 ): Promise<AuthorValueExemptionFailure | undefined> {
   let foundCandidate = false;
   let lastError: unknown;
-  for (const source of sources) {
+  for (const { source, capabilities } of sources) {
+    if (
+      exemption.capability !== undefined &&
+      !capabilities.has(exemption.capability)
+    ) {
+      continue;
+    }
     const base = await createSourceDocument(source);
+    const hasCandidate = findInjectionCandidates(base, path).some(
+      (candidate) =>
+        exemption.declaration === undefined ||
+        candidate.node.type === exemption.declaration,
+    );
+    if (!hasCandidate) continue;
     const variant = await createSourceDocument(source);
     const variantCandidate = findInjectionCandidates(variant, path).find(
       (candidate) =>
@@ -1361,6 +1651,7 @@ async function verifyOpaque(
   for (const target of targets) {
     const matched = (observed.get(target.capability)?.all ?? []).some(
       (actual) =>
+        actual.declaration === target.declaration &&
         matchesPath(pattern, actual.segments) &&
         isOpaqueHandleCompatible(target.handle, actual.value),
     );
@@ -1386,34 +1677,82 @@ export async function verifyAuthorValueExemptions(input: {
   readonly exemptions: readonly AuthorValueExemption[];
   readonly harness: AuthorValueExemptionHarness;
 }): Promise<readonly AuthorValueExemptionFailure[]> {
-  const walked = walkRoots(input.roots);
-  const observed = collectDocumentValues(input.documents);
-  const pathSources = buildPathSourceIndex(input.documents, input.sources);
-  const failures: AuthorValueExemptionFailure[] = [];
-  for (const exemption of input.exemptions) {
+  const failuresByIndex = new Map<number, AuthorValueExemptionFailure>();
+  const opaqueEntries: {
+    readonly index: number;
+    readonly exemption: Extract<AuthorValueExemption, { type: "opaque" }>;
+  }[] = [];
+  const unusableEntries: {
+    readonly index: number;
+    readonly exemption: Extract<AuthorValueExemption, { type: "unusable" }>;
+    readonly path: readonly PathSegment[];
+  }[] = [];
+  const noOpEntries: {
+    readonly index: number;
+    readonly exemption: Extract<
+      AuthorValueExemption,
+      { type: "does-not-affect-output" }
+    >;
+    readonly path: readonly PathSegment[];
+  }[] = [];
+
+  for (const [index, exemption] of input.exemptions.entries()) {
     if (exemption.reason.trim() === "") continue;
-    const path = parsePath(exemption.path);
-    let failure: AuthorValueExemptionFailure | undefined;
-    const sources = sourcesForParent(pathSources, path.slice(0, -1)).filter(
-      (source) =>
-        exemption.capability === undefined ||
-        source.capability === exemption.capability,
-    );
     if (exemption.type === "opaque") {
-      failure = await verifyOpaque(exemption, walked, observed);
+      opaqueEntries.push({ index, exemption });
     } else if (exemption.type === "unusable") {
-      failure = await verifyUnusable(exemption, path, sources, input.harness);
-    } else {
-      failure = await verifyDoesNotAffectOutput(
+      unusableEntries.push({
+        index,
         exemption,
-        path,
-        sources,
-        input.harness,
-      );
+        path: parsePath(exemption.path),
+      });
+    } else {
+      noOpEntries.push({
+        index,
+        exemption,
+        path: parsePath(exemption.path),
+      });
     }
-    if (failure !== undefined) failures.push(failure);
   }
-  return failures;
+
+  // Run opaque checks first so the full observed-target index can be reclaimed before unusable
+  // resolution sweeps start.
+  if (opaqueEntries.length > 0) {
+    const walked = walkRoots(input.roots);
+    const observed = collectDocumentValues(input.documents, {
+      includeNonCanonical: true,
+    });
+    for (const { index, exemption } of opaqueEntries) {
+      const failure = await verifyOpaque(exemption, walked, observed);
+      if (failure !== undefined) failuresByIndex.set(index, failure);
+    }
+  }
+
+  const uniqueSources = deduplicateVerificationSources(input.sources);
+  if (unusableEntries.length > 0) {
+    const unusableFailures = await verifyUnusableExemptions(
+      unusableEntries,
+      uniqueSources,
+      input.harness,
+    );
+    for (const [index, failure] of unusableFailures) {
+      failuresByIndex.set(index, failure);
+    }
+  }
+
+  for (const { index, exemption, path } of noOpEntries) {
+    const failure = await verifyDoesNotAffectOutput(
+      exemption,
+      path,
+      uniqueSources,
+      input.harness,
+    );
+    if (failure !== undefined) failuresByIndex.set(index, failure);
+  }
+
+  return [...failuresByIndex.entries()]
+    .sort(([left], [right]) => left - right)
+    .map(([, failure]) => failure);
 }
 
 /**

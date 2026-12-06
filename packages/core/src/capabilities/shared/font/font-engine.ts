@@ -597,11 +597,7 @@ function parseFontBinaryUncached(
   }
   const safeBytes = new Uint8Array(bytes);
   const sfnt = tryReadSfntDirectory(safeBytes);
-  const opened = (
-    fontkit.create as unknown as (
-      bytes: Uint8Array,
-    ) => fontkit.Font | fontkit.FontCollection
-  )(safeBytes);
+  const opened = fontkit.create(safeBytes);
   if (
     !("unitsPerEm" in opened) ||
     typeof opened.hasGlyphForCodePoint !== "function"

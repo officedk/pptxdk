@@ -818,16 +818,12 @@ export function certifyCoverage(input: CertifierInput): CoverageCertificate {
   for (const target of input.targets) {
     const slots = deriveCoverageSlots(input.surface, target);
     if (slots.length === 0) {
-      // Declarations whose public surface only exposes continuous values (Section.name,
-      // MotionStep.n) are exercised by boundary probes instead of the t-way matrix.
-      coverage.push({
-        specId: target.specId,
-        theoretical: 0,
-        observed: 0,
-        rejected: 0,
-        missing: 0,
-      });
-      continue;
+      throw new CoverageCertificationError(
+        { specs: coverage, theoretical: 0, observed: 0, rejected: 0 },
+        [
+          `Coverage target ${JSON.stringify(target.specId)} (${target.declaration}) derived zero discrete slots; register a non-empty scope or extraSlots instead of skipping certification.`,
+        ],
+      );
     }
     const domains = domainMap(slots);
     const presencePaths = new Set(target.presencePaths ?? []);

@@ -329,6 +329,50 @@ test("keeps observed values isolated to the capability that authored them", () =
   ]);
 });
 
+test("keeps observed values isolated to the declaration kind within one capability", () => {
+  const shared = union(nextSyntheticId, [literal("a"), literal("b")]);
+  const report = analyzeAuthorValueCoverage({
+    roots: [
+      root(
+        "masters",
+        "headerFooter",
+        objectOf({ mode: shared }),
+        "slide-master",
+      ),
+      root(
+        "masters",
+        "headerFooter",
+        objectOf({ mode: shared }),
+        "slide-layout",
+      ),
+    ],
+    documents: [
+      {
+        capability: "masters",
+        scenarioId: "master-only",
+        author: "document",
+        document: new CommonNode("slide-master", "slide-master", {
+          headerFooter: { mode: "a" },
+        }),
+      },
+      {
+        capability: "masters",
+        scenarioId: "master-only-b",
+        author: "document",
+        document: new CommonNode("slide-master", "slide-master", {
+          headerFooter: { mode: "b" },
+        }),
+      },
+    ],
+    exemptions: [],
+  });
+
+  assert.deepEqual(report.missing, [
+    { capability: "masters", path: "headerFooter.mode", value: '"a"' },
+    { capability: "masters", path: "headerFooter.mode", value: '"b"' },
+  ]);
+});
+
 test("reports stale and unexplained value exemptions separately", () => {
   const schema = objectOf({
     mode: union(nextSyntheticId, [literal("a"), literal("b")]),

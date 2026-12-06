@@ -1650,11 +1650,15 @@ export function readSlideMotionImport(
     let by: MotionGranularity | number | undefined = node.iterateBy;
     let iterateIntervalMs = node.iterateIntervalMs;
     const targetNode = context.objectBySpid?.get(targetId);
+    const rotBehavior =
+      preset === "spin"
+        ? node.behaviors.find((b) => b.localName === "animRot")
+        : undefined;
     if (
       by !== undefined &&
       (preset === "fillColor" ||
         preset === "breathe" ||
-        preset === "spin" ||
+        (preset === "spin" && rotBehavior?.rotationBy !== undefined) ||
         (targetNode !== undefined && targetParagraphCount(targetNode) === 0))
     ) {
       diagnostics.push({
@@ -1670,7 +1674,6 @@ export function readSlideMotionImport(
     }
 
     if (preset === "spin") {
-      const rotBehavior = node.behaviors.find((b) => b.localName === "animRot");
       if (rotBehavior?.rotationBy !== undefined) {
         by = rotBehavior.rotationBy / 60_000;
       } else {

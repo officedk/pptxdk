@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-import { font, linearGradient, radialGradient } from "@officedk/pptxdk";
+import {
+  defineTheme,
+  font,
+  linearGradient,
+  radialGradient,
+} from "@officedk/pptxdk";
 import type { ChartProps } from "@officedk/pptxdk/react";
 import { chart, deck, slide } from "@officedk/pptxdk/vanilla";
 import { createElement } from "react";
@@ -19,10 +24,28 @@ const regular = readFileSync(
 const italic = readFileSync(
   new URL("../../../assets/fonts/Jost-400-Italic.ttf", import.meta.url),
 );
+const bold = readFileSync(
+  new URL("../../../assets/fonts/Jost-700-Bold.ttf", import.meta.url),
+);
+const boldItalic = readFileSync(
+  new URL("../../../assets/fonts/Jost-700-BoldItalic.ttf", import.meta.url),
+);
 const chartFont = font("Jost*", [
   { weight: 400, style: "normal", data: regular },
   { weight: 400, style: "italic", data: italic },
+  { weight: 700, style: "normal", data: bold },
+  { weight: 700, style: "italic", data: boldItalic },
 ]);
+
+const chartDeckTheme = defineTheme({
+  name: "Chart Vocabulary Theme",
+  fonts: {
+    major: chartFont,
+    minor: chartFont,
+    majorEastAsian: chartFont,
+    minorEastAsian: chartFont,
+  },
+});
 
 const chartTextKeys = new Set([
   "align",
@@ -62,6 +85,19 @@ const dashes = [
   "longDashDotDot",
 ] as const;
 
+const chartsPerSlide = 6;
+
+function slotFrame(slotIndex: number) {
+  return {
+    position: "absolute" as const,
+    left: 24 + (slotIndex % 3) * 412,
+    top: 24 + Math.floor(slotIndex / 3) * 340,
+    width: 388,
+    height: 312,
+    fontSize: 9,
+  };
+}
+
 const stocks = (style: Record<string, unknown>) => ({
   kind: "stock" as const,
   axes: { category: "cat", value: "value" },
@@ -78,7 +114,7 @@ const axes = (style: Record<string, unknown>) => ({
 
 function chartProps(
   id: string,
-  index: number,
+  slotIndex: number,
   style: Record<string, unknown>,
   line: { color: string; dash?: (typeof dashes)[number] } = {
     color: "#0F172A",
@@ -87,21 +123,14 @@ function chartProps(
 ): ChartProps {
   return {
     id,
-    style: {
-      position: "absolute",
-      left: 4 + (index % 8) * 78,
-      top: 4 + Math.floor(index / 8) * 44,
-      width: 76,
-      height: 42,
-      fontSize: 6,
-    },
+    style: slotFrame(slotIndex),
     groups: [stocks(style)],
     axes: axes(style),
     title: {
       text: "Title",
       style,
       border: line as never,
-      fill: fill as never,
+      ...(fill === undefined ? {} : { fill: fill as never }),
     },
     legend: {
       position: "right",
@@ -110,9 +139,17 @@ function chartProps(
       border: line as never,
     },
     dataTable: { showKeys: true, style, line: line as never },
-    plotArea: { border: line as never, fill: fill as never },
+    plotArea: {
+      border: line as never,
+      ...(fill === undefined ? {} : { fill: fill as never }),
+    },
     themeOverride: {
-      fonts: { major: chartFont, minor: chartFont },
+      fonts: {
+        major: chartFont,
+        minor: chartFont,
+        majorEastAsian: chartFont,
+        minorEastAsian: chartFont,
+      },
       formatScheme: {
         effectStyles: authorSchemeColors.map((color) => ({
           shadow: { color, blur: 4, distance: 2, angle: 45 },
@@ -132,69 +169,59 @@ function chartProps(
   };
 }
 
-function document() {
-  const deckNode = deck({ width: 1280, height: 720 }).append(
-    slide({ id: "chart-vocabulary" }),
-  );
-  const page = deckNode.children.at(-1) as ReturnType<typeof slide>;
-  let index = 0;
+function buildAllCharts(): readonly ChartProps[] {
+  const specs: ChartProps[] = [];
+  const pushSpec = (
+    factory: (slotIndex: number, index: number) => ChartProps,
+  ) => {
+    const index = specs.length;
+    specs.push(factory(index % chartsPerSlide, index));
+  };
+
   for (const style of chartTextVariants) {
-    page.append(
-      chart(
-        chartProps(
-          `chart-text-${index}`,
-          index,
-          style as Record<string, unknown>,
-        ),
-      ),
-    );
-    index += 1;
+    pushSpec((slot, index) => chartProps(`chart-text-${index}`, slot, style));
   }
+
   for (const color of authorSchemeColors) {
     for (const dash of dashes) {
-      page.append(
-        chart(
-          chartProps(
-            `chart-line-${index}`,
-            index,
-            { color, textDecoration: "underline" },
-            { color, dash },
-          ),
+      pushSpec((slot, index) =>
+        chartProps(
+          `chart-line-${index}`,
+          slot,
+          { color, textDecoration: "underline" },
+          { color, dash },
         ),
       );
-      index += 1;
     }
   }
+
   for (const fill of [
     linearGradient(45, "#2563EB", "#7C3AED"),
     radialGradient("#F8FAFC", "#0F172A"),
   ]) {
-    page.append(
-      chart(
-        chartProps(
-          `chart-fill-${index}`,
-          index,
-          { color: "#0F172A" },
-          { color: "#0F172A", dash: "dash" },
-          fill,
-        ),
+    pushSpec((slot, index) =>
+      chartProps(
+        `chart-fill-${index}`,
+        slot,
+        { color: "#0F172A" },
+        { color: "#0F172A", dash: "dash" },
+        fill,
       ),
     );
-    index += 1;
   }
-  page.append(
-    chart({
-      ...chartProps(
-        `chart-border-none-${index}`,
-        index,
-        { color: "#0F172A" },
-        { color: "#0F172A", dash: "solid" },
-      ),
-      title: { text: "Title", border: "none" },
-      plotArea: { border: "none" },
-      legend: false,
-    }),
-  );
+
+  pushSpec((slot, index) => ({
+    ...chartProps(
+      `chart-border-none-${index}`,
+      slot,
+      { color: "#0F172A" },
+      { color: "#0F172A", dash: "solid" },
+    ),
+    title: { text: "Title", border: "none" },
+    plotArea: { border: "none" },
+    legend: false,
+  }));
+
   const dash = { color: "#0F172A", dash: "dashDot" as const };
   const dashFrame = {
     line: dash,
@@ -216,172 +243,166 @@ function document() {
     errorBars: { type: "standardError", line: dash },
     trendlines: [{ type: "linear" as const, line: dash }],
   };
-  const dashMasterChart = {
-    id: `chart-dash-master-${index}`,
-    style: {
-      position: "absolute",
-      left: 4 + (index % 8) * 78,
-      top: 4 + Math.floor(index / 8) * 44,
-      width: 76,
-      height: 42,
-      fontSize: 6,
-    },
-    axes: {
-      cat: { kind: "category", style: {}, ...dashFrame },
-      value: { kind: "value", style: {}, ...dashFrame },
-    },
-    ...frameChrome,
-    groups: [
-      {
-        kind: "line",
-        axes: { category: "cat", value: "value" },
-        data: { kind: "shared-categories", categories: ["A", "B"] },
-        series: [seriesDash],
-        dropLines: dash,
-        hiLowLines: dash,
-        upDownBars: { up: { border: dash }, down: { border: dash } },
-      },
-    ],
-  } as unknown as ChartProps;
-  page.append(chart(dashMasterChart));
-  const dashStockChart = {
-    id: `chart-dash-stock-${index}`,
-    style: {
-      position: "absolute",
-      left: 4,
-      top: 60,
-      width: 160,
-      height: 80,
-      fontSize: 6,
-    },
-    axes: {
-      cat: { kind: "category", style: {}, ...dashFrame },
-      value: { kind: "value", style: {}, ...dashFrame },
-    },
-    ...frameChrome,
-    groups: [
-      {
-        kind: "stock",
-        axes: { category: "cat", value: "value" },
-        data: { kind: "shared-categories", categories: ["A", "B"] },
-        high: {
-          name: "High",
-          values: [10, 12],
-          marker: { line: dash },
-          points: { "0": { marker: { line: dash } } },
+
+  pushSpec(
+    (slot, index) =>
+      ({
+        id: `chart-dash-master-${index}`,
+        style: slotFrame(slot),
+        axes: {
+          cat: { kind: "category", style: {}, ...dashFrame },
+          value: { kind: "value", style: {}, ...dashFrame },
         },
-        low: {
-          name: "Low",
-          values: [4, 5],
-          marker: { line: dash },
-          points: { "0": { marker: { line: dash } } },
-        },
-        close: {
-          name: "Close",
-          values: [8, 9],
-          marker: { line: dash },
-          points: { "0": { marker: { line: dash } } },
-        },
-        open: {
-          name: "Open",
-          values: [9, 10],
-          marker: { line: dash },
-          points: { "0": { marker: { line: dash } } },
-        },
-      },
-    ],
-  } as unknown as ChartProps;
-  page.append(chart(dashStockChart));
-  const dashScatterChart = {
-    id: `chart-dash-scatter-${index}`,
-    style: {
-      position: "absolute",
-      left: 130,
-      top: 150,
-      width: 120,
-      height: 60,
-      fontSize: 6,
-    },
-    ...frameChrome,
-    dataTable: undefined,
-    groups: [
-      {
-        kind: "scatter",
-        line: "straight",
-        data: { kind: "xy" },
-        series: [
+        ...frameChrome,
+        groups: [
           {
-            name: "Scatter",
-            x: [1, 2],
-            y: [2, 1],
-            line: dash,
-            errorBars: {
-              x: { type: "standardError", line: dash },
-              y: { type: "standardError", line: dash },
+            kind: "line",
+            axes: { category: "cat", value: "value" },
+            data: { kind: "shared-categories", categories: ["A", "B"] },
+            series: [seriesDash],
+            dropLines: dash,
+            hiLowLines: dash,
+            upDownBars: { up: { border: dash }, down: { border: dash } },
+          },
+        ],
+      }) as unknown as ChartProps,
+  );
+
+  pushSpec(
+    (slot, index) =>
+      ({
+        id: `chart-dash-stock-${index}`,
+        style: slotFrame(slot),
+        axes: {
+          cat: { kind: "category", style: {}, ...dashFrame },
+          value: { kind: "value", style: {}, ...dashFrame },
+        },
+        ...frameChrome,
+        groups: [
+          {
+            kind: "stock",
+            axes: { category: "cat", value: "value" },
+            data: { kind: "shared-categories", categories: ["A", "B"] },
+            high: {
+              name: "High",
+              values: [10, 12],
+              marker: { line: dash },
+              points: { "0": { marker: { line: dash } } },
+            },
+            low: {
+              name: "Low",
+              values: [4, 5],
+              marker: { line: dash },
+              points: { "0": { marker: { line: dash } } },
+            },
+            close: {
+              name: "Close",
+              values: [8, 9],
+              marker: { line: dash },
+              points: { "0": { marker: { line: dash } } },
+            },
+            open: {
+              name: "Open",
+              values: [9, 10],
+              marker: { line: dash },
+              points: { "0": { marker: { line: dash } } },
             },
           },
         ],
-      },
-    ],
-  } as unknown as ChartProps;
-  page.append(chart(dashScatterChart));
-  const dashPieChart = {
-    id: `chart-dash-pie-${index}`,
-    style: {
-      position: "absolute",
-      left: 180,
-      top: 60,
-      width: 160,
-      height: 80,
-      fontSize: 6,
-    },
-    ...frameChrome,
-    dataTable: undefined,
-    groups: [
-      {
-        kind: "pie",
-        data: { kind: "shared-categories", categories: ["A", "B"] },
-        series: [
+      }) as unknown as ChartProps,
+  );
+
+  pushSpec(
+    (slot, index) =>
+      ({
+        id: `chart-dash-scatter-${index}`,
+        style: slotFrame(slot),
+        ...frameChrome,
+        dataTable: undefined,
+        groups: [
           {
-            name: "Share",
-            values: [40, 60],
+            kind: "scatter",
+            line: "straight",
+            data: { kind: "xy" },
+            series: [
+              {
+                name: "Scatter",
+                x: [1, 2],
+                y: [2, 1],
+                line: dash,
+                errorBars: {
+                  x: { type: "standardError", line: dash },
+                  y: { type: "standardError", line: dash },
+                },
+              },
+            ],
           },
         ],
-      },
-    ],
-  } as unknown as ChartProps;
-  page.append(chart(dashPieChart));
+      }) as unknown as ChartProps,
+  );
+
+  pushSpec(
+    (slot, index) =>
+      ({
+        id: `chart-dash-pie-${index}`,
+        style: slotFrame(slot),
+        ...frameChrome,
+        dataTable: undefined,
+        groups: [
+          {
+            kind: "pie",
+            data: { kind: "shared-categories", categories: ["A", "B"] },
+            series: [
+              {
+                name: "Share",
+                values: [40, 60],
+              },
+            ],
+          },
+        ],
+      }) as unknown as ChartProps,
+  );
+
+  return specs;
+}
+
+const allCharts = buildAllCharts();
+
+function chunkSlides(): readonly (readonly ChartProps[])[] {
+  const slides: ChartProps[][] = [];
+  for (let offset = 0; offset < allCharts.length; offset += chartsPerSlide) {
+    slides.push(allCharts.slice(offset, offset + chartsPerSlide));
+  }
+  return slides;
+}
+
+const chartSlides = chunkSlides();
+
+function document() {
+  const deckNode = deck({ width: 1280, height: 720, theme: chartDeckTheme });
+  for (const [slideIndex, slideCharts] of chartSlides.entries()) {
+    deckNode.append(
+      slide({ id: `chart-vocabulary-${slideIndex}` }).append(
+        ...slideCharts.map((props) => chart(props)),
+      ),
+    );
+  }
   return deckNode;
 }
 
 function reactDocument() {
   return createElement(
     Deck,
-    { width: 1280, height: 720 },
-    createElement(
-      Slide,
-      { id: "chart-vocabulary" },
-      ...chartTextVariants.map((style, index) =>
-        createElement(Chart, {
-          key: `text-${index}`,
-          ...chartProps(
-            `chart-text-${index}`,
-            index,
-            style as Record<string, unknown>,
-          ),
-        }),
-      ),
-      ...authorSchemeColors.flatMap((color, colorIndex) =>
-        dashes.map((dash, dashIndex) =>
-          createElement(Chart, {
-            key: `line-${color}-${dash}`,
-            ...chartProps(
-              `chart-line-${colorIndex * dashes.length + dashIndex}`,
-              chartTextVariants.length + colorIndex * dashes.length + dashIndex,
-              { color, textDecoration: "underline" },
-              { color, dash },
-            ),
-          }),
+    { width: 1280, height: 720, theme: chartDeckTheme },
+    ...chartSlides.map((slideCharts, slideIndex) =>
+      createElement(
+        Slide,
+        {
+          key: `slide-${slideIndex}`,
+          id: `chart-vocabulary-${slideIndex}`,
+        },
+        ...slideCharts.map((props) =>
+          createElement(Chart, { key: props.id, ...props }),
         ),
       ),
     ),
@@ -399,7 +420,30 @@ export const chartNestedVocabularyScenario: CapabilityScenario = {
   ],
   jsx: reactDocument,
   document,
-  assert({ validation }) {
+  assert({ validation, preview }) {
     assert.equal(validation.errors.length, 0);
+    assert.equal(validation.slides.length, chartSlides.length);
+    for (const page of preview.pages) {
+      assert.deepEqual(page.errors, []);
+    }
+    const chartObjects = validation.slides.flatMap((s) =>
+      s.objects.filter((obj) => obj.kind === "chart"),
+    );
+    assert.equal(chartObjects.length, allCharts.length);
+    const chartTypes = new Set(
+      chartObjects.flatMap((obj) => obj.chart?.types ?? []),
+    );
+    for (const expectedType of [
+      "stockChart",
+      "lineChart",
+      "scatterChart",
+      "pieChart",
+    ]) {
+      assert.equal(
+        chartTypes.has(expectedType),
+        true,
+        `missing ${expectedType}`,
+      );
+    }
   },
 };

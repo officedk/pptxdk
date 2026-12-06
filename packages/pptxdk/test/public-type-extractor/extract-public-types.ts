@@ -495,6 +495,15 @@ const allowedSharedPropTypes: ReadonlySet<string> = new Set([
   "MediaPlaybackProps",
   "VanillaFactoryProps",
   "DocumentProps",
+  "NotesDeclarationProps",
+  "SlideLayoutDataProps",
+]);
+
+const allowedVanillaPropAliases: ReadonlySet<string> = new Set([
+  "DeckProps",
+  "SlideLayoutProps",
+  "SlideMasterProps",
+  "SlideProps",
 ]);
 
 const moduleSpecifiers: Readonly<Record<PublicModuleName, string>> = {
@@ -1243,12 +1252,15 @@ export function publicTopLevelFields(
 }
 
 function moduleImportLines(): string {
-  return (Object.keys(moduleSpecifiers) as PublicModuleName[])
+  const modules = Object.keys(moduleSpecifiers) as PublicModuleName[];
+  const imports = modules
     .map(
       (module) =>
         `import type * as ${moduleAliases[module]} from ${JSON.stringify(moduleSpecifiers[module])};`,
     )
     .join("\n");
+  const reExports = `export type { ${modules.map((module) => moduleAliases[module]).join(", ")} };`;
+  return `${imports}\n${reExports}`;
 }
 
 function surfaceSource(): string {
@@ -1441,9 +1453,19 @@ function comparePropertyNames(
 }
 
 function verifyModuleExports(checker: Checker, entrySource: unknown): void {
-  const optionModules = new Set(["root", "node", "preview", "react"]);
-  const moduleAliasesToCheck = new Map<string, string>();
-  for (const [module, alias] of Object.entries(moduleAliases)) {
+  const optionModules = new Set<PublicModuleName>([
+    "root",
+    "capabilities",
+    "react",
+    "vanilla",
+    "node",
+    "preview",
+  ]);
+  const moduleAliasesToCheck = new Map<string, PublicModuleName>();
+  for (const [module, alias] of Object.entries(moduleAliases) as readonly [
+    PublicModuleName,
+    string,
+  ][]) {
     if (
       module === "react" ||
       module === "vanilla" ||
@@ -1455,29 +1477,53 @@ function verifyModuleExports(checker: Checker, entrySource: unknown): void {
   const entryModule = checker.getSymbolAtLocation(entrySource as never);
   if (entryModule === undefined) return;
   const aliases = checker.getExportsOfModule(entryModule);
+  const targetModules = new Map<PublicModuleName, CompilerSymbol>();
   for (const alias of aliases) {
     const module = moduleAliasesToCheck.get(alias.name);
     if (module === undefined) continue;
-    const target = checker.getAliasedSymbol(alias);
+    targetModules.set(module, checker.getAliasedSymbol(alias));
+  }
+  const canonicalOptionSymbols = new Set<CompilerSymbol>();
+  for (const definition of optionDefinitions) {
+    const target = targetModules.get(definition.module);
+    if (target === undefined) continue;
+    const member = checker.getMemberInModuleExports(
+      target,
+      definition.typeName,
+    );
+    if (member === undefined) continue;
+    canonicalOptionSymbols.add(
+      (member.flags & SymbolFlags.Alias) !== 0
+        ? checker.getAliasedSymbol(member)
+        : member,
+    );
+  }
+  for (const [module, target] of targetModules) {
     const registeredComponents = new Set(
       declarationDefinitions
         .map((definition) =>
           module === "react"
             ? definition.react?.exportName
-            : definition.vanilla?.exportName,
+            : module === "vanilla"
+              ? definition.vanilla?.exportName
+              : undefined,
         )
         .filter((name): name is string => name !== undefined),
     );
-    for (const definition of declarationDefinitions) {
-      const exportName =
-        module === "react"
-          ? definition.react?.exportName
-          : definition.vanilla?.exportName;
-      if (exportName === undefined) continue;
-      if (checker.getMemberInModuleExports(target, exportName) === undefined) {
-        throw new Error(
-          `Registered public ${module} entry ${JSON.stringify(exportName)} for ${JSON.stringify(definition.kind)} is not exported by ${moduleSpecifiers[module as PublicModuleName]}.`,
-        );
+    if (module === "react" || module === "vanilla") {
+      for (const definition of declarationDefinitions) {
+        const exportName =
+          module === "react"
+            ? definition.react?.exportName
+            : definition.vanilla?.exportName;
+        if (exportName === undefined) continue;
+        if (
+          checker.getMemberInModuleExports(target, exportName) === undefined
+        ) {
+          throw new Error(
+            `Registered public ${module} entry ${JSON.stringify(exportName)} for ${JSON.stringify(definition.kind)} is not exported by ${moduleSpecifiers[module]}.`,
+          );
+        }
       }
     }
     if (optionModules.has(module)) {
@@ -1488,18 +1534,23 @@ function verifyModuleExports(checker: Checker, entrySource: unknown): void {
           undefined
         ) {
           throw new Error(
-            `Registered public ${module} option type ${JSON.stringify(definition.typeName)} is not exported by ${moduleSpecifiers[module as PublicModuleName]}.`,
+            `Registered public ${module} option type ${JSON.stringify(definition.typeName)} is not exported by ${moduleSpecifiers[module]}.`,
           );
         }
       }
     }
     for (const exported of checker.getExportsOfModule(target)) {
       if (optionModules.has(module) && exported.name.endsWith("Options")) {
-        const registered = optionDefinitions.some(
-          (definition) =>
-            definition.module === module &&
-            definition.typeName === exported.name,
-        );
+        const canonical =
+          (exported.flags & SymbolFlags.Alias) !== 0
+            ? checker.getAliasedSymbol(exported)
+            : exported;
+        const registered =
+          optionDefinitions.some(
+            (definition) =>
+              definition.module === module &&
+              definition.typeName === exported.name,
+          ) || canonicalOptionSymbols.has(canonical);
         if (!registered) {
           throw new Error(
             `Unregistered public ${module} option type ${JSON.stringify(exported.name)}. Add it to the public type extractor option table.`,
@@ -1507,8 +1558,10 @@ function verifyModuleExports(checker: Checker, entrySource: unknown): void {
         }
       }
       if (
+        (module === "react" || module === "vanilla") &&
         exported.name.endsWith("Props") &&
-        !allowedSharedPropTypes.has(exported.name)
+        !allowedSharedPropTypes.has(exported.name) &&
+        !(module === "vanilla" && allowedVanillaPropAliases.has(exported.name))
       ) {
         const registered = declarationDefinitions.some(
           (definition) =>

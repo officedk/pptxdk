@@ -14,6 +14,7 @@ import {
   runBoundaryOracle,
   runGenerativeOracle,
   runPositiveDeck,
+  runPublicOptionsOracle,
 } from "./oracle-runner.ts";
 import { runPerturbationOracle } from "./perturbation-oracle.ts";
 
@@ -48,6 +49,11 @@ describe("generative public-property verification", () => {
     expect(certificate.theoretical).toBeGreaterThan(0);
     expect(certificate.observed).toBeGreaterThan(0);
     expect(certificate.specs.every((spec) => spec.missing === 0)).toBe(true);
+    expect(certificate.specs.every((spec) => spec.theoretical > 0)).toBe(true);
+    const motionEffects = certificate.specs.find(
+      (spec) => spec.specId === "motion-effects",
+    );
+    expect(motionEffects?.theoretical).toBeGreaterThan(0);
   });
 
   it("runs the standard numeric, string, template and array boundary probes", async () => {
@@ -79,5 +85,16 @@ describe("generative public-property verification", () => {
     );
     expect(report.checkedProbes).toBe(probes.length);
     expect(report.checkedCandidates).toBeGreaterThanOrEqual(probes.length);
+  });
+
+  it("verifies every extracted public Options type through its real public entry point", async () => {
+    const surface = extractPublicTypes();
+    const report = await runPublicOptionsOracle(surface);
+    console.log(
+      `[generative] public options types=${report.checkedOptionTypes} assertions=${report.checkedAssertions}`,
+    );
+    expect(report.checkedOptionTypes).toBe(surface.options.length);
+    expect(report.checkedOptionTypes).toBe(25);
+    expect(report.checkedAssertions).toBeGreaterThan(50);
   });
 });

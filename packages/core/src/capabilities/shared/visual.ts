@@ -1758,7 +1758,7 @@ export function readBlipFill(
   pkg: PptxPackage,
   location: ImportLocation,
   diagnostics: ImportDiagnostic[],
-): { readonly image: Uint8Array; readonly opacity?: number } | undefined {
+): ReturnType<typeof importReadBlipFill> {
   return importReadBlipFill(
     blipFillCursor,
     pkg,
@@ -1842,6 +1842,8 @@ export function readSpPrAppearance(
           background = {
             image: blip.image,
             ...(blip.opacity === undefined ? {} : { opacity: blip.opacity }),
+            ...(blip.fit === undefined ? {} : { fit: blip.fit }),
+            ...(blip.position === undefined ? {} : { position: blip.position }),
           };
         }
         break;

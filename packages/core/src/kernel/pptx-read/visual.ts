@@ -461,25 +461,105 @@ export function readGradientFill(
 }
 
 /** Reads DrawingML `<a:blipFill>` embedded image bytes and optional `<a:alphaModFix>` opacity. */
+function inferPositionFromInsets(
+  l: number,
+  t: number,
+  r: number,
+  b: number,
+):
+  | "center"
+  | "top"
+  | "bottom"
+  | "left"
+  | "right"
+  | "top left"
+  | "top right"
+  | "bottom left"
+  | "bottom right" {
+  const horiz =
+    l + r === 0
+      ? "center"
+      : l / (l + r) < 0.25
+        ? "left"
+        : l / (l + r) > 0.75
+          ? "right"
+          : "center";
+  const vert =
+    t + b === 0
+      ? "center"
+      : t / (t + b) < 0.25
+        ? "top"
+        : t / (t + b) > 0.75
+          ? "bottom"
+          : "center";
+  if (vert === "center") return horiz;
+  if (horiz === "center") return vert;
+  return `${vert} ${horiz}`;
+}
+
 export function readBlipFill(
   blipFillCursor: XmlElementCursor,
   pkg: PptxPackage,
   location: ImportLocation,
   diagnostics: ImportDiagnostic[],
   validateImageBytes?: (bytes: Uint8Array) => void,
-): { readonly image: Uint8Array; readonly opacity?: number } | undefined {
+):
+  | {
+      readonly image: Uint8Array;
+      readonly opacity?: number;
+      readonly fit?: "fill" | "cover" | "contain";
+      readonly position?:
+        | "center"
+        | "top"
+        | "bottom"
+        | "left"
+        | "right"
+        | "top left"
+        | "top right"
+        | "bottom left"
+        | "bottom right";
+    }
+  | undefined {
   blipFillCursor.consumeAttr("rotWithShape");
   blipFillCursor.consumeAttr("dpi");
+  let fit: "fill" | "cover" | "contain" | undefined;
+  let position: ReturnType<typeof inferPositionFromInsets> | undefined;
   const srcRect = blipFillCursor.child(A_NS, "srcRect");
   if (srcRect !== undefined) {
-    srcRect.consumeAttr("l");
-    srcRect.consumeAttr("t");
-    srcRect.consumeAttr("r");
-    srcRect.consumeAttr("b");
+    const l = Number(srcRect.consumeAttr("l") ?? 0);
+    const t = Number(srcRect.consumeAttr("t") ?? 0);
+    const r = Number(srcRect.consumeAttr("r") ?? 0);
+    const b = Number(srcRect.consumeAttr("b") ?? 0);
+    if (
+      Number.isFinite(l) &&
+      Number.isFinite(t) &&
+      Number.isFinite(r) &&
+      Number.isFinite(b) &&
+      (l !== 0 || t !== 0 || r !== 0 || b !== 0)
+    ) {
+      fit = "cover";
+      position = inferPositionFromInsets(l, t, r, b);
+    }
   }
   const stretch = blipFillCursor.child(A_NS, "stretch");
   if (stretch !== undefined) {
-    stretch.ignoreEmptyChild(A_NS, "fillRect");
+    const fillRect = stretch.child(A_NS, "fillRect");
+    if (fillRect !== undefined) {
+      const l = Number(fillRect.consumeAttr("l") ?? 0);
+      const t = Number(fillRect.consumeAttr("t") ?? 0);
+      const r = Number(fillRect.consumeAttr("r") ?? 0);
+      const b = Number(fillRect.consumeAttr("b") ?? 0);
+      if (
+        Number.isFinite(l) &&
+        Number.isFinite(t) &&
+        Number.isFinite(r) &&
+        Number.isFinite(b) &&
+        (l !== 0 || t !== 0 || r !== 0 || b !== 0)
+      ) {
+        fit = "contain";
+        position = inferPositionFromInsets(l, t, r, b);
+      }
+    }
   }
   const blip = blipFillCursor.child(A_NS, "blip");
   if (blip === undefined) {
@@ -559,6 +639,8 @@ export function readBlipFill(
   return {
     image: detachedBytes,
     ...(opacity === undefined ? {} : { opacity }),
+    ...(fit === undefined ? {} : { fit }),
+    ...(position === undefined ? {} : { position }),
   };
 }
 

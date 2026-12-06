@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
 
-import { describe, it } from "vitest";
-
-import { CodegenError, createCodegen } from "#/codegen/index.ts";
-import { documentCapabilities } from "#/document/all.ts";
+import {
+  BuildError,
+  CodegenError,
+  CommonContainer,
+  codegen,
+  resolve,
+} from "@officedk/pptxdk";
 import {
   cell,
   dateTime,
@@ -16,15 +19,11 @@ import {
   span,
   table,
   text,
-} from "#/document/document.ts";
-import { createResolver } from "#/document/stages.ts";
-import { CommonContainer } from "#/kernel/document.ts";
-import { BuildError } from "#/kernel/index.ts";
+} from "@officedk/pptxdk/vanilla";
+import { describe, it } from "vitest";
 
 describe("text capability author errors", () => {
   it("validates paragraph and run style fields at the author node in resolve and both codegen targets", async () => {
-    const resolve = createResolver(documentCapabilities);
-    const generate = createCodegen(documentCapabilities);
     for (const [style, field] of [
       [{ marginLeft: -0.00001 }, "marginLeft"],
       [{ marginLeft: 51_206_401 / 9525 }, "marginLeft"],
@@ -63,7 +62,7 @@ describe("text capability author errors", () => {
       });
       for (const target of ["react", "vanilla"] as const) {
         assert.throws(
-          () => generate(doc, { target }),
+          () => codegen(doc, { target }),
           (error: unknown) => {
             assert(error instanceof CodegenError);
             assert.equal(error.diagnostics[0]?.path, `${path}@style.${field}`);
@@ -75,7 +74,6 @@ describe("text capability author errors", () => {
   });
 
   it("locates invalid paragraph geometry inside shapes, table cells, and notes", async () => {
-    const resolve = createResolver(documentCapabilities);
     const invalid = () =>
       paragraph("item", { id: "p", style: { indent: Infinity } });
     for (const [host, hostPath] of [
@@ -106,8 +104,6 @@ describe("text capability author errors", () => {
   });
 
   it("rejects invalid rich-text children, unsupported props, and date formats with exact codegen paths", () => {
-    const generate = createCodegen(documentCapabilities);
-
     const badSlideNum = new CommonContainer("slide-number", "slide-number", {
       id: "sn1",
       // @ts-expect-error Exercise invalid placement supplied at runtime.
@@ -127,7 +123,7 @@ describe("text capability author errors", () => {
       ),
     );
     assert.throws(
-      () => generate(badSlideNumDeck, { target: "vanilla" }),
+      () => codegen(badSlideNumDeck, { target: "vanilla" }),
       (error: unknown) =>
         error instanceof CodegenError &&
         error.diagnostics[0]?.code === "invalid-document" &&
@@ -154,7 +150,7 @@ describe("text capability author errors", () => {
       ),
     );
     assert.throws(
-      () => generate(nestedParagraphDeck, { target: "react" }),
+      () => codegen(nestedParagraphDeck, { target: "react" }),
       (error: unknown) =>
         error instanceof CodegenError &&
         error.diagnostics[0]?.code === "invalid-document" &&
@@ -187,7 +183,7 @@ describe("text capability author errors", () => {
       ),
     );
     assert.throws(
-      () => generate(badSpanPropDeck, { target: "vanilla" }),
+      () => codegen(badSpanPropDeck, { target: "vanilla" }),
       (error: unknown) =>
         error instanceof CodegenError &&
         error.diagnostics[0]?.code === "invalid-document" &&
@@ -214,7 +210,7 @@ describe("text capability author errors", () => {
       ),
     );
     assert.throws(
-      () => generate(badDateTimeFormatDeck, { target: "vanilla" }),
+      () => codegen(badDateTimeFormatDeck, { target: "vanilla" }),
       (error: unknown) =>
         error instanceof CodegenError &&
         error.diagnostics[0]?.code === "unexpressible-value" &&

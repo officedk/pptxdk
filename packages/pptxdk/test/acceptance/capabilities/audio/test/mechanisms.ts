@@ -1,21 +1,19 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 
+import { resolve, importPptx } from "@officedk/pptxdk";
 import { Audio, fade } from "@officedk/pptxdk/react";
-import { documentCapabilities } from "@pptxdk/core";
 import {
   audio,
   deck,
   shape,
   slide,
   type AudioDeclarationProps,
-} from "@pptxdk/core/document";
-import { createImporter } from "@pptxdk/core/stages";
-import { createResolver } from "@pptxdk/core/stages";
-import { encodePng } from "@pptxdk/preview/png";
+} from "@officedk/pptxdk/vanilla";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { createElement } from "react";
 
+import { encodePng } from "../../../../helpers/png.ts";
 import type { CapabilityScenario } from "../../../acceptance-runner.ts";
 import { Deck, Shape, Slide } from "../../../adapters.ts";
 import type { ExhaustiveMechanismVerificationMap } from "../../../mechanism-verification.ts";
@@ -210,9 +208,7 @@ export const audioMechanismVerifications = {
             'st="250" end="-1"',
           ),
         );
-        const imported = await createImporter(documentCapabilities)(
-          zipSync(corrupted),
-        );
+        const imported = await importPptx(zipSync(corrupted));
         assert.ok(
           imported.report.diagnostics.some(
             (diagnostic) =>
@@ -221,9 +217,7 @@ export const audioMechanismVerifications = {
               diagnostic.attributeOrElement === "p14:trim",
           ),
         );
-        const recoveredResolution = await createResolver(documentCapabilities)(
-          imported.document,
-        );
+        const recoveredResolution = await resolve(imported.document);
         const recoveredAudio = recoveredResolution.report.slides[0]?.objects
           .filter((object) => object.kind === "audio")
           .find((object) => object.audio?.trim !== undefined);

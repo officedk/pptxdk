@@ -1,19 +1,25 @@
 import assert from "node:assert/strict";
 
-import { paintPng } from "@officedk/pptxdk/node";
-import { documentCapabilities } from "@pptxdk/core";
-import { transitions } from "@pptxdk/core/capabilities/transition";
-import { box, chart, deck, group, shape, slide } from "@pptxdk/core/document";
+import { resolve } from "@officedk/pptxdk";
+import { transitions } from "@officedk/pptxdk";
 import {
   BuildError,
   createMorphScope,
   type CommonNode,
-} from "@pptxdk/core/kernel";
-import { createResolver } from "@pptxdk/core/stages";
-import { decodePng } from "@pptxdk/preview/png";
+} from "@officedk/pptxdk";
+import { paintPng } from "@officedk/pptxdk/node";
+import {
+  box,
+  chart,
+  deck,
+  group,
+  shape,
+  slide,
+} from "@officedk/pptxdk/vanilla";
 import { validatePptx } from "@pptxdk/validation";
 import { createElement, type ReactNode } from "react";
 
+import { decodePng } from "../../../../helpers/png.ts";
 import type { CapabilityScenario } from "../../../acceptance-runner.ts";
 import { Box } from "../../../adapters.ts";
 import { Chart } from "../../../adapters.ts";
@@ -678,7 +684,7 @@ type DualAuthorRejectionCase = {
   document(): CommonNode;
 };
 
-const resolveDefault = createResolver(documentCapabilities);
+const resolveDefault = resolve;
 
 export const transitionRejectionCases: readonly DualAuthorRejectionCase[] = [
   {

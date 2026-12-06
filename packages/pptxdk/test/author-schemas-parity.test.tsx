@@ -54,9 +54,6 @@ import {
   span,
   text,
 } from "@officedk/pptxdk/vanilla";
-import * as coreDocument from "@pptxdk/core/document";
-import * as coreKernel from "@pptxdk/core/kernel";
-import * as importMain from "@pptxdk/core/stages";
 import type { ReactNode } from "react";
 import { describe, it } from "vitest";
 
@@ -79,7 +76,7 @@ function ScopedMotion({
 }
 
 describe("core author Zod schemas & dual-entry parity", () => {
-  it("exposes framework-independent and complete author schemas through the core and SDK entrypoints", () => {
+  it("exposes framework-independent and complete author schemas through the public SDK entrypoint", () => {
     for (const key of [
       "authorIdSchema",
       "backgroundValueSchema",
@@ -99,20 +96,14 @@ describe("core author Zod schemas & dual-entry parity", () => {
       "themeOverrideSchema",
       "themeSchema",
     ] as const) {
-      assert.ok(key in coreKernel, `The kernel must export ${key}`);
       assert.ok(key in pptxdkMain, `The SDK must export ${key}`);
     }
-    assert.ok(
-      "deckCorePropsSchema" in coreKernel,
-      "The kernel must export deckCorePropsSchema",
-    );
     for (const key of [
       "deckPropsSchema",
       "slidePropsSchema",
       "slideMasterDataPropsSchema",
       "slideLayoutDataPropsSchema",
     ] as const) {
-      assert.ok(key in coreDocument, `The document entry must export ${key}`);
       assert.ok(key in pptxdkMain, `The SDK must export ${key}`);
     }
     for (const key of [
@@ -133,7 +124,6 @@ describe("core author Zod schemas & dual-entry parity", () => {
       "importOptionsSchema",
       "ImportError",
     ] as const) {
-      assert.ok(key in importMain, `The import stage must export ${key}`);
       assert.ok(key in pptxdkMain, `@officedk/pptxdk must export ${key}`);
     }
 

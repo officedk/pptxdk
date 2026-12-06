@@ -22,6 +22,7 @@ import {
   previewPlaceholderSchema,
   targets,
   type BuildDiagnostic,
+  type CapabilityModule,
   type CodegenDiagnostic,
   type PreviewError,
 } from "@officedk/pptxdk";
@@ -81,7 +82,6 @@ import {
   video,
   type BuildDiagnostic as VanillaSubpathDiagnostic,
 } from "@officedk/pptxdk/vanilla";
-import { boxCapability } from "@pptxdk/core/capabilities/box";
 import { describe, expect, it } from "vitest";
 
 const jostRegularBytes = readFileSync(
@@ -1730,12 +1730,15 @@ it("rejects media in a layout Box under a native group or a motion container", a
 });
 
 it("keeps a media Box in its slide host when a custom canvas container is available", async () => {
+  const boxModule = (await selectCapabilities(["box"]))[0] as
+    | Extract<CapabilityModule, { bind: unknown }>
+    | undefined;
   const resolvePanel = createResolver([
     ...(await selectCapabilities(["audio", "box", "shape", "video"])),
     {
       declaration: "panel",
       bind(input, context) {
-        return boxCapability.bind(input, context);
+        return boxModule!.bind(input, context);
       },
     },
   ]);

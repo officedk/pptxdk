@@ -655,7 +655,6 @@ async function runIsolatedSample(params: {
 }): Promise<SampleCheckResult> {
   const scriptPath = fileURLToPath(import.meta.url);
   const args = [
-    "--conditions=source",
     scriptPath,
     "--worker",
     "--input",

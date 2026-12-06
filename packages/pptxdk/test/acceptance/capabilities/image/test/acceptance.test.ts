@@ -3,9 +3,8 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { documentCapabilities } from "@pptxdk/core";
-import { deck, image, slide } from "@pptxdk/core/document";
-import { createResolver } from "@pptxdk/core/stages";
+import { resolve } from "@officedk/pptxdk";
+import { deck, image, slide } from "@officedk/pptxdk/vanilla";
 import { describe, it } from "vitest";
 
 import { runCapabilityScenario } from "../../../acceptance-runner.ts";
@@ -56,7 +55,7 @@ describe("Image capability acceptance", () => {
     out.set([0x74, 0x45, 0x58, 0x74], idatEnd + 4); // tEXt
     out.set(minimalPng.subarray(idatEnd), idatEnd + 12 + chunkLen);
 
-    const resolveDeck = createResolver(documentCapabilities);
+    const resolveDeck = resolve;
     const start = performance.now();
     const res = await resolveDeck(
       deck({ width: 320, height: 180 }).append(

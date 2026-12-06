@@ -1,20 +1,24 @@
 import assert from "node:assert/strict";
 
-import { describe, it } from "vitest";
-
-import { shapeCapability } from "#/capabilities/shape/entry.ts";
-import { transitions } from "#/capabilities/transition/transition.ts";
-import { CodegenError, createCodegen } from "#/codegen/index.ts";
-import { documentCapabilities } from "#/document/all.ts";
+import {
+  CodegenError,
+  codegen,
+  defineSlideLayout,
+  transitions,
+} from "@officedk/pptxdk";
+import {
+  createCodegen,
+  selectCapabilities,
+} from "@officedk/pptxdk/capabilities";
 import {
   deck,
-  defineSlideLayout,
   section,
   shape,
   slide,
   slideLayout,
   slideMaster,
-} from "#/document/document.ts";
+} from "@officedk/pptxdk/vanilla";
+import { describe, it } from "vitest";
 
 describe("transition capability codegen", () => {
   it("emits transitions.<kind>(...) and advanceAfter across SlideMaster, SlideLayout, and Slide for vanilla and react while keeping inherited slides clean", () => {
@@ -82,9 +86,8 @@ describe("transition capability codegen", () => {
       ),
     );
 
-    const generate = createCodegen(documentCapabilities);
     for (const target of ["vanilla", "react"] as const) {
-      const result = generate(doc, { target });
+      const result = codegen(doc, { target });
       const source = result.files[result.entry] as string;
 
       assert.match(source, /\btransitions\b/u, `${target} imports transitions`);
@@ -147,8 +150,6 @@ describe("transition capability codegen", () => {
   });
 
   it("reports CodegenError with exact owner path for invalid transition or advanceAfter on Slide, SlideLayout, and SlideMaster", () => {
-    const generate = createCodegen(documentCapabilities);
-
     const invalidCases = [
       {
         label: "slide invalid transition object",
@@ -231,7 +232,7 @@ describe("transition capability codegen", () => {
     for (const item of invalidCases) {
       for (const target of ["vanilla", "react"] as const) {
         assert.throws(
-          () => generate(item.doc, { target }),
+          () => codegen(item.doc, { target }),
           (error: unknown) =>
             error instanceof CodegenError &&
             error.diagnostics[0]?.code === "unexpressible-value" &&
@@ -242,8 +243,8 @@ describe("transition capability codegen", () => {
     }
   });
 
-  it("reports unsupported-slide-property when transitionCapability is omitted", () => {
-    const generateTrimmed = createCodegen([shapeCapability]);
+  it("reports unsupported-slide-property when transitionCapability is omitted", async () => {
+    const generateTrimmed = createCodegen(await selectCapabilities(["shape"]));
 
     assert.throws(
       () =>

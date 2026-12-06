@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-import { chart, deck, font, slide } from "@pptxdk/core/document";
+import { font } from "@officedk/pptxdk";
+import { chart, deck, slide } from "@officedk/pptxdk/vanilla";
 import { strFromU8, unzipSync } from "fflate";
 
 import type { CapabilityScenario } from "../../../acceptance-runner.ts";

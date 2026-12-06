@@ -1,27 +1,27 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-import {
-  deck,
-  defineSlideLayout,
-  font,
-  slide,
-  slideLayout,
-  slideMaster,
-} from "@pptxdk/core/document";
-import type { SlideLayoutDefinition } from "@pptxdk/core/document";
+import { defineSlideLayout, font } from "@officedk/pptxdk";
+import { type SlideLayoutDefinition } from "@officedk/pptxdk";
 import {
   defaultColorMap,
   nativeColorSlots,
   slideLayoutTypeValues,
-} from "@pptxdk/core/kernel";
-import type {
-  ColorMap,
-  FormatFillStyle,
-  FormatLineStyle,
-  FormatScheme,
-  ThemeOverride,
-} from "@pptxdk/core/kernel";
+} from "@officedk/pptxdk";
+import {
+  type ColorMap,
+  type FormatScheme,
+  type ThemeOverride,
+} from "@officedk/pptxdk";
+import {
+  deck,
+  slide,
+  slideLayout,
+  slideMaster,
+} from "@officedk/pptxdk/vanilla";
+
+type FormatFillStyle = NonNullable<FormatScheme["fillStyles"]>[number];
+type FormatLineStyle = NonNullable<FormatScheme["lineStyles"]>[number];
 import { createElement } from "react";
 
 import type { CapabilityScenario } from "../../../acceptance-runner.ts";
@@ -120,9 +120,10 @@ const layoutTypeDefs: readonly SlideLayoutDefinition[] =
     }),
   );
 
-const colorMapVariants: readonly ColorMap[] = nativeColorSlots.map(
-  (slot) => ({ ...defaultColorMap, bg1: slot }) as ColorMap,
-);
+const colorMapVariants: readonly ColorMap[] = nativeColorSlots.map((slot) => ({
+  ...defaultColorMap,
+  bg1: slot,
+}));
 
 const colorLayoutDefs: readonly SlideLayoutDefinition[] = colorMapVariants.map(
   (_, index) =>
@@ -231,7 +232,7 @@ export const mastersAuthorValueScenario: CapabilityScenario = {
           name: `Author Value Color ${index}`,
           preserve: true,
           colorMap,
-        }).append(slideLayout(colorLayoutDefs[index]!)),
+        }).append(slideLayout(colorLayoutDefs[index])),
       ),
       slideMaster({
         id: "av-master-overrides",

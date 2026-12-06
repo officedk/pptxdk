@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 
+import { defineSlideLayout } from "@officedk/pptxdk";
+import { type SlideLayoutDefinition } from "@officedk/pptxdk";
 import {
   deck,
-  defineSlideLayout,
   slide,
   slideLayout,
   slideMaster,
-} from "@pptxdk/core/document";
-import type { SlideLayoutDefinition } from "@pptxdk/core/document";
+} from "@officedk/pptxdk/vanilla";
 import { createElement } from "react";
 
 import type { CapabilityScenario } from "../../../acceptance-runner.ts";

@@ -1,16 +1,13 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 
+import { linearGradient, radialGradient } from "@officedk/pptxdk";
 import { paintPng } from "@officedk/pptxdk/node";
-import {
-  linearGradient,
-  radialGradient,
-} from "@pptxdk/core/capabilities/shape";
-import { deck, shape, slide } from "@pptxdk/core/document";
-import { decodePng, encodePng } from "@pptxdk/preview/png";
+import { deck, shape, slide } from "@officedk/pptxdk/vanilla";
 import { createElement, Fragment } from "react";
 import { expect } from "vitest";
 
+import { decodePng, encodePng } from "../../../../helpers/png.ts";
 import type { CapabilityScenario } from "../../../acceptance-runner.ts";
 import { Shape } from "../../../adapters.ts";
 import { Deck, Slide } from "../../../adapters.ts";

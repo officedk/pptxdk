@@ -2,18 +2,20 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 import { CommonNode } from "@officedk/pptxdk";
-import type { ChartProps } from "@pptxdk/core/capabilities/chart";
 import {
-  chart,
-  deck,
   defineSlideLayout,
   font,
   linearGradient,
   radialGradient,
+} from "@officedk/pptxdk";
+import { type ChartProps } from "@officedk/pptxdk/react";
+import {
+  chart,
+  deck,
   slide,
   slideLayout,
   slideMaster,
-} from "@pptxdk/core/document";
+} from "@officedk/pptxdk/vanilla";
 import { strFromU8, unzipSync } from "fflate";
 import { createElement } from "react";
 

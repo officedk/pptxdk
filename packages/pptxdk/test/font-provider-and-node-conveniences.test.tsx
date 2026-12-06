@@ -1,7 +1,15 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { BuildError, font, resolve, type FontProvider } from "@officedk/pptxdk";
 import {
@@ -24,9 +32,10 @@ import {
 } from "@officedk/pptxdk/node";
 import { preview } from "@officedk/pptxdk/preview";
 import { deck, shape, slide, text } from "@officedk/pptxdk/vanilla";
-import { decodePng } from "@pptxdk/preview/png";
 import { renderAsync } from "@resvg/resvg-js";
 import { describe, it } from "vitest";
+
+import { decodePng } from "./helpers/png.ts";
 
 const jostBook = new Uint8Array(
   readFileSync(new URL("./assets/fonts/Jost-400-Book.ttf", import.meta.url)),
@@ -244,6 +253,14 @@ describe("root zero-font boundary and @officedk/pptxdk/node font conveniences", 
   it("shares Node font assembly across resolveFromSource and previewFromSource", async () => {
     const tempDir = mkdtempSync(join(tmpdir(), "pptxdk-rt03-node-src-"));
     try {
+      mkdirSync(join(tempDir, "node_modules", "@officedk"), {
+        recursive: true,
+      });
+      symlinkSync(
+        fileURLToPath(new URL("../", import.meta.url)),
+        join(tempDir, "node_modules", "@officedk", "pptxdk"),
+        "dir",
+      );
       const entry = join(tempDir, "deck.mjs");
       writeFileSync(
         entry,

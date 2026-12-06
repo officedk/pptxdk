@@ -3,20 +3,21 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { paintPng } from "@officedk/pptxdk/node";
-import { shapeCapability } from "@pptxdk/core/capabilities/shape";
-import { deck, shape, slide } from "@pptxdk/core/document";
 import {
   CapabilityError,
   type CapabilityModule,
   type CommonNode,
-  type SlideCapabilityModule,
-} from "@pptxdk/core/kernel";
-import { createResolver } from "@pptxdk/core/stages";
-import { decodePng } from "@pptxdk/preview/png";
+} from "@officedk/pptxdk";
+import {
+  createResolver,
+  selectCapabilities,
+} from "@officedk/pptxdk/capabilities";
+import { paintPng } from "@officedk/pptxdk/node";
+import { deck, shape, slide } from "@officedk/pptxdk/vanilla";
 import { createElement, type ReactNode } from "react";
 import { describe, it } from "vitest";
 
+import { decodePng } from "../../../../helpers/png.ts";
 import { runCapabilityScenario } from "../../../acceptance-runner.ts";
 import { Shape } from "../../../adapters.ts";
 import { paint } from "../../../adapters.ts";
@@ -71,6 +72,10 @@ describe("SlideBackground capability acceptance", () => {
   }, 15_000);
 
   it("supports custom bound SlideCapabilityModule with paint and rejects missing background paint", async () => {
+    type SlideCapabilityModule = Extract<
+      CapabilityModule,
+      { readonly bindSlide: unknown }
+    >;
     const customSlideCalls: string[] = [];
     const customBackdropModule: SlideCapabilityModule = {
       declaration: "custom-backdrop",
@@ -112,11 +117,11 @@ describe("SlideBackground capability acceptance", () => {
 
     const backdropDocPreview = previewDocWith([
       customBackdropModule,
-      shapeCapability,
+      ...(await selectCapabilities(["shape"])),
     ]);
     const backdropJsxPreview = previewJsxWith([
       customBackdropModule,
-      shapeCapability,
+      ...(await selectCapabilities(["shape"])),
     ]);
 
     const docResult = await backdropDocPreview(

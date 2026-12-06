@@ -1,30 +1,39 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-import { documentCapabilities } from "@pptxdk/core";
+import { breathe, fade, spin } from "@officedk/pptxdk";
 import {
-  boxCapability,
-  chartCapability,
-  groupCapability,
-  imageCapability,
-  motionCapability,
-  notesCapability,
-  shapeCapability,
-  slideBackgroundCapability,
-  tableCapability,
-  textCapability,
-  transitionCapability,
-} from "@pptxdk/core";
-import { breathe, fade, spin } from "@pptxdk/core/capabilities/motion";
-import { placeholderCapability } from "@pptxdk/core/capabilities/placeholder";
+  createMotionScopeHandle,
+  defineSlideLayout,
+  font,
+  transitions,
+} from "@officedk/pptxdk";
+import {
+  BuildError,
+  backgroundValueSchema,
+  borderObjectSchema,
+  borderValueSchema,
+  buildDiagnosticSchema,
+  createMorphScope,
+  layoutStyleSchema,
+  placeholderSizeSchema,
+  previewErrorSchema,
+  previewPlaceholderSchema,
+  resolve,
+} from "@officedk/pptxdk";
+import {
+  codegenDiagnosticSchema,
+  type CodegenDiagnostic,
+} from "@officedk/pptxdk";
+import {
+  createResolver,
+  selectCapabilities,
+} from "@officedk/pptxdk/capabilities";
 import {
   box,
   cell,
   chart,
-  createMotionScopeHandle,
   deck,
-  defineSlideLayout,
-  font,
   group,
   image,
   motionScope,
@@ -41,26 +50,7 @@ import {
   step,
   table,
   text,
-  transitions,
-} from "@pptxdk/core/document";
-import {
-  BuildError,
-  backgroundValueSchema,
-  borderObjectSchema,
-  borderValueSchema,
-  buildDiagnosticSchema,
-  createMorphScope,
-  layoutStyleSchema,
-  placeholderSizeSchema,
-  previewErrorSchema,
-  previewPlaceholderSchema,
-  visualStyleSchema,
-} from "@pptxdk/core/kernel";
-import {
-  codegenDiagnosticSchema,
-  type CodegenDiagnostic,
-} from "@pptxdk/core/stages";
-import { createResolver } from "@pptxdk/core/stages";
+} from "@officedk/pptxdk/vanilla";
 import { createElement } from "react";
 import { describe, it } from "vitest";
 
@@ -85,7 +75,7 @@ const jostRegular = new Uint8Array(
 );
 const jostFont = font("Jost*", [{ weight: 400, data: jostRegular }]);
 
-const resolveAll = createResolver(documentCapabilities);
+const resolveAll = resolve;
 
 describe("Capability pure-data schema closure: Box, Group, and Shape", () => {
   it("resolves valid Box, Group, and Shape contracts and rejects invalid props and styles identically", async () => {
@@ -157,13 +147,15 @@ describe("Capability pure-data schema closure: Box, Group, and Shape", () => {
     );
     assert.equal((await resolveAll(validDoc)).slides.length, 1);
 
-    const resolveSubset = createResolver([
-      slideBackgroundCapability,
-      boxCapability,
-      groupCapability,
-      shapeCapability,
-      motionCapability,
-    ]);
+    const resolveSubset = createResolver(
+      await selectCapabilities([
+        "box",
+        "group",
+        "motion",
+        "shape",
+        "slide-background",
+      ]),
+    );
 
     const invalidCases = [
       {
@@ -465,16 +457,18 @@ describe("Capability pure-data schema closure: Text, Image, Table, Chart, Notes,
     );
     assert.equal((await resolveAll(validDoc)).slides.length, 1);
 
-    const resolve = createResolver([
-      slideBackgroundCapability,
-      boxCapability,
-      textCapability,
-      imageCapability,
-      tableCapability,
-      chartCapability,
-      notesCapability,
-      motionCapability,
-    ]);
+    const resolve = createResolver(
+      await selectCapabilities([
+        "box",
+        "chart",
+        "image",
+        "motion",
+        "notes",
+        "slide-background",
+        "table",
+        "text",
+      ]),
+    );
 
     for (const [label, invalidDoc, expectedCode] of [
       [
@@ -782,12 +776,14 @@ describe("Capability pure-data schema closure: Transition and Motion", () => {
     assert.equal(spin({ by: 180 }).preset, "spin");
     assert.equal(spin({ from: 0, to: 90 }).preset, "spin");
 
-    const resolve = createResolver([
-      slideBackgroundCapability,
-      shapeCapability,
-      motionCapability,
-      transitionCapability,
-    ]);
+    const resolve = createResolver(
+      await selectCapabilities([
+        "motion",
+        "shape",
+        "slide-background",
+        "transition",
+      ]),
+    );
     await assert.rejects(
       async () =>
         resolve(
@@ -1088,16 +1084,6 @@ describe("Capability pure-data schema closure: Transition and Motion", () => {
     );
 
     assert.equal(
-      visualStyleSchema.safeParse({
-        background: "none",
-        border: "none",
-        boxShadow: "none",
-        flipH: true,
-        flipV: false,
-      }).success,
-      true,
-    );
-    assert.equal(
       layoutStyleSchema.safeParse({
         position: "absolute",
         left: 16,
@@ -1194,7 +1180,7 @@ describe("Capability pure-data schema closure: Transition and Motion", () => {
     );
     assert.equal((await resolveAll(validDoc)).slides.length, 1);
 
-    const resolveTable = createResolver([tableCapability]);
+    const resolveTable = createResolver(await selectCapabilities(["table"]));
     await assert.rejects(
       async () =>
         resolveTable(
@@ -1211,10 +1197,9 @@ describe("Capability pure-data schema closure: Transition and Motion", () => {
         error.diagnostics.some((d) => d.code === "invalid-style"),
     );
 
-    const resolvePlaceholder = createResolver([
-      slideBackgroundCapability,
-      placeholderCapability,
-    ]);
+    const resolvePlaceholder = createResolver(
+      await selectCapabilities(["slide-background", "placeholder"]),
+    );
     await assert.rejects(
       async () =>
         resolvePlaceholder(

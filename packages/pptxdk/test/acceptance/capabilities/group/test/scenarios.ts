@@ -1,23 +1,21 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-import { createMorphScope } from "@pptxdk/core";
-import { boxCapability } from "@pptxdk/core/capabilities/box";
-import { groupCapability } from "@pptxdk/core/capabilities/group";
+import { createMorphScope } from "@officedk/pptxdk";
+import { fade, motionSchedule, type MotionSchedule } from "@officedk/pptxdk";
+import { path } from "@officedk/pptxdk";
+import { transitions } from "@officedk/pptxdk";
+import { font } from "@officedk/pptxdk";
+import { BuildError } from "@officedk/pptxdk";
 import {
-  fade,
-  motionSchedule,
-  type MotionSchedule,
-} from "@pptxdk/core/capabilities/motion";
-import { path } from "@pptxdk/core/capabilities/shape";
-import { shapeCapability } from "@pptxdk/core/capabilities/shape";
-import { transitions } from "@pptxdk/core/capabilities/transition";
+  createResolver,
+  selectCapabilities,
+} from "@officedk/pptxdk/capabilities";
 import {
   box,
   cell,
   chart,
   deck,
-  font,
   group,
   image,
   row,
@@ -25,14 +23,12 @@ import {
   slide,
   table,
   text,
-} from "@pptxdk/core/document";
-import { BuildError } from "@pptxdk/core/kernel";
-import { createResolver } from "@pptxdk/core/stages";
-import { encodePng } from "@pptxdk/preview/png";
+} from "@officedk/pptxdk/vanilla";
 import { strFromU8, unzipSync } from "fflate";
 import { createElement } from "react";
 import { expect } from "vitest";
 
+import { encodePng } from "../../../../helpers/png.ts";
 import type { CapabilityScenario } from "../../../acceptance-runner.ts";
 import { Box } from "../../../adapters.ts";
 import { Cell } from "../../../adapters.ts";
@@ -1085,11 +1081,9 @@ export const groupRejectionScenario: CapabilityScenario = {
     assert.ok(validPage.svg?.includes("<svg"));
 
     // Build-time continuity, empty-group, and missing-capability rejections via formal builder.
-    const trimmedResolve = createResolver([
-      groupCapability,
-      boxCapability,
-      shapeCapability,
-    ]);
+    const trimmedResolve = createResolver(
+      await selectCapabilities(["box", "group", "shape"]),
+    );
     const trimmedBuilder = async (
       element: Parameters<typeof expandDocument>[0],
     ) => trimmedResolve(await expandDocument(element));

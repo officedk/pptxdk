@@ -1,22 +1,18 @@
 import assert from "node:assert/strict";
 
-import { documentCapabilities } from "@pptxdk/core";
-import type { printHeaderFooterMechanism } from "@pptxdk/core/capabilities/footer-placeholder";
-import {
-  deck,
-  notes,
-  shape,
-  slide,
-  type DeckProps,
-} from "@pptxdk/core/document";
-import { createImporter } from "@pptxdk/core/stages";
+import { importPptx } from "@officedk/pptxdk";
+import type { DeckProps } from "@officedk/pptxdk";
+import { deck, notes, shape, slide } from "@officedk/pptxdk/vanilla";
 import type { ValidationResult } from "@pptxdk/validation";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { createElement } from "react";
 
 import type { CapabilityScenario } from "../../../acceptance-runner.ts";
 import { Deck, Notes, Shape, Slide } from "../../../adapters.ts";
-import type { MechanismVerificationEntry } from "../../../mechanism-verification.ts";
+import type {
+  MechanismByKey,
+  MechanismVerificationEntry,
+} from "../../../mechanism-verification.ts";
 
 const props = {
   width: 640,
@@ -132,9 +128,7 @@ export const printHeaderFooterScenario: CapabilityScenario = {
     entries["ppt/notesSlides/notesSlide1.xml"] = strToU8(
       notesXml.replace("</p:spTree>", `${overrideCorner}</p:spTree>`),
     );
-    const imported = await createImporter(documentCapabilities)(
-      new Uint8Array(zipSync(entries)),
-    );
+    const imported = await importPptx(new Uint8Array(zipSync(entries)));
     const fallback = imported.report.diagnostics.find(
       (diagnostic) =>
         diagnostic.code === "compatibility-fallback" &&
@@ -184,6 +178,6 @@ export const printHeaderFooterMechanismVerifications = {
   },
 } satisfies {
   readonly "print-header-footer": MechanismVerificationEntry<
-    typeof printHeaderFooterMechanism
+    MechanismByKey<"print-header-footer">
   >;
 };

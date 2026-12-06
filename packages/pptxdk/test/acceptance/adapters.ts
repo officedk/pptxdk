@@ -21,7 +21,6 @@ import type {
   SlideLayoutSource,
   SlideProps as AuthorSlideProps,
 } from "@officedk/pptxdk/react";
-import { validatePaintOptions } from "@pptxdk/preview";
 import type { Key, ReactElement, ReactNode } from "react";
 
 export type ElementProps = { readonly children?: ReactNode };
@@ -134,4 +133,4 @@ export const Slide = author.Slide as (
   props: SlideProps & ElementProps & { readonly key?: Key | null },
 ) => ReactNode;
 
-export { paint, validatePaintOptions };
+export { paint };

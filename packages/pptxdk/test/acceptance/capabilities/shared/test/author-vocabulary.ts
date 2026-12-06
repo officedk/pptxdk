@@ -25,29 +25,27 @@ import {
   wipeOut,
   zoom,
   zoomOut,
-} from "@pptxdk/core/capabilities/motion";
+} from "@officedk/pptxdk";
+import { font, linearGradient, radialGradient } from "@officedk/pptxdk";
+import { CommonNode } from "@officedk/pptxdk";
+import {
+  type BackgroundValue,
+  type LayoutStyle,
+  type SlideBackground,
+  type TextStyle,
+  type VisualStyle,
+} from "@officedk/pptxdk";
 import {
   box,
   chart,
-  font,
-  linearGradient,
   motionScope,
-  radialGradient,
   shape,
   slide,
   text,
-} from "@pptxdk/core/document";
-import type { CommonNode } from "@pptxdk/core/kernel";
-import type {
-  BackgroundValue,
-  LayoutStyle,
-  SlideBackground,
-  TextStyle,
-  VisualStyle,
-} from "@pptxdk/core/kernel";
-import { encodePng } from "@pptxdk/preview/png";
+} from "@officedk/pptxdk/vanilla";
 import { createElement, Fragment, type ReactNode } from "react";
 
+import { encodePng } from "../../../../helpers/png.ts";
 import {
   Box,
   Chart,

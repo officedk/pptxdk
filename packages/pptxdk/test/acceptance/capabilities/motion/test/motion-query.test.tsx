@@ -1,16 +1,8 @@
 import assert from "node:assert/strict";
 
-import {
-  after,
-  breathe,
-  documentCapabilities,
-  fade,
-  repeat,
-  motionSchedule,
-} from "@pptxdk/core";
-import type { ResolvedMotion } from "@pptxdk/core/capabilities/motion";
-import { BuildQueryError, type Resolution } from "@pptxdk/core/kernel";
-import { createResolver } from "@pptxdk/core/stages";
+import { resolve } from "@officedk/pptxdk";
+import { after, breathe, fade, repeat, motionSchedule } from "@officedk/pptxdk";
+import { BuildQueryError, type Resolution } from "@officedk/pptxdk";
 import { createElement, Fragment, type ReactNode } from "react";
 import { describe, it } from "vitest";
 
@@ -23,8 +15,9 @@ import {
   useMotionScope,
 } from "../../../adapters.ts";
 import { Deck, expandDocument, Slide } from "../../../adapters.ts";
+import type { ResolvedMotion } from "./resolved-motion.ts";
 
-const resolveDefault = createResolver(documentCapabilities);
+const resolveDefault = resolve;
 
 /** Resolves the deck so query tests observe scheduling without producing a PPTX. */
 async function resolveDeck(element: ReactNode): Promise<Resolution> {

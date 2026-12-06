@@ -1,19 +1,18 @@
 import assert from "node:assert/strict";
 
+import { defineSlideLayout, linearGradient } from "@officedk/pptxdk";
+import { defineTheme } from "@officedk/pptxdk";
 import { paintPng } from "@officedk/pptxdk/node";
 import {
   deck,
-  defineSlideLayout,
-  linearGradient,
   slide,
   slideLayout,
   slideMaster,
-} from "@pptxdk/core/document";
-import { defineTheme } from "@pptxdk/core/kernel";
-import { decodePng, encodePng } from "@pptxdk/preview/png";
+} from "@officedk/pptxdk/vanilla";
 import { strFromU8, unzipSync } from "fflate";
 import { createElement } from "react";
 
+import { decodePng, encodePng } from "../../../../helpers/png.ts";
 import type { CapabilityScenario } from "../../../acceptance-runner.ts";
 import { Deck, Slide, SlideLayout, SlideMaster } from "../../../adapters.ts";
 import type { ExhaustiveMechanismVerificationMap } from "../../../mechanism-verification.ts";

@@ -1,11 +1,18 @@
 import assert from "node:assert/strict";
 
+import { importPptx, resolve } from "@officedk/pptxdk";
+import {
+  CommonNode,
+  DeckContainer,
+  defaultColorMap,
+  type ImportDiagnostic,
+  type Theme,
+  type ThemeOverride,
+} from "@officedk/pptxdk";
 import { strToU8, zipSync } from "fflate";
 import { describe, it } from "vitest";
 
-import { createResolver } from "#/document/stages.ts";
 import {
-  createImporter,
   A_NS,
   OPC_REL_NS,
   P_NS,
@@ -15,17 +22,7 @@ import {
   REL_SLIDE_MASTER,
   REL_THEME,
   R_NS,
-  type ImportDiagnostic,
-} from "#/import/index.ts";
-import {
-  CommonNode,
-  DeckContainer,
-  defaultColorMap,
-  type Theme,
-  type ThemeOverride,
-} from "#/kernel/index.ts";
-
-import { testMastersCap } from "./test-masters-cap.ts";
+} from "./helpers.ts";
 
 describe("Native themes, color maps, and theme overrides import", () => {
   it("deduplicates shared theme OPC parts to the exact same Theme instance and reads themeOverride parts", async () => {
@@ -77,7 +74,7 @@ describe("Native themes, color maps, and theme overrides import", () => {
       ),
     });
 
-    const importer = createImporter([testMastersCap]);
+    const importer = importPptx;
     const result = await importer(pptx);
     assert.deepEqual(result.report.diagnostics, []);
     assert.ok(result.document instanceof DeckContainer);
@@ -148,7 +145,7 @@ describe("Native themes, color maps, and theme overrides import", () => {
       ),
     });
 
-    const importer = createImporter([testMastersCap]);
+    const importer = importPptx;
     const result = await importer(pptx);
     assert.ok(result.document instanceof DeckContainer);
     const theme = result.document.masters[0]?.theme as Theme;
@@ -196,8 +193,7 @@ describe("Native themes, color maps, and theme overrides import", () => {
       ],
     );
 
-    const resolveImported = createResolver([testMastersCap]);
-    const resolved = await resolveImported(result.document);
+    const resolved = await resolve(result.document);
     assert.equal(resolved.slides.length, 1);
   });
 
@@ -238,7 +234,7 @@ describe("Native themes, color maps, and theme overrides import", () => {
       ),
     });
 
-    const importer = createImporter([testMastersCap]);
+    const importer = importPptx;
     const result = await importer(pptx);
     assert.ok(result.document instanceof DeckContainer);
     const theme = result.document.masters[0]?.theme as Theme;
@@ -297,7 +293,7 @@ describe("Native themes, color maps, and theme overrides import", () => {
       ),
     });
 
-    const importer = createImporter([testMastersCap]);
+    const importer = importPptx;
     const result = await importer(pptx);
     assert.ok(result.document instanceof DeckContainer);
     const theme = result.document.masters[0]?.theme as Theme;

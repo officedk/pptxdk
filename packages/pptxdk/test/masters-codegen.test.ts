@@ -1,17 +1,17 @@
 import assert from "node:assert/strict";
 
+import { BuildError, CodegenError, codegen, resolve } from "@officedk/pptxdk";
+import {
+  deck,
+  slide,
+  slideLayout,
+  slideMaster,
+} from "@officedk/pptxdk/vanilla";
 import { describe, it } from "vitest";
-
-import { CodegenError, createCodegen } from "#/codegen/index.ts";
-import { documentCapabilities } from "#/document/all.ts";
-import { deck, slide, slideLayout, slideMaster } from "#/document/document.ts";
-import { createResolver } from "#/document/stages.ts";
-import { BuildError } from "#/kernel/index.ts";
 
 describe("masters author errors", () => {
   it("validates the writable EMU range on master and layout paragraph levels", async () => {
-    const resolve = createResolver(documentCapabilities);
-    const generate = createCodegen(documentCapabilities);
+    const generate = codegen;
     for (const [field, value, valid] of [
       ["marginLeft", 0, true],
       ["marginLeft", 51_206_400 / 9525, true],
@@ -88,7 +88,7 @@ describe("masters author errors", () => {
   });
 
   it("reports invalid headerFooter and footerPlaceholders with exact codegen paths", () => {
-    const generate = createCodegen(documentCapabilities);
+    const generate = codegen;
 
     const badHeaderFooterDoc = deck({ width: 960, height: 540 }).append(
       slideMaster({

@@ -1,41 +1,39 @@
 import assert from "node:assert/strict";
 
-import { describe, it } from "vitest";
-
-import { mastersCapability } from "#/capabilities/masters/masters.ts";
-import { dateTimeAuthorPropsSchema } from "#/capabilities/shared/text-schemas.ts";
-import { slideBackgroundCapability } from "#/capabilities/slide-background/slide-background.ts";
-import { createCodegen, defineSlideCodegen, expr } from "#/codegen/index.ts";
-import { deck, slide, slideLayout, slideMaster } from "#/document/document.ts";
-import {
-  deckPropsSchema,
-  slidePropsSchema,
-  type DeckProps,
-  type SlideAuthorProps,
-} from "#/document/document.ts";
-import { createResolver } from "#/document/stages.ts";
-import {
-  CommonNode,
-  createDeckNode,
-  createSectionNode,
-  createSlideNode,
-} from "#/kernel/document.ts";
 import {
   BuildError,
+  CommonNode,
   createMorphScope,
-  deckCorePropsSchema,
-  layoutPlaceholderSpecSchema,
-  masterPlaceholderSpecSchema,
+  deckPropsSchema,
   resourceSourceSchema,
+  resolve,
   sectionPropsSchema,
   slideBackgroundSchema,
   slideFooterValueSchema,
+  slideLayoutDataPropsSchema,
+  slideMasterDataPropsSchema,
   slideNumberValueSchema,
-  type LayoutPlaceholderSpec,
+  slidePropsSchema,
+  type CapabilityModule,
+  type DeckProps,
   type SectionProps,
   type SlideBackground,
-} from "#/kernel/index.ts";
-import type { SlideCapabilityModule } from "#/kernel/types.ts";
+} from "@officedk/pptxdk";
+import {
+  createResolver,
+  selectCapabilities,
+} from "@officedk/pptxdk/capabilities";
+import {
+  dateTime,
+  deck,
+  paragraph,
+  section,
+  slide,
+  slideLayout,
+  slideMaster,
+  text,
+} from "@officedk/pptxdk/vanilla";
+import { describe, it } from "vitest";
 
 describe("Slice 3: Deck/Slide/Section schemas, resolve validation, and declaration preservation", () => {
   it("exports DeckProps, SlideProps, SectionProps, and SlideBackground schemas", () => {
@@ -92,31 +90,13 @@ describe("Slice 3: Deck/Slide/Section schemas, resolve validation, and declarati
     assert.equal(deckProps.notesHeaderFooter?.header, "Internal Notes");
     assert.equal(deckProps.handoutHeaderFooter?.pageNumber, true);
     assert.equal(
-      deckCorePropsSchema.safeParse({ notesHeaderFooter: { header: "Notes" } })
-        .success,
-      false,
-    );
-    assert.equal(
       deckPropsSchema.safeParse({
         notesHeaderFooter: { dateTime: { lang: "bad lang!" } },
       }).success,
       false,
     );
-    assert.equal(
-      dateTimeAuthorPropsSchema.safeParse({ id: "dt1", format: "datetime2" })
-        .success,
-      true,
-    );
-    assert.equal(
-      dateTimeAuthorPropsSchema.safeParse({ id: "" }).success,
-      false,
-    );
-    assert.equal(
-      dateTimeAuthorPropsSchema.safeParse({ format: "not-a-format" }).success,
-      false,
-    );
 
-    const slideProps: SlideAuthorProps = slidePropsSchema.parse({
+    const slideProps = slidePropsSchema.parse({
       id: "cover",
       hidden: false,
       style: {
@@ -145,34 +125,43 @@ describe("Slice 3: Deck/Slide/Section schemas, resolve validation, and declarati
     assert.equal(slideProps.id, "cover");
     assert.deepEqual(slideProps.style?.background, bg);
 
-    const placeholderSpec: LayoutPlaceholderSpec =
-      layoutPlaceholderSpecSchema.parse({
-        type: "body",
-        idx: 1,
-        size: "half",
-        style: {
-          position: "absolute",
-          left: 80,
-          top: 140,
-          width: 520,
-          height: 400,
-          background: "none",
-          border: "none",
-          boxShadow: "none",
-          flipH: false,
-          flipV: true,
+    const layout = slideLayoutDataPropsSchema.parse({
+      id: "layout",
+      name: "Layout",
+      type: "blank",
+      placeholders: {
+        body: {
+          type: "body",
+          idx: 1,
+          size: "half",
+          style: {
+            position: "absolute",
+            left: 80,
+            top: 140,
+            width: 520,
+            height: 400,
+            background: "none",
+            border: "none",
+            boxShadow: "none",
+            flipH: false,
+            flipV: true,
+          },
         },
-      });
-    assert.equal(placeholderSpec.size, "half");
-    assert.equal(placeholderSpec.style?.flipV, true);
+      },
+    });
+    assert.equal(layout.placeholders?.body?.size, "half");
     // Desktop PowerPoint rejects `hdr` on slide layouts but accepts it on notes/handout
     // masters and imports it there; the two schemas therefore narrow differently.
     assert.equal(
-      layoutPlaceholderSpecSchema.safeParse({ type: "hdr" }).success,
+      slideLayoutDataPropsSchema.safeParse({
+        placeholders: { p: { type: "hdr" } },
+      }).success,
       false,
     );
     assert.equal(
-      masterPlaceholderSpecSchema.safeParse({ type: "hdr" }).success,
+      slideMasterDataPropsSchema.safeParse({
+        placeholders: { p: { type: "hdr" } },
+      }).success,
       true,
     );
 
@@ -192,7 +181,7 @@ describe("Slice 3: Deck/Slide/Section schemas, resolve validation, and declarati
   });
 
   it("preserves resolve BuildError codes and paths for Deck, Section, Slide, and LinkTarget", async () => {
-    const resolve = createResolver([]);
+    const resolveEmpty = createResolver([]);
 
     const expectBuildError = (
       fn: () => Promise<unknown>,
@@ -210,69 +199,89 @@ describe("Slice 3: Deck/Slide/Section schemas, resolve validation, and declarati
         return true;
       });
 
-    const badDeckUnknown = createDeckNode({ unexpected: true } as never).append(
-      createSlideNode({ id: "s1" }),
+    const badDeckUnknown = deck({ unexpected: true } as never).append(
+      slide({ id: "s1" }),
     );
     await expectBuildError(
-      () => resolve(badDeckUnknown),
+      () => resolveEmpty(badDeckUnknown),
       "unknown-prop",
       "deck",
     );
 
-    const badDeckDim = createDeckNode({ width: 10 }).append(
-      createSlideNode({ id: "s1" }),
+    const badDeckDim = deck({ width: 10 }).append(slide({ id: "s1" }));
+    await expectBuildError(
+      () => resolveEmpty(badDeckDim),
+      "invalid-prop",
+      "deck",
     );
-    await expectBuildError(() => resolve(badDeckDim), "invalid-prop", "deck");
 
-    const badDeckTitle = createDeckNode({ title: "bad\u0000title" }).append(
-      createSlideNode({ id: "s1" }),
-    );
-    await expectBuildError(() => resolve(badDeckTitle), "invalid-prop", "deck");
-
-    const badSectionProp = createDeckNode({}).append(
-      createSectionNode({ name: "S1", extra: 1 } as never).append(
-        createSlideNode({ id: "s1" }),
-      ),
+    const badDeckTitle = deck({ title: "bad\u0000title" }).append(
+      slide({ id: "s1" }),
     );
     await expectBuildError(
-      () => resolve(badSectionProp),
+      () => resolveEmpty(badDeckTitle),
+      "invalid-prop",
+      "deck",
+    );
+
+    const badSectionProp = deck({}).append(
+      section({ name: "S1", extra: 1 } as never).append(slide({ id: "s1" })),
+    );
+    await expectBuildError(
+      () => resolveEmpty(badSectionProp),
       "unknown-prop",
       "deck/section[1]",
     );
 
-    const badSectionName = createDeckNode({}).append(
-      createSectionNode({ name: "   " }).append(createSlideNode({ id: "s1" })),
+    const badSectionName = deck({}).append(
+      section({ name: "   " }).append(slide({ id: "s1" })),
     );
     await expectBuildError(
-      () => resolve(badSectionName),
+      () => resolveEmpty(badSectionName),
       "invalid-prop",
       "deck/section[1]",
     );
 
-    const badSlideHidden = createDeckNode({}).append(
-      createSlideNode({ id: "s1", hidden: "yes" as never }),
+    const badSlideHidden = deck({}).append(
+      slide({ id: "s1", hidden: "yes" as never }),
     );
     await expectBuildError(
-      () => resolve(badSlideHidden),
+      () => resolveEmpty(badSlideHidden),
       "invalid-prop",
       "deck/slide[s1]",
     );
 
-    const badSlideStyle = createDeckNode({}).append(
-      createSlideNode({ id: "s1", style: { zIndex: 2 } as never }),
+    const badSlideStyle = deck({}).append(
+      slide({ id: "s1", style: { zIndex: 2 } as never }),
     );
     await expectBuildError(
-      () => resolve(badSlideStyle),
+      () => resolveEmpty(badSlideStyle),
       "invalid-style",
       "deck/slide[s1]",
     );
+
+    const badDateTime = deck({}).append(
+      slide({ id: "s1" }).append(
+        text(
+          [paragraph([dateTime({ id: "dt", format: "bad-format" as never })])],
+          { id: "t1", style: { width: 100, height: 40 } },
+        ),
+      ),
+    );
+    await assert.rejects(resolve(badDateTime), (error: unknown) => {
+      assert(error instanceof BuildError);
+      assert.equal(
+        error.diagnostics[0]?.path,
+        "deck/slide[s1]/text[t1]/paragraph[1]/date-time[dt]",
+      );
+      return true;
+    });
   });
 
   it("preserves unit declarations, omitted vs explicit overrides, patch undefined removal, snapshotting, and identity", () => {
-    // 1. "32pt" vs 32 vs "32px" preserved verbatim in CommonNode props
-    const sPt = createSlideNode({ id: "s-pt", style: { fontSize: "32pt" } });
-    const sNum = createSlideNode({ id: "s-num", style: { fontSize: 32 } });
-    const sPx = createSlideNode({ id: "s-px", style: { fontSize: "32px" } });
+    const sPt = slide({ id: "s-pt", style: { fontSize: "32pt" } });
+    const sNum = slide({ id: "s-num", style: { fontSize: 32 } });
+    const sPx = slide({ id: "s-px", style: { fontSize: "32px" } });
     assert.equal(
       (sPt.props["style"] as { fontSize?: unknown }).fontSize,
       "32pt",
@@ -283,14 +292,12 @@ describe("Slice 3: Deck/Slide/Section schemas, resolve validation, and declarati
       "32px",
     );
 
-    // 2. Omitted default vs explicit equal-value override
-    const omittedWidthDeck = createDeckNode({});
-    const explicitWidthDeck = createDeckNode({ width: 1280 });
+    const omittedWidthDeck = deck({});
+    const explicitWidthDeck = deck({ width: 1280 });
     assert.equal(Object.hasOwn(omittedWidthDeck.props, "width"), false);
     assert.equal(Object.hasOwn(explicitWidthDeck.props, "width"), true);
     assert.equal(explicitWidthDeck.props["width"], 1280);
 
-    // 3. .style(patch) omission vs explicit undefined
     sPt.style({ color: "#AA0000" });
     assert.deepEqual(
       { ...(sPt.props["style"] as object) },
@@ -302,16 +309,13 @@ describe("Slice 3: Deck/Slide/Section schemas, resolve validation, and declarati
     sPt.style({ fontSize: undefined });
     assert.deepEqual(
       { ...(sPt.props["style"] as object) },
-      {
-        color: "#AA0000",
-      },
+      { color: "#AA0000" },
     );
     assert.equal(
       Object.hasOwn(sPt.props["style"] as Record<string, unknown>, "fontSize"),
       false,
     );
 
-    // 4. Call-time value snapshotting & instance identity preservation
     const morphScope = createMorphScope();
     const morphKey = morphScope.handle("hero");
     const handle = Object.assign(() => {}, { type: "motion-scope-handle" });
@@ -345,6 +349,10 @@ describe("Slice 3: Deck/Slide/Section schemas, resolve validation, and declarati
 
 describe("Container capability slots", () => {
   it("uses the selected background owner consistently on a master, layout, and slide", async () => {
+    const mastersOnly = createResolver(await selectCapabilities(["masters"]));
+    const withBackground = createResolver(
+      await selectCapabilities(["masters", "slide-background"]),
+    );
     for (const owner of ["master", "layout", "slide"] as const) {
       for (const background of [
         { background: "#243658" },
@@ -363,31 +371,27 @@ describe("Container capability slots", () => {
         );
         const field =
           "background" in background ? "background" : "style.background";
-        await assert.rejects(
-          async () => createResolver([mastersCapability])(document),
-          (error) => {
-            assert(error instanceof BuildError);
-            const diagnostic = error.diagnostics[0];
-            assert.equal(diagnostic?.code, "missing-capability");
-            assert.equal(diagnostic.capability, "slide-background");
-            assert.equal(diagnostic.field, field);
-            return true;
-          },
-        );
-        await createResolver([mastersCapability, slideBackgroundCapability])(
-          document,
-        );
+        await assert.rejects(mastersOnly(document), (error) => {
+          assert(error instanceof BuildError);
+          const diagnostic = error.diagnostics[0];
+          assert.equal(diagnostic?.code, "missing-capability");
+          assert.equal(diagnostic.capability, "slide-background");
+          assert.equal(diagnostic.field, field);
+          return true;
+        });
+        await withBackground(document);
       }
     }
   });
 
   it("reports the capability declaration separately from the missing container field", async () => {
+    const empty = createResolver([]);
     for (const [props, field, capability] of [
       [{ advanceAfter: 1000 }, "advanceAfter", "transition"],
       [{ footer: "Confidential" }, "footer", "footer-placeholder"],
     ] as const) {
       await assert.rejects(
-        createResolver([])(deck().append(slide({ id: "page", ...props }))),
+        empty(deck().append(slide({ id: "page", ...props }))),
         (error) => {
           assert(error instanceof BuildError);
           const diagnostic = error.diagnostics[0];
@@ -401,28 +405,22 @@ describe("Container capability slots", () => {
   });
 
   it("accepts a custom Deck property only when registered for Deck", async () => {
-    const module: SlideCapabilityModule = {
+    type SlideModule = Extract<
+      CapabilityModule,
+      { readonly bindSlide: unknown }
+    >;
+    const module: SlideModule = {
       declaration: "fixture-deck-owner",
       containerSlots: { deck: ["fixtureLabel"] },
       slot: "background",
-      codegen: defineSlideCodegen({
-        slideProps: {
-          fixtureLabel: (value, ctx) => expr(ctx.emitValueExpr(value)),
-        },
-      }),
       bindSlide() {
         throw new Error("The deck property does not bind to individual slides");
       },
     };
-    const document = createDeckNode({ fixtureLabel: "registered" }).append(
+    const document = deck({ fixtureLabel: "registered" } as never).append(
       slide({ id: "page" }),
     );
     assert.equal((await createResolver([module])(document)).slides.length, 1);
-    const generated = createCodegen([module])(document, { target: "vanilla" });
-    assert.match(
-      String(generated.files[generated.entry]),
-      /fixtureLabel: "registered"/u,
-    );
     await assert.rejects(
       async () =>
         createResolver([
@@ -432,9 +430,12 @@ describe("Container capability slots", () => {
         error instanceof BuildError &&
         error.diagnostics[0]?.code === "unknown-prop",
     );
+    const mastersWithBackground = createResolver(
+      await selectCapabilities(["masters", "slide-background"]),
+    );
     await assert.rejects(
       async () =>
-        createResolver([mastersCapability, slideBackgroundCapability])(
+        mastersWithBackground(
           deck().append(
             slideMaster({ footer: true } as never).append(slideLayout()),
             slide({ id: "page" }),
@@ -447,9 +448,13 @@ describe("Container capability slots", () => {
   });
 
   it("propagates dotted container slots across SlideMaster, SlideLayout, and Slide while stripping them from core style schemas", async () => {
+    type SlideModule = Extract<
+      CapabilityModule,
+      { readonly bindSlide: unknown }
+    >;
     const observed: Array<{ readonly type: string; readonly tag: unknown }> =
       [];
-    const dottedModule: SlideCapabilityModule = {
+    const dottedModule: SlideModule = {
       declaration: "fixture-dotted-style",
       containerSlots: {
         master: ["style.fixtureTag"],
@@ -489,9 +494,11 @@ describe("Container capability slots", () => {
       }),
     );
 
-    const resolution = await createResolver([mastersCapability, dottedModule])(
-      doc,
-    );
+    const withMasters = createResolver(await selectCapabilities(["masters"]));
+    const resolution = await createResolver([
+      ...(await selectCapabilities(["masters"])),
+      dottedModule,
+    ])(doc);
     assert.equal(resolution.slides.length, 1);
     assert.deepEqual(observed, [
       { type: "slide-master", tag: "master-tag" },
@@ -500,7 +507,7 @@ describe("Container capability slots", () => {
     ]);
 
     await assert.rejects(
-      async () => createResolver([mastersCapability])(doc),
+      async () => withMasters(doc),
       (error) =>
         error instanceof BuildError &&
         error.diagnostics[0]?.code === "unknown-prop" &&

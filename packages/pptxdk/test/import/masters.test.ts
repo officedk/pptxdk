@@ -1,11 +1,17 @@
 import assert from "node:assert/strict";
 
+import { importPptx, resolve } from "@officedk/pptxdk";
+import {
+  CommonNode,
+  DeckContainer,
+  SlideMasterContainer,
+  type ResolvedSlideLayout,
+} from "@officedk/pptxdk";
+import { slide, type SlideLayoutContainer } from "@officedk/pptxdk/vanilla";
 import { strToU8, zipSync } from "fflate";
 import { describe, it } from "vitest";
 
-import { createResolver } from "#/document/stages.ts";
 import {
-  createImporter,
   A_NS,
   OPC_REL_NS,
   P_NS,
@@ -15,20 +21,7 @@ import {
   REL_SLIDE_MASTER,
   REL_THEME,
   R_NS,
-  XmlElementCursor,
-  parseXmlPart,
-  readLineBorder,
-} from "#/import/index.ts";
-import type { SlideLayoutContainer } from "#/kernel/document.ts";
-import { createSlideNode } from "#/kernel/document.ts";
-import {
-  CommonNode,
-  DeckContainer,
-  SlideMasterContainer,
-  type ResolvedSlideLayout,
-} from "#/kernel/index.ts";
-
-import { testMastersCap } from "./test-masters-cap.ts";
+} from "./helpers.ts";
 
 const minimalThemeXml = `<a:theme xmlns:a="${A_NS}" name="T"><a:themeElements><a:clrScheme name="C"><a:dk1><a:srgbClr val="111111"/></a:dk1><a:lt1><a:srgbClr val="FFFFFF"/></a:lt1><a:dk2><a:srgbClr val="222222"/></a:dk2><a:lt2><a:srgbClr val="EEEEEE"/></a:lt2><a:accent1><a:srgbClr val="2563EB"/></a:accent1><a:accent2><a:srgbClr val="10B981"/></a:accent2><a:accent3><a:srgbClr val="F59E0B"/></a:accent3><a:accent4><a:srgbClr val="EF4444"/></a:accent4><a:accent5><a:srgbClr val="8B5CF6"/></a:accent5><a:accent6><a:srgbClr val="06B6D4"/></a:accent6><a:hlink><a:srgbClr val="0000FF"/></a:hlink><a:folHlink><a:srgbClr val="800080"/></a:folHlink></a:clrScheme><a:fontScheme name="F"><a:majorFont><a:latin typeface="Arial"/></a:majorFont><a:minorFont><a:latin typeface="Arial"/></a:minorFont></a:fontScheme><a:fmtScheme name="O"><a:fillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:fillStyleLst><a:lnStyleLst><a:ln w="6350"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln></a:lnStyleLst><a:effectStyleLst><a:effectStyle><a:effectLst/></a:effectStyle></a:effectStyleLst><a:bgFillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:bgFillStyleLst></a:fmtScheme></a:themeElements></a:theme>`;
 
@@ -70,7 +63,7 @@ describe("SlideMaster and SlideLayout import", () => {
         `<Relationships xmlns="${OPC_REL_NS}"><Relationship Id="rId1" Type="${REL_SLIDE_MASTER}" Target="../slideMasters/slideMaster2.xml"/></Relationships>`,
       ),
     });
-    const importer = createImporter([testMastersCap]);
+    const importer = importPptx;
     const pendingImport = importer(bytes);
     bytes.fill(0);
     const result = await pendingImport;
@@ -101,7 +94,6 @@ describe("SlideMaster and SlideLayout import", () => {
     assert.equal(master2.layouts[0]?.props["preserve"], true);
 
     // Resolve the 0-slide deck as-is.
-    const resolve = createResolver([testMastersCap]);
     const zeroSlideResolution = await resolve(result.document);
     assert.equal(zeroSlideResolution.report.slides.length, 0);
     assert.equal(zeroSlideResolution.report.masters?.length, 2);
@@ -110,9 +102,7 @@ describe("SlideMaster and SlideLayout import", () => {
 
     // Append a new slide referencing master 2's previously idle layout.
     const idleLayout = master2.layouts[0];
-    result.document.append(
-      createSlideNode({ id: "cover", layout: idleLayout }),
-    );
+    result.document.append(slide({ id: "cover", layout: idleLayout }));
     const withSlideResolution = await resolve(result.document);
     assert.equal(withSlideResolution.report.slides.length, 1);
     assert.equal(withSlideResolution.report.slides[0]?.id, "cover");
@@ -162,7 +152,7 @@ describe("SlideMaster and SlideLayout import", () => {
         `<Relationships xmlns="${OPC_REL_NS}"><Relationship Id="rId1" Type="${REL_SLIDE_LAYOUT}" Target="../slideLayouts/slideLayout1.xml"/></Relationships>`,
       ),
     });
-    const importer = createImporter([testMastersCap]);
+    const importer = importPptx;
     const pendingImport = importer(bytes);
     bytes.fill(0);
     const result = await pendingImport;
@@ -193,7 +183,6 @@ describe("SlideMaster and SlideLayout import", () => {
     );
     assert.equal(slides[0]?.props["layout"], master.layouts[0]);
 
-    const resolve = createResolver([testMastersCap]);
     const resolved = await resolve(result.document);
     const resolvedLayouts: readonly ResolvedSlideLayout[] =
       resolved.report.masters?.[0]?.layouts ?? [];
@@ -260,7 +249,7 @@ describe("SlideMaster and SlideLayout import", () => {
         `<Relationships xmlns="${OPC_REL_NS}"><Relationship Id="rId1" Type="${REL_SLIDE_LAYOUT}" Target="../slideLayouts/slideLayout1.xml"/></Relationships>`,
       ),
     });
-    const importer = createImporter([testMastersCap]);
+    const importer = importPptx;
     const pendingImport = importer(bytes);
     bytes.fill(0);
     const result = await pendingImport;
@@ -358,7 +347,7 @@ describe("SlideMaster and SlideLayout import", () => {
       ),
     });
 
-    const importer = createImporter([testMastersCap]);
+    const importer = importPptx;
     const result = await importer(pptx);
     assert.deepEqual(result.report.diagnostics, []);
     assert.ok(result.document instanceof DeckContainer);
@@ -438,7 +427,7 @@ describe("SlideMaster and SlideLayout import", () => {
       ),
     });
 
-    const importer = createImporter([testMastersCap]);
+    const importer = importPptx;
     const result = await importer(pptx);
     assert.deepEqual(result.report.diagnostics, []);
     assert.ok(result.document instanceof DeckContainer);
@@ -504,25 +493,6 @@ describe("SlideMaster and SlideLayout import", () => {
     });
   });
 
-  it("readLineBorder distinguishes <a:noFill/> from omitted line fill", () => {
-    const noFillCursor = XmlElementCursor.createRoot(
-      parseXmlPart("test.xml", `<a:ln xmlns:a="${A_NS}"><a:noFill/></a:ln>`),
-      "test.xml",
-    );
-    assert.deepEqual(readLineBorder(noFillCursor, { part: "test.xml" }, []), {
-      noFill: true,
-    });
-
-    const emptyLnCursor = XmlElementCursor.createRoot(
-      parseXmlPart("test.xml", `<a:ln xmlns:a="${A_NS}" w="12700"/>`),
-      "test.xml",
-    );
-    assert.deepEqual(
-      readLineBorder(emptyLnCursor, { part: "test.xml" }, []),
-      {},
-    );
-  });
-
   it("reads orthogonal eastAsianFontFamily and differential <a:ea>-only slots in master defRPr including equal Latin and East Asian theme slots", async () => {
     const pptx = zipSync({
       "_rels/.rels": strToU8(
@@ -548,7 +518,7 @@ describe("SlideMaster and SlideLayout import", () => {
       ),
     });
 
-    const importer = createImporter([testMastersCap]);
+    const importer = importPptx;
     const result = await importer(pptx);
     assert.ok(result.document instanceof DeckContainer);
     const textStyles = result.document.masters[0]?.props["textStyles"] as {

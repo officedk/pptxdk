@@ -1,16 +1,16 @@
 import assert from "node:assert/strict";
 
-import { documentCapabilities } from "@pptxdk/core";
+import { codegen } from "@officedk/pptxdk";
+import { defineSlideLayout } from "@officedk/pptxdk";
+import { CommonContainer, CommonNode } from "@officedk/pptxdk";
+import { CodegenError } from "@officedk/pptxdk";
 import {
   deck,
-  defineSlideLayout,
   placeholder,
   slide,
   slideLayout,
   slideMaster,
-} from "@pptxdk/core/document";
-import { CommonContainer, CommonNode } from "@pptxdk/core/kernel";
-import { CodegenError, createCodegen } from "@pptxdk/core/stages";
+} from "@officedk/pptxdk/vanilla";
 import { createElement } from "react";
 import { describe, it } from "vitest";
 
@@ -71,7 +71,7 @@ describe("placeholder capability codegen", () => {
       ),
     );
 
-    const generate = createCodegen(documentCapabilities);
+    const generate = codegen;
     for (const doc of [vanillaDoc, reactDoc]) {
       const vanilla = generate(doc, { target: "vanilla" });
       const react = generate(doc, { target: "react" });
@@ -104,7 +104,7 @@ describe("placeholder capability codegen", () => {
       slide({ id: "s1" }).append(badPlaceholder),
     );
 
-    const generate = createCodegen(documentCapabilities);
+    const generate = codegen;
     assert.throws(
       () => generate(doc, { target: "vanilla" }),
       (error: unknown) =>

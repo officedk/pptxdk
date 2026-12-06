@@ -1,12 +1,9 @@
 import { readFileSync } from "node:fs";
 
-import {
-  font,
-  linearGradient,
-  radialGradient,
-  type TextAuthorProps,
-} from "@pptxdk/core/document";
-import { encodePng } from "@pptxdk/preview/png";
+import { font, linearGradient, radialGradient } from "@officedk/pptxdk";
+import type { TextAuthorProps } from "@officedk/pptxdk/vanilla";
+
+import { encodePng } from "../../helpers/png.ts";
 
 /** Text, placeholder, and footer styles share this author style vocabulary. */
 export type AuthorStyleVariant = NonNullable<TextAuthorProps["style"]>;

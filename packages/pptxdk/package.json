@@ -77,7 +77,7 @@
     "export:acceptance-artifacts": "node scripts/export-acceptance-artifacts.ts",
     "test:browser": "vitest run --config vitest.browser.config.ts",
     "browser:prepare": "playwright install chromium",
-    "check:conditional": "node --conditions=source scripts/check-external-corpus.ts"
+    "check:conditional": "node scripts/check-external-corpus.ts"
   },
   "dependencies": {
     "@babel/parser": "catalog:",

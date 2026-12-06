@@ -340,48 +340,23 @@ export const stringWidthDeck = (
     });
     assert.equal(parsedPrintDeck.notesHeaderFooter?.header, "Speaker Header");
 
-    const nonAuthoringExports = new Set([
-      "AuthorQuery",
-      "AuthorQueryError",
-      "CommonContainer",
-      "CommonNode",
-      "DeckContainer",
-      "Mount",
-      "RichTextContainer",
-      "SlideContainer",
-      "SlideLayoutContainer",
-      "SlideMasterContainer",
-      "appendJSX",
-      "buildDiagnosticSchema",
-      "defaultColorMap",
-      "expandDocument",
-      "expandFragment",
-      "fromVanilla",
-      "isMorphKey",
-      "isNativeColorSlot",
-      "isSchemeColorName",
-      "isSchemeColorSlot",
-      "isSlideLayoutDefinition",
-      "isTheme",
-      "isThemeFontSlot",
-      "nativeColorSlots",
-      "schemeColorNames",
-      "schemeColorSlots",
-      "themeFontSlots",
-    ]);
-    const vanillaExports = Object.keys(
-      await import("@officedk/pptxdk/vanilla"),
-    );
-    const reactExports = Object.keys(await import("@officedk/pptxdk/react"));
-    const { isReservedCodegenIdentifier } = await import("@pptxdk/core/stages");
     const { slideMaster } = await import("@officedk/pptxdk/vanilla");
-    const authoringExportNames = [
-      ...new Set([...vanillaExports, ...reactExports]),
-    ].filter((name) => !nonAuthoringExports.has(name));
-    assert.deepEqual(
-      authoringExportNames.filter((name) => !isReservedCodegenIdentifier(name)),
-      [],
-      "Every public authoring component and factory exported from ./vanilla and ./react must be reserved in codegen",
+    const reservedIdDoc = deck({ width: 320, height: 180 }).append(
+      slide({ id: "deck" }).append(
+        text("Reserved ids", {
+          id: "slide",
+          style: { width: 120, height: 24 },
+        }),
+      ),
+    );
+    const generatedReserved = codegen(reservedIdDoc, { target: "vanilla" });
+    const generatedReservedSource = generatedReserved.files[
+      generatedReserved.entry
+    ] as string;
+    assert.match(generatedReservedSource, /const deckSlide = slide/u);
+    assert.doesNotMatch(
+      generatedReservedSource,
+      /^(?:const|function) (?:deck|slide|text)\b/mu,
     );
     const collisionDoc = deck({ width: 960, height: 540 }).append(
       ...["Comment", "Video", "Audio", "video", "audio"].map((name) =>

@@ -132,6 +132,8 @@ export const authorStyleVariants: readonly AuthorStyleVariant[] = [
   { fontWeight: "normal" },
   { fontWeight: "bold" },
   { fontFamily: authorItalicFont },
+  { eastAsianFontFamily: "major" },
+  { eastAsianFontFamily: "minor" },
   ...(["left", "center", "right", "justify"] as const).map((align) => ({
     align,
   })),

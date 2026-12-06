@@ -92,7 +92,12 @@ function buildPlaceholderSpecs(): Readonly<
   specs["list-bullet"] = {
     type: "body",
     idx: nextIndex(),
-    listStyles: { 1: { list: { type: "bullet", character: "•" } } },
+    listStyles: {
+      1: {
+        list: { type: "bullet", character: "•" },
+        eastAsianFontFamily: "minor",
+      },
+    },
   };
   specs["list-number"] = {
     type: "body",

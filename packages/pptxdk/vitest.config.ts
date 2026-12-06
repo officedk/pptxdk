@@ -30,6 +30,7 @@ export default defineConfig({
             "test/acceptance/**",
             "test/browser/**",
             "test/schema-value-coverage/**",
+            "test/public-type-extractor/**",
           ],
         },
       },

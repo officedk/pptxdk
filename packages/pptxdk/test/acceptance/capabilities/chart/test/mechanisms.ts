@@ -733,7 +733,11 @@ const presentationComboProps = {
             type: "percentage" as const,
             value: 10,
             include: "both" as const,
-            line: { color: "#065F46" as const, width: 1 },
+            line: {
+              color: "#065F46" as const,
+              width: 1,
+              dash: "longDashDot" as const,
+            },
           },
         },
       ],

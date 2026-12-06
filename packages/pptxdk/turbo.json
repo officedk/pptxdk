@@ -44,6 +44,7 @@
       "inputs": [
         "src/**",
         "test/**",
+        "dist/**",
         "fonts/**",
         "native/**",
         "scripts/**",
@@ -60,6 +61,7 @@
       "inputs": [
         "src/**",
         "test/acceptance/**",
+        "dist/**",
         "fonts/**",
         "native/**",
         "test/assets/**",
@@ -78,6 +80,8 @@
         "src/**",
         "test/acceptance/**",
         "test/schema-value-coverage/**",
+        "test/public-type-extractor/**",
+        "dist/**",
         "fonts/**",
         "native/**",
         "test/assets/**",

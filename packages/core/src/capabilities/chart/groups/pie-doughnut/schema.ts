@@ -86,12 +86,10 @@ const sharedSchema = DoughnutSharedGroupRawSchema.superRefine(
 );
 export const pieDeclaration = {
   shape: PieChartGroupRawSchema.unwrap().shape,
-  authorSchema: PieChartGroupRawSchema,
   parse: (value: unknown) => pieChartGroupSchema.safeParse(value),
 };
 export const doughnutDeclaration = {
   shape: DoughnutSharedGroupRawSchema.unwrap().shape,
-  authorSchema: z.union([independentSchema, sharedSchema]),
   parse: (value: Record<string, unknown>) =>
     (isPlainRecord(value["data"]) &&
     value["data"]["kind"] === "independent-categories"

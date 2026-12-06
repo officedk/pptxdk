@@ -52,11 +52,9 @@ const areaChartGroupSchema =
 
 export const lineDeclaration = {
   shape: LineChartGroupRawSchema.unwrap().shape,
-  authorSchema: LineChartGroupRawSchema,
   parse: (value: unknown) => lineChartGroupSchema.safeParse(value),
 };
 export const areaDeclaration = {
   shape: AreaChartGroupRawSchema.unwrap().shape,
-  authorSchema: AreaChartGroupRawSchema,
   parse: (value: unknown) => areaChartGroupSchema.safeParse(value),
 };

@@ -1,7 +1,7 @@
 import type { AuthorValueExemption } from "./author-value-coverage.ts";
 
 const containerOnlyStyleReason =
-  "Footer placeholder styles are text styles: resolve rejects flex or grid container layout values with a typed BuildError, so these values cannot reach written output in that context.";
+  "Footer placeholder styles are text styles: flex and grid container layout values are accepted by the shared style schema but no footer writer consumes them, so the emitted package is byte-identical with or without the value.";
 
 const footerContainerValues = {
   alignContent: [
@@ -59,73 +59,40 @@ const footerContainerValues = {
   ],
 } as const;
 
-const footerContainerExemptions: readonly AuthorValueExemption[] =
-  Object.entries(footerContainerValues).flatMap(([key, values]) =>
-    values.map((value): AuthorValueExemption => ({
-      type: "unusable",
-      path: `footerPlaceholders.dateTime.style.${key}`,
-      value,
-      reason: containerOnlyStyleReason,
-    })),
-  );
-
-const motionSchemeColors = [
-  "accent1",
-  "accent2",
-  "accent3",
-  "accent4",
-  "accent5",
-  "accent6",
-  "bg1",
-  "bg2",
-  "dk1",
-  "dk2",
-  "folHlink",
-  "hlink",
-  "lt1",
-  "lt2",
-  "tx1",
-  "tx2",
+const footerSlotPaths = [
+  "dateTime.style",
+  "footer.style",
+  "slideNumber.style",
+  "footerPlaceholders.dateTime.style",
+  "footerPlaceholders.footer.style",
+  "footerPlaceholders.slideNumber.style",
 ] as const;
+
+const footerContainerExemptions: readonly AuthorValueExemption[] =
+  footerSlotPaths.flatMap((slotPath) =>
+    Object.entries(footerContainerValues).flatMap(([key, values]) =>
+      values.map((value): AuthorValueExemption => ({
+        type: "does-not-affect-output",
+        path: `${slotPath}.${key}`,
+        value,
+        reason: containerOnlyStyleReason,
+      })),
+    ),
+  );
 
 /**
  * Author schema fields that need no per-value capability scenario. Every entry is machine-checked:
  * `unusable` requires a typed BuildError from resolve, `does-not-affect-output` requires identical
- * emitted packages, and `opaque` requires a legal `z.custom` value in a registered scenario.
- * Paths or values that disappear from the schemas fail the check.
+ * emitted packages, and `opaque` requires a legal sealed handle value in a registered scenario.
+ * Paths or values that disappear from the public author types fail the check.
  */
 export const authorValueExemptions: readonly AuthorValueExemption[] = [
-  {
-    type: "opaque",
-    path: "axes.*.min",
-    reason:
-      "Axis minimum is a custom schema accepting finite numeric or date bounds; authored bounds are concrete values, not an enumerable literal vocabulary.",
-  },
-  {
-    type: "opaque",
-    path: "axes.*.style.fontFamily",
-    reason:
-      "Chart axis font references are runtime Font objects validated by a custom schema; concrete faces and weights are enumerated at their own schema paths.",
-  },
-  {
-    type: "opaque",
-    path: "axes.*.style.fontFamily.faces[].data",
-    reason:
-      "Font face bytes are opaque resource data validated by a custom byte schema, not author-selectable literal values.",
-  },
   {
     type: "opaque",
     path: "scope",
     reason:
       "MotionScope identity is an opaque runtime handle; only its generated native ids reach the PPTX, so no enumerable author value exists.",
   },
-  ...motionSchemeColors.map((value): AuthorValueExemption => ({
-    type: "unusable",
-    path: "enter.fromColor",
-    value,
-    reason:
-      "motionHexColorSchema pipes the shared color vocabulary into a #RRGGBB requirement; resolve rejects scheme color names before writing.",
-  })),
   {
     type: "opaque",
     path: "morphKey",
@@ -134,15 +101,9 @@ export const authorValueExemptions: readonly AuthorValueExemption[] = [
   },
   {
     type: "opaque",
-    path: "themeOverride.fonts.major",
+    path: "theme",
     reason:
-      "Theme font slots are runtime Font objects validated by a custom schema; concrete families are authored but not enumerable as literals.",
-  },
-  {
-    type: "opaque",
-    path: "themeOverride.fonts.major.faces[].data",
-    reason:
-      "Font face bytes are opaque resource payloads owned by the sealed Font handle, not author enum values.",
+      "Theme objects are sealed by defineTheme; colors, fonts, and format styles are authored through the theme override roots and the theme fixture scenarios.",
   },
   {
     type: "opaque",
@@ -152,51 +113,33 @@ export const authorValueExemptions: readonly AuthorValueExemption[] = [
   },
   {
     type: "opaque",
-    path: "theme",
-    reason:
-      "Theme objects are sealed by isTheme; colors, fonts, and format styles are authored through the theme override roots and the theme fixture scenarios.",
-  },
-  {
-    type: "opaque",
-    path: "placeholders.*.style.fontFamily",
-    reason:
-      "Placeholder font references are sealed Font handles validated at authoring time; family and face metadata are exercised by the font and text scenarios.",
-  },
-  {
-    type: "opaque",
-    path: "placeholders.*.style.fontFamily.faces[].data",
+    path: "**.faces[].data",
     reason:
       "Font face bytes are opaque resource payloads owned by the sealed Font handle, not author enum values.",
   },
   {
     type: "opaque",
-    path: "footerPlaceholders.dateTime.style.fontFamily",
-    reason:
-      "Footer font references are sealed Font handles validated at authoring time; family and face metadata are exercised by the font and text scenarios.",
-  },
-  {
-    type: "opaque",
-    path: "footerPlaceholders.dateTime.style.fontFamily.faces[].data",
-    reason:
-      "Font face bytes are opaque resource payloads owned by the sealed Font handle, not author enum values.",
-  },
-  {
-    type: "opaque",
-    path: "style.background.image",
+    path: "**.image",
     reason:
       "Background image sources are opaque binary or URL resources validated by the resource source schema, not enum author values.",
   },
   {
     type: "opaque",
-    path: "style.fontFamily",
+    path: "src",
     reason:
-      "Text font references are sealed Font handles validated at authoring time; family and face metadata are exercised by the font and text scenarios.",
+      "ResourceSource embeds Uint8Array bytes alongside external URL records; the byte payload is not an enumerable author value.",
   },
   {
     type: "opaque",
-    path: "style.fontFamily.faces[].data",
+    path: "poster",
     reason:
-      "Font face bytes are opaque resource payloads owned by the sealed Font handle, not author enum values.",
+      "Video and audio poster sources embed Uint8Array bytes alongside external URL records; the byte payload is not an enumerable author value.",
+  },
+  {
+    type: "opaque",
+    path: "createdAt",
+    reason:
+      "Comment timestamps are Date handles supplied by the author or import; the instant is not a literal enum vocabulary.",
   },
   {
     type: "unusable",
@@ -210,7 +153,7 @@ export const authorValueExemptions: readonly AuthorValueExemption[] = [
     path: "enter.count",
     value: "forever",
     reason:
-      "Entrance and exit effects reject unlimited repetition during resolve; only emphasis spin and breathe accept repeat counts, which the emphasis path covers.",
+      "Entrance effects reject unlimited repetition during resolve; only emphasis spin and breathe accept repeat counts, which the emphasis path covers.",
   },
   {
     type: "unusable",
@@ -219,17 +162,12 @@ export const authorValueExemptions: readonly AuthorValueExemption[] = [
     reason:
       "The repeated-exit union branch is rejected during resolve because no exit preset supports repetition; the effect and stepped-effect branches are exercised by authored exits.",
   },
+  {
+    type: "unusable",
+    path: "exit.count",
+    value: "forever",
+    reason:
+      "Exit effects reject unlimited repetition during resolve; only emphasis spin and breathe accept repeat counts, which the emphasis path covers.",
+  },
   ...footerContainerExemptions,
-  {
-    type: "opaque",
-    path: "src",
-    reason:
-      "ResourceSource is an opaque z.custom union of embedded media bytes and external URLs validated at runtime; its payload is not an enumerable author value.",
-  },
-  {
-    type: "opaque",
-    path: "background.image",
-    reason:
-      "The image source of an image background is an opaque z.custom ResourceSource of bytes or a URL; its payload is not an enumerable author value.",
-  },
 ];

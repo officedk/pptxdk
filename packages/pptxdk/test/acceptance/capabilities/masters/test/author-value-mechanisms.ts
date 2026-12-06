@@ -108,6 +108,12 @@ const formatScheme: FormatScheme = {
   name: "Author Value Format Scheme",
   fillStyles,
   lineStyles,
+  effectStyles: [
+    { shadow: { color: "bg1" } },
+    { shadow: { color: "bg2" } },
+    { shadow: { color: "tx1" } },
+    { shadow: { color: "tx2" } },
+  ],
 };
 
 const layoutTypeDefs: readonly SlideLayoutDefinition[] =
@@ -183,7 +189,24 @@ export const mastersAuthorValueScenario: CapabilityScenario = {
       { width: 640, height: 360 },
       createElement(
         SlideMaster,
-        { id: "av-master-types", name: "Author Value Types", preserve: true },
+        {
+          id: "av-master-types",
+          name: "Author Value Types",
+          preserve: true,
+          placeholders: {
+            hdr: {
+              type: "hdr",
+              size: "quarter",
+              style: {
+                position: "absolute",
+                left: 20,
+                top: 12,
+                width: 160,
+                height: 24,
+              },
+            },
+          },
+        },
         ...layoutTypeDefs.map((layout) =>
           createElement(SlideLayout, { key: layout.id, layout }),
         ),
@@ -225,6 +248,19 @@ export const mastersAuthorValueScenario: CapabilityScenario = {
         id: "av-master-types",
         name: "Author Value Types",
         preserve: true,
+        placeholders: {
+          hdr: {
+            type: "hdr",
+            size: "quarter",
+            style: {
+              position: "absolute",
+              left: 20,
+              top: 12,
+              width: 160,
+              height: 24,
+            },
+          },
+        },
       }).append(...layoutTypeDefs.map((layout) => slideLayout(layout))),
       ...colorMapVariants.map((colorMap, index) =>
         slideMaster({

@@ -16,6 +16,7 @@ import {
   allocatePlaceholderAuthorKeys,
   geometrySchema,
   layoutPlaceholderSpecSchema,
+  masterPlaceholderRoleSchema,
   masterTextStyleCategoryForRole,
   matchLayoutPlaceholderKey,
   matchMasterPlaceholderSpec,
@@ -35,6 +36,7 @@ import {
   type ContentPlaceholderRole,
   type Geometry,
   type HeaderFooter,
+  type LayoutPlaceholderSpec,
   type MasterPlaceholderMap,
   type MasterPlaceholderSpec,
   type MasterTextStyles,
@@ -496,9 +498,12 @@ function directPlaceholderChild(el: XmlElementCursor["element"]): boolean {
 
 /**
  * Reads master or layout placeholders. The schema selects the accepted roles and types the returned
- * map, so a layout read is known to carry only `LayoutPlaceholderSpec` entries.
+ * map, so master reads admit only the 6 desktop-PowerPoint master roles and layout reads carry
+ * `LayoutPlaceholderSpec` entries.
  */
-function readPlaceholderSpList<Spec extends MasterPlaceholderSpec>(
+function readPlaceholderSpList<
+  Spec extends LayoutPlaceholderSpec<ContentPlaceholderRole>,
+>(
   spTree: XmlElementCursor | undefined,
   clrMap: Readonly<Record<string, NativeColorSlot>>,
   master: CommonNode | undefined,
@@ -509,6 +514,7 @@ function readPlaceholderSpList<Spec extends MasterPlaceholderSpec>(
   inheritedTextLevels: PlaceholderTextLevelReader,
   specSchema: z.ZodType<Spec>,
   readPlaceholderVisuals?: PlaceholderVisualReader,
+  omittedSpids?: Map<number, OmittedSlideObjectInfo>,
 ): {
   readonly nativeLevels: PlaceholderTextLevelReader;
   readonly placeholders?: Readonly<Record<string, Spec>>;
@@ -526,11 +532,10 @@ function readPlaceholderSpList<Spec extends MasterPlaceholderSpec>(
   const masterDateTime = (
     masterProps?.["footerPlaceholders"] as FooterPlaceholders | undefined
   )?.dateTime;
-  // Master specs admit `hdr`; layout specs are narrowed during validation below.
   const rawSpecs: Spec[] = [];
   let footerPlaceholders: FooterPlaceholders | undefined;
   const textLevelsBySpec = new Map<
-    MasterPlaceholderSpec,
+    LayoutPlaceholderSpec<ContentPlaceholderRole>,
     PlaceholderTextLevels
   >();
   const rawSpids: (number | undefined)[] = [];
@@ -540,9 +545,6 @@ function readPlaceholderSpList<Spec extends MasterPlaceholderSpec>(
       (el.localName ?? el.tagName) === "sp" &&
       directPlaceholderChild(el),
   )) {
-    const backgroundFillDiagnostic = readShapeUseBgFill(sp, undefined);
-    if (backgroundFillDiagnostic !== undefined)
-      diagnostics.push(backgroundFillDiagnostic);
     const nvSpPr = sp.child(P_NS, "nvSpPr");
     const cNvPr = nvSpPr?.child(P_NS, "cNvPr");
     const rawId = cNvPr?.attr("id");
@@ -552,33 +554,68 @@ function readPlaceholderSpList<Spec extends MasterPlaceholderSpec>(
     const rawName = cNvPr?.attr("name");
     const name =
       rawName !== undefined && rawName.trim() !== "" ? rawName : undefined;
-    const cNvSpPr = nvSpPr?.child(P_NS, "cNvSpPr");
-    if (cNvSpPr !== undefined) {
-      cNvSpPr.consumeAttr("txBox");
-      const spLocks = cNvSpPr.child(A_NS, "spLocks");
-      spLocks?.consumeAttr("noGrp");
-    }
     const nvPr = nvSpPr?.child(P_NS, "nvPr");
     const ph = nvPr?.child(P_NS, "ph");
     if (ph === undefined) continue;
 
     const rawType = ph.attr("type");
-    const typeRes = ooxmlPlaceholderRoleSchema.safeParse(rawType);
-    // PowerPoint accepts `hdr` on notes/handout masters but rejects it on slide layouts.
-    // Recover layout headers as generic objects so rebuilt packages stay openable.
-    const phType: ContentPlaceholderRole =
-      typeRes.success && (isMaster || typeRes.data !== "hdr")
-        ? typeRes.data
-        : "obj";
-    if (!isMaster && rawType === "hdr") {
-      diagnostics.push({
-        code: "invalid-xml-value",
-        category: "corrupt-input",
-        disposition: "recovered",
-        location: { part: partPath, xpath: ph.xpath },
-        attributeOrElement: "p:ph/@type",
-        rawValue: rawType,
-      });
+    let phType: ContentPlaceholderRole;
+    if (isMaster) {
+      const masterTypeRes = masterPlaceholderRoleSchema.safeParse(rawType);
+      if (!masterTypeRes.success) {
+        // Desktop PowerPoint refuses to open slide masters with non-master placeholder roles
+        // or an omitted type attribute; omit the invalid slot on import so rebuilds stay openable.
+        sp.suppressUnconsumed();
+        nvSpPr?.suppressUnconsumed();
+        cNvPr?.suppressUnconsumed();
+        nvPr?.suppressUnconsumed();
+        ph.suppressUnconsumed();
+        if (omittedSpids !== undefined && spid !== undefined) {
+          omittedSpids.set(spid, {
+            ...(name === undefined ? {} : { objectName: name }),
+            reason: "corrupt",
+          });
+        }
+        diagnostics.push({
+          code: "invalid-xml-value",
+          category: "corrupt-input",
+          disposition: "omitted",
+          location: {
+            part: partPath,
+            xpath: ph.xpath,
+            ...(spid === undefined ? {} : { objectId: spid }),
+            ...(name === undefined ? {} : { objectName: name }),
+          },
+          attributeOrElement: "p:ph/@type",
+          ...(rawType === undefined ? {} : { rawValue: rawType }),
+        });
+        continue;
+      }
+      phType = masterTypeRes.data;
+    } else {
+      const typeRes = ooxmlPlaceholderRoleSchema.safeParse(rawType);
+      // PowerPoint accepts `hdr` on notes/handout masters but rejects it on slide layouts.
+      // Recover layout headers as generic objects so rebuilt packages stay openable.
+      phType = typeRes.success && typeRes.data !== "hdr" ? typeRes.data : "obj";
+      if (rawType === "hdr") {
+        diagnostics.push({
+          code: "invalid-xml-value",
+          category: "corrupt-input",
+          disposition: "recovered",
+          location: { part: partPath, xpath: ph.xpath },
+          attributeOrElement: "p:ph/@type",
+          rawValue: rawType,
+        });
+      }
+    }
+    const backgroundFillDiagnostic = readShapeUseBgFill(sp, undefined);
+    if (backgroundFillDiagnostic !== undefined)
+      diagnostics.push(backgroundFillDiagnostic);
+    const cNvSpPr = nvSpPr?.child(P_NS, "cNvSpPr");
+    if (cNvSpPr !== undefined) {
+      cNvSpPr.consumeAttr("txBox");
+      const spLocks = cNvSpPr.child(A_NS, "spLocks");
+      spLocks?.consumeAttr("noGrp");
     }
     const idxParsed = ooxmlNonNegativeIntSchema.safeParse(ph.attr("idx"));
     const idx = idxParsed.success ? idxParsed.data : undefined;
@@ -887,7 +924,7 @@ function readPlaceholderSpList<Spec extends MasterPlaceholderSpec>(
         continue;
       }
     }
-    const candidate: MasterPlaceholderSpec = {
+    const candidate: LayoutPlaceholderSpec<ContentPlaceholderRole> = {
       type: phType,
       ...(idx === undefined ? {} : { idx }),
       ...(sizeParsed.success ? { size: sizeParsed.data } : {}),
@@ -956,7 +993,10 @@ function readPlaceholderSpList<Spec extends MasterPlaceholderSpec>(
     nativeLevels: (ref) => {
       const key = isMaster ? undefined : matchLayoutPlaceholderKey(map, ref);
       const spec = isMaster
-        ? matchMasterPlaceholderSpec(map, ref.type)
+        ? matchMasterPlaceholderSpec(
+            map as Readonly<Record<string, MasterPlaceholderSpec>>,
+            ref.type,
+          )
         : key === undefined
           ? undefined
           : map[key];
@@ -1857,6 +1897,7 @@ function readSlideMasterPart(
   let masterPlaceholders: MasterPlaceholderMap | undefined;
   let footerPlaceholders: FooterPlaceholders | undefined;
   let masterPlaceholderKeyBySpid: ReadonlyMap<number, string> | undefined;
+  const masterOmittedSpids = new Map<number, OmittedSlideObjectInfo>();
   if (spTree !== undefined) {
     consumeIdentityShapeTreeBoilerplate(spTree);
     const placeholderRead = readPlaceholderSpList(
@@ -1870,6 +1911,7 @@ function readSlideMasterPart(
       masterTextLevels,
       masterPlaceholderSpecSchema,
       readPlaceholderVisuals,
+      masterOmittedSpids,
     );
     masterTextLevels = placeholderRead.nativeLevels;
     masterPlaceholders = placeholderRead.placeholders;
@@ -1940,7 +1982,6 @@ function readSlideMasterPart(
   };
   const masterNode = createSlideMasterNode(masterProps);
   const masterObjectBySpid = new Map<number, CommonNode>();
-  const masterOmittedSpids = new Map<number, OmittedSlideObjectInfo>();
   if (spTree !== undefined && shapeTreeHandlers.length > 0) {
     readShapeTreeItems({
       spTree,

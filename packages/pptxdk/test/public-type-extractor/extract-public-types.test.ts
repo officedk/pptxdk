@@ -87,6 +87,26 @@ test("extracts every registered public declaration and option type", () => {
   const placeholderValues: string[] = [];
   collectLiteralValues(placeholders.type, placeholderValues);
   assert.ok(placeholderValues.includes("hdr"));
+  assert.equal(placeholders.type.kind, "object");
+  if (
+    placeholders.type.kind === "object" &&
+    placeholders.type.indexValue?.kind === "object"
+  ) {
+    const roleProp = placeholders.type.indexValue.properties.find(
+      (property) => property.name === "type",
+    );
+    assert.ok(roleProp);
+    const masterRoleValues: string[] = [];
+    collectLiteralValues(roleProp.type, masterRoleValues);
+    assert.deepEqual(masterRoleValues.sort(), [
+      "body",
+      "dt",
+      "ftr",
+      "hdr",
+      "sldNum",
+      "title",
+    ]);
+  }
 
   const deck = surface.declarations.find(
     (declaration) => declaration.kind === "deck",

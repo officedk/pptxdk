@@ -1,4 +1,7 @@
-import type { LayoutContentPlaceholderRole } from "@officedk/pptxdk";
+import type {
+  LayoutContentPlaceholderRole,
+  MasterPlaceholderRole,
+} from "@officedk/pptxdk";
 import type { ArrowType } from "@officedk/pptxdk/vanilla";
 
 /** Complete arrowhead catalog checked against the published `ArrowType` union at typecheck time. */
@@ -33,7 +36,23 @@ const layoutRoles: Readonly<Record<LayoutContentPlaceholderRole, true>> = {
   media: true,
 };
 
+/**
+ * Roles a slide master may declare. Desktop Microsoft PowerPoint refuses to open
+ * `slideMaster*.xml` parts containing any other `<p:ph type>` or an omitted `type`.
+ */
+const masterRoles: Readonly<Record<MasterPlaceholderRole, true>> = {
+  title: true,
+  body: true,
+  dt: true,
+  sldNum: true,
+  ftr: true,
+  hdr: true,
+};
+
 export const arrowTypes = Object.keys(arrowHeads) as readonly ArrowType[];
 export const layoutPlaceholderRoles = Object.keys(
   layoutRoles,
 ) as readonly LayoutContentPlaceholderRole[];
+export const masterPlaceholderRoles = Object.keys(
+  masterRoles,
+) as readonly MasterPlaceholderRole[];

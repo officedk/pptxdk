@@ -126,6 +126,32 @@ export const layoutPlaceholderRoles: readonly LayoutContentPlaceholderRole[] =
     (role): role is LayoutContentPlaceholderRole => role !== "hdr",
   );
 const rawLayoutPlaceholderRoleSchema = z.enum(layoutPlaceholderRoles);
+
+/**
+ * Placeholder roles accepted by desktop Microsoft PowerPoint on `<p:sldMaster>` (`slideMaster*.xml`).
+ * PowerPoint refuses to open (`HRESULT E_FAIL`) slide masters with any other `<p:ph type>` or an omitted `type`.
+ */
+export const masterPlaceholderRoles = [
+  "title",
+  "body",
+  "dt",
+  "sldNum",
+  "ftr",
+  "hdr",
+] as const;
+
+export type MasterPlaceholderRole = (typeof masterPlaceholderRoles)[number];
+const rawMasterPlaceholderRoleSchema = z.enum(masterPlaceholderRoles);
+export const masterPlaceholderRoleSchema: z.ZodType<MasterPlaceholderRole> =
+  rawMasterPlaceholderRoleSchema satisfies z.ZodType<
+    AssertExact<
+      MasterPlaceholderRole,
+      z.infer<typeof rawMasterPlaceholderRoleSchema>
+    > extends true
+      ? MasterPlaceholderRole
+      : never
+  >;
+
 const rawPlaceholderRoleSchema = z.enum(contentPlaceholderRoles);
 export const placeholderRoleSchema: z.ZodType<ContentPlaceholderRole> =
   rawPlaceholderRoleSchema satisfies z.ZodType<
@@ -368,10 +394,10 @@ export const layoutPlaceholderSpecSchema: z.ZodType<LayoutPlaceholderSpec> =
   >;
 
 export type MasterPlaceholderSpec =
-  LayoutPlaceholderSpec<ContentPlaceholderRole>;
+  LayoutPlaceholderSpec<MasterPlaceholderRole>;
 const rawMasterPlaceholderSpecSchema = z
   .strictObject({
-    type: rawPlaceholderRoleSchema,
+    type: rawMasterPlaceholderRoleSchema,
     ...placeholderSpecFields,
   })
   .readonly();
@@ -661,7 +687,10 @@ export function allocatePlaceholderAuthorKeys(
 
 /** Minimal placeholder shape needed to match a slide `<p:ph>` reference onto a slot. */
 type PlaceholderKeyLookup = Readonly<
-  Record<string, Pick<MasterPlaceholderSpec, "type" | "idx">>
+  Record<
+    string,
+    Pick<LayoutPlaceholderSpec<ContentPlaceholderRole>, "type" | "idx">
+  >
 >;
 
 /**

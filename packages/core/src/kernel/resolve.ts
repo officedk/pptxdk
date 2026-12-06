@@ -68,6 +68,8 @@ import {
   matchMasterPlaceholderSpec,
   resolvePlaceholderBoxFromLayers,
   validatePlaceholderSlotStyle,
+  type ContentPlaceholderRole,
+  type LayoutPlaceholderSpec,
   type MasterPlaceholderMap,
   type MasterTextStyles,
   type PlaceholderMap,
@@ -3703,7 +3705,9 @@ function normalizeLayoutPlaceholderIndices(
 }
 
 function buildResolvedPlaceholders(
-  placeholders: MasterPlaceholderMap | undefined,
+  placeholders:
+    | Readonly<Record<string, LayoutPlaceholderSpec<ContentPlaceholderRole>>>
+    | undefined,
   masterPlaceholders: MasterPlaceholderMap | undefined,
   masterTextStyles: MasterTextStyles | undefined,
   dimensions: ResolutionDimensions,
@@ -3771,7 +3775,11 @@ function buildResolvedPlaceholders(
 function effectiveFooterPlaceholders(
   owner:
     | {
-        readonly placeholders?: MasterPlaceholderMap | undefined;
+        readonly placeholders?:
+          | Readonly<
+              Record<string, LayoutPlaceholderSpec<ContentPlaceholderRole>>
+            >
+          | undefined;
         readonly footerPlaceholders?: FooterPlaceholders | undefined;
       }
     | undefined,

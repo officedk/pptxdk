@@ -6,8 +6,10 @@ import {
   isTheme,
   masterTextStyleCategoryForRole,
   matchMasterPlaceholderSpec,
+  type ContentPlaceholderRole,
   type Font,
   type FontFace,
+  type LayoutPlaceholderSpec,
   type MasterPlaceholderMap,
   type PlaceholderListStyles,
   type PlaceholderMap,
@@ -364,19 +366,21 @@ function upgradePlaceholderListStylesFont(
     : { value: listStyles, changed: false };
 }
 
-function upgradePlaceholdersFont(
-  placeholders: MasterPlaceholderMap | undefined,
+function upgradePlaceholdersFont<
+  Spec extends LayoutPlaceholderSpec<ContentPlaceholderRole>,
+>(
+  placeholders: Readonly<Record<string, Spec>> | undefined,
   baseContext: FontCascadeContext,
   masterTextStyles: MasterTextStylesRecord | undefined,
   masterPlaceholders: MasterPlaceholderMap | undefined,
   lookup: EmbeddedFontLookup,
 ): {
-  readonly value: MasterPlaceholderMap | undefined;
+  readonly value: Readonly<Record<string, Spec>> | undefined;
   readonly changed: boolean;
 } {
   if (placeholders === undefined) return { value: undefined, changed: false };
   let changed = false;
-  const next: Record<string, MasterPlaceholderMap[string]> = {};
+  const next: Record<string, Spec> = {};
   for (const [key, spec] of Object.entries(placeholders)) {
     const isFooterRole =
       spec.type === "dt" || spec.type === "ftr" || spec.type === "sldNum";
@@ -834,7 +838,7 @@ function resolveFooterInheritanceLayers(
   const layoutPh =
     layout?.placeholders === undefined
       ? undefined
-      : matchMasterPlaceholderSpec(layout.placeholders, role);
+      : Object.values(layout.placeholders).find((spec) => spec.type === role);
   return [
     masterPh?.style,
     masterPh?.listStyles?.[1],

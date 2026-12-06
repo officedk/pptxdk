@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 import {
   defineSlideLayout,
   defineTheme,
+  type LayoutContentPlaceholderRole,
   type LayoutPlaceholderSpec,
+  type MasterPlaceholderRole,
   type MasterPlaceholderSpec,
 } from "@officedk/pptxdk";
 import {
@@ -15,7 +17,10 @@ import {
 } from "@officedk/pptxdk/vanilla";
 import { createElement } from "react";
 
-import { layoutPlaceholderRoles } from "../../../../helpers/author-vocabulary.ts";
+import {
+  layoutPlaceholderRoles,
+  masterPlaceholderRoles,
+} from "../../../../helpers/author-vocabulary.ts";
 import { presetGeometryTuple } from "../../../../helpers/preset-geometries.ts";
 import type { CapabilityScenario } from "../../../acceptance-runner.ts";
 import {
@@ -113,10 +118,14 @@ const listLevelVariants = [
   },
 ];
 
-function buildPlaceholderSpecs(): Readonly<
-  Record<string, LayoutPlaceholderSpec>
-> {
-  const specs: Record<string, LayoutPlaceholderSpec> = {};
+function buildPlaceholderSpecs<
+  Role extends LayoutContentPlaceholderRole | MasterPlaceholderRole,
+>(
+  roles: readonly Role[],
+  defaultRole: Role,
+  listRole: Role,
+): Readonly<Record<string, LayoutPlaceholderSpec<Role>>> {
+  const specs: Record<string, LayoutPlaceholderSpec<Role>> = {};
   let idx = 0;
   const nextIndex = (): number => {
     idx += 1;
@@ -124,35 +133,47 @@ function buildPlaceholderSpecs(): Readonly<
   };
   for (const [index, geometry] of presetGeometryTuple.entries()) {
     specs[`geometry-${index}`] = {
-      type: layoutPlaceholderRoles[index % layoutPlaceholderRoles.length]!,
+      type: roles[index % roles.length]!,
       idx: nextIndex(),
       geometry,
     };
   }
   specs["geometry-preset-object"] = {
-    type: "obj",
+    type: defaultRole,
     idx: nextIndex(),
     geometry: { type: "preset", name: "roundRect", adjust: { adj: 16667 } },
   };
   specs["geometry-custom"] = {
-    type: "obj",
+    type: defaultRole,
     idx: nextIndex(),
     geometry: customGeometry,
   };
-  specs["orient-horz"] = { type: "obj", idx: nextIndex(), orient: "horz" };
-  specs["orient-vert"] = { type: "obj", idx: nextIndex(), orient: "vert" };
-  specs["size-quarter"] = { type: "obj", idx: nextIndex(), size: "quarter" };
-  specs["size-half"] = { type: "obj", idx: nextIndex(), size: "half" };
-  specs["size-full"] = { type: "obj", idx: nextIndex(), size: "full" };
+  specs["orient-horz"] = {
+    type: defaultRole,
+    idx: nextIndex(),
+    orient: "horz",
+  };
+  specs["orient-vert"] = {
+    type: defaultRole,
+    idx: nextIndex(),
+    orient: "vert",
+  };
+  specs["size-quarter"] = {
+    type: defaultRole,
+    idx: nextIndex(),
+    size: "quarter",
+  };
+  specs["size-half"] = { type: defaultRole, idx: nextIndex(), size: "half" };
+  specs["size-full"] = { type: defaultRole, idx: nextIndex(), size: "full" };
   for (const [index, style] of placeholderSlotStyleVariants.entries()) {
     specs[`style-${index}`] = {
-      type: "obj",
+      type: defaultRole,
       idx: nextIndex(),
       style,
     };
   }
   specs["style-bottom-auto"] = {
-    type: "obj",
+    type: defaultRole,
     idx: nextIndex(),
     style: {
       position: "absolute",
@@ -165,7 +186,7 @@ function buildPlaceholderSpecs(): Readonly<
   };
   for (const [index, levelStyle] of listLevelVariants.entries()) {
     specs[`list-level-${index}`] = {
-      type: "body",
+      type: listRole,
       idx: nextIndex(),
       listStyles: { 1: levelStyle },
     };
@@ -173,17 +194,11 @@ function buildPlaceholderSpecs(): Readonly<
   return specs;
 }
 
-const coveragePlaceholders = buildPlaceholderSpecs();
+const coveragePlaceholders: Readonly<Record<string, LayoutPlaceholderSpec>> =
+  buildPlaceholderSpecs(layoutPlaceholderRoles, "obj", "body");
 const masterCoveragePlaceholders: Readonly<
   Record<string, MasterPlaceholderSpec>
-> = {
-  ...coveragePlaceholders,
-  "master-hdr": {
-    type: "hdr",
-    idx: 9000,
-    style: { position: "absolute", left: 10, top: 4, width: 80, height: 16 },
-  },
-};
+> = buildPlaceholderSpecs(masterPlaceholderRoles, "body", "body");
 
 const coverageLayout = defineSlideLayout({
   id: "av-placeholder-coverage",
@@ -314,6 +329,15 @@ export const placeholderAuthorValueScenario: CapabilityScenario = {
   assert({ validation, preview }) {
     assert.equal(validation.errors.length, 0);
     assert.equal(validation.slides.length, 1);
+    const masterRoleSet = new Set(
+      validation.masters?.[0]?.placeholders?.map(
+        (placeholder) => placeholder.type,
+      ) ?? [],
+    );
+    assert.deepEqual(
+      [...masterRoleSet].sort(),
+      [...masterPlaceholderRoles].sort(),
+    );
     for (const page of preview.pages) {
       assert.deepEqual(page.errors, []);
     }

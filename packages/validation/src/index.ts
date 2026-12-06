@@ -2370,6 +2370,49 @@ function validateNativeTextFields(
   }
 }
 
+const allowedSlideMasterPlaceholderTypes = new Set([
+  "title",
+  "body",
+  "dt",
+  "sldNum",
+  "ftr",
+  "hdr",
+]);
+
+function validateSlideMasterPlaceholders(
+  documents: Documents,
+  errors: ValidationIssue[],
+): void {
+  for (const [part, document] of documents) {
+    const root = document.documentElement;
+    const isSlideMaster =
+      /^ppt\/slideMasters\/slideMaster[^/]*\.xml$/u.test(part) ||
+      (root !== null &&
+        root.namespaceURI === presentationNamespace &&
+        root.localName === "sldMaster");
+    if (!isSlideMaster) continue;
+    const placeholders = document.getElementsByTagNameNS(
+      presentationNamespace,
+      "ph",
+    );
+    for (const ph of Array.from(placeholders)) {
+      const hasType = ph.hasAttribute("type");
+      const rawType = hasType ? attribute(ph, "type") : "";
+      if (!hasType || !allowedSlideMasterPlaceholderTypes.has(rawType)) {
+        const describedType = !hasType
+          ? "(omitted; defaults to obj)"
+          : JSON.stringify(rawType);
+        issue(
+          errors,
+          part,
+          "invalid-master-placeholder-type",
+          `Slide master ${part} contains <p:ph> with invalid type ${describedType}; desktop PowerPoint refuses to open slide masters with non-master placeholder roles (allowed: title, body, dt, sldNum, ftr, hdr)`,
+        );
+      }
+    }
+  }
+}
+
 function readTextRun(
   run: XmlElement,
   theme: ThemeTextReader,
@@ -12397,6 +12440,7 @@ export async function validatePptx(
   }
   const documents = parseXmlFiles(files, errors);
   validateNativeTextFields(documents, errors);
+  validateSlideMasterPlaceholders(documents, errors);
   for (const requiredPart of [
     "[Content_Types].xml",
     "_rels/.rels",

@@ -281,6 +281,7 @@ export type {
   Locator,
   LocatorResource,
   MasterPlaceholderMap,
+  MasterPlaceholderRole,
   MasterPlaceholderSpec,
   MasterTextStyles,
   MorphKey,

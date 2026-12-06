@@ -74,6 +74,8 @@
     "test": "vitest run",
     "test:acceptance": "vitest run --config vitest.acceptance.config.ts",
     "test:schema-coverage": "vitest run --config vitest.schema-coverage.config.ts",
+    "test:generative": "vitest run --config vitest.generative.config.ts",
+    "sweep:generative": "node scripts/sweep-generative.ts",
     "export:acceptance-artifacts": "node scripts/export-acceptance-artifacts.ts",
     "test:browser": "vitest run --config vitest.browser.config.ts",
     "browser:prepare": "playwright install chromium",

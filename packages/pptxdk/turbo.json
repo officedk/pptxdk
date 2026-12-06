@@ -146,6 +146,43 @@
       ],
       "cache": false,
       "tags": ["quality:conditional"]
+    },
+    "test:generative": {
+      "dependsOn": ["build", "^build"],
+      "inputs": [
+        "dist/**",
+        "src/**",
+        "test/public-type-extractor/**",
+        "test/generative/**",
+        "test/assets/**",
+        "fonts/**",
+        "native/**",
+        "package.json",
+        "vitest.generative.config.ts",
+        "vitest.config.ts",
+        "tsconfig.node.json"
+      ],
+      "outputs": [],
+      "cache": false,
+      "tags": ["quality:heavy"]
+    },
+    "sweep:generative": {
+      "dependsOn": ["build", "^build"],
+      "inputs": [
+        "dist/**",
+        "src/**",
+        "scripts/sweep-generative.ts",
+        "test/public-type-extractor/**",
+        "test/generative/**",
+        "test/assets/**",
+        "fonts/**",
+        "native/**",
+        "package.json",
+        "tsconfig.node.json"
+      ],
+      "outputs": [],
+      "cache": false,
+      "tags": ["work:on-demand"]
     }
   }
 }

@@ -7,8 +7,8 @@
   },
   "type": "module",
   "scripts": {
-    "format:check": "oxfmt --list-different --no-error-on-unmatched-pattern *.json pnpm-workspace.yaml pnpm-lock.yaml *.config.ts .gitignore .dockerignore Dockerfile README.md README_ZH_CN.md TODO.md rust-toolchain.toml .vscode .github .changeset/config.json .devcontainer resources scripts template test",
-    "format:write": "oxfmt --write --no-error-on-unmatched-pattern *.json pnpm-workspace.yaml pnpm-lock.yaml *.config.ts .gitignore .dockerignore Dockerfile README.md README_ZH_CN.md TODO.md rust-toolchain.toml .vscode .github .changeset/config.json .devcontainer resources scripts template test",
+    "format:check": "oxfmt --list-different --no-error-on-unmatched-pattern *.json pnpm-workspace.yaml pnpm-lock.yaml *.config.ts .gitignore .dockerignore Dockerfile README.md README_ZH_CN.md CONTRIBUTING.md TODO.md rust-toolchain.toml .vscode .github .changeset/config.json .devcontainer resources scripts template test",
+    "format:write": "oxfmt --write --no-error-on-unmatched-pattern *.json pnpm-workspace.yaml pnpm-lock.yaml *.config.ts .gitignore .dockerignore Dockerfile README.md README_ZH_CN.md CONTRIBUTING.md TODO.md rust-toolchain.toml .vscode .github .changeset/config.json .devcontainer resources scripts template test",
     "lint": "turbo run '//#lint:root' && turbo run --filter=!// lint",
     "lint:root": "oxlint --type-aware --quiet --format=unix --no-error-on-unmatched-pattern *.config.ts scripts template test",
     "lint:fix": "oxlint --type-aware --format=unix --no-error-on-unmatched-pattern *.config.ts scripts template test --fix",

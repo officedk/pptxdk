@@ -1,7 +1,17 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-import { CodegenError, codegen, codegenRuntimeSchema } from "@officedk/pptxdk";
+import {
+  CodegenError,
+  codegen,
+  codegenDiagnosticCodeSchema,
+  codegenDiagnosticSchema,
+  codegenOptionsSchema,
+  codegenRuntimeSchema,
+  codegenTargetSchema,
+  deckPropsSchema,
+} from "@officedk/pptxdk";
+import { CommonNode } from "@officedk/pptxdk";
 import { createCodegen } from "@officedk/pptxdk/capabilities";
 import {
   Deck,
@@ -29,7 +39,6 @@ import {
   text,
   video,
 } from "@officedk/pptxdk/vanilla";
-import { CommonNode } from "@pptxdk/core/kernel";
 import { createElement } from "react";
 import { describe, it } from "vitest";
 
@@ -436,4 +445,174 @@ describe("pptxdk public codegen acceptance", () => {
     await verifyGeneratedSourcesTypecheck(nodeCases, { runtime: "node" });
     await verifyGeneratedSourcesTypecheck(webCases, { runtime: "web" });
   }, 60_000);
+});
+
+describe("footer-placeholder author schema invariants", () => {
+  it("validates BCP 47 lang on PrintDateTimeValue objects", () => {
+    assert.equal(
+      deckPropsSchema.safeParse({
+        notesHeaderFooter: { dateTime: { format: "datetime1", lang: "en-US" } },
+      }).success,
+      true,
+    );
+    assert.equal(
+      deckPropsSchema.safeParse({
+        notesHeaderFooter: {
+          dateTime: { format: "datetime1", lang: "not a valid lang!" },
+        },
+      }).success,
+      false,
+    );
+  });
+
+  it("reports invalid print date language as an unexpressible codegen value", () => {
+    const invalidLangDeck = deck({
+      notesHeaderFooter: {
+        dateTime: { format: "datetime1", lang: "bad lang!" },
+      },
+    }).append(slide({ id: "s1" }));
+    assert.throws(
+      () => codegen(invalidLangDeck, { target: "vanilla" }),
+      (error: unknown) =>
+        error instanceof CodegenError &&
+        error.diagnostics[0]?.code === "unexpressible-value",
+    );
+  });
+});
+
+describe("Core codegen contract through the public package", () => {
+  it("parses supported targets, options, runtimes, and diagnostic schemas", () => {
+    assert.equal(codegenTargetSchema.parse("vanilla"), "vanilla");
+    assert.equal(codegenTargetSchema.parse("react"), "react");
+    assert.equal(codegenTargetSchema.safeParse("other").success, false);
+    assert.equal(codegenRuntimeSchema.parse("node"), "node");
+    assert.equal(codegenRuntimeSchema.parse("web"), "web");
+    assert.equal(codegenRuntimeSchema.safeParse("deno").success, false);
+    assert.deepEqual(codegenOptionsSchema.parse({ target: "react" }), {
+      target: "react",
+    });
+    assert.equal(
+      codegenOptionsSchema.safeParse({ target: "react", runtime: "deno" })
+        .success,
+      false,
+    );
+    assert.equal(
+      codegenDiagnosticCodeSchema.parse("invalid-options"),
+      "invalid-options",
+    );
+  });
+
+  it("generates deterministic vanilla and react entry files for sectioned empty decks", () => {
+    const doc = deck({ width: 960, height: 540 }).append(
+      section({ name: "Overview" }).append(slide({ id: "intro" })),
+      section({ name: "Empty Section" }),
+    );
+    const generate = createCodegen([]);
+    const vanilla = generate(doc, { target: "vanilla" });
+    assert.equal(vanilla.entry, "deck.ts");
+    assert.deepEqual(Object.keys(vanilla.files), ["deck.ts"]);
+    assert.match(vanilla.files["deck.ts"] as string, /export default deck\(/u);
+    assert.match(
+      vanilla.files["deck.ts"] as string,
+      /section\(\{\s*name:\s*"Empty Section"/u,
+    );
+    const react = generate(doc, { target: "react" });
+    assert.equal(react.entry, "deck.tsx");
+    assert.match(
+      react.files["deck.tsx"] as string,
+      /<Section name="Empty Section" \/>/u,
+    );
+    assert.equal(
+      generate(doc, { target: "vanilla", runtime: "node" }).files["deck.ts"],
+      generate(doc, { target: "vanilla", runtime: "web" }).files["deck.ts"],
+    );
+  });
+
+  it("throws CodegenError with precise paths on invalid documents, unsupported declarations, and unexpressible values", () => {
+    const generate = createCodegen([]);
+    assert.throws(
+      () => generate(slide({ id: "s1" }), { target: "vanilla" }),
+      (error: unknown) =>
+        error instanceof CodegenError &&
+        error.diagnostics[0]?.code === "invalid-document" &&
+        error.diagnostics[0]?.path === "deck",
+    );
+    assert.throws(
+      () =>
+        generate(
+          deck({ width: Number.NaN, height: 540 }).append(slide({ id: "s1" })),
+          { target: "vanilla" },
+        ),
+      (error: unknown) =>
+        error instanceof CodegenError &&
+        error.diagnostics[0]?.code === "unexpressible-value" &&
+        error.diagnostics[0]?.field === "width" &&
+        codegenDiagnosticSchema.safeParse(error.diagnostics[0]).success,
+    );
+    assert.throws(
+      () =>
+        generate(
+          deck().append(
+            slide({ id: "s1" }).append(
+              new CommonNode("widget", "widget", { id: "w1" }),
+            ),
+          ),
+          { target: "vanilla" },
+        ),
+      (error: unknown) =>
+        error instanceof CodegenError &&
+        error.diagnostics[0]?.code === "unsupported-declaration" &&
+        error.diagnostics[0]?.path === "deck/slide[s1]/widget[w1]",
+    );
+    assert.throws(
+      () =>
+        generate(
+          deck().append(
+            slide({
+              id: "s-tr",
+              transition: { type: "transition", kind: "fade" } as never,
+            }),
+          ),
+          { target: "vanilla" },
+        ),
+      (error: unknown) =>
+        error instanceof CodegenError &&
+        error.diagnostics[0]?.code === "unsupported-slide-property" &&
+        error.diagnostics[0]?.path === "deck/slide[s-tr]@transition",
+    );
+    assert.throws(
+      () =>
+        generate(deck().append(slide({ id: "s1" })), {
+          target: "bad" as never,
+        }),
+      (error: unknown) =>
+        error instanceof CodegenError &&
+        error.diagnostics[0]?.code === "invalid-options",
+    );
+  });
+
+  it("disambiguates reserved, non-Latin, and colliding identifiers deterministically", () => {
+    const doc = deck({ width: 960, height: 540 }).append(
+      slide({ id: "slide" }),
+      slide({ id: "封面" }),
+      slide({ id: "hero-1" }),
+      slide({ id: "hero_1" }),
+    );
+    const generate = createCodegen([]);
+    const first = generate(doc, { target: "vanilla" });
+    const second = generate(doc, { target: "vanilla" });
+    assert.equal(first.files["deck.ts"], second.files["deck.ts"]);
+    const vanillaSource = first.files["deck.ts"] as string;
+    assert.doesNotMatch(vanillaSource, /\bconst slide = slide\(/u);
+    assert.match(vanillaSource, /\bconst slide2 = slide\(/u);
+    assert.match(vanillaSource, /id: "封面"/u);
+    assert.match(vanillaSource, /\bconst hero1Slide = slide\(/u);
+    assert.match(vanillaSource, /\bconst hero1Slide2 = slide\(/u);
+
+    const reactSource = generate(doc, { target: "react" }).files[
+      "deck.tsx"
+    ] as string;
+    assert.doesNotMatch(reactSource, /\bfunction Slide\(/u);
+    assert.match(reactSource, /\bfunction Slide2\(/u);
+  });
 });

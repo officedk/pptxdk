@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-import { paintPng } from "@officedk/pptxdk/node";
-import { documentCapabilities } from "@pptxdk/core";
+import { resolve } from "@officedk/pptxdk";
 import {
   after,
   appear,
@@ -28,14 +27,27 @@ import {
   wipeOut,
   zoom,
   zoomOut,
-} from "@pptxdk/core/capabilities/motion";
-import type { ResolvedMotion } from "@pptxdk/core/capabilities/motion";
+} from "@officedk/pptxdk";
+import {
+  createMotionScopeHandle,
+  font,
+  type EmphasisEffect,
+  type EntranceEffect,
+  type ExitEffect,
+} from "@officedk/pptxdk";
+import {
+  BuildError,
+  createMorphScope,
+  type BackgroundValue,
+  type BorderValue,
+  type CommonNode,
+  type TextFillValue,
+} from "@officedk/pptxdk";
+import { paintPng } from "@officedk/pptxdk/node";
 import {
   box,
   chart,
-  createMotionScopeHandle,
   deck,
-  font,
   group,
   motionScope,
   paragraph,
@@ -45,24 +57,12 @@ import {
   slideMaster,
   step,
   text,
-  type EmphasisEffect,
-  type EntranceEffect,
-  type ExitEffect,
   type MotionProps,
   type OwnerMotion,
-} from "@pptxdk/core/document";
-import {
-  BuildError,
-  createMorphScope,
-  type BackgroundValue,
-  type BorderValue,
-  type CommonNode,
-  type TextFillValue,
-} from "@pptxdk/core/kernel";
-import { createResolver } from "@pptxdk/core/stages";
-import { decodePng } from "@pptxdk/preview/png";
+} from "@officedk/pptxdk/vanilla";
 import { createElement, type ComponentType, type ReactNode } from "react";
 
+import { decodePng } from "../../../../helpers/png.ts";
 import type { CapabilityScenario } from "../../../acceptance-runner.ts";
 import { Box } from "../../../adapters.ts";
 import { Chart } from "../../../adapters.ts";
@@ -71,6 +71,7 @@ import { MotionScope, P, Step, useMotionScope } from "../../../adapters.ts";
 import { Shape } from "../../../adapters.ts";
 import { Text } from "../../../adapters.ts";
 import { Deck, expandDocument, Slide } from "../../../adapters.ts";
+import type { ResolvedMotion } from "./resolved-motion.ts";
 
 const jostFont = font("Jost*", [
   {
@@ -1073,7 +1074,7 @@ export const motionVariantsScenario: CapabilityScenario = {
           ).map(([id, exit], index) =>
             createElement(Shape, {
               key: id as string,
-              id: id as string,
+              id: id,
               enter: fade({ duration: 60 }),
               exit,
               style: {
@@ -1418,7 +1419,7 @@ export const motionVariantsScenario: CapabilityScenario = {
           ] as const
         ).map(([id, exit], index) =>
           shape({
-            id: id as string,
+            id: id,
             enter: fade({ duration: 60 }),
             exit,
             style: {
@@ -1729,7 +1730,7 @@ export const motionVariantsScenario: CapabilityScenario = {
 };
 
 export async function verifyMotionRejections(): Promise<void> {
-  const resolveDefault = createResolver(documentCapabilities);
+  const resolveDefault = resolve;
   const resolveJsx = async (element: ReactNode) =>
     resolveDefault(await expandDocument(element));
   const resolveDocument = async (document: CommonNode) =>

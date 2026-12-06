@@ -1,20 +1,21 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-import { slideBackgroundCapability } from "@pptxdk/core";
-import { textCapability } from "@pptxdk/core/capabilities/text";
-import { font } from "@pptxdk/core/document";
+import { font } from "@officedk/pptxdk";
+import { font as impFont } from "@officedk/pptxdk";
+import { CommonNode } from "@officedk/pptxdk";
+import { BuildError } from "@officedk/pptxdk";
+import {
+  selectCapabilities,
+  createResolver,
+} from "@officedk/pptxdk/capabilities";
 import {
   deck,
-  font as impFont,
   paragraph,
   slide,
   slideNumber,
   text,
-} from "@pptxdk/core/document";
-import { CommonNode } from "@pptxdk/core/kernel";
-import { BuildError } from "@pptxdk/core/kernel";
-import { createResolver } from "@pptxdk/core/stages";
+} from "@officedk/pptxdk/vanilla";
 import { createElement } from "react";
 import { describe, it } from "vitest";
 
@@ -31,7 +32,9 @@ const impJostFont = impFont("Jost*", [{ weight: 400, data: jostBook }]);
 
 describe("textCapability resolved contract", () => {
   it("resolves text metrics, rotation, and overset textMetrics and paints glyph outlines without calling emit", async () => {
-    const resolve = createResolver([slideBackgroundCapability, textCapability]);
+    const resolve = createResolver(
+      await selectCapabilities(["slide-background", "text"]),
+    );
     const doc = await expandDocument(
       createElement(
         Deck,
@@ -97,7 +100,9 @@ describe("textCapability resolved contract", () => {
   });
 
   it("defers font embedding and missing-glyph embedding checks to emit using resolve-time resource claims", async () => {
-    const resolve = createResolver([slideBackgroundCapability, textCapability]);
+    const resolve = createResolver(
+      await selectCapabilities(["slide-background", "text"]),
+    );
     const validDoc = await expandDocument(
       createElement(
         Deck,
@@ -235,7 +240,9 @@ describe("textCapability resolved contract", () => {
   });
 
   it("validates XML 1.0 characters and text shadows during resolve before emit", async () => {
-    const resolve = createResolver([slideBackgroundCapability, textCapability]);
+    const resolve = createResolver(
+      await selectCapabilities(["slide-background", "text"]),
+    );
 
     await assert.rejects(
       async () =>
@@ -336,7 +343,9 @@ describe("textCapability resolved contract", () => {
   });
 
   it("keeps resolve closures isolated from subsequent editable document mutations and emit failures", async () => {
-    const resolve = createResolver([slideBackgroundCapability, textCapability]);
+    const resolve = createResolver(
+      await selectCapabilities(["slide-background", "text"]),
+    );
     const textNode = text([paragraph(["Snapshot ", slideNumber()])], {
       id: "mutable",
       style: {
@@ -396,7 +405,9 @@ describe("textCapability resolved contract", () => {
   });
 
   it("distinguishes unsupported host declarations from invalid non-declaration text children", async () => {
-    const resolve = createResolver([slideBackgroundCapability, textCapability]);
+    const resolve = createResolver(
+      await selectCapabilities(["slide-background", "text"]),
+    );
 
     const shapeInTextDoc = await expandDocument(
       createElement(

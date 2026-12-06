@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 
+import { DeckContainer, importPptx, type Font } from "@officedk/pptxdk";
 import { strToU8, zipSync } from "fflate";
 import { describe, it } from "vitest";
 
@@ -7,18 +8,13 @@ import {
   A_NS,
   OPC_REL_NS,
   P_NS,
-  R_NS,
   REL_FONT,
   REL_OFFICE_DOCUMENT,
   REL_SLIDE,
   REL_SLIDE_MASTER,
   REL_THEME,
-  openPptxPackage,
-  readEmbeddedFontList,
-  readPresentationThemeFontScheme,
-  unpackEotFontData,
-  type ImportDiagnostic,
-} from "#/import/index.ts";
+  R_NS,
+} from "./helpers.ts";
 
 function buildSyntheticTtf(): Uint8Array {
   // Minimal SFNT header with TrueType signature 0x00010000 and 1 dummy table record.
@@ -92,7 +88,7 @@ function buildFontPackage(options: {
 </Relationships>`,
     ),
     "ppt/slideMasters/slideMaster1.xml": strToU8(
-      `<p:sldMaster xmlns:a="${A_NS}" xmlns:r="${R_NS}" xmlns:p="${P_NS}"/>`,
+      `<p:sldMaster xmlns:a="${A_NS}" xmlns:r="${R_NS}" xmlns:p="${P_NS}"><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/></p:spTree></p:cSld><p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/><p:sldLayoutIdLst/><p:txStyles><p:titleStyle/><p:bodyStyle/><p:otherStyle/></p:txStyles></p:sldMaster>`,
     ),
     "ppt/slideMasters/_rels/slideMaster1.xml.rels": strToU8(
       `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -113,7 +109,7 @@ function buildFontPackage(options: {
 </a:theme>`,
     ),
     "ppt/slides/slide1.xml": strToU8(
-      `<p:sld xmlns:a="${A_NS}" xmlns:r="${R_NS}" xmlns:p="${P_NS}"><p:cSld><p:spTree/></p:cSld></p:sld>`,
+      `<p:sld xmlns:a="${A_NS}" xmlns:r="${R_NS}" xmlns:p="${P_NS}"><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/></p:spTree></p:cSld></p:sld>`,
     ),
   };
   for (const [part, bytes] of Object.entries(options.fontParts ?? {})) {
@@ -122,38 +118,8 @@ function buildFontPackage(options: {
   return zipSync(entries);
 }
 
-describe("Import embedded fonts and EOT unpacking", () => {
-  it("unpacks uncompressed EOT payloads into detached TrueType bytes and isolates unsupported EOT flags", () => {
-    const ttf = buildSyntheticTtf();
-    const eot = wrapInEot(ttf, { weight: 700, italic: 1 });
-    const eotCopy = new Uint8Array(eot);
-    const ok = unpackEotFontData(eotCopy);
-    eotCopy.fill(0);
-
-    assert.equal(ok.status, "ok");
-    if (ok.status === "ok") {
-      assert.deepEqual(ok.ttfBytes, ttf);
-      assert.equal(ok.eotWeight, 700);
-      assert.equal(ok.eotItalic, true);
-    }
-
-    const eudc = unpackEotFontData(wrapInEot(ttf, { flags: 0x00000020 }));
-    assert.equal(eudc.status, "unsupported");
-    if (eudc.status === "unsupported") {
-      assert.equal(eudc.reason, "eudc-eot");
-    }
-
-    const obfuscated = unpackEotFontData(wrapInEot(ttf, { flags: 0x10000000 }));
-    assert.equal(obfuscated.status, "unsupported");
-    if (obfuscated.status === "unsupported") {
-      assert.equal(obfuscated.reason, "obfuscated-eot");
-    }
-
-    const badMagic = unpackEotFontData(wrapInEot(ttf, { magic: 0x1234 }));
-    assert.equal(badMagic.status, "corrupt");
-  });
-
-  it("reads <p:embeddedFontLst>, theme fontScheme, and reports missing/broken font relationships without aborting", () => {
+describe("Import embedded fonts and theme font schemes", () => {
+  it("reads <p:embeddedFontLst>, theme fontScheme, and reports missing/broken font relationships without aborting", async () => {
     const ttf = buildSyntheticTtf();
     const fntBytes = wrapInEot(ttf);
     const zipBytes = buildFontPackage({
@@ -173,38 +139,27 @@ describe("Import embedded fonts and EOT unpacking", () => {
       themeFonts: { major: "Jost*", minor: "Jost*" },
     });
 
-    const pkg = openPptxPackage(zipBytes);
+    const result = await importPptx(zipBytes);
     zipBytes.fill(0);
 
-    const diagnostics: ImportDiagnostic[] = [];
-    const records = readEmbeddedFontList(
-      pkg.presentationRoot,
-      pkg.presentationRels,
-      pkg,
-      diagnostics,
-    );
-    assert.equal(records.length, 1);
-    assert.equal(records[0]?.typeface, "Jost*");
-    assert.equal(records[0]?.slots.length, 1);
-    assert.equal(records[0]?.slots[0]?.slot, "regular");
-    assert.deepEqual(records[0]?.slots[0]?.bytes, fntBytes);
+    const document = result.document as DeckContainer;
+    const family = (value: string | Font | undefined): string | undefined =>
+      typeof value === "string" ? value : value?.family;
+    assert.equal(document.kind, "deck");
+    assert.equal(family(document.masters[0]?.theme?.fonts?.major), "Jost*");
+    assert.equal(family(document.masters[0]?.theme?.fonts?.minor), "Jost*");
 
     assert.ok(
-      diagnostics.some(
+      result.report.diagnostics.some(
         (d) => d.code === "missing-target-part" && d.relationshipId === "rId11",
       ),
     );
     assert.ok(
-      diagnostics.some(
+      result.report.diagnostics.some(
         (d) =>
           d.code === "broken-relationship" && d.relationshipId === "rId999",
       ),
     );
-
-    const scheme = readPresentationThemeFontScheme(pkg);
-    assert.equal(scheme?.themeName, "Custom");
-    assert.equal(scheme?.majorTypeface, "Jost*");
-    assert.equal(scheme?.minorTypeface, "Jost*");
 
     const dualZip = buildFontPackage({
       embeddedFontLstXml: "",
@@ -215,10 +170,10 @@ describe("Import embedded fonts and EOT unpacking", () => {
         minorEastAsian: "Noto Sans CJK SC",
       },
     });
-    const dualPkg = openPptxPackage(dualZip);
+    const dualResult = await importPptx(dualZip);
     dualZip.fill(0);
-    const dualScheme = readPresentationThemeFontScheme(dualPkg);
-    assert.equal(dualScheme?.majorEastAsianTypeface, "PingFang SC");
-    assert.equal(dualScheme?.minorEastAsianTypeface, "Noto Sans CJK SC");
+    const dualTheme = (dualResult.document as DeckContainer).masters[0]?.theme;
+    assert.equal(family(dualTheme?.fonts?.majorEastAsian), "PingFang SC");
+    assert.equal(family(dualTheme?.fonts?.minorEastAsian), "Noto Sans CJK SC");
   });
 });

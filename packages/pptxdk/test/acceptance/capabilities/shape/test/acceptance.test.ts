@@ -5,27 +5,24 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { preset, resolve } from "@officedk/pptxdk";
-import { paintPng } from "@officedk/pptxdk/node";
-import { documentCapabilities } from "@pptxdk/core";
-import { shapeCapability } from "@pptxdk/core/capabilities/shape";
-import { box, deck, font, shape, slide, text } from "@pptxdk/core/document";
-import { parseCapabilityLayoutContract } from "@pptxdk/core/kernel";
+import { font } from "@officedk/pptxdk";
 import {
   BuildError,
+  CapabilityError,
   CommonNode,
-  type BoundObjectCapabilityModule,
-  type CapabilityInput,
   type CapabilityModule,
-  type CapabilityParseContext,
-  type ObjectCapabilityModule,
-  type SlideCapabilityModule,
-} from "@pptxdk/core/kernel";
-import { createResolver } from "@pptxdk/core/stages";
-import { pxToEmu, xmlEscape } from "@pptxdk/core/stages";
-import { decodePng } from "@pptxdk/preview/png";
+  type LayoutStyle,
+} from "@officedk/pptxdk";
+import {
+  createResolver,
+  selectCapabilities,
+} from "@officedk/pptxdk/capabilities";
+import { paintPng } from "@officedk/pptxdk/node";
+import { box, deck, shape, slide, text } from "@officedk/pptxdk/vanilla";
 import { createElement, type ReactNode } from "react";
 import { describe, expect, it } from "vitest";
 
+import { decodePng } from "../../../../helpers/png.ts";
 import {
   runCapabilityScenario,
   type StageCounters,
@@ -57,6 +54,49 @@ function createMarkerNode(
 ): CommonNode<"marker", CustomMarkerProps> {
   return new CommonNode("marker", "custom-marker", props);
 }
+
+type ObjectModule = Extract<CapabilityModule, { readonly bind: unknown }>;
+type SlideModule = Extract<CapabilityModule, { readonly bindSlide: unknown }>;
+
+const customStyleKeys = new Set(["position", "left", "top", "width", "height"]);
+
+/** Minimal public-author style guard mirroring the shape host contract for custom test modules. */
+function parseCustomStyle(
+  input: { readonly props: Readonly<Record<string, unknown>> },
+  path: string,
+): LayoutStyle {
+  const style = input.props["style"];
+  if (style === undefined) return {};
+  if (typeof style !== "object" || style === null || Array.isArray(style)) {
+    throw new CapabilityError(
+      "invalid-style",
+      "style must be an object",
+      path,
+      {
+        field: "style",
+      },
+    );
+  }
+  const unknown = Object.keys(style).find((key) => !customStyleKeys.has(key));
+  if (unknown !== undefined) {
+    throw new CapabilityError(
+      "unknown-style",
+      `style contains unsupported property ${unknown}`,
+      path,
+      { prop: unknown, field: `style.${unknown}`, scope: "style" },
+    );
+  }
+  return style;
+}
+
+const pxToEmu = (value: number): number => Math.round(value * 9525);
+const xmlEscape = (value: string): string =>
+  value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&apos;");
 
 function previewDocWith(modules: readonly CapabilityModule[]) {
   const resolveWith = createResolver(modules);
@@ -108,34 +148,30 @@ describe("Shape capability acceptance & bound extension contracts", () => {
   it("supports registering custom bound extension modules and missing preview rejection", async () => {
     const calls: string[] = [];
 
-    const customMarkerWithPreview: BoundObjectCapabilityModule = {
+    const customMarkerWithPreview: ObjectModule = {
       declaration: "custom-marker",
-      bind(input: CapabilityInput, parseContext: CapabilityParseContext) {
+      bind(input, parseContext) {
         const x = Number(input.props["x"]);
         const y = Number(input.props["y"]);
         const size = Number(input.props["size"]);
         const color = String(input.props["color"]) as `#${string}`;
-        const contract = parseCapabilityLayoutContract({
-          nativeKind: "sp",
-          props: {
-            style: {
-              position: "absolute",
-              left: x,
-              top: y,
-              width: size,
-              height: size,
+        const contract = {
+          nativeKind: "sp" as const,
+          layoutStyle: parseCustomStyle(
+            {
+              props: {
+                style: {
+                  position: "absolute",
+                  left: x,
+                  top: y,
+                  width: size,
+                  height: size,
+                },
+              },
             },
-          },
-          allowedStyleKeys: new Set<string>([
-            "position",
-            "left",
-            "top",
-            "width",
-            "height",
-          ]),
-          allowPadding: false,
-          path: parseContext.path,
-        });
+            parseContext.path,
+          ),
+        };
         calls.push(`bind:${parseContext.path}`);
 
         return {
@@ -175,22 +211,13 @@ describe("Shape capability acceptance & bound extension contracts", () => {
       },
     };
 
-    const customMarkerWithoutPreview: BoundObjectCapabilityModule = {
+    const customMarkerWithoutPreview: ObjectModule = {
       declaration: "custom-no-preview",
-      bind(input: CapabilityInput, parseContext: CapabilityParseContext) {
-        const contract = parseCapabilityLayoutContract({
-          nativeKind: "sp",
-          props: input.props,
-          allowedStyleKeys: new Set<string>([
-            "position",
-            "left",
-            "top",
-            "width",
-            "height",
-          ]),
-          allowPadding: false,
-          path: parseContext.path,
-        });
+      bind(input, parseContext) {
+        const contract = {
+          nativeKind: "sp" as const,
+          layoutStyle: parseCustomStyle(input, parseContext.path),
+        };
         return {
           contract,
           resolve(resolveContext) {
@@ -221,7 +248,7 @@ describe("Shape capability acceptance & bound extension contracts", () => {
     };
 
     const previewCustom = previewDocWith([
-      shapeCapability,
+      ...(await selectCapabilities(["shape"])),
       customMarkerWithPreview,
       customMarkerWithoutPreview,
     ]);
@@ -285,7 +312,9 @@ describe("Shape capability acceptance & bound extension contracts", () => {
     ]);
 
     // Same custom bound extension works via JSX expansion and shares trimmed constraints.
-    const jsxCustomPreview = previewJsxWith([shapeCapability]);
+    const jsxCustomPreview = previewJsxWith([
+      ...(await selectCapabilities(["shape"])),
+    ]);
     const trimmedOk = await jsxCustomPreview(
       createElement(
         Deck,
@@ -350,12 +379,12 @@ describe("Shape capability acceptance & bound extension contracts", () => {
       );
     }
 
-    const brokenObjectBinding: ObjectCapabilityModule = {
+    const brokenObjectBinding: ObjectModule = {
       declaration: "broken-object",
       bind() {
         return {
           contract: { nativeKind: "sp" },
-        } as unknown as ReturnType<ObjectCapabilityModule["bind"]>;
+        } as unknown as ReturnType<ObjectModule["bind"]>;
       },
     };
     const brokenObjectResolve = createResolver([brokenObjectBinding]);
@@ -379,12 +408,12 @@ describe("Shape capability acceptance & bound extension contracts", () => {
       },
     );
 
-    const brokenSlideBinding: SlideCapabilityModule = {
+    const brokenSlideBinding: SlideModule = {
       declaration: "broken-slide",
       containerSlots: { slide: ["background"] },
       slot: "background",
       bindSlide() {
-        return {} as unknown as ReturnType<SlideCapabilityModule["bindSlide"]>;
+        return {} as unknown as ReturnType<SlideModule["bindSlide"]>;
       },
     };
     const brokenSlideResolve = createResolver([brokenSlideBinding]);
@@ -463,9 +492,7 @@ describe("Shape capability acceptance & bound extension contracts", () => {
     assert.ok(editableCustom !== undefined);
     editableCustom.set({ name: "Edited Radial", geometry: "diamond" });
 
-    const editedResolution = await createResolver(documentCapabilities)(
-      editable.document,
-    );
+    const editedResolution = await resolve(editable.document);
     const editedObj = editedResolution.report.slides[0]?.objects.find(
       (object) => object.name === "Edited Radial",
     );

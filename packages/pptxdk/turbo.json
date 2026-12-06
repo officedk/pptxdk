@@ -64,6 +64,7 @@
         "native/**",
         "test/assets/**",
         "package.json",
+        "vitest.config.ts",
         "vitest.acceptance.config.ts",
         "tsconfig.node.json"
       ],
@@ -81,6 +82,7 @@
         "native/**",
         "test/assets/**",
         "package.json",
+        "vitest.config.ts",
         "vitest.schema-coverage.config.ts",
         "tsconfig.node.json"
       ],

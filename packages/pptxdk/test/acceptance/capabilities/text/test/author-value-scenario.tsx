@@ -3,10 +3,7 @@ import assert from "node:assert/strict";
 import {
   appear,
   breathe,
-  chart,
   collapse,
-  dateTime,
-  deck,
   disappear,
   fade,
   fadeOut,
@@ -17,22 +14,27 @@ import {
   floatOut,
   floatUp,
   onStep,
-  paragraph,
   repeat,
-  shape,
-  slide,
   spin,
   spinIn,
   spinOut,
   stretch,
-  text,
   wipe,
   wipeOut,
   zoom,
   zoomOut,
-} from "@pptxdk/core/document";
-import type { TextAuthorProps } from "@pptxdk/core/document";
-import { defineTheme } from "@pptxdk/core/kernel";
+} from "@officedk/pptxdk";
+import { defineTheme } from "@officedk/pptxdk";
+import {
+  chart,
+  dateTime,
+  deck,
+  paragraph,
+  shape,
+  slide,
+  text,
+} from "@officedk/pptxdk/vanilla";
+import { type TextAuthorProps } from "@officedk/pptxdk/vanilla";
 import { createElement } from "react";
 
 import type { CapabilityScenario } from "../../../acceptance-runner.ts";

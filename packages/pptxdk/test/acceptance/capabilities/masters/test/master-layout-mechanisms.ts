@@ -1,15 +1,14 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
+import { defineSlideLayout, font } from "@officedk/pptxdk";
 import {
   deck,
-  defineSlideLayout,
-  font,
   slide,
   slideLayout,
   slideMaster,
   text,
-} from "@pptxdk/core/document";
+} from "@officedk/pptxdk/vanilla";
 import { createElement } from "react";
 
 import type {

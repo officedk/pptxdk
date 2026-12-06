@@ -2,26 +2,20 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 
+import { linearGradient, radialGradient } from "@officedk/pptxdk";
+import { font } from "@officedk/pptxdk";
 import { paintPng } from "@officedk/pptxdk/node";
-import { arrowTypes } from "@pptxdk/core";
-import {
-  linearGradient,
-  radialGradient,
-} from "@pptxdk/core/capabilities/shape";
-import {
-  box,
-  deck,
-  font,
-  line,
-  shape,
-  slide,
-  text,
-} from "@pptxdk/core/document";
-import { decodePng, encodePng, type DecodedPng } from "@pptxdk/preview/png";
+import { box, deck, line, shape, slide, text } from "@officedk/pptxdk/vanilla";
 import { strFromU8, unzipSync } from "fflate";
 import { createElement } from "react";
 import { expect } from "vitest";
 
+import { arrowTypes } from "../../../../helpers/author-vocabulary.ts";
+import {
+  decodePng,
+  encodePng,
+  type DecodedPng,
+} from "../../../../helpers/png.ts";
 import type { CapabilityScenario } from "../../../acceptance-runner.ts";
 import { Box } from "../../../adapters.ts";
 import { Line } from "../../../adapters.ts";

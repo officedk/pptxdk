@@ -1,16 +1,20 @@
 import assert from "node:assert/strict";
 
+import {
+  CommonNode,
+  DeckContainer,
+  importDiagnosticSchema,
+  importPptx,
+  sectionPropsSchema,
+  slidePropsSchema,
+} from "@officedk/pptxdk";
 import { strToU8, zipSync } from "fflate";
 import { describe, it } from "vitest";
 
-import { footerPlaceholderCapability } from "#/capabilities/footer-placeholder/footer-placeholder.ts";
-import { importPresentationSections } from "#/capabilities/notes/sections-import.ts";
 import {
-  createImporter,
   A_NS,
   OPC_REL_NS,
   P14_NS,
-  P14_SECTION_LIST_EXT_URI,
   P_NS,
   REL_HANDOUT_MASTER,
   REL_NOTES_MASTER,
@@ -20,47 +24,9 @@ import {
   REL_SLIDE_MASTER,
   REL_THEME,
   R_NS,
-  importDiagnosticSchema,
-  defineShowMechanism,
-  type DeckImportContext,
-} from "#/import/index.ts";
-import {
-  CommonNode,
-  DeckContainer,
-  sectionPropsSchema,
-  slideCorePropsSchema,
-} from "#/kernel/index.ts";
+} from "./helpers.ts";
 
-const testSectionsCap = {
-  declaration: "test-sections",
-  slot: "timing" as const,
-  mechanisms: [
-    defineShowMechanism({
-      key: "test-sections",
-      role: "show",
-      emit: () => ({ xml: "" }),
-      import: {
-        target: "deck" as const,
-        stage: "post-slides" as const,
-        read(context: DeckImportContext) {
-          const diagnostics: Parameters<typeof importPresentationSections>[4] =
-            [];
-          importPresentationSections(
-            context.presentationCursor,
-            context.deckNode,
-            context.slideNodeByPresentationSldId ?? new Map(),
-            context.package.presentationPath,
-            diagnostics,
-          );
-          return diagnostics.length === 0 ? {} : { diagnostics };
-        },
-      },
-    }),
-  ],
-  bindSlide: () => ({
-    resolveSlide: () => ({ extensions: [], emit: () => ({ xml: "" }) }),
-  }),
-};
+const P14_SECTION_LIST_EXT_URI = "{521415D9-36F7-43E2-AB2F-B90AF26B5E84}";
 
 function blankSlideXml(name: string, extraAttrs = ""): string {
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -133,7 +99,7 @@ describe("Presentation slide order, hidden state, sections, and notes/handout ma
   it("preserves non-sequential sldIdLst order, show='0'/'false' hidden flags, and p14:sectionLst grouping", async () => {
     assert.equal(sectionPropsSchema.safeParse({ name: "Intro" }).success, true);
     assert.equal(
-      slideCorePropsSchema.safeParse({ id: "s1", hidden: true }).success,
+      slidePropsSchema.safeParse({ id: "s1", hidden: true }).success,
       true,
     );
 
@@ -201,7 +167,7 @@ describe("Presentation slide order, hidden state, sections, and notes/handout ma
       ),
     });
 
-    const importer = createImporter([testSectionsCap]);
+    const importer = importPptx;
     const result = await importer(pptx);
     assert.deepEqual(result.report.diagnostics, []);
     assert.equal(result.report.slideCount, 3);
@@ -274,7 +240,7 @@ describe("Presentation slide order, hidden state, sections, and notes/handout ma
       ),
     });
 
-    const importer = createImporter([testSectionsCap]);
+    const importer = importPptx;
     const result = await importer(pptx);
     assert.deepEqual(result.report.diagnostics, []);
   });
@@ -341,7 +307,7 @@ describe("Presentation slide order, hidden state, sections, and notes/handout ma
       ),
     });
 
-    const importer = createImporter([footerPlaceholderCapability]);
+    const importer = importPptx;
     const result = await importer(pptx);
     const diags = result.report.diagnostics.map((d) =>
       importDiagnosticSchema.parse(d),

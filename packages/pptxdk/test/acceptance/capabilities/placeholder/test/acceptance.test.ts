@@ -1,16 +1,15 @@
 import assert from "node:assert/strict";
 
-import { documentCapabilities } from "@pptxdk/core";
-import { createPlaceholderNode } from "@pptxdk/core/capabilities/placeholder";
+import { resolve } from "@officedk/pptxdk";
+import { defineSlideLayout } from "@officedk/pptxdk";
+import { BuildError } from "@officedk/pptxdk";
 import {
+  placeholder,
   deck,
-  defineSlideLayout,
   slide,
   slideLayout,
   slideMaster,
-} from "@pptxdk/core/document";
-import { BuildError } from "@pptxdk/core/kernel";
-import { createResolver } from "@pptxdk/core/stages";
+} from "@officedk/pptxdk/vanilla";
 import { createElement } from "react";
 import { describe, it } from "vitest";
 
@@ -25,7 +24,7 @@ import {
 import { placeholderAuthorValueScenario } from "./author-value-scenario.ts";
 import { contentPlaceholderRoundtripScenario } from "./mechanisms.ts";
 
-const resolveDocument = createResolver(documentCapabilities);
+const resolveDocument = resolve;
 
 describe("Placeholder capability acceptance & isolation", () => {
   it("runs unpopulated content placeholder dual-author scenarios through shared runner", async () => {
@@ -67,7 +66,7 @@ describe("Placeholder capability acceptance & isolation", () => {
       async () =>
         resolveDocument(
           deck().append(
-            slide({ id: "missing-binding" }).append(createPlaceholderNode({})),
+            slide({ id: "missing-binding" }).append(placeholder({})),
           ),
         ),
       (error: unknown) =>
@@ -81,7 +80,7 @@ describe("Placeholder capability acceptance & isolation", () => {
           deck().append(
             slideMaster({ id: "m-rej" }).append(slideLayout(validLayout)),
             slide({ id: "unknown-prop", layout: validLayout }).append(
-              createPlaceholderNode({
+              placeholder({
                 placeholder: "content",
                 bogus: 1,
               } as never),

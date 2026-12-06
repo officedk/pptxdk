@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 
 import {
   emit,
@@ -22,6 +23,7 @@ import {
 import { emit as emitFromBuild } from "@officedk/pptxdk";
 import {
   createResolver,
+  selectCapabilities,
   type CapabilityModule,
 } from "@officedk/pptxdk/capabilities";
 import {
@@ -37,17 +39,16 @@ import {
   table,
   chart,
   deck,
+  image,
   section,
   shape,
   slide,
   text,
 } from "@officedk/pptxdk/vanilla";
-import { shapeCapability } from "@pptxdk/core/capabilities/shape";
-import { tableCapability } from "@pptxdk/core/capabilities/table";
-import { textCapability } from "@pptxdk/core/capabilities/text";
-import { createResolver as createCoreResolver } from "@pptxdk/core/stages";
 import { createElement } from "react";
 import { describe, it } from "vitest";
+
+import { encodePng } from "./helpers/png.ts";
 
 const jostBookBytes = new Uint8Array(
   readFileSync(new URL("./assets/fonts/Jost-400-Book.ttf", import.meta.url)),
@@ -434,7 +435,7 @@ describe("Seam 1 & Seam 3: public resolve / emit / paint & createResolver", () =
     };
 
     const resolveCustom = createResolver([
-      shapeCapability,
+      ...(await selectCapabilities(["shape"])),
       customNoPaintObject,
       customNoPaintBackground,
     ]);
@@ -950,8 +951,8 @@ it("resolves mixed-script text and auto table cells from the same installed face
   );
   for (const kind of ["text", "table"] as const) {
     let online = true;
-    const resolve = createCoreResolver(
-      kind === "table" ? [tableCapability] : [textCapability],
+    const resolve = createResolver(
+      await selectCapabilities([kind === "table" ? "table" : "text"]),
     );
     const provider = async ({ family }: { readonly family: string }) => {
       assert(online);
@@ -986,4 +987,109 @@ it("resolves mixed-script text and auto table cells from the same installed face
     assert.ok(actualPage.svg?.includes("<svg"));
     assert.equal(actualPage.svg, (await paint(expected)).pages[0]!.svg);
   }
+});
+
+describe("Preview SVG geometry and raster resource sanitization", () => {
+  const png1x1 = new Uint8Array(
+    Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4AWO4I+f2HwAFWgJAuOrDfQAAAABJRU5ErkJggg==",
+      "base64",
+    ),
+  );
+
+  it("reports rotated screen bounds and corners from painted real nodes", async () => {
+    const doc = deck({ width: 320, height: 240 }).append(
+      slide({ id: "geom" }).append(
+        shape({
+          id: "rot90",
+          style: {
+            position: "absolute",
+            left: 100,
+            top: 100,
+            width: 80,
+            height: 40,
+            rotate: 90,
+            background: "#2563EB",
+          },
+        }),
+      ),
+    );
+    const painted = await paint(await resolve(doc));
+    const node = painted.pages[0]?.nodes.find(
+      (candidate) => candidate.authorId === "rot90",
+    );
+    assert.ok(node !== undefined);
+    assert.deepEqual(node.bounds, { x: 120, y: 80, width: 40, height: 80 });
+    assert.deepEqual(node.corners, [
+      { x: 160, y: 80 },
+      { x: 160, y: 160 },
+      { x: 120, y: 160 },
+      { x: 120, y: 80 },
+    ]);
+    assert.equal("png" in painted.pages[0]!, false);
+  });
+
+  it("hoists repeated image bytes into defs/use and drops offscreen resources without loading resvg", async () => {
+    const offscreenPng = encodePng({
+      width: 2,
+      height: 2,
+      data: new Uint8Array(16).fill(5),
+    });
+    const doc = deck({ width: 320, height: 180 }).append(
+      slide({ id: "images" }).append(
+        image({
+          id: "first",
+          src: png1x1,
+          style: {
+            position: "absolute",
+            left: 10,
+            top: 10,
+            width: 40,
+            height: 30,
+          },
+        }),
+        image({
+          id: "offscreen",
+          src: offscreenPng,
+          style: {
+            position: "absolute",
+            left: 90_000,
+            top: 10,
+            width: 40,
+            height: 30,
+          },
+        }),
+        image({
+          id: "second",
+          src: new Uint8Array(png1x1),
+          style: {
+            position: "absolute",
+            left: 60,
+            top: 10,
+            width: 80,
+            height: 50,
+          },
+        }),
+      ),
+    );
+    const painted = await paint(await resolve(doc));
+    const svg = painted.pages[0]?.svg;
+    assert.ok(svg !== undefined);
+    assert.match(
+      svg,
+      /<defs><image id="[^"]+"[^>]*href="data:image\/png;base64,/u,
+    );
+    assert.match(svg, /<use href="#[^"]+"/u);
+    assert.equal(
+      svg.includes(Buffer.from(offscreenPng).toString("base64")),
+      false,
+    );
+
+    const require = createRequire(import.meta.url);
+    assert.equal(
+      Object.keys(require.cache).some((id) => id.includes("resvg")),
+      false,
+      "Preview paint must not load @resvg/resvg-js",
+    );
+  });
 });

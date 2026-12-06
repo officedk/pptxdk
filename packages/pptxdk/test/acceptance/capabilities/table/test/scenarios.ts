@@ -2,24 +2,24 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 import { resolve } from "@officedk/pptxdk";
+import { font } from "@officedk/pptxdk";
+import { CommonNode } from "@officedk/pptxdk";
 import { paintPng } from "@officedk/pptxdk/node";
 import {
   cell,
   deck,
-  font,
   paragraph,
   row,
   slide,
   slideNumber,
   span,
   table,
-} from "@pptxdk/core/document";
-import { CommonNode } from "@pptxdk/core/kernel";
-import { decodePng } from "@pptxdk/preview/png";
+} from "@officedk/pptxdk/vanilla";
 import { strFromU8, unzipSync } from "fflate";
 import { createElement } from "react";
 import { expect } from "vitest";
 
+import { decodePng } from "../../../../helpers/png.ts";
 import type { CapabilityScenario } from "../../../acceptance-runner.ts";
 import { Cell, Row, Table } from "../../../adapters.ts";
 import { P, SlideNumber, Span } from "../../../adapters.ts";

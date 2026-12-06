@@ -11,7 +11,21 @@ import { CodegenError, build } from "@officedk/pptxdk";
 import { deck, shape, slide } from "@officedk/pptxdk/vanilla";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { cliContract } from "../../src/cli-commands.ts";
+type CliContract = Parameters<typeof defineCommandScenarios>[0];
+
+type ScenarioTermination = {
+  readonly kind: string;
+  readonly exitCode: number;
+  readonly result?: {
+    readonly kind: string;
+    readonly command?: string;
+    readonly variant?: string;
+  };
+};
+
+const { cliContract } = (await import(
+  new URL("../../dist/pptxdk/src/cli-commands.js", import.meta.url).href
+)) as { readonly cliContract: CliContract };
 
 const fixture = (name: string) => join(import.meta.dirname, "fixtures", name);
 
@@ -108,16 +122,16 @@ describe("pptxdk CLI contract scenarios", () => {
       (typeof commandScenarios)[keyof typeof commandScenarios],
     ][]) {
       const observation = await runCliScenario(cliContract, scenario);
+      const termination =
+        observation.termination as unknown as ScenarioTermination;
       expect(observation.stderr).toBe("");
       expect(observation.stdout.length).toBeGreaterThan(0);
-      expect(observation.termination.exitCode).toBe(0);
-      expect(observation.termination.kind).toBe("applicationResult");
-      if (observation.termination.kind === "applicationResult") {
-        expect(observation.termination.result.kind).toBe("data");
-        expect(observation.termination.result.command).toBe(command);
-        expect(observation.termination.result.variant).toBe(
-          expectedVariants[command],
-        );
+      expect(termination.exitCode).toBe(0);
+      expect(termination.kind).toBe("applicationResult");
+      if (termination.kind === "applicationResult") {
+        expect(termination.result?.kind).toBe("data");
+        expect(termination.result?.command).toBe(command);
+        expect(termination.result?.variant).toBe(expectedVariants[command]);
       }
     }
   });
@@ -320,16 +334,16 @@ describe("pptxdk CLI contract scenarios", () => {
     for (const [command, variants] of Object.entries(failureScenarios)) {
       for (const [variant, scenario] of Object.entries(variants)) {
         const observation = await runCliScenario(cliContract, scenario);
+        const termination =
+          observation.termination as unknown as ScenarioTermination;
         expect(observation.stdout).toBe("");
         expect(observation.stderr.length).toBeGreaterThan(0);
-        expect(observation.termination.exitCode).toBe(
-          expectedExitCode(variant),
-        );
-        expect(observation.termination.kind).toBe("applicationResult");
-        if (observation.termination.kind === "applicationResult") {
-          expect(observation.termination.result.kind).toBe("failure");
-          expect(observation.termination.result.command).toBe(command);
-          expect(observation.termination.result.variant).toBe(variant);
+        expect(termination.exitCode).toBe(expectedExitCode(variant));
+        expect(termination.kind).toBe("applicationResult");
+        if (termination.kind === "applicationResult") {
+          expect(termination.result?.kind).toBe("failure");
+          expect(termination.result?.command).toBe(command);
+          expect(termination.result?.variant).toBe(variant);
         }
       }
     }

@@ -8,7 +8,10 @@ import {
   motionSchedule,
   transitions,
 } from "@officedk/pptxdk";
-import { createResolver } from "@officedk/pptxdk/capabilities";
+import {
+  selectCapabilities,
+  createResolver,
+} from "@officedk/pptxdk/capabilities";
 import {
   Box,
   Cell,
@@ -45,7 +48,6 @@ import {
   table,
   text,
 } from "@officedk/pptxdk/vanilla";
-import { shapeCapability } from "@pptxdk/core/capabilities/shape";
 import { describe, it } from "vitest";
 
 const png = new Uint8Array(
@@ -491,7 +493,9 @@ describe("generation closure", () => {
   });
 
   it("reports the same capability boundary when either entry is trimmed", async () => {
-    const resolveShapeOnly = createResolver([shapeCapability]);
+    const resolveShapeOnly = createResolver(
+      await selectCapabilities(["shape"]),
+    );
     const plainFailure = await Promise.resolve()
       .then(() =>
         resolveShapeOnly(

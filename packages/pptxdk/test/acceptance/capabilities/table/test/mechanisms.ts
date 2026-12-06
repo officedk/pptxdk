@@ -1,16 +1,12 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-import { documentCapabilities } from "@pptxdk/core";
-import type {
-  tableMechanism,
-  tablePlaceholderMechanism,
-} from "@pptxdk/core/capabilities/table";
+import { importPptx } from "@officedk/pptxdk";
+import { defineSlideLayout, font } from "@officedk/pptxdk";
+import { CommonNode } from "@officedk/pptxdk";
 import {
   cell,
   deck,
-  defineSlideLayout,
-  font,
   paragraph,
   row,
   slide,
@@ -19,9 +15,7 @@ import {
   slideNumber,
   span,
   table,
-} from "@pptxdk/core/document";
-import { CommonNode } from "@pptxdk/core/kernel";
-import { createImporter } from "@pptxdk/core/stages";
+} from "@officedk/pptxdk/vanilla";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { createElement } from "react";
 
@@ -30,6 +24,7 @@ import { Cell, Row, Table } from "../../../adapters.ts";
 import { P, SlideNumber, Span } from "../../../adapters.ts";
 import { Deck, Slide, SlideLayout, SlideMaster } from "../../../adapters.ts";
 import type {
+  MechanismByKey,
   ExhaustiveMechanismVerificationMap,
   MechanismVerificationEntry,
 } from "../../../mechanism-verification.ts";
@@ -565,7 +560,7 @@ export const tableMechanismVerifications = {
       if (stage === "initial") {
         const slidePart = "ppt/slides/slide1.xml";
         const sourceXml = strFromU8(unzipSync(pptx)[slidePart]!);
-        const importAll = createImporter(documentCapabilities);
+        const importAll = importPptx;
         const dotted = await importAll(
           zipSync({
             ...unzipSync(pptx),
@@ -620,7 +615,7 @@ export const tableMechanismVerifications = {
         assert.ok(p1Svg.includes("<path "));
       }
     },
-  } satisfies MechanismVerificationEntry<typeof tableMechanism>,
+  } satisfies MechanismVerificationEntry<MechanismByKey<"table">>,
   "table-placeholder": {
     scenario: tablePlaceholderRoundtripScenario,
     assertNative({ stage, pptx, validation }) {
@@ -644,7 +639,7 @@ export const tableMechanismVerifications = {
         assert.ok(preview.pages[0]?.svg?.includes("<svg"));
       }
     },
-  } satisfies MechanismVerificationEntry<typeof tablePlaceholderMechanism>,
+  } satisfies MechanismVerificationEntry<MechanismByKey<"table-placeholder">>,
 } satisfies ExhaustiveMechanismVerificationMap<
-  typeof tableMechanism | typeof tablePlaceholderMechanism
+  MechanismByKey<"table"> | MechanismByKey<"table-placeholder">
 >;

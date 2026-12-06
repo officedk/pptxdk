@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 
-import { box, deck, group, line, shape, slide } from "@pptxdk/core/document";
-import { CommonNode } from "@pptxdk/core/kernel";
+import { CommonNode } from "@officedk/pptxdk";
+import { box, deck, group, line, shape, slide } from "@officedk/pptxdk/vanilla";
 import { validatePptx } from "@pptxdk/validation";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { createElement, Fragment, type ReactNode } from "react";

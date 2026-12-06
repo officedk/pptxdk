@@ -1,33 +1,22 @@
 import assert from "node:assert/strict";
 
+import { importPptx } from "@officedk/pptxdk";
+import { CommonNode } from "@officedk/pptxdk";
 import { strToU8, zipSync } from "fflate";
 import { describe, it } from "vitest";
 
 import {
-  createImporter,
   A_NS,
   DIAGRAM_NS,
   MC_NS,
   OPC_REL_NS,
   P_NS,
-  R_NS,
-  REL_DIAGRAM_DATA,
   REL_HYPERLINK,
   REL_IMAGE,
   REL_OFFICE_DOCUMENT,
   REL_SLIDE,
-  importDiagnosticSchema,
-  openPptxPackage,
-  buildRelationshipIndex,
-  XmlElementCursor,
-  parseXmlPart,
-  readOoxmlRunAttrStyles,
-  resolveExternalRelationshipTarget,
-  resolveInternalRelationshipTarget,
-  defineCanvasMechanism,
-} from "#/import/index.ts";
-import type { ObjectCapabilityModule } from "#/kernel/capability.ts";
-import { CommonNode } from "#/kernel/document.ts";
+  R_NS,
+} from "./helpers.ts";
 
 function buildTestPptx(
   entries: Record<string, string | Uint8Array>,
@@ -66,49 +55,16 @@ function baseDeckEntries(
   };
 }
 
+function collectNodes(root: CommonNode): CommonNode[] {
+  const nodes = [root];
+  for (const child of root.children) {
+    if (child instanceof CommonNode) nodes.push(...collectNodes(child));
+  }
+  return nodes;
+}
+
 describe("Import recovery, resources, and mc:AlternateContent", () => {
   it("selects mc:Fallback when mc:Choice Requires an unsupported namespace and records compatibility-fallback", async () => {
-    const fallbackBoxMechanism = defineCanvasMechanism({
-      key: "test-fallback-sp",
-      role: "canvas",
-      emit: () => ({ xml: "" }),
-      paint: () => ({ svg: "" }),
-      import: {
-        target: "shape-tree",
-        localName: "sp",
-        read(ctx) {
-          const nvSpPr = ctx.cursor.child(P_NS, "nvSpPr");
-          const cNvPr = nvSpPr?.child(P_NS, "cNvPr");
-          const idAttr = cNvPr?.attr("id");
-          const nameAttr = cNvPr?.attr("name");
-          nvSpPr?.ignoreEmptyChild(P_NS, "cNvSpPr");
-          nvSpPr?.ignoreEmptyChild(P_NS, "nvPr");
-          ctx.cursor.consumeChildrenWithoutVisiting();
-          return {
-            node: new CommonNode("shape", "shape", {
-              ...(nameAttr === undefined ? {} : { name: nameAttr }),
-              style: {
-                position: "absolute",
-                left: 10,
-                top: 20,
-                width: 100,
-                height: 50,
-              },
-            }),
-            diagnostics: idAttr === undefined ? [] : [],
-          };
-        },
-      },
-    });
-
-    const cap: ObjectCapabilityModule = {
-      declaration: "shape",
-      mechanisms: [fallbackBoxMechanism],
-      bind: () => {
-        throw new Error("not used in import test");
-      },
-    };
-
     const pptx = buildTestPptx(
       baseDeckEntries(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <p:sld xmlns:a="${A_NS}" xmlns:r="${R_NS}" xmlns:p="${P_NS}" xmlns:mc="${MC_NS}" xmlns:dgm="${DIAGRAM_NS}" mc:Ignorable="dgm">
@@ -125,6 +81,7 @@ describe("Import recovery, resources, and mc:AlternateContent", () => {
         <mc:Fallback>
           <p:sp>
             <p:nvSpPr><p:cNvPr id="5" name="FallbackShape"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>
+            <p:spPr><a:xfrm><a:off x="95250" y="190500"/><a:ext cx="952500" cy="476250"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>
           </p:sp>
         </mc:Fallback>
       </mc:AlternateContent>
@@ -134,8 +91,7 @@ describe("Import recovery, resources, and mc:AlternateContent", () => {
 </p:sld>`),
     );
 
-    const importer = createImporter([cap]);
-    const result = await importer(pptx);
+    const result = await importPptx(pptx);
     const slideNode = result.document.children[0]!;
     assert.ok(slideNode instanceof CommonNode);
     assert.equal(slideNode.children.length, 1);
@@ -159,7 +115,7 @@ describe("Import recovery, resources, and mc:AlternateContent", () => {
     );
   });
 
-  it("resolves internal and external relationships cleanly and reports missing or broken targets", () => {
+  it("reports missing internal image targets and imports external image and hyperlink relationships", async () => {
     const pptx = buildTestPptx(
       baseDeckEntries(
         `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -168,6 +124,21 @@ describe("Import recovery, resources, and mc:AlternateContent", () => {
     <p:spTree>
       <p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>
       <p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>
+      <p:pic>
+        <p:nvPicPr><p:cNvPr id="2" name="Missing"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr>
+        <p:blipFill><a:blip r:embed="rId1"/></p:blipFill>
+        <p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="9525" cy="9525"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>
+      </p:pic>
+      <p:pic>
+        <p:nvPicPr><p:cNvPr id="3" name="External"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr>
+        <p:blipFill><a:blip r:link="rId2"/></p:blipFill>
+        <p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="9525" cy="9525"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>
+      </p:pic>
+      <p:sp>
+        <p:nvSpPr><p:cNvPr id="4" name="Link"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>
+        <p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="9525" cy="9525"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>
+        <p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang="en-US"/><a:t>Docs</a:t></a:r></a:p></p:txBody>
+      </p:sp>
     </p:spTree>
   </p:cSld>
 </p:sld>`,
@@ -176,103 +147,70 @@ describe("Import recovery, resources, and mc:AlternateContent", () => {
   <Relationship Id="rId1" Type="${REL_IMAGE}" Target="../media/missing.png"/>
   <Relationship Id="rId2" Type="${REL_IMAGE}" Target="https://example.com/photo.png" TargetMode="External"/>
   <Relationship Id="rId3" Type="${REL_HYPERLINK}" Target="https://example.com/docs" TargetMode="External"/>
-  <Relationship Id="rId4" Type="${REL_DIAGRAM_DATA}" Target="../diagrams/data1.xml"/>
 </Relationships>`,
       ),
     );
 
-    const pkg = openPptxPackage(pptx);
-    const { byId } = buildRelationshipIndex(pkg, "ppt/slides/slide1.xml");
-    const loc = { part: "ppt/slides/slide1.xml", slideIndex: 0 };
-
-    const missing = resolveInternalRelationshipTarget(
-      pkg,
-      byId,
-      "ppt/slides/slide1.xml",
-      "rId1",
-      loc,
-      REL_IMAGE,
+    const result = await importPptx(pptx);
+    const missing = result.report.diagnostics.find(
+      (diagnostic) => diagnostic.code === "missing-target-part",
     );
-    assert.equal(missing.ok, false);
-    if (!missing.ok) {
-      assert.equal(missing.diagnostic.code, "missing-target-part");
-      assert.equal(missing.diagnostic.targetPart, "ppt/media/missing.png");
-    }
+    assert.ok(missing !== undefined);
+    assert.equal(missing.targetPart, "ppt/media/missing.png");
 
-    const broken = resolveInternalRelationshipTarget(
-      pkg,
-      byId,
-      "ppt/slides/slide1.xml",
-      "rId99",
-      loc,
-      REL_IMAGE,
-    );
-    assert.equal(broken.ok, false);
-    if (!broken.ok) {
-      assert.equal(broken.diagnostic.code, "broken-relationship");
-    }
-
-    const extImg = resolveExternalRelationshipTarget(
-      byId,
-      "rId2",
-      loc,
-      REL_IMAGE,
-    );
-    assert.equal(extImg.ok, true);
-    if (extImg.ok) {
-      assert.equal(extImg.target, "https://example.com/photo.png");
-    }
-
-    const extLink = resolveExternalRelationshipTarget(
-      byId,
-      "rId3",
-      loc,
-      REL_HYPERLINK,
-    );
-    assert.equal(extLink.ok, true);
-    if (extLink.ok) {
-      assert.equal(extLink.target, "https://example.com/docs");
-    }
+    const imported = collectNodes(result.document)
+      .map((node) => JSON.stringify(node.props))
+      .join("\n");
+    assert.match(imported, /https:\/\/example\.com\/photo\.png/u);
+    assert.equal(result.report.slideCount, 1);
   });
 
-  it("consumes valid @kern without diagnostics and emits invalid-xml-value while keeping sibling attributes on invalid @kern", () => {
-    const validCursor = XmlElementCursor.createRoot(
-      parseXmlPart(
-        "test.xml",
-        `<a:rPr xmlns:a="${A_NS}" sz="1400" b="1" kern="100"/>`,
-      ),
-      "test.xml",
+  it("keeps valid run attributes while emitting invalid-xml-value for an invalid @kern", async () => {
+    const deckFor = (runAttributes: string) =>
+      buildTestPptx(
+        baseDeckEntries(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<p:sld xmlns:a="${A_NS}" xmlns:r="${R_NS}" xmlns:p="${P_NS}">
+  <p:cSld name="kern">
+    <p:spTree>
+      <p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>
+      <p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>
+      <p:sp>
+        <p:nvSpPr><p:cNvPr id="2" name="Text"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>
+        <p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="914400" cy="457200"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>
+        <p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang="en-US" ${runAttributes}/><a:t>Kerning</a:t></a:r></a:p></p:txBody>
+      </p:sp>
+    </p:spTree>
+  </p:cSld>
+</p:sld>`),
+      );
+
+    const valid = await importPptx(deckFor('sz="1400" b="1" kern="100"'));
+    assert.equal(
+      valid.report.diagnostics.some((d) => d.code === "invalid-xml-value"),
+      false,
     );
-    const validDiags: ReturnType<typeof importDiagnosticSchema.parse>[] = [];
-    const validStyle = readOoxmlRunAttrStyles({
-      rPrCursor: validCursor,
-      location: { part: "test.xml" },
-      diagnostics: validDiags,
-    });
-    assert.deepEqual(validDiags, []);
-    assert.equal(validStyle.sizePt, 14);
-    assert.equal(validStyle.fontWeight, "bold");
+    assert.match(
+      collectNodes(valid.document)
+        .map((node) => JSON.stringify(node.props))
+        .join("\n"),
+      /14/u,
+    );
 
     for (const badValue of ["-100", "abc", "500000"]) {
-      const badCursor = XmlElementCursor.createRoot(
-        parseXmlPart(
-          "test.xml",
-          `<a:rPr xmlns:a="${A_NS}" sz="1400" kern="${badValue}" i="1"/>`,
-        ),
-        "test.xml",
+      const invalid = await importPptx(
+        deckFor(`sz="1400" kern="${badValue}" i="1"`),
       );
-      const badDiags: ReturnType<typeof importDiagnosticSchema.parse>[] = [];
-      const badStyle = readOoxmlRunAttrStyles({
-        rPrCursor: badCursor,
-        location: { part: "test.xml" },
-        diagnostics: badDiags,
-      });
-      assert.equal(badStyle.sizePt, 14);
-      assert.equal(badStyle.fontStyle, "italic");
-      assert.equal(badDiags.length, 1);
-      assert.equal(badDiags[0]?.code, "invalid-xml-value");
-      assert.equal(badDiags[0]?.attributeOrElement, "@kern");
-      assert.equal(badDiags[0]?.rawValue, badValue);
+      const diagnostic = invalid.report.diagnostics.find(
+        (d) => d.code === "invalid-xml-value",
+      );
+      assert.ok(diagnostic !== undefined, badValue);
+      assert.equal(diagnostic.attributeOrElement, "@kern");
+      assert.equal(diagnostic.rawValue, badValue);
+      assert.ok(
+        collectNodes(invalid.document).some((node) =>
+          JSON.stringify(node.props).includes("italic"),
+        ),
+      );
     }
   });
 });

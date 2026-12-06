@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-import { fade } from "@pptxdk/core";
-import { chart, deck, font, slide } from "@pptxdk/core/document";
+import { fade } from "@officedk/pptxdk";
+import { font } from "@officedk/pptxdk";
+import { chart, deck, slide } from "@officedk/pptxdk/vanilla";
 import type { ValidationResult } from "@pptxdk/validation";
 import { strFromU8, unzipSync } from "fflate";
 

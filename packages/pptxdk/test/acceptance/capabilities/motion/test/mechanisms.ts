@@ -18,14 +18,17 @@ import {
   stretch,
   wipe,
   zoom,
-} from "@pptxdk/core/capabilities/motion";
-import { transitions } from "@pptxdk/core/capabilities/transition";
+} from "@officedk/pptxdk";
+import { transitions } from "@officedk/pptxdk";
 import {
-  chart as documentChart,
   createMotionScopeHandle,
-  deck,
   defineSlideLayout,
   font,
+} from "@officedk/pptxdk";
+import { createMorphScope } from "@officedk/pptxdk";
+import {
+  chart as documentChart,
+  deck,
   group as documentGroup,
   motionScope,
   paragraph,
@@ -35,8 +38,7 @@ import {
   slideMaster,
   step,
   text,
-} from "@pptxdk/core/document";
-import { createMorphScope } from "@pptxdk/core/kernel";
+} from "@officedk/pptxdk/vanilla";
 import type {
   FileAnimationEffect,
   FileAnimationStep,

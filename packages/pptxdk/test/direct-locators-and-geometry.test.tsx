@@ -190,7 +190,7 @@ describe("Ticket 02: direct locators, Resolved* geometry, and motionSchedule", (
         entry,
         [
           `import { deck, slide, text } from ${JSON.stringify(
-            new URL("../src/vanilla.ts", import.meta.url).href,
+            new URL("../dist/vanilla.js", import.meta.url).href,
           )};`,
           `export default deck({ width: 480, height: 270 }).append(`,
           `  slide({ id: "cover" }).append(`,

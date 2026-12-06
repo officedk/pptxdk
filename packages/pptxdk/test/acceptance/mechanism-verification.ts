@@ -57,6 +57,12 @@ export type ExtractMechanisms<Modules extends readonly unknown[]> =
 export type ProductionMechanism = ExtractMechanisms<OfficialCapabilityModules>;
 export type ProductionMechanismKey = ProductionMechanism["key"];
 
+/** Extract the public mechanism definition for one literal key from the official capability tuple. */
+export type MechanismByKey<K extends ProductionMechanismKey> = Extract<
+  ProductionMechanism,
+  { readonly key: K }
+>;
+
 export type MechanismVerificationEntry<M extends NativeMechanismDefinition> =
   M extends { readonly role: "canvas" }
     ? {

@@ -7,13 +7,6 @@ import { fileURLToPath } from "node:url";
 
 import { transformSync } from "esbuild";
 
-type AuthorValueScenarios =
-  (typeof import("../test/schema-value-coverage/author-value-scenarios.ts"))["authorValueScenarios"];
-type AcceptanceRunner =
-  typeof import("../test/acceptance/acceptance-runner.ts");
-type ExternalFixtures =
-  (typeof import("../test/acceptance/external-fixtures.ts"))["externalFixtureScenarios"];
-
 const usage = `Usage: node scripts/export-acceptance-artifacts.ts [--out-dir <directory>] [directory]
 
 Exports every capability scenario's dual-author decks, previews, and rebuilt external fixtures to
@@ -78,26 +71,12 @@ async function prepareOutputDirectory(outputRoot: string): Promise<void> {
 }
 
 /**
- * Loads workspace TypeScript and TSX through esbuild while Node keeps a single module graph. The
- * source export condition is required because scenario modules still mix public and private
- * workspace packages, and branded handles such as createMorphScope().handle(name) must keep their
- * identity across every module.
+ * Loads workspace TypeScript and TSX through esbuild while Node keeps a single module graph.
+ * Published entrypoints resolve to the built `dist/` artifacts, so exported decks match what
+ * package consumers run in production.
  */
-function installSourceLoader(): void {
+function installTypeScriptLoader(): void {
   registerHooks({
-    resolve(specifier, context, nextResolve) {
-      const needsSource =
-        specifier.startsWith("#") ||
-        specifier.startsWith("@pptxdk/") ||
-        specifier.startsWith("@officedk/pptxdk");
-      if (needsSource && !context.conditions.includes("source")) {
-        return nextResolve(specifier, {
-          ...context,
-          conditions: ["source", ...context.conditions],
-        });
-      }
-      return nextResolve(specifier, context);
-    },
     load(url, context, nextLoad) {
       if (
         url.startsWith("file:") &&
@@ -123,18 +102,14 @@ function installSourceLoader(): void {
 async function main(): Promise<void> {
   const outputRoot = outputDirectoryFrom(process.argv.slice(2));
   await prepareOutputDirectory(outputRoot);
-  installSourceLoader();
+  installTypeScriptLoader();
 
   const { authorValueScenarios } =
-    (await import("../test/schema-value-coverage/author-value-scenarios.ts")) as {
-      readonly authorValueScenarios: AuthorValueScenarios;
-    };
+    await import("../test/schema-value-coverage/author-value-scenarios.ts");
   const { runCapabilityScenario, runExternalFixtureScenarios } =
-    (await import("../test/acceptance/acceptance-runner.ts")) as AcceptanceRunner;
+    await import("../test/acceptance/acceptance-runner.ts");
   const { externalFixtureScenarios } =
-    (await import("../test/acceptance/external-fixtures.ts")) as {
-      readonly externalFixtureScenarios: ExternalFixtures;
-    };
+    await import("../test/acceptance/external-fixtures.ts");
 
   const capabilityOutput = join(outputRoot, "capabilities");
   const scenarioIds = new Set<string>();

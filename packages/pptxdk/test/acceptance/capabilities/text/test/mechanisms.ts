@@ -2,13 +2,15 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 import { importPptx, resolve } from "@officedk/pptxdk";
-import type {
-  embeddedFontMechanism,
-  textBoxMechanism,
-  textFieldDateTimeMechanism,
-  textFieldSlideNumMechanism,
-  textPlaceholderMechanism,
-} from "@pptxdk/core/capabilities/text";
+import {
+  linearGradient,
+  radialGradient,
+  type TextStyle,
+  defineSlideLayout,
+  font,
+} from "@officedk/pptxdk";
+import { defineTheme } from "@officedk/pptxdk";
+import type { ChartProps } from "@officedk/pptxdk/react";
 import {
   dateTime,
   deck,
@@ -19,12 +21,6 @@ import {
   row,
   shape,
   table,
-  linearGradient,
-  radialGradient,
-  type ChartProps,
-  type TextStyle,
-  defineSlideLayout,
-  font,
   paragraph,
   slide,
   slideLayout,
@@ -34,8 +30,7 @@ import {
   sub,
   sup,
   text,
-} from "@pptxdk/core/document";
-import { defineTheme } from "@pptxdk/core/kernel";
+} from "@officedk/pptxdk/vanilla";
 import type { ValidationResult } from "@pptxdk/validation";
 import { strFromU8, unzipSync, zipSync } from "fflate";
 import { createElement } from "react";
@@ -59,6 +54,7 @@ import {
 } from "../../../adapters.ts";
 import { Deck, Slide, SlideLayout, SlideMaster } from "../../../adapters.ts";
 import type {
+  MechanismByKey,
   ExhaustiveMechanismVerificationMap,
   MechanismVerificationEntry,
 } from "../../../mechanism-verification.ts";
@@ -985,7 +981,7 @@ export const textMechanismVerifications = {
         assert.equal(chartsWithGradient.size, 2);
       }
     },
-  } satisfies MechanismVerificationEntry<typeof textBoxMechanism>,
+  } satisfies MechanismVerificationEntry<MechanismByKey<"text-box">>,
   "text-field-slidenum": {
     scenario: textFieldSlideNumRoundtripScenario,
     assertNative({ stage, validation }) {
@@ -1013,7 +1009,7 @@ export const textMechanismVerifications = {
         }
       }
     },
-  } satisfies MechanismVerificationEntry<typeof textFieldSlideNumMechanism>,
+  } satisfies MechanismVerificationEntry<MechanismByKey<"text-field-slidenum">>,
   "text-field-datetime": {
     scenario: dynamicDateRoundtripScenario,
     assertNative({ validation, pptx }) {
@@ -1033,7 +1029,7 @@ export const textMechanismVerifications = {
       assert.deepEqual(roundtrip.pages[0]?.errors, []);
       assert.equal(roundtrip.pages[0]?.svg, initial.pages[0]?.svg);
     },
-  } satisfies MechanismVerificationEntry<typeof textFieldDateTimeMechanism>,
+  } satisfies MechanismVerificationEntry<MechanismByKey<"text-field-datetime">>,
   "embedded-font": {
     scenario: embeddedFontRoundtripScenario,
     async assertNative({ stage, pptx, validation }) {
@@ -1092,7 +1088,7 @@ export const textMechanismVerifications = {
         );
       }
     },
-  } satisfies MechanismVerificationEntry<typeof embeddedFontMechanism>,
+  } satisfies MechanismVerificationEntry<MechanismByKey<"embedded-font">>,
   "text-placeholder": {
     scenario: textPlaceholderRoundtripScenario,
     assertNative({ stage, pptx, validation }) {
@@ -1134,11 +1130,11 @@ export const textMechanismVerifications = {
         }
       }
     },
-  } satisfies MechanismVerificationEntry<typeof textPlaceholderMechanism>,
+  } satisfies MechanismVerificationEntry<MechanismByKey<"text-placeholder">>,
 } satisfies ExhaustiveMechanismVerificationMap<
-  | typeof textBoxMechanism
-  | typeof textPlaceholderMechanism
-  | typeof textFieldSlideNumMechanism
-  | typeof textFieldDateTimeMechanism
-  | typeof embeddedFontMechanism
+  | MechanismByKey<"text-box">
+  | MechanismByKey<"text-placeholder">
+  | MechanismByKey<"text-field-slidenum">
+  | MechanismByKey<"text-field-datetime">
+  | MechanismByKey<"embedded-font">
 >;

@@ -1,20 +1,18 @@
 import assert from "node:assert/strict";
 
-import { createPlaceholderNode } from "@pptxdk/core/capabilities/placeholder";
+import { defineSlideLayout } from "@officedk/pptxdk";
+import { type LayoutPlaceholderSpec } from "@officedk/pptxdk";
 import {
+  placeholder,
   deck,
-  defineSlideLayout,
   slide,
   slideLayout,
   slideMaster,
-} from "@pptxdk/core/document";
-import {
-  layoutPlaceholderRoles,
-  presetGeometryTuple,
-} from "@pptxdk/core/kernel";
-import type { LayoutPlaceholderSpec } from "@pptxdk/core/kernel";
+} from "@officedk/pptxdk/vanilla";
 import { createElement } from "react";
 
+import { layoutPlaceholderRoles } from "../../../../helpers/author-vocabulary.ts";
+import { presetGeometryTuple } from "../../../../helpers/preset-geometries.ts";
 import type { CapabilityScenario } from "../../../acceptance-runner.ts";
 import {
   Deck,
@@ -216,10 +214,10 @@ export const placeholderAuthorValueScenario: CapabilityScenario = {
         name: "Author Value Placeholders",
       }).append(slideLayout(coverageLayout), slideLayout(boundLayout)),
       slide({ id: "av-bound", layout: boundLayout }).append(
-        ...boundPlaceholders.map(({ id, placeholder, style }) =>
-          createPlaceholderNode({ id, placeholder, style }),
+        ...boundPlaceholders.map(({ id, placeholder: role, style }) =>
+          placeholder({ id, placeholder: role, style }),
         ),
-        createPlaceholderNode({
+        placeholder({
           id: "av-placeholder-link",
           placeholder: "slot-link",
           link: { action: "home" },

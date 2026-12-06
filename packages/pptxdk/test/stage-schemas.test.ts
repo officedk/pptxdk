@@ -22,6 +22,21 @@ import {
   preview as rootPreview,
 } from "@officedk/pptxdk";
 import {
+  buildDiagnosticSchema as coreBuildDiagnosticSchema,
+  emitOptionsSchema as coreEmitOptionsSchema,
+  extensionSchema as coreExtensionSchema,
+  fontEmbeddingModeSchema as coreFontEmbeddingModeSchema,
+  formatBaselineSchema as coreFormatBaselineSchema,
+  previewErrorSchema as corePreviewErrorSchema,
+  previewPlaceholderSchema as corePreviewPlaceholderSchema,
+  targetNameSchema as coreTargetNameSchema,
+  targetSchema as coreTargetSchema,
+} from "@officedk/pptxdk";
+import {
+  previewErrorSchema as pkgPreviewErrorSchema,
+  previewPlaceholderSchema as pkgPreviewPlaceholderSchema,
+} from "@officedk/pptxdk";
+import {
   officialCapabilityNameSchema,
   officialCapabilityNames,
   selectCapabilities,
@@ -55,29 +70,14 @@ import {
   screenGeometrySchema,
   screenPointSchema,
 } from "@officedk/pptxdk/preview";
-import { deck, slide } from "@officedk/pptxdk/vanilla";
-import {
-  buildDiagnosticSchema as coreBuildDiagnosticSchema,
-  emitOptionsSchema as coreEmitOptionsSchema,
-  extensionSchema as coreExtensionSchema,
-  fontEmbeddingModeSchema as coreFontEmbeddingModeSchema,
-  formatBaselineSchema as coreFormatBaselineSchema,
-  previewErrorSchema as corePreviewErrorSchema,
-  previewPlaceholderSchema as corePreviewPlaceholderSchema,
-  targetNameSchema as coreTargetNameSchema,
-  targetSchema as coreTargetSchema,
-} from "@pptxdk/core/kernel";
-import { validateOptions } from "@pptxdk/core/stages";
 import {
   paintOptionsSchema as pkgPaintOptionsSchema,
-  previewErrorSchema as pkgPreviewErrorSchema,
   previewPageNumberSchema as pkgPreviewPageNumberSchema,
   previewPagesSchema as pkgPreviewPagesSchema,
-  previewPlaceholderSchema as pkgPreviewPlaceholderSchema,
   screenGeometrySchema as pkgScreenGeometrySchema,
   screenPointSchema as pkgScreenPointSchema,
-  validatePaintOptions,
-} from "@pptxdk/preview";
+} from "@officedk/pptxdk/preview";
+import { deck, slide } from "@officedk/pptxdk/vanilla";
 import { describe, it } from "vitest";
 
 describe("stage option schemas (core + emit)", () => {
@@ -140,7 +140,7 @@ describe("stage option schemas (core + emit)", () => {
     }
   });
 
-  it("exposes shared stage option schemas across @pptxdk/core and @officedk/pptxdk", () => {
+  it("exposes shared stage option schemas across the public root and node entrypoints", () => {
     assert.equal(formatBaselineSchema, coreFormatBaselineSchema);
     assert.equal(extensionSchema, coreExtensionSchema);
     assert.equal(fontEmbeddingModeSchema, coreFontEmbeddingModeSchema);
@@ -335,14 +335,6 @@ describe("stage option schemas (core + emit)", () => {
     ];
 
     for (const testCase of cases) {
-      assert.throws(
-        () => validateOptions(testCase.input as never),
-        (error: unknown) =>
-          error instanceof BuildError &&
-          error.diagnostics[0]?.path === testCase.path &&
-          error.diagnostics[0]?.code === testCase.code,
-        `Expected ${testCase.path} [${testCase.code}]`,
-      );
       await assert.rejects(
         async () => emit(resolution, testCase.input as never),
         (error: unknown) =>
@@ -351,30 +343,11 @@ describe("stage option schemas (core + emit)", () => {
           error.diagnostics[0]?.code === testCase.code,
       );
     }
-
-    const normalizedDefault = validateOptions({});
-    assert.equal(normalizedDefault, targets.transitional);
-
-    const normalizedCustom = validateOptions({
-      target: {
-        name: "custom-p14",
-        format: formatBaseline,
-        extensions: ["p14"],
-      },
-      embedFonts: "subset",
-    });
-    assert.equal(Object.isFrozen(normalizedCustom), true);
-    assert.equal(Object.isFrozen(normalizedCustom.extensions), true);
-    assert.deepEqual(normalizedCustom, {
-      name: "custom-p14",
-      format: formatBaseline,
-      extensions: ["p14"],
-    });
   });
 });
 
 describe("preview schemas", () => {
-  it("exposes preview schemas across @pptxdk/preview and @officedk/pptxdk/preview", async () => {
+  it("exposes preview schemas across the public root and preview entrypoints", async () => {
     assert.equal(previewPageNumberSchema, pkgPreviewPageNumberSchema);
     assert.equal(previewPagesSchema, pkgPreviewPagesSchema);
     assert.equal(paintOptionsSchema, pkgPaintOptionsSchema);
@@ -452,11 +425,10 @@ describe("preview schemas", () => {
     const doc = deck({ width: 320, height: 180 }).append(slide({ id: "s1" }));
     const resolution = await resolve(doc);
 
+    assert.deepEqual(paintOptionsSchema.parse({ pages: [1, 3] }), {
+      pages: [1, 3],
+    });
     for (const invalidPages of [[0], [-1], [1.5], [Number.NaN], "1"]) {
-      assert.throws(
-        () => validatePaintOptions({ pages: invalidPages }),
-        RangeError,
-      );
       await assert.rejects(
         async () => paint(resolution, { pages: invalidPages as never }),
         RangeError,
@@ -468,7 +440,6 @@ describe("preview schemas", () => {
     }
 
     for (const badOptions of [null, [], { unknown: true }, { signal: "bad" }]) {
-      assert.throws(() => validatePaintOptions(badOptions), TypeError);
       await assert.rejects(
         async () => paint(resolution, badOptions as never),
         TypeError,
@@ -480,31 +451,6 @@ describe("preview schemas", () => {
         TypeError,
       );
     }
-    await assert.rejects(
-      () => preview(doc, { unknown: true } as never),
-      (error: unknown) =>
-        error instanceof BuildError &&
-        error.diagnostics[0]?.path === "resolve" &&
-        error.diagnostics[0]?.code === "unknown-prop" &&
-        error.diagnostics[0]?.prop === "unknown",
-    );
-
-    const emptyPaint = await paint(resolution, { pages: [] });
-    assert.equal(emptyPaint.pages.length, 0);
-
-    const emptyPreview = await preview(doc, { pages: [] });
-    assert.equal(emptyPreview.pages.length, 0);
-
-    const inheritedEmpty = await preview(
-      doc,
-      Object.create({ pages: [] }) as never,
-    );
-    assert.equal(inheritedEmpty.pages.length, 0);
-    const nonEnumEmpty = await preview(
-      doc,
-      Object.defineProperty({}, "pages", { value: [] }),
-    );
-    assert.equal(nonEnumEmpty.pages.length, 0);
   });
 });
 

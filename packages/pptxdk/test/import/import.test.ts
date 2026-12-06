@@ -1,84 +1,23 @@
 import assert from "node:assert/strict";
 
+import {
+  ImportError,
+  importDiagnosticSchema,
+  importReportSchema,
+} from "@officedk/pptxdk";
+import { createImporter } from "@officedk/pptxdk/capabilities";
 import { strToU8, zipSync } from "fflate";
 import { describe, it } from "vitest";
 
 import {
-  createImporter,
   A_NS,
-  ImportError,
   OPC_REL_NS,
   P_NS,
   R_NS,
   REL_OFFICE_DOCUMENT,
   REL_SLIDE,
-  importDiagnosticSchema,
-  importReportSchema,
-} from "#/import/index.ts";
-
-function minimalTransitionalPptx(options?: {
-  readonly slideContent?: string;
-  readonly slideRelsXml?: string;
-  readonly presRelsXml?: string;
-  readonly presentationXml?: string;
-  readonly rootRelsXml?: string;
-  readonly omitRootRels?: boolean;
-  readonly omitPresentation?: boolean;
-  readonly omitSlide1?: boolean;
-}): Uint8Array {
-  const rootRels =
-    options?.rootRelsXml ??
-    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Relationships xmlns="${OPC_REL_NS}">
-  <Relationship Id="rId1" Type="${REL_OFFICE_DOCUMENT}" Target="ppt/presentation.xml"/>
-</Relationships>`;
-
-  const presentation =
-    options?.presentationXml ??
-    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<p:presentation xmlns:a="${A_NS}" xmlns:r="${R_NS}" xmlns:p="${P_NS}">
-  <p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="rId1"/></p:sldMasterIdLst>
-  <p:sldIdLst><p:sldId id="256" r:id="rId2"/></p:sldIdLst>
-  <p:sldSz cx="9144000" cy="5143500"/>
-  <p:notesSz cx="6858000" cy="9144000"/>
-</p:presentation>`;
-
-  const presRels =
-    options?.presRelsXml ??
-    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Relationships xmlns="${OPC_REL_NS}">
-  <Relationship Id="rId2" Type="${REL_SLIDE}" Target="slides/slide1.xml"/>
-</Relationships>`;
-
-  const slide1 =
-    options?.slideContent ??
-    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<p:sld xmlns:a="${A_NS}" xmlns:r="${R_NS}" xmlns:p="${P_NS}">
-  <p:cSld name="intro">
-    <p:spTree>
-      <p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>
-      <p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>
-    </p:spTree>
-  </p:cSld>
-  <p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>
-</p:sld>`;
-
-  const entries: Record<string, Uint8Array> = {};
-  if (!options?.omitRootRels) {
-    entries["_rels/.rels"] = strToU8(rootRels);
-  }
-  if (!options?.omitPresentation) {
-    entries["ppt/presentation.xml"] = strToU8(presentation);
-  }
-  entries["ppt/_rels/presentation.xml.rels"] = strToU8(presRels);
-  if (!options?.omitSlide1) {
-    entries["ppt/slides/slide1.xml"] = strToU8(slide1);
-  }
-  if (options?.slideRelsXml !== undefined) {
-    entries["ppt/slides/_rels/slide1.xml.rels"] = strToU8(options.slideRelsXml);
-  }
-  return zipSync(entries);
-}
+  minimalTransitionalPptx,
+} from "./helpers.ts";
 
 describe("Import package entry and diagnostics", () => {
   it("also detects Strict OOXML when presentation.xml uses Strict namespace despite Transitional rels", async () => {

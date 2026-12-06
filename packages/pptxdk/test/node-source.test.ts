@@ -311,7 +311,7 @@ describe("@officedk/pptxdk/node source SDK", () => {
       );
 
       const relativeOutput = runInNode(
-        ["--conditions=source"],
+        [],
         [
           'import assert from "node:assert/strict";',
           'import { buildFromSource, previewFromSource, previewPng, resolveFromSource } from "@officedk/pptxdk/node";',
@@ -442,7 +442,7 @@ describe("@officedk/pptxdk/node source SDK", () => {
         "}",
         'process.stdout.write("ok");',
       ].join("\n");
-      for (const conditions of [["--conditions=source"], []] as const) {
+      for (const conditions of [[]] as const) {
         assert.equal(runInNode(conditions, parityScript, root), "ok");
       }
 
@@ -553,7 +553,7 @@ describe("@officedk/pptxdk/node source SDK", () => {
       );
 
       const hookReleaseOutput = runInNode(
-        ["--conditions=source"],
+        [],
         [
           'import assert from "node:assert/strict";',
           'import { pathToFileURL } from "node:url";',
@@ -898,10 +898,11 @@ describe("@officedk/pptxdk/node source SDK", () => {
         'specifier === "react"',
         'specifier === "react-reconciler"',
         'specifier.startsWith("react/")',
-        'specifier === "@pptxdk/react"',
-        'specifier.startsWith("@pptxdk/react/")',
+        'specifier === "@officedk/pptxdk/react"',
+        'specifier.startsWith("@officedk/pptxdk/react/")',
         'specifier.includes("@resvg/resvg-js")',
-        'specifier.includes("@pptxdk/preview")',
+        'specifier === "@officedk/pptxdk/preview"',
+        'specifier.startsWith("@officedk/pptxdk/preview/")',
         'specifier.endsWith("/preview.ts")',
         'specifier.endsWith("/preview.js")',
         'specifier === "./preview.ts"',
@@ -913,14 +914,15 @@ describe("@officedk/pptxdk/node source SDK", () => {
         'specifier === "react"',
         'specifier === "react-reconciler"',
         'specifier.startsWith("react/")',
-        'specifier === "@pptxdk/react"',
-        'specifier.startsWith("@pptxdk/react/")',
+        'specifier === "@officedk/pptxdk/react"',
+        'specifier.startsWith("@officedk/pptxdk/react/")',
         'specifier.includes("@pptxdk/validation")',
       ].join(" || ");
 
       const forbidPreviewOnly = [
         'specifier.includes("@resvg/resvg-js")',
-        'specifier.includes("@pptxdk/preview")',
+        'specifier === "@officedk/pptxdk/preview"',
+        'specifier.startsWith("@officedk/pptxdk/preview/")',
         'specifier.endsWith("/preview.ts")',
         'specifier.endsWith("/preview.js")',
         'specifier === "./preview.ts"',
@@ -1044,7 +1046,7 @@ describe("@officedk/pptxdk/node source SDK", () => {
         'process.stdout.write("ok");',
       ].join("\n");
 
-      for (const conditions of [["--conditions=source"], []] as const) {
+      for (const conditions of [[]] as const) {
         assert.equal(runInNode(conditions, plainBuildScript, root), "ok");
         assert.equal(runInNode(conditions, plainPreviewScript, root), "ok");
         assert.equal(runInNode(conditions, plainResolveScript, root), "ok");
@@ -1166,7 +1168,7 @@ describe("@officedk/pptxdk/node source SDK", () => {
         'process.stdout.write("ok");',
       ].join("\n");
 
-      for (const conditions of [["--conditions=source"], []] as const) {
+      for (const conditions of [[]] as const) {
         assert.equal(runInNode(conditions, verifyScript, root), "ok");
       }
     } finally {
@@ -1305,7 +1307,7 @@ describe("@officedk/pptxdk/node source SDK", () => {
         'process.stdout.write("ok");',
       ].join("\n");
 
-      for (const conditions of [["--conditions=source"], []] as const) {
+      for (const conditions of [[]] as const) {
         assert.equal(runInNode(conditions, edgeScript, root), "ok");
       }
     } finally {
@@ -1368,7 +1370,7 @@ assert.notDeepEqual(previewed.pages[0].png, referenceChanged.pages[0].png);
 process.stdout.write("ok");
 `;
 
-    for (const conditions of [["--conditions=source"], []] as const) {
+    for (const conditions of [[]] as const) {
       assert.equal(runInNode(conditions, script, root), "ok");
     }
   } finally {
@@ -1476,7 +1478,7 @@ await assert.rejects(resolveFromSource("dynamic-group-media.tsx"), error => {
 });
 process.stdout.write("ok");
 `;
-    for (const conditions of [["--conditions=source"], []] as const) {
+    for (const conditions of [[]] as const) {
       assert.equal(runInNode(conditions, script, root), "ok");
     }
   } finally {

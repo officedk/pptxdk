@@ -77,8 +77,7 @@
     "lint:fix": "oxlint --type-aware --format=unix . --fix",
     "typecheck": "tsc --build tsconfig.json --noEmit --pretty false",
     "build": "rm -rf dist && tsc -p tsconfig.build.json --pretty false",
-    "test": "NODE_OPTIONS=--conditions=source vitest run",
-    "test:acceptance": "NODE_OPTIONS=--conditions=source vitest run --config vitest.acceptance.config.ts"
+    "test": "NODE_OPTIONS=--conditions=source vitest run"
   },
   "dependencies": {
     "@xmldom/xmldom": "catalog:",

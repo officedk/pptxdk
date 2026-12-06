@@ -184,19 +184,6 @@ function removeCovered(
   for (const key of keys) uncovered.delete(key);
 }
 
-function valueFrequency(
-  rows: readonly (readonly number[])[],
-  column: number,
-): number[] {
-  const counts = [0];
-  for (const row of rows) {
-    const value = row[column];
-    if (value === undefined || value === unset) continue;
-    counts[value] = (counts[value] ?? 0) + 1;
-  }
-  return counts;
-}
-
 function compatible(row: readonly number[], tuple: UncoveredTuple): boolean {
   for (let index = 0; index < tuple.columns.length; index += 1) {
     const cell = row[tuple.columns[index]!]!;
@@ -245,8 +232,13 @@ export function generateCoveringArrayPlan<Value>(
     let uncovered = buildUncovered(sorted, nextColumn, strength);
 
     // Horizontal growth: extend every existing row with the value that covers most pending tuples.
+    // The per-column value frequencies are maintained incrementally instead of rescanning all rows
+    // for every row (which made this loop quadratic in the row count).
+    const frequencies = Array.from(
+      { length: sorted[nextColumn]!.values.length },
+      () => 0,
+    );
     for (const row of rows) {
-      const frequencies = valueFrequency(rows, nextColumn);
       let bestValue = 0;
       let bestCovered = -1;
       for (
@@ -278,6 +270,7 @@ export function generateCoveringArrayPlan<Value>(
         }
       }
       row[nextColumn] = bestValue;
+      frequencies[bestValue] = (frequencies[bestValue] ?? 0) + 1;
       removeCovered(
         uncovered,
         coverageKeysForRow(sorted, row, nextColumn, strength),

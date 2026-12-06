@@ -1,8 +1,15 @@
 import assert from "node:assert/strict";
 
-import { BuildError, resolve } from "@officedk/pptxdk";
+import { BuildError, defineSlideLayout, resolve } from "@officedk/pptxdk";
 import type { CommonNode } from "@officedk/pptxdk";
-import { box, deck, slide } from "@officedk/pptxdk/vanilla";
+import {
+  box,
+  deck,
+  placeholder,
+  slide,
+  slideLayout,
+  slideMaster,
+} from "@officedk/pptxdk/vanilla";
 import { describe, it } from "vitest";
 
 async function expectLayoutStyleError(
@@ -179,6 +186,215 @@ describe("cross-mode layout style contracts", () => {
         { pathIncludes: "slide[s1]", field: `style.${key}` },
       );
     }
+  });
+
+  it("rejects flex item properties on hidden children", async () => {
+    for (const key of [
+      "flex",
+      "flexGrow",
+      "flexShrink",
+      "flexBasis",
+    ] as const) {
+      const childStyle = {
+        display: "none",
+        [key]: key === "flexBasis" ? "auto" : 1,
+      } as never;
+      await expectLayoutStyleError(
+        deck({ width: 320, height: 180 }).append(
+          slide({ id: "s1" }).append(
+            box({ id: "parent", style: { display: "block" } }).append(
+              box({ id: "hidden-child", style: childStyle }),
+            ),
+          ),
+        ),
+        { pathIncludes: "box[hidden-child]", field: `style.${key}` },
+      );
+    }
+  });
+
+  it("rejects flex item properties on bound native placeholders", async () => {
+    const layout = defineSlideLayout({
+      id: "placeholder-layout",
+      name: "Placeholder Layout",
+      type: "obj",
+      placeholders: {
+        content: {
+          type: "obj",
+          idx: 1,
+          style: {
+            position: "absolute",
+            left: 32,
+            top: 32,
+            width: 200,
+            height: 100,
+          },
+        },
+      },
+    });
+    for (const [key, value] of [
+      ["flexGrow", 1],
+      ["flexShrink", 0],
+      ["flexBasis", "auto"],
+      ["flex", 1],
+      ["alignSelf", "center"],
+    ] as const) {
+      await expectLayoutStyleError(
+        deck({ width: 320, height: 180 }).append(
+          slideMaster({ id: "master" }).append(slideLayout(layout)),
+          slide({ id: "s1", layout }).append(
+            placeholder({
+              id: "bound-placeholder",
+              placeholder: "content",
+              style: {
+                position: "absolute",
+                left: 32,
+                top: 32,
+                width: 200,
+                height: 100,
+                [key]: value,
+              },
+            }),
+          ),
+        ),
+        {
+          pathIncludes: "placeholder[bound-placeholder]",
+          field: `style.${key}`,
+        },
+      );
+    }
+  });
+
+  it("rejects flex item properties on absolutely positioned flex children", async () => {
+    for (const [key, value] of [
+      ["flex", 1],
+      ["flexGrow", 1],
+      ["flexShrink", 0],
+      ["flexBasis", "auto"],
+      ["alignSelf", "center"],
+    ] as const) {
+      await expectLayoutStyleError(
+        deck({ width: 320, height: 180 }).append(
+          slide({ id: "s1" }).append(
+            box({
+              id: "flex-parent",
+              style: { display: "flex", flexDirection: "row" },
+            }).append(
+              box({
+                id: "absolute-child",
+                style: {
+                  position: "absolute",
+                  left: 0,
+                  top: 0,
+                  width: 40,
+                  height: 20,
+                  [key]: value,
+                },
+              }),
+            ),
+          ),
+        ),
+        { pathIncludes: "box[absolute-child]", field: `style.${key}` },
+      );
+    }
+  });
+
+  it("rejects Flex/Grid properties on master and layout placeholder slots", async () => {
+    const layout = defineSlideLayout({
+      id: "static-slot-layout",
+      name: "Static Slot Layout",
+      type: "obj",
+      placeholders: {
+        content: {
+          type: "obj",
+          style: {
+            position: "absolute",
+            left: 32,
+            top: 32,
+            width: 200,
+            height: 100,
+            gridTemplateColumns: "1fr",
+          },
+        },
+      },
+    });
+    await expectLayoutStyleError(
+      deck({ width: 320, height: 180 }).append(
+        slideMaster({
+          id: "master",
+          placeholders: {
+            title: {
+              type: "title",
+              style: { flexDirection: "row" },
+            },
+          },
+        }).append(slideLayout(layout)),
+        slide({ id: "s1", layout }),
+      ),
+      {
+        pathIncludes: "slide-master[master]",
+        field: "placeholders.title.style.flexDirection",
+      },
+    );
+
+    await expectLayoutStyleError(
+      deck({ width: 320, height: 180 }).append(
+        slideMaster({ id: "master" }).append(slideLayout(layout)),
+        slide({ id: "s1", layout }),
+      ),
+      {
+        pathIncludes: "slide-layout[static-slot-layout]",
+        field: "placeholders.content.style.gridTemplateColumns",
+      },
+    );
+  });
+
+  it("rejects Flex/Grid properties on footer placeholder overrides", async () => {
+    const layout = defineSlideLayout({
+      id: "footer-slot-layout",
+      name: "Footer Slot Layout",
+      type: "obj",
+      preserve: true,
+      footerPlaceholders: {
+        footer: {
+          style: { justifyContent: "center", position: "absolute" },
+        },
+      },
+    });
+    await expectLayoutStyleError(
+      deck({ width: 320, height: 180 }).append(
+        slideMaster({ id: "master" }).append(slideLayout(layout)),
+        slide({ id: "s1", layout }),
+      ),
+      {
+        pathIncludes: "slide-layout[footer-slot-layout]",
+        field: "footerPlaceholders.footer.style.justifyContent",
+      },
+    );
+
+    await expectLayoutStyleError(
+      deck({ width: 320, height: 180 }).append(
+        slideMaster({
+          id: "master",
+          footerPlaceholders: {
+            dateTime: {
+              style: { alignSelf: "center", position: "absolute" },
+            },
+          },
+        }).append(slideLayout(layout)),
+        slide({ id: "s1", layout }),
+      ),
+      {
+        pathIncludes: "slide-master[master]",
+        field: "footerPlaceholders.dateTime.style.alignSelf",
+      },
+    );
+
+    await expectLayoutStyleError(
+      deck({ width: 320, height: 180 }).append(
+        slide({ id: "s1", footer: { style: { flexDirection: "row" } } }),
+      ),
+      { pathIncludes: "slide[s1]", field: "footer.style.flexDirection" },
+    );
   });
 
   it("resolves valid container and item properties in their matching modes", async () => {

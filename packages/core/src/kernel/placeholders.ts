@@ -1,9 +1,14 @@
 import { z } from "zod";
 
+import { BuildError } from "#/kernel/diagnostics.ts";
 import { emuToPx, paragraphIndentToEmu } from "#/kernel/drawing-units.ts";
 import { geometrySchema, type Geometry } from "#/kernel/geometry-schemas.ts";
 import { resolvePercent } from "#/kernel/layout-protocol.ts";
 import {
+  flexContainerStyleKeys,
+  flexItemStyleKeys,
+  gridContainerStyleKeys,
+  gridItemStyleKeys,
   layoutStyleShape,
   paddingStyleShape,
   type LayoutLength,
@@ -257,6 +262,48 @@ export const placeholderStyleSchema: z.ZodType<PlaceholderStyle> =
       ? PlaceholderStyle
       : never
   >;
+
+const placeholderForbiddenStyleKeys = [
+  ...flexContainerStyleKeys,
+  ...gridContainerStyleKeys,
+  ...flexItemStyleKeys,
+  ...gridItemStyleKeys,
+  "alignSelf",
+] as const;
+
+/**
+ * Rejects Flex/Grid container and item properties on fixed slot styles (master/layout
+ * placeholder definitions and footer/date/slide-number overrides).
+ *
+ * These slots are neither layout containers nor layout children, so the properties cannot affect
+ * output. Resolve rejects them with the public `invalid-style` code instead of silently ignoring
+ * author intent.
+ */
+export function validatePlaceholderSlotStyle(
+  style: unknown,
+  path: string,
+  fieldPrefix = "style",
+): void {
+  if (typeof style !== "object" || style === null || Array.isArray(style))
+    return;
+  const record = style as Readonly<Record<string, unknown>>;
+  const display = record["display"];
+  const keys: readonly string[] = [
+    ...(display === "flex" || display === "grid" ? ["display"] : []),
+    ...placeholderForbiddenStyleKeys,
+  ];
+  for (const key of keys) {
+    if (record[key] === undefined) continue;
+    throw new BuildError([
+      {
+        code: "invalid-style",
+        path,
+        field: `${fieldPrefix}.${key}`,
+        message: `${key} is not applicable to placeholder slot styles`,
+      },
+    ]);
+  }
+}
 
 export type LayoutPlaceholderSpec<
   Role extends ContentPlaceholderRole = LayoutContentPlaceholderRole,

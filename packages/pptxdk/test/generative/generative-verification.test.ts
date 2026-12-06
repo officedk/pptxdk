@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { extractPublicTypes } from "../public-type-extractor/extract-public-types.ts";
 import {
   assertAuthoredDeclarationsCovered,
   buildBoundaryProbes,
@@ -25,11 +26,8 @@ describe("generative public-property verification", () => {
     const started = performance.now();
     const result = await runGenerativeOracle(specs, 2);
     const certificate = certifyCoverage({
-      specs: specs.map((spec) => ({
-        id: spec.id,
-        declaration: spec.declaration,
-        model: spec.model,
-      })),
+      surface: extractPublicTypes(),
+      targets: specs.map((spec) => spec.target),
       verifiedDecks: result.verifiedDecks,
       confirmedRejections: result.confirmedRejections,
       strength: 2,

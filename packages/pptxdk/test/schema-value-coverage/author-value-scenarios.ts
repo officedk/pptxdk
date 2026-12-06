@@ -84,6 +84,12 @@ import {
   shapeShadedFillsAndPathsScenario,
   shapeTextParityScenario,
 } from "../acceptance/capabilities/shape/test/scenarios.ts";
+import { chartNestedVocabularyScenario } from "../acceptance/capabilities/shared/chart-nested-vocabulary-scenario.ts";
+import { buildMediaGeometryScenario } from "../acceptance/capabilities/shared/media-geometry-scenario.ts";
+import { motionVocabularyScenario } from "../acceptance/capabilities/shared/motion-vocabulary-scenario.ts";
+import { buildStyleVocabularyScenario } from "../acceptance/capabilities/shared/style-vocabulary-scenario.ts";
+import { textStylesVocabularyScenario } from "../acceptance/capabilities/shared/text-styles-vocabulary-scenario.ts";
+import { themeVocabularyScenario } from "../acceptance/capabilities/shared/theme-vocabulary-scenario.ts";
 import { slideBackgroundMechanismsScenario } from "../acceptance/capabilities/slide-background/test/mechanisms.ts";
 import {
   slideBackgroundPositiveScenario,
@@ -128,12 +134,16 @@ import type { AuthorValueScenarioRegistry } from "./author-value-coverage.ts";
  * without scenarios fails type checking and every declared schema value is checked by default.
  */
 export const authorValueScenarios: AuthorValueScenarioRegistry = {
-  audio: [audioMechanismVerifications.audio.scenario],
+  audio: [
+    audioMechanismVerifications.audio.scenario,
+    buildStyleVocabularyScenario("audio"),
+  ],
   box: [
     boxPositiveScenario,
     boxRejectionScenario,
     layoutBlockFlexPositiveScenario,
     layoutGridPositiveScenario,
+    buildStyleVocabularyScenario("box"),
   ],
   chart: [
     chartPositiveScenario,
@@ -160,6 +170,8 @@ export const authorValueScenarios: AuthorValueScenarioRegistry = {
     chartSchemaVocabularyScenario,
     chartEmptyDataScenario,
     chartImportIntegrityScenario,
+    chartNestedVocabularyScenario,
+    buildStyleVocabularyScenario("chart"),
   ],
   comment: [commentRoundtripScenario],
   "footer-placeholder": [
@@ -169,7 +181,11 @@ export const authorValueScenarios: AuthorValueScenarioRegistry = {
     printHeaderFooterScenario,
     ...footerAuthorValueScenarios,
   ],
-  group: [groupPositiveScenario, groupRejectionScenario],
+  group: [
+    groupPositiveScenario,
+    groupRejectionScenario,
+    buildStyleVocabularyScenario("group"),
+  ],
   image: [
     imagePositiveScenario,
     imageMasksAndEffectsScenario,
@@ -177,8 +193,10 @@ export const authorValueScenarios: AuthorValueScenarioRegistry = {
     imageSizingSoftBorderAndLinkScenario,
     imageRoundtripScenario,
     picturePlaceholderRoundtripScenario,
+    buildStyleVocabularyScenario("image"),
+    buildMediaGeometryScenario("image"),
   ],
-  line: [connectorLineRoundtripScenario],
+  line: [connectorLineRoundtripScenario, buildStyleVocabularyScenario("line")],
   masters: [
     mastersAuthorValueScenario,
     masterLayoutOwnershipScenario,
@@ -186,20 +204,25 @@ export const authorValueScenarios: AuthorValueScenarioRegistry = {
     masterSharedCanvasScenario,
     nativeThemesRoundtripScenario,
     themeGradientScenario,
+    themeVocabularyScenario,
+    buildStyleVocabularyScenario("masters"),
   ],
   motion: [
     motionPositiveScenario,
     motionVariantsScenario,
     motionRoundtripScenario,
+    motionVocabularyScenario,
   ],
   notes: [
     notesPositiveScenario,
     notesPreviewIsolationScenario,
     notesAndSectionsRoundtripScenario,
+    buildStyleVocabularyScenario("notes"),
   ],
   placeholder: [
     placeholderAuthorValueScenario,
     contentPlaceholderRoundtripScenario,
+    buildStyleVocabularyScenario("placeholder"),
   ],
   shape: [
     shapePositiveScenario,
@@ -208,6 +231,7 @@ export const authorValueScenarios: AuthorValueScenarioRegistry = {
     shapeRejectionScenario,
     shapeShadedFillsAndPathsScenario,
     shapeAndGroupRoundtripScenario,
+    buildStyleVocabularyScenario("shape"),
   ],
   "slide-background": [
     slideBackgroundPositiveScenario,
@@ -220,9 +244,12 @@ export const authorValueScenarios: AuthorValueScenarioRegistry = {
     tableRejectionScenario,
     tableRoundtripScenario,
     tablePlaceholderRoundtripScenario,
+    buildStyleVocabularyScenario("table"),
   ],
   text: [
     textAuthorValueScenario,
+    textStylesVocabularyScenario,
+    buildStyleVocabularyScenario("text"),
     textPositiveScenario,
     textRtlListsAndFillsScenario,
     textDualScriptScenario,
@@ -243,5 +270,7 @@ export const authorValueScenarios: AuthorValueScenarioRegistry = {
   video: [
     videoMechanismVerifications.video.scenario,
     videoMechanismVerifications["video-placeholder"].scenario,
+    buildStyleVocabularyScenario("video"),
+    buildMediaGeometryScenario("video"),
   ],
 };

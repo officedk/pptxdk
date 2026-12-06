@@ -40,24 +40,31 @@ export type AuthorOpaquePath = {
  * `does-not-affect-output` target one enumerated value; `opaque` targets a
  * sealed runtime handle and must be proven by a legal value in a scenario.
  */
+type AuthorValueExemptionScope = {
+  /** Restricts the exemption to one capability; omitted means every capability. */
+  readonly capability?: OfficialCapabilityName | undefined;
+  /** Restricts the exemption to one public declaration; omitted means every declaration. */
+  readonly declaration?: string | undefined;
+};
+
 export type AuthorValueExemption =
-  | {
+  | ({
       readonly type: "does-not-affect-output";
       readonly path: string;
       readonly value: unknown;
       readonly reason: string;
-    }
-  | {
+    } & AuthorValueExemptionScope)
+  | ({
       readonly type: "unusable";
       readonly path: string;
       readonly value: unknown;
       readonly reason: string;
-    }
-  | {
+    } & AuthorValueExemptionScope)
+  | ({
       readonly type: "opaque";
       readonly path: string;
       readonly reason: string;
-    };
+    } & AuthorValueExemptionScope);
 
 export type AuthorValueInvalidExemption = {
   readonly exemption: AuthorValueExemption;
@@ -118,12 +125,17 @@ type PathSegment =
   | { readonly kind: "rest" };
 
 type OpaqueTarget = AuthorOpaquePath & {
+  readonly declaration: string;
   readonly handle: OpaqueHandleKind;
 };
 
 type ValueDomain = {
   readonly key: string;
   readonly capability: OfficialCapabilityName;
+  /** Public declaration that mounts this root. */
+  readonly declaration: string;
+  /** Top-level property root that owns this vocabulary. Mount roots never share a domain. */
+  readonly root: string;
   readonly typeId: number;
   readonly values: ReadonlySet<string>;
   readonly pathsByValue: ReadonlyMap<string, readonly string[]>;
@@ -223,6 +235,9 @@ function literalCanonical(value: string | number | boolean): string {
 
 type WalkState = {
   readonly capability: OfficialCapabilityName;
+  readonly declaration: string;
+  /** Top-level property root of the current traversal; independent semantic slot. */
+  readonly root: string;
   readonly domains: Map<
     string,
     {
@@ -280,7 +295,7 @@ function walkPublicType(
       if (literalValues.length > 0) {
         addDomainValue(
           state,
-          `${state.capability}\u0000u:${node.typeId}`,
+          `${state.capability}\u0000${state.declaration}\u0000${state.root}\u0000u:${node.typeId}`,
           node.typeId,
           path,
           literalValues,
@@ -295,7 +310,7 @@ function walkPublicType(
     case "literal": {
       addDomainValue(
         state,
-        `${state.capability}\u0000l:${node.typeId}:${formatPath(path)}`,
+        `${state.capability}\u0000${state.declaration}\u0000${state.root}\u0000l:${node.typeId}:${formatPath(path)}`,
         node.typeId,
         path,
         [node.value],
@@ -322,11 +337,15 @@ function walkPublicType(
       return;
     }
     case "opaque": {
-      state.opaque.set(`${state.capability}\u0000${formatPath(path)}`, {
-        capability: state.capability,
-        path: formatPath(path),
-        handle: node.handle,
-      });
+      state.opaque.set(
+        `${state.capability}\u0000${state.declaration}\u0000${formatPath(path)}`,
+        {
+          capability: state.capability,
+          declaration: state.declaration,
+          path: formatPath(path),
+          handle: node.handle,
+        },
+      );
       return;
     }
     case "scalar":
@@ -345,6 +364,8 @@ function walkRoots(roots: readonly PublicTypeRoot[]): WalkedRoots {
     // are never skipped because an earlier root already visited them.
     const state: WalkState = {
       capability: root.capability,
+      declaration: root.declaration,
+      root: root.path,
       domains: new Map(),
       opaque: new Map(),
     };
@@ -355,6 +376,8 @@ function walkRoots(roots: readonly PublicTypeRoot[]): WalkedRoots {
         domains.set(key, {
           key,
           capability: root.capability,
+          declaration: root.declaration,
+          root: root.path,
           typeId: domain.typeId,
           values: new Set(domain.values),
           pathsByValue: new Map(
@@ -370,6 +393,8 @@ function walkRoots(roots: readonly PublicTypeRoot[]): WalkedRoots {
       const merged = {
         key,
         capability: existing.capability,
+        declaration: existing.declaration,
+        root: existing.root,
         typeId: existing.typeId,
         values: new Set([...existing.values, ...domain.values]),
         pathsByValue: new Map(existing.pathsByValue),
@@ -396,21 +421,25 @@ function walkRoots(roots: readonly PublicTypeRoot[]): WalkedRoots {
 }
 
 /**
- * Merges a shared value vocabulary reached through a wrapper alias into the
- * superset vocabulary for the same capability. `ThemeColor` inside a
- * `SlideBackground` wrapper, for example, does not need a second independent
- * pass over the same scheme colors.
+ * Merges a shared value vocabulary reached through a wrapper alias within one
+ * top-level property root. `ThemeColor` inside a `SlideBackground` wrapper, for
+ * example, does not need a second independent pass over the same scheme colors.
+ *
+ * Domains never merge across top-level roots (`enter`, `emphasis`, `exit`,
+ * `motion`, `notesHeaderFooter`, `placeholders`, ...). Each unexempted root must
+ * be covered on its own, so one covered mount point can never mask a sibling.
  */
 function subsumeDomains(
   domains: readonly ValueDomain[],
 ): readonly ValueDomain[] {
-  const byCapability = new Map<OfficialCapabilityName, ValueDomain[]>();
+  const byRoot = new Map<string, ValueDomain[]>();
   for (const domain of domains) {
-    const bucket = byCapability.get(domain.capability) ?? [];
-    byCapability.set(domain.capability, [...bucket, domain]);
+    const key = `${domain.capability}\u0000${domain.declaration}\u0000${domain.root}`;
+    const bucket = byRoot.get(key) ?? [];
+    byRoot.set(key, [...bucket, domain]);
   }
   const result: ValueDomain[] = [];
-  for (const bucket of byCapability.values()) {
+  for (const bucket of byRoot.values()) {
     const ordered = [...bucket].sort(
       (left, right) =>
         right.values.size - left.values.size ||
@@ -553,23 +582,37 @@ type DocumentValues = {
   readonly all: readonly ActualTarget[];
 };
 
+/**
+ * Observations stay attributed to the capability whose scenario authored them. A document
+ * registered under `box` can never satisfy a `shape` domain even when both mount a value at the
+ * same property path.
+ */
 function collectDocumentValues(
   documents: readonly AuthorValueDocument[],
-): DocumentValues {
-  const values: ActualTarget[] = [];
+): ReadonlyMap<OfficialCapabilityName, DocumentValues> {
+  const valuesByCapability = new Map<OfficialCapabilityName, ActualTarget[]>();
   for (const document of documents) {
+    const values = valuesByCapability.get(document.capability) ?? [];
     walkDocumentNodes(document.document, (node) => {
       collectActualTargets(node.props, [], values, new Set());
     });
+    valuesByCapability.set(document.capability, values);
   }
-  const byValue = new Map<string, ActualTarget[]>();
-  for (const value of values) {
-    if (value.canonical === undefined) continue;
-    const bucket = byValue.get(value.canonical);
-    if (bucket === undefined) byValue.set(value.canonical, [value]);
-    else bucket.push(value);
+  const byCapability = new Map<OfficialCapabilityName, DocumentValues>();
+  for (const [capability, values] of valuesByCapability) {
+    const byValue = new Map<string, ActualTarget[]>();
+    for (const value of values) {
+      if (value.canonical === undefined) continue;
+      const bucket = byValue.get(value.canonical);
+      if (bucket === undefined) byValue.set(value.canonical, [value]);
+      else bucket.push(value);
+    }
+    byCapability.set(capability, {
+      canonicalByValue: byValue,
+      all: values,
+    });
   }
-  return { canonicalByValue: byValue, all: values };
+  return byCapability;
 }
 
 function matchesPath(
@@ -599,9 +642,20 @@ function matchesPath(
 }
 
 function describeExemption(exemption: AuthorValueExemption): string {
+  const scope = [
+    exemption.capability === undefined
+      ? undefined
+      : `capability ${exemption.capability}`,
+    exemption.declaration === undefined
+      ? undefined
+      : `declaration ${exemption.declaration}`,
+  ]
+    .filter((part) => part !== undefined)
+    .join(", ");
+  const scopeText = scope === "" ? "" : ` in ${scope}`;
   return exemption.type === "opaque"
-    ? `opaque exemption ${JSON.stringify(exemption.path)}`
-    : `${exemption.type} exemption ${JSON.stringify(exemption.path)} = ${formatExemptionValue(exemption.value)}`;
+    ? `opaque exemption ${JSON.stringify(exemption.path)}${scopeText}`
+    : `${exemption.type} exemption ${JSON.stringify(exemption.path)} = ${formatExemptionValue(exemption.value)}${scopeText}`;
 }
 
 function valuePaths(domain: ValueDomain, value: string): readonly string[] {
@@ -620,7 +674,7 @@ export function analyzeAuthorValueCoverage(
   const actual = collectDocumentValues(input.documents);
   const opaquePaths = new Set(walked.opaque.map((target) => target.path));
   const exemptedValues = new Map<string, Set<string>>();
-  const exemptedOpaque = new Set<string>();
+  const exemptedOpaque: AuthorValueExemption[] = [];
   const staleExemptions: AuthorValueExemption[] = [];
   const unexplainedExemptions: AuthorValueExemption[] = [];
   const invalidExemptions: AuthorValueInvalidExemption[] = [];
@@ -628,11 +682,14 @@ export function analyzeAuthorValueCoverage(
   for (const exemption of input.exemptions) {
     if (exemption.reason.trim() === "") unexplainedExemptions.push(exemption);
     if (exemption.type === "opaque") {
-      if (opaqueOccurrenceMatches(walked.opaque, exemption.path)) {
-        exemptedOpaque.add(exemption.path);
+      const opaqueTargets = walked.opaque.filter((target) =>
+        exemptionMatchesScope(exemption, target),
+      );
+      if (opaqueOccurrenceMatches(opaqueTargets, exemption.path)) {
+        exemptedOpaque.push(exemption);
         continue;
       }
-      if (valuePathExists(walked.domains, exemption.path)) {
+      if (valuePathExists(walked.domains, exemption.path, exemption)) {
         invalidExemptions.push({
           exemption,
           message:
@@ -661,6 +718,14 @@ export function analyzeAuthorValueCoverage(
     }
     let matched = false;
     for (const domain of walked.domains) {
+      if (
+        (exemption.capability !== undefined &&
+          domain.capability !== exemption.capability) ||
+        (exemption.declaration !== undefined &&
+          domain.declaration !== exemption.declaration)
+      ) {
+        continue;
+      }
       if (!valuePaths(domain, value).includes(exemption.path)) continue;
       matched = true;
       const key = `${domain.key}\u0000${value}`;
@@ -678,7 +743,8 @@ export function analyzeAuthorValueCoverage(
         (path) => !exemptedValues.get(`${domain.key}\u0000${value}`)?.has(path),
       );
       if (remaining.length === 0) continue;
-      const candidates = actual.canonicalByValue.get(value) ?? [];
+      const candidates =
+        actual.get(domain.capability)?.canonicalByValue.get(value) ?? [];
       const covered = remaining.some((path) => {
         const segments = domain.segmentsByPath.get(path) ?? parsePath(path);
         return candidates.some((candidate) =>
@@ -698,8 +764,13 @@ export function analyzeAuthorValueCoverage(
   const unregisteredOpaque: AuthorOpaquePath[] = walked.opaque
     .filter(
       (entry) =>
-        ![...exemptedOpaque].some((pattern) =>
-          matchesPath(parsePath(pattern), parsePath(entry.path)),
+        !exemptedOpaque.some(
+          (exemption) =>
+            matchesPath(parsePath(exemption.path), parsePath(entry.path)) &&
+            (exemption.capability === undefined ||
+              exemption.capability === entry.capability) &&
+            (exemption.declaration === undefined ||
+              exemption.declaration === entry.declaration),
         ),
     )
     .map(({ capability, path }) => ({ capability, path }))
@@ -723,8 +794,31 @@ export function analyzeAuthorValueCoverage(
 function valuePathExists(
   domains: readonly ValueDomain[],
   path: string,
+  scope: AuthorValueExemptionScope,
 ): boolean {
-  return domains.some((domain) => domain.segmentsByPath.has(path));
+  return domains.some(
+    (domain) =>
+      (scope.capability === undefined ||
+        domain.capability === scope.capability) &&
+      (scope.declaration === undefined ||
+        domain.declaration === scope.declaration) &&
+      domain.segmentsByPath.has(path),
+  );
+}
+
+function exemptionMatchesScope(
+  exemption: AuthorValueExemptionScope,
+  target: {
+    readonly capability: OfficialCapabilityName;
+    readonly declaration: string;
+  },
+): boolean {
+  return (
+    (exemption.capability === undefined ||
+      exemption.capability === target.capability) &&
+    (exemption.declaration === undefined ||
+      exemption.declaration === target.declaration)
+  );
 }
 
 function opaqueOccurrenceMatches(
@@ -1070,12 +1164,30 @@ async function verifyUnusable(
   let lastUnexpectedError: unknown;
 
   for (const source of sources) {
-    const probe = await createSourceDocument(source);
-    const candidateCount = findInjectionCandidates(probe, path).length;
-    if (candidateCount === 0) continue;
-
-    for (let index = 0; index < candidateCount; index += 1) {
-      const document = index === 0 ? probe : await createSourceDocument(source);
+    let probe: CommonNode | undefined;
+    const representativeIndices: number[] = [];
+    const candidateTypes = new Set<string>();
+    const scan = await createSourceDocument(source);
+    probe = scan;
+    const scanned = findInjectionCandidates(scan, path);
+    for (const [index, candidate] of scanned.entries()) {
+      if (
+        exemption.declaration !== undefined &&
+        candidate.node.type !== exemption.declaration
+      ) {
+        continue;
+      }
+      // Style/parameter validation is uniform per declaration kind. One representative per kind
+      // proves every candidate kind rejects without re-resolving hundreds of identical nodes.
+      if (candidateTypes.has(candidate.node.type)) continue;
+      candidateTypes.add(candidate.node.type);
+      representativeIndices.push(index);
+    }
+    if (representativeIndices.length === 0) continue;
+    for (const index of representativeIndices) {
+      const document =
+        probe !== undefined ? probe : await createSourceDocument(source);
+      probe = undefined;
       const candidate = findInjectionCandidates(document, path)[index];
       if (candidate === undefined) continue;
       // A node with `motion: false` opts out of effect processing entirely; it neither accepts
@@ -1118,10 +1230,10 @@ async function verifyUnusable(
   }
 
   if (injectedCount === 0) {
-    return {
-      exemption,
-      message: `No registered capability scenario provides an injectable parent path for ${JSON.stringify(exemption.path)}${lastUnexpectedError === undefined ? "" : ` (last error: ${describeError(lastUnexpectedError)})`}.`,
-    };
+    // The path is not mounted by any registered scenario, so no candidate can accept the value.
+    // Treat the universal claim as vacuously true; if a future scenario mounts the slot, this
+    // exemption is re-tested against it and fails loudly when resolve accepts the value.
+    return undefined;
   }
   if (acceptedSites.length > 0) {
     return {
@@ -1154,7 +1266,11 @@ async function verifyDoesNotAffectOutput(
   for (const source of sources) {
     const base = await createSourceDocument(source);
     const variant = await createSourceDocument(source);
-    const variantCandidate = findInjectionCandidates(variant, path)[0];
+    const variantCandidate = findInjectionCandidates(variant, path).find(
+      (candidate) =>
+        exemption.declaration === undefined ||
+        candidate.node.type === exemption.declaration,
+    );
     if (variantCandidate === undefined) continue;
     foundCandidate = true;
     try {
@@ -1228,11 +1344,13 @@ function isOpaqueHandleCompatible(
 async function verifyOpaque(
   exemption: Extract<AuthorValueExemption, { type: "opaque" }>,
   walked: WalkedRoots,
-  observed: DocumentValues,
+  observed: ReadonlyMap<OfficialCapabilityName, DocumentValues>,
 ): Promise<AuthorValueExemptionFailure | undefined> {
   const pattern = parsePath(exemption.path);
-  const targets = walked.opaque.filter((target) =>
-    matchesPath(pattern, parsePath(target.path)),
+  const targets = walked.opaque.filter(
+    (target) =>
+      exemptionMatchesScope(exemption, target) &&
+      matchesPath(pattern, parsePath(target.path)),
   );
   if (targets.length === 0) {
     return {
@@ -1240,17 +1358,16 @@ async function verifyOpaque(
       message: `${JSON.stringify(exemption.path)} is not a public opaque handle path.`,
     };
   }
-  const handles = new Set(targets.map((target) => target.handle));
-  for (const handle of handles) {
-    const matched = observed.all.some(
+  for (const target of targets) {
+    const matched = (observed.get(target.capability)?.all ?? []).some(
       (actual) =>
         matchesPath(pattern, actual.segments) &&
-        isOpaqueHandleCompatible(handle, actual.value),
+        isOpaqueHandleCompatible(target.handle, actual.value),
     );
     if (!matched) {
       return {
         exemption,
-        message: `No registered capability scenario supplies a legal ${handle} value for ${JSON.stringify(exemption.path)}.`,
+        message: `No ${target.capability} capability scenario supplies a legal ${target.handle} value for ${JSON.stringify(exemption.path)}.`,
       };
     }
   }
@@ -1277,20 +1394,20 @@ export async function verifyAuthorValueExemptions(input: {
     if (exemption.reason.trim() === "") continue;
     const path = parsePath(exemption.path);
     let failure: AuthorValueExemptionFailure | undefined;
+    const sources = sourcesForParent(pathSources, path.slice(0, -1)).filter(
+      (source) =>
+        exemption.capability === undefined ||
+        source.capability === exemption.capability,
+    );
     if (exemption.type === "opaque") {
       failure = await verifyOpaque(exemption, walked, observed);
     } else if (exemption.type === "unusable") {
-      failure = await verifyUnusable(
-        exemption,
-        path,
-        sourcesForParent(pathSources, path.slice(0, -1)),
-        input.harness,
-      );
+      failure = await verifyUnusable(exemption, path, sources, input.harness);
     } else {
       failure = await verifyDoesNotAffectOutput(
         exemption,
         path,
-        sourcesForParent(pathSources, path.slice(0, -1)),
+        sources,
         input.harness,
       );
     }

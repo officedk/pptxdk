@@ -591,6 +591,17 @@ export class LayoutPass {
           placeholder,
         );
         const contract = bound.contract;
+        // Item-mode validation must precede every early skip. Hidden children and bound native
+        // placeholders never enter the flow, so flex/grid item properties on them would otherwise
+        // be silently swallowed instead of rejecting the cross-mode style.
+        validateBlockFlexItemProperties(
+          contract.layoutStyle,
+          parent.style,
+          childPath,
+        );
+        for (const mode of customContainerModes) {
+          mode.validateItemStyle(contract.layoutStyle, parent.style, childPath);
+        }
         if (contract.layoutStyle.display === "none") {
           this.#markHidden(child);
           continue;
@@ -604,14 +615,6 @@ export class LayoutPass {
         if (contract.excludedFromLayout === true) {
           this.#themes.set(child, themeContext);
           continue;
-        }
-        validateBlockFlexItemProperties(
-          contract.layoutStyle,
-          parent.style,
-          childPath,
-        );
-        for (const mode of customContainerModes) {
-          mode.validateItemStyle(contract.layoutStyle, parent.style, childPath);
         }
         if (bound.container !== undefined) {
           const built = yield* this.#buildContainer(

@@ -179,8 +179,9 @@ export function validateBlockFlexContainerProperties(
           .map((mode) => mode.display),
       ];
       const label = supported.map((mode) => `"${mode}"`).join(" or ");
-      // Property mode mismatches are style-level mistakes, so they report the same invalid-style
-      // diagnostic as any other value that the active display mode cannot honor.
+      // Property mode mismatches are style-level mistakes. The internal `invalid-layout-style`
+      // code is mapped by diagnostics.ts to the public `invalid-style` diagnostic code, the same
+      // code used for any other value that the active display mode cannot honor.
       fail(
         path,
         "invalid-layout-style",
@@ -221,6 +222,19 @@ export function validateBlockFlexItemProperties(
       'alignSelf is only applicable to children of display: "flex" or "grid" containers',
       { field: "style.alignSelf" },
     );
+  }
+  // Absolutely positioned children leave the flex formatting context, so flex item properties
+  // cannot participate in layout. Match grid behavior and reject them instead of ignoring them.
+  if (parentDisplay === "flex" && style.position === "absolute") {
+    for (const key of [...flexItemStyleKeys, "alignSelf"] as const) {
+      if (style[key] === undefined) continue;
+      fail(
+        path,
+        "invalid-layout-style",
+        `${key} is not applicable to position: "absolute" children of display: "flex" containers`,
+        { field: `style.${key}` },
+      );
+    }
   }
 }
 

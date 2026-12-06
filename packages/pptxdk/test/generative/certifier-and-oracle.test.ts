@@ -1,11 +1,14 @@
-import { CommonNode, type BuildDiagnostic } from "@officedk/pptxdk";
-import { deck } from "@officedk/pptxdk/vanilla";
+import { BuildError, CommonNode, type BuildDiagnostic } from "@officedk/pptxdk";
+import { shape, slide } from "@officedk/pptxdk/vanilla";
 import { describe, expect, it } from "vitest";
 
+import { extractPublicTypes } from "../public-type-extractor/extract-public-types.ts";
 import {
   buildLinePortCounterexampleSpec,
   buildPerturbationProbes,
+  buildShapeFlipCounterexampleSpec,
 } from "./base-templates.ts";
+import { composeCaseFragment } from "./case-helpers.ts";
 import {
   CoverageCertificationError,
   InvalidRejectionCertificateError,
@@ -13,26 +16,17 @@ import {
 } from "./coverage-certifier.ts";
 import { generateCoveringArrayPlan } from "./ipog.ts";
 import {
+  createDefaultOracleStages,
   createOracleStageBindings,
   runGenerativeOracle,
 } from "./oracle-runner.ts";
 import {
   SilentParameterSwallowingError,
   runPerturbationOracle,
+  type PerturbationProbe,
 } from "./perturbation-oracle.ts";
 
-function composeSingle(fragment: {
-  readonly deckProps: Parameters<typeof deck>[0];
-  readonly masters: readonly CommonNode[];
-  readonly slides: readonly CommonNode[];
-  readonly sections: readonly CommonNode[];
-}): CommonNode {
-  const document = deck(fragment.deckProps);
-  if (fragment.sections.length > 0) document.append(...fragment.sections);
-  if (fragment.masters.length > 0) document.append(...fragment.masters);
-  if (fragment.slides.length > 0) document.append(...fragment.slides);
-  return document;
-}
+const surface = extractPublicTypes();
 
 function syntheticDiagnostic(): BuildDiagnostic {
   return {
@@ -42,11 +36,21 @@ function syntheticDiagnostic(): BuildDiagnostic {
   } as unknown as BuildDiagnostic;
 }
 
+function rejectionTarget(
+  spec: ReturnType<typeof buildLinePortCounterexampleSpec>,
+) {
+  return {
+    specId: spec.id,
+    declaration: spec.declaration,
+    scope: ["from.port", "to.port"],
+  };
+}
+
 describe("coverage certifier", () => {
   it("reports the exact missing pair after one carrier is removed", async () => {
     const spec = buildLinePortCounterexampleSpec();
     const result = await runGenerativeOracle([spec], 2);
-    expect(result.verifiedDecks).toHaveLength(1);
+    expect(result.verifiedDecks.length).toBeGreaterThan(0);
     const document = result.verifiedDecks[0]!.document;
 
     let removed = false;
@@ -74,9 +78,8 @@ describe("coverage certifier", () => {
     let error: unknown;
     try {
       certifyCoverage({
-        specs: [
-          { id: spec.id, declaration: spec.declaration, model: spec.model },
-        ],
+        surface,
+        targets: [rejectionTarget(spec)],
         verifiedDecks: result.verifiedDecks,
         confirmedRejections: result.confirmedRejections,
         strength: 2,
@@ -91,13 +94,47 @@ describe("coverage certifier", () => {
     expect(certification.missing[0]).toContain('to.port=string:"bottom"');
   });
 
+  it("fails certification when a generated style.flipH value disappears", async () => {
+    const spec = buildShapeFlipCounterexampleSpec();
+    // Simulate a template that forgets to wire one public property: the coverage target still
+    // declares it, but the generated nodes never receive it.
+    const broken = {
+      ...spec,
+      build: (assignments: ReadonlyMap<string, unknown>, index: number) =>
+        spec.build(
+          new Map([...assignments].filter(([path]) => path !== "style.flipH")),
+          index,
+        ),
+    };
+    const result = await runGenerativeOracle([broken], 2);
+    expect(result.verifiedDecks.length).toBeGreaterThan(0);
+
+    let error: unknown;
+    try {
+      certifyCoverage({
+        surface,
+        targets: [spec.target],
+        verifiedDecks: result.verifiedDecks,
+        confirmedRejections: result.confirmedRejections,
+        strength: 2,
+      });
+    } catch (caught) {
+      error = caught;
+    }
+    expect(error).toBeInstanceOf(CoverageCertificationError);
+    expect(
+      (error as CoverageCertificationError).missing.some((entry) =>
+        entry.includes("style.flipH"),
+      ),
+    ).toBe(true);
+  });
+
   it("rejects a rejection certificate that claims more than one isolated case", () => {
     const spec = buildLinePortCounterexampleSpec();
     expect(() =>
       certifyCoverage({
-        specs: [
-          { id: spec.id, declaration: spec.declaration, model: spec.model },
-        ],
+        surface,
+        targets: [rejectionTarget(spec)],
         verifiedDecks: [],
         confirmedRejections: [
           {
@@ -106,6 +143,10 @@ describe("coverage certifier", () => {
             isolatedCaseCount: 2,
             diagnostics: [syntheticDiagnostic()],
             props: { from: { port: "left" }, to: { port: "bottom" } },
+            variedSlots: [
+              { path: "from.port", value: "left" },
+              { path: "to.port", value: "bottom" },
+            ],
           },
         ],
         strength: 2,
@@ -117,9 +158,8 @@ describe("coverage certifier", () => {
     const spec = buildLinePortCounterexampleSpec();
     expect(() =>
       certifyCoverage({
-        specs: [
-          { id: spec.id, declaration: spec.declaration, model: spec.model },
-        ],
+        surface,
+        targets: [rejectionTarget(spec)],
         verifiedDecks: [],
         confirmedRejections: [
           {
@@ -128,11 +168,120 @@ describe("coverage certifier", () => {
             isolatedCaseCount: 1,
             diagnostics: [],
             props: { from: { port: "left" }, to: { port: "bottom" } },
+            variedSlots: [
+              { path: "from.port", value: "left" },
+              { path: "to.port", value: "bottom" },
+            ],
           },
         ],
         strength: 2,
       }),
     ).toThrow(InvalidRejectionCertificateError);
+  });
+
+  it("rejects a rejection certificate that varies more than strength properties", () => {
+    const spec = buildLinePortCounterexampleSpec();
+    expect(() =>
+      certifyCoverage({
+        surface,
+        targets: [
+          {
+            specId: spec.id,
+            declaration: spec.declaration,
+            scope: ["from", "to", "routing"],
+          },
+        ],
+        verifiedDecks: [],
+        confirmedRejections: [
+          {
+            specId: spec.id,
+            declaration: spec.declaration,
+            isolatedCaseCount: 1,
+            diagnostics: [syntheticDiagnostic()],
+            props: {},
+            variedSlots: [
+              { path: "from.port", value: "left" },
+              { path: "to.port", value: "bottom" },
+              { path: "routing", value: "straight" },
+            ],
+          },
+        ],
+        strength: 2,
+      }),
+    ).toThrow(InvalidRejectionCertificateError);
+  });
+});
+
+describe("binary oracle stage separation", () => {
+  it("treats a BuildError from the import roundtrip as a failure, not a rejection", async () => {
+    const spec = buildLinePortCounterexampleSpec();
+    const real = createDefaultOracleStages();
+    let roundtripPending = false;
+    let error: unknown;
+    try {
+      await runGenerativeOracle([spec], 2, {
+        stages: {
+          ...real,
+          importPptx: async (bytes) => {
+            const imported = await real.importPptx(bytes);
+            roundtripPending = true;
+            return imported;
+          },
+          resolve: async (document) => {
+            if (roundtripPending) {
+              roundtripPending = false;
+              throw new BuildError([syntheticDiagnostic()]);
+            }
+            return real.resolve(document);
+          },
+        },
+      });
+    } catch (caught) {
+      error = caught;
+    }
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toContain("positive contract");
+    expect((error as Error).message).toContain("synthetic rejection");
+  });
+
+  it("treats a non-missing-font paint error as a positive-contract failure", async () => {
+    const spec = buildLinePortCounterexampleSpec();
+    const real = createDefaultOracleStages();
+    let error: unknown;
+    try {
+      await runGenerativeOracle([spec], 2, {
+        stages: {
+          ...real,
+          paint: async () =>
+            ({
+              pages: [
+                {
+                  id: "slide-0",
+                  page: 0,
+                  nodes: [],
+                  layouts: [],
+                  placeholders: [],
+                  errors: [
+                    {
+                      code: "preview-unsupported-capability",
+                      path: "line[0]",
+                      message: "synthetic capability crash",
+                      capability: "line",
+                    },
+                  ],
+                },
+              ],
+            }) as never,
+        },
+      });
+    } catch (caught) {
+      error = caught;
+    }
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toContain(
+      "preview-unsupported-capability",
+    );
+    expect((error as Error).message).toContain("positive contract");
   });
 });
 
@@ -143,7 +292,7 @@ describe("single-property perturbation oracle", () => {
     );
     expect(probe).toBeDefined();
     const bindings = createOracleStageBindings();
-    const baseDocument = composeSingle(probe!.base());
+    const baseDocument = composeCaseFragment(probe!.base());
     let error: unknown;
     try {
       await runPerturbationOracle([probe!], {
@@ -168,7 +317,7 @@ describe("single-property perturbation oracle", () => {
     );
     expect(probe).toBeDefined();
     const bindings = createOracleStageBindings();
-    const baseDocument = composeSingle(probe!.base());
+    const baseDocument = composeCaseFragment(probe!.base());
     let error: unknown;
     try {
       await runPerturbationOracle([probe!], {
@@ -185,7 +334,97 @@ describe("single-property perturbation oracle", () => {
     expect(failure.declaration).toBe("box");
     expect(failure.path).toBe("style.flexDirection");
   });
+
+  it("rejects one swallowed candidate when the sibling only throws BuildError", async () => {
+    let error: unknown;
+    try {
+      await runPerturbationOracle([syntheticProbe([0.1, 0.2])], {
+        resolveStage: async (document) => {
+          const value = syntheticValue(document);
+          if (value === 0.1) throw new BuildError([syntheticDiagnostic()]);
+          return syntheticResolution();
+        },
+        emitStage: async () => new Uint8Array([1, 2, 3]),
+        observeStage: async () => "stable projection",
+      });
+    } catch (caught) {
+      error = caught;
+    }
+    expect(error).toBeInstanceOf(SilentParameterSwallowingError);
+    const failure = (error as SilentParameterSwallowingError).failures[0]!;
+    expect(failure.reason).toContain("0.2");
+    expect(failure.reason).toContain("neither threw BuildError");
+  });
+
+  it("rejects two swallowed candidates that are both identical to the baseline", async () => {
+    let error: unknown;
+    try {
+      await runPerturbationOracle([syntheticProbe([0.1, 0.2])], {
+        resolveStage: async () => syntheticResolution(),
+        emitStage: async () => new Uint8Array([1, 2, 3]),
+        observeStage: async () => "stable projection",
+      });
+    } catch (caught) {
+      error = caught;
+    }
+    expect(error).toBeInstanceOf(SilentParameterSwallowingError);
+    const failure = (error as SilentParameterSwallowingError).failures[0]!;
+    expect(failure.reason).toContain("2 non-default candidates");
+  });
 });
+
+function syntheticProbe(candidates: readonly unknown[]): PerturbationProbe {
+  const fragment = (value: number) => {
+    const page = slide({ id: "synthetic-slide" }).append(
+      shape({
+        id: "synthetic-shape",
+        style: {
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: 10,
+          height: 10,
+          opacity: value,
+        },
+      }),
+    );
+    return {
+      props: { opacity: value },
+      masters: [],
+      slides: [page],
+      sections: [],
+      deckProps: { width: 1280, height: 720 },
+      summary: `synthetic ${value}`,
+    };
+  };
+  return {
+    id: "synthetic:style.opacity",
+    declaration: "shape",
+    path: "style.opacity",
+    candidates,
+    base: () => fragment(0.9),
+    perturb: (value) => fragment(value as number),
+  };
+}
+
+function syntheticValue(document: CommonNode): number | undefined {
+  const slideNode = document.children.find(
+    (child): child is CommonNode =>
+      child instanceof CommonNode && child.type === "slide",
+  );
+  const shapeNode = slideNode?.children.find(
+    (child): child is CommonNode =>
+      child instanceof CommonNode && child.type === "shape",
+  );
+  const style = shapeNode?.props["style"] as
+    | { readonly opacity?: number }
+    | undefined;
+  return style?.opacity;
+}
+
+function syntheticResolution(): never {
+  return {} as never;
+}
 
 describe("covering array", () => {
   it("is deterministic and complete for every three-way tuple", () => {

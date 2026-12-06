@@ -110,6 +110,8 @@ export type PublicObjectNode = Extract<PublicTypeNode, { kind: "object" }>;
 /** One top-level author property, attributed to the capability that must prove its values. */
 export type PublicTypeRoot = {
   readonly capability: OfficialCapabilityName;
+  /** Public declaration that mounts this root. */
+  readonly declaration: string;
   /** Path relative to the declaration props, using `[]` for arrays and `*` for index keys. */
   readonly path: string;
   readonly type: PublicTypeNode;
@@ -581,12 +583,24 @@ const allowedTemplateLiterals: readonly {
   },
 ];
 
-let nextSyntheticTypeId = -1;
-
 type ExtractContext = {
   readonly entryName: string;
   readonly checker: Checker;
+  /** Allocates negative ids for normalized nodes that have no compiler identity. */
+  readonly nextSyntheticTypeId: () => number;
 };
+
+function createExtractContext(
+  entryName: string,
+  checker: Checker,
+): ExtractContext {
+  let nextSyntheticTypeId = -1;
+  return {
+    entryName,
+    checker,
+    nextSyntheticTypeId: () => nextSyntheticTypeId--,
+  };
+}
 
 const canonicalTypeFlags: readonly (readonly [string, number])[] = [
   ["Any", TypeFlags.Any],
@@ -766,14 +780,17 @@ function findDiscriminantKey(
   return undefined;
 }
 
-function mergePropertyTypes(types: readonly PublicTypeNode[]): PublicTypeNode {
+function mergePropertyTypes(
+  types: readonly PublicTypeNode[],
+  nextSyntheticTypeId: () => number,
+): PublicTypeNode {
   const unique = [
     ...new Map(types.map((type) => [typeIdOf(type), type])).values(),
   ];
   if (unique.length === 1) return unique[0]!;
   return {
     kind: "union",
-    typeId: nextSyntheticTypeId--,
+    typeId: nextSyntheticTypeId(),
     members: unique,
   };
 }
@@ -786,6 +803,7 @@ function mergeObjectNodes(
   nodes: readonly PublicObjectNode[],
   typeId: number,
   mode: "union" | "intersection",
+  nextSyntheticTypeId: () => number,
 ): PublicObjectNode {
   const names = new Set<string>();
   for (const node of nodes) {
@@ -804,14 +822,19 @@ function mergeObjectNodes(
     properties.push({
       name,
       optional,
-      type: mergePropertyTypes(fields.map((field) => field.type)),
+      type: mergePropertyTypes(
+        fields.map((field) => field.type),
+        nextSyntheticTypeId,
+      ),
     });
   }
   const indexValues = nodes
     .map((node) => node.indexValue)
     .filter((value): value is PublicTypeNode => value !== undefined);
   const indexValue =
-    indexValues.length === 0 ? undefined : mergePropertyTypes(indexValues);
+    indexValues.length === 0
+      ? undefined
+      : mergePropertyTypes(indexValues, nextSyntheticTypeId);
   const aliasName = nodes
     .map((node) => node.aliasName)
     .find((name) => name !== undefined && name !== "__type");
@@ -884,7 +907,7 @@ function extractType(
     if (booleanPair) {
       nodes.push({
         kind: "scalar",
-        typeId: nextSyntheticTypeId--,
+        typeId: context.nextSyntheticTypeId(),
         scalar: "boolean",
       });
     }
@@ -1088,7 +1111,7 @@ function extractIndexValue(
       context,
     ),
   );
-  return makeUnion(nextSyntheticTypeId--, nodes);
+  return makeUnion(context.nextSyntheticTypeId(), nodes);
 }
 
 function isOptionalProperty(
@@ -1185,6 +1208,7 @@ function extractIntersection(
         ),
         type.id,
         "intersection",
+        context.nextSyntheticTypeId,
       ),
     );
   }
@@ -1208,7 +1232,13 @@ export function publicTopLevelFields(
 ): readonly PublicPropertyField[] {
   const branches = publicObjectBranches(node);
   if (branches.length === 0) return [];
-  const merged = mergeObjectNodes(branches, typeIdOf(node), "union");
+  let syntheticTypeId = -1;
+  const merged = mergeObjectNodes(
+    branches,
+    typeIdOf(node),
+    "union",
+    () => syntheticTypeId--,
+  );
   return merged.properties;
 }
 
@@ -1380,6 +1410,7 @@ function declarationRoots(
     if (ignored.has(field.name)) continue;
     roots.push({
       capability: definition.propertyCapabilities?.[field.name] ?? capability,
+      declaration: definition.kind,
       path: field.name,
       type: field.type,
     });
@@ -1410,9 +1441,14 @@ function comparePropertyNames(
 }
 
 function verifyModuleExports(checker: Checker, entrySource: unknown): void {
+  const optionModules = new Set(["root", "node", "preview", "react"]);
   const moduleAliasesToCheck = new Map<string, string>();
   for (const [module, alias] of Object.entries(moduleAliases)) {
-    if (module === "react" || module === "vanilla") {
+    if (
+      module === "react" ||
+      module === "vanilla" ||
+      optionModules.has(module)
+    ) {
       moduleAliasesToCheck.set(alias, module);
     }
   }
@@ -1444,7 +1480,32 @@ function verifyModuleExports(checker: Checker, entrySource: unknown): void {
         );
       }
     }
+    if (optionModules.has(module)) {
+      for (const definition of optionDefinitions) {
+        if (definition.module !== module) continue;
+        if (
+          checker.getMemberInModuleExports(target, definition.typeName) ===
+          undefined
+        ) {
+          throw new Error(
+            `Registered public ${module} option type ${JSON.stringify(definition.typeName)} is not exported by ${moduleSpecifiers[module as PublicModuleName]}.`,
+          );
+        }
+      }
+    }
     for (const exported of checker.getExportsOfModule(target)) {
+      if (optionModules.has(module) && exported.name.endsWith("Options")) {
+        const registered = optionDefinitions.some(
+          (definition) =>
+            definition.module === module &&
+            definition.typeName === exported.name,
+        );
+        if (!registered) {
+          throw new Error(
+            `Unregistered public ${module} option type ${JSON.stringify(exported.name)}. Add it to the public type extractor option table.`,
+          );
+        }
+      }
       if (
         exported.name.endsWith("Props") &&
         !allowedSharedPropTypes.has(exported.name)
@@ -1524,10 +1585,12 @@ export function extractPublicTypes(options?: {
               module: "react" as const,
               typeName: definition.react?.typeName ?? "",
               props: requireObjectNode(
-                extractType(reactType, "", new Set(), {
-                  entryName: `react:${definition.kind}`,
-                  checker,
-                }),
+                extractType(
+                  reactType,
+                  "",
+                  new Set(),
+                  createExtractContext(`react:${definition.kind}`, checker),
+                ),
                 definition,
                 "react",
               ),
@@ -1540,10 +1603,12 @@ export function extractPublicTypes(options?: {
               module: "vanilla" as const,
               typeName: definition.vanilla?.typeName ?? "",
               props: requireObjectNode(
-                extractType(vanillaType, "", new Set(), {
-                  entryName: `vanilla:${definition.kind}`,
-                  checker,
-                }),
+                extractType(
+                  vanillaType,
+                  "",
+                  new Set(),
+                  createExtractContext(`vanilla:${definition.kind}`, checker),
+                ),
                 definition,
                 "vanilla",
               ),
@@ -1579,10 +1644,15 @@ export function extractPublicTypes(options?: {
       options.push({
         module: definition.module,
         typeName: definition.typeName,
-        type: extractType(type, definition.typeName, new Set(), {
-          entryName: `${definition.module}:${definition.typeName}`,
-          checker,
-        }),
+        type: extractType(
+          type,
+          definition.typeName,
+          new Set(),
+          createExtractContext(
+            `${definition.module}:${definition.typeName}`,
+            checker,
+          ),
+        ),
       });
     }
 
@@ -1602,7 +1672,13 @@ function requireObjectNode(
   if (node.kind === "union") {
     const branches = publicObjectBranches(node);
     if (branches.length > 0) {
-      return mergeObjectNodes(branches, node.typeId, "union");
+      let syntheticTypeId = -1;
+      return mergeObjectNodes(
+        branches,
+        node.typeId,
+        "union",
+        () => syntheticTypeId--,
+      );
     }
   }
   throw new Error(
@@ -1646,10 +1722,12 @@ export function extractPublicTypeFromSource(
         `Unable to extract ${typeName} from the synthetic source.`,
       );
     }
-    return extractType(checker.getDeclaredTypeOfSymbol(symbol), "", new Set(), {
-      entryName: typeName,
-      checker,
-    });
+    return extractType(
+      checker.getDeclaredTypeOfSymbol(symbol),
+      "",
+      new Set(),
+      createExtractContext(typeName, checker),
+    );
   } finally {
     opened.close();
   }

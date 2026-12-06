@@ -68,7 +68,8 @@
         "package.json",
         "vitest.config.ts",
         "vitest.acceptance.config.ts",
-        "tsconfig.node.json"
+        "tsconfig.node.json",
+        "test/helpers/**"
       ],
       "outputs": [],
       "cache": false,
@@ -88,7 +89,8 @@
         "package.json",
         "vitest.config.ts",
         "vitest.schema-coverage.config.ts",
-        "tsconfig.node.json"
+        "tsconfig.node.json",
+        "test/helpers/**"
       ],
       "outputs": [],
       "cache": false,
@@ -105,7 +107,9 @@
         "native/**",
         "test/assets/**",
         "package.json",
-        "tsconfig.node.json"
+        "tsconfig.node.json",
+        "test/helpers/**",
+        "dist/**"
       ],
       "outputs": [],
       "passThroughEnv": ["PPTXDK_ACCEPTANCE_ARTIFACT_DIR"],
@@ -128,7 +132,9 @@
         "package.json",
         "vitest.browser.config.ts",
         "tsconfig.browser.json",
-        "tsconfig.browser-worker.json"
+        "tsconfig.browser-worker.json",
+        "dist/**",
+        "fonts/**"
       ],
       "outputs": [],
       "passThroughEnv": ["PLAYWRIGHT_BROWSERS_PATH"],
@@ -160,7 +166,8 @@
         "package.json",
         "vitest.generative.config.ts",
         "vitest.config.ts",
-        "tsconfig.node.json"
+        "tsconfig.node.json",
+        "test/helpers/**"
       ],
       "outputs": [],
       "cache": false,

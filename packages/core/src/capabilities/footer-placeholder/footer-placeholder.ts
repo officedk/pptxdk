@@ -53,7 +53,9 @@ import {
   slideNumberValueSchema,
   textStyleFrom,
 } from "#/kernel/capability.ts";
+import { BuildError } from "#/kernel/diagnostics.ts";
 import { schemeColorNameSchema } from "#/kernel/index.ts";
+import { validatePlaceholderSlotStyle } from "#/kernel/placeholders.ts";
 import {
   A_NS,
   extentEmuFragmentSchema,
@@ -161,6 +163,27 @@ function defaultSlotBox(
       };
   }
   return slot satisfies never;
+}
+
+function validateSlideFooterStyle(
+  style: unknown,
+  path: string,
+  fieldPrefix: string,
+): void {
+  try {
+    validatePlaceholderSlotStyle(style, path, fieldPrefix);
+  } catch (error) {
+    if (error instanceof BuildError) {
+      const diagnostic = error.diagnostics[0];
+      throw new CapabilityError(
+        "invalid-style",
+        diagnostic?.message ?? "Invalid footer placeholder style",
+        undefined,
+        { field: diagnostic?.field ?? fieldPrefix },
+      );
+    }
+    throw error;
+  }
 }
 
 function hasExplicitGeometry(spec: FooterPlaceholderSpec | undefined): boolean {
@@ -431,6 +454,7 @@ const slideFooterOverrides = z.object({
 });
 
 function* resolveSlideFooterModel(args: {
+  readonly path: string;
   readonly slideProps: Readonly<Record<string, unknown>>;
   readonly inheritance?: SlideMasterInheritanceContext;
   readonly dimensions: { readonly width: number; readonly height: number };
@@ -439,6 +463,7 @@ function* resolveSlideFooterModel(args: {
   readonly referenceDate: Date | string | undefined;
 }): ResolveWork<ResolvedFooterPlaceholderModel> {
   const {
+    path,
     slideProps,
     inheritance,
     dimensions,
@@ -466,6 +491,14 @@ function* resolveSlideFooterModel(args: {
     footer: parsedFooter,
     slideNumber: parsedSlideNumber,
   } = parsed.data;
+  for (const [slot, override] of [
+    ["dateTime", parsedDateTime],
+    ["footer", parsedFooter],
+    ["slideNumber", parsedSlideNumber],
+  ] as const) {
+    if (typeof override !== "object" || override === null) continue;
+    validateSlideFooterStyle(override.style, path, `${slot}.style`);
+  }
 
   const items: ResolvedFooterItem[] = [];
   for (const slot of slotOrder) {
@@ -1254,6 +1287,7 @@ export const footerPlaceholderCapability: SlideCapabilityModule<
             referenceDate: context.options.referenceDate,
           })
         : yield* resolveSlideFooterModel({
+            path: context.path,
             slideProps: input.props,
             ...(context.inheritance === undefined
               ? {}

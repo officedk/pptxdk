@@ -10,15 +10,19 @@ export type VerificationExemption = {
 };
 
 /**
- * Test files include every tracked file under a `test` directory, every `.test.ts(x)` file, and the
- * packaged-consumer acceptance scripts.
+ * Test files include every tracked file under a `test` directory, every `.test.ts(x)` file, the
+ * packaged-consumer acceptance scripts, the README snippet check, and the on-demand acceptance
+ * artifact exporter.
  */
 export function isVerificationFile(file: string): boolean {
   const normalized = file.split(path.sep).join("/");
   return (
     normalized.split("/").includes("test") ||
     /\.test\.tsx?$/u.test(normalized) ||
-    normalized.startsWith("packages/pptxdk/scripts/consumer/")
+    normalized.startsWith("packages/pptxdk/scripts/consumer/") ||
+    normalized === "packages/pptxdk/scripts/check-consumer.ts" ||
+    normalized === "packages/pptxdk/scripts/check-readme.ts" ||
+    normalized === "packages/pptxdk/scripts/export-acceptance-artifacts.ts"
   );
 }
 

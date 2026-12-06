@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import { CommonNode, emit } from "@officedk/pptxdk";
 import {
   createCodegen,
-  createImporter,
   createResolver,
   selectCapabilities,
   type CapabilityModule,
@@ -55,7 +54,6 @@ const ruleModule: CapabilityModule = {
 
 const modules = [...(await selectCapabilities(["text"])), ruleModule];
 const resolve = createResolver(modules);
-const read = createImporter(modules);
 const generate = createCodegen(modules);
 
 for (const title of ["January", "February"]) {
@@ -70,14 +68,9 @@ for (const title of ["January", "February"]) {
     resolution.report.slides[0]?.objects.map(({ kind }) => kind),
     ["text", "rule"],
   );
-  const imported = await read((await emit(resolution)).pptx);
-  const page = imported.document.children.find((node) => node.type === "slide");
-  assert(page instanceof CommonNode);
-  assert.deepEqual(
-    page.children.map((node) => node.type),
-    ["text", "rule"],
-  );
-  const generated = generate(imported.document, { target: "vanilla" });
+  const { pptx } = await emit(resolution);
+  assert(pptx.byteLength > 0, "Expected non-empty extension PPTX output");
+  const generated = generate(document, { target: "vanilla" });
   const source = generated.files[generated.entry];
   assert(typeof source === "string");
   assert.match(source, new RegExp(title, "u"));

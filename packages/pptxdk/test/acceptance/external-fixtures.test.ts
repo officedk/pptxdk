@@ -8,9 +8,12 @@ import { externalFixtureScenarios } from "./external-fixtures.ts";
 describe("External fixture acceptance", () => {
   it("imports every fixture, generates both targets, rebuilds, validates, and proves roundtrip equivalence", async () => {
     const outcome = await runExternalFixtureScenarios(externalFixtureScenarios);
-    assert.equal(outcome.results.length, 18);
-    assert.equal(outcome.importableFixtureCount, 17);
-    assert.equal(outcome.typecheckedCaseCount, 17 * 2);
+    const importableFixtureCount = externalFixtureScenarios.filter(
+      (scenario) => scenario.kind !== "fatal-import",
+    ).length;
+    assert.equal(outcome.results.length, externalFixtureScenarios.length);
+    assert.equal(outcome.importableFixtureCount, importableFixtureCount);
+    assert.equal(outcome.typecheckedCaseCount, importableFixtureCount * 2);
     const strict = outcome.results.find(
       (result) => result.scenarioId === "fixture-import-strict-baseline",
     );

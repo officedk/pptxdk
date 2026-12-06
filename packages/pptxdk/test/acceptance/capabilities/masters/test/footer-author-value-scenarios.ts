@@ -31,6 +31,8 @@ const dateTimeFormats = [
   "datetimeFigureOut",
 ] as const;
 
+const placeholderSizes = ["quarter", "half", "full"] as const;
+
 const styleLayouts: readonly SlideLayoutDefinition[] = footerStyleVariants.map(
   (style, index) =>
     defineSlideLayout({
@@ -43,7 +45,17 @@ const styleLayouts: readonly SlideLayoutDefinition[] = footerStyleVariants.map(
           style,
           visible: false,
           format: dateTimeFormats[index % dateTimeFormats.length]!,
-          size: (["quarter", "half", "full"] as const)[index % 3],
+          size: placeholderSizes[index % 3],
+        },
+        footer: {
+          style,
+          visible: false,
+          size: placeholderSizes[(index + 1) % 3],
+        },
+        slideNumber: {
+          style,
+          visible: false,
+          size: placeholderSizes[(index + 2) % 3],
         },
       },
     }),
@@ -78,16 +90,30 @@ export const footerStyleAuthorValueScenario: CapabilityScenario = {
         id: "av-footer-slide",
         layout: styleLayouts[0]!,
       }),
-      createElement(Slide, {
-        id: "av-footer-slot-objects",
-        layout: styleLayouts[0]!,
-        dateTime: { visible: false, style: { fontSize: 12, color: "#0F172A" } },
-        footer: { visible: false, style: { fontSize: 12, color: "#0F172A" } },
-        slideNumber: {
-          visible: false,
-          style: { fontSize: 12, color: "#0F172A" },
-        },
-      }),
+      ...footerStyleVariants.map((style, index) =>
+        createElement(Slide, {
+          key: `av-footer-style-slide-${index}`,
+          id: `av-footer-style-slide-${index}`,
+          layout: styleLayouts[index]!,
+          dateTime: {
+            visible: false,
+            style,
+            format: dateTimeFormats[index % dateTimeFormats.length]!,
+            size: placeholderSizes[index % 3],
+          },
+          footer: {
+            visible: false,
+            style,
+            text: `Footer ${index}`,
+            size: placeholderSizes[(index + 1) % 3],
+          },
+          slideNumber: {
+            visible: false,
+            style,
+            size: placeholderSizes[(index + 2) % 3],
+          },
+        }),
+      ),
     );
   },
   document() {
@@ -97,16 +123,29 @@ export const footerStyleAuthorValueScenario: CapabilityScenario = {
         name: "Author Value Footer",
       }).append(...styleLayouts.map((layout) => slideLayout(layout))),
       slide({ id: "av-footer-slide", layout: styleLayouts[0]! }),
-      slide({
-        id: "av-footer-slot-objects",
-        layout: styleLayouts[0]!,
-        dateTime: { visible: false, style: { fontSize: 12, color: "#0F172A" } },
-        footer: { visible: false, style: { fontSize: 12, color: "#0F172A" } },
-        slideNumber: {
-          visible: false,
-          style: { fontSize: 12, color: "#0F172A" },
-        },
-      }),
+      ...footerStyleVariants.map((style, index) =>
+        slide({
+          id: `av-footer-style-slide-${index}`,
+          layout: styleLayouts[index]!,
+          dateTime: {
+            visible: false,
+            style,
+            format: dateTimeFormats[index % dateTimeFormats.length]!,
+            size: placeholderSizes[index % 3],
+          },
+          footer: {
+            visible: false,
+            style,
+            text: `Footer ${index}`,
+            size: placeholderSizes[(index + 1) % 3],
+          },
+          slideNumber: {
+            visible: false,
+            style,
+            size: placeholderSizes[(index + 2) % 3],
+          },
+        }),
+      ),
     );
   },
   assert({ validation, preview }) {

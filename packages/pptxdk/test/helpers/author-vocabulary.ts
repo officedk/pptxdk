@@ -11,7 +11,10 @@ const arrowHeads: Readonly<Record<ArrowType, true>> = {
   oval: true,
 };
 
-/** Roles a slide layout may declare; `hdr` is reserved for notes and handout masters. */
+/**
+ * Roles a slide layout may declare. `hdr` is excluded here because it is only legal on
+ * `SlideMaster.placeholders` (notes and handout masters), not on slide layouts.
+ */
 const layoutRoles: Readonly<Record<LayoutContentPlaceholderRole, true>> = {
   title: true,
   ctrTitle: true,

@@ -295,7 +295,7 @@ export function coverageSlotsForPaths(
   );
 }
 
-let syntheticTypeId = -1;
+type SyntheticTypeId = () => number;
 
 function makeLiteralNode(value: unknown, typeId: number): PublicTypeNode {
   return { kind: "literal", typeId, value: value as string | number | boolean };
@@ -328,15 +328,19 @@ function isMutableArray(node: MutableNode): node is MutableArray {
   return node.kind === "array" && "element" in node;
 }
 
-function newObjectNode(): MutableObject {
-  return { kind: "object", typeId: syntheticTypeId--, properties: new Map() };
+function newObjectNode(nextSyntheticTypeId: SyntheticTypeId): MutableObject {
+  return {
+    kind: "object",
+    typeId: nextSyntheticTypeId(),
+    properties: new Map(),
+  };
 }
 
-function newArrayNode(): MutableArray {
+function newArrayNode(nextSyntheticTypeId: SyntheticTypeId): MutableArray {
   return {
     kind: "array",
-    typeId: syntheticTypeId--,
-    element: newObjectNode() as unknown as PublicTypeNode,
+    typeId: nextSyntheticTypeId(),
+    element: newObjectNode(nextSyntheticTypeId) as unknown as PublicTypeNode,
   };
 }
 
@@ -344,6 +348,7 @@ function setModelPath(
   root: MutableObject,
   segments: readonly string[],
   value: unknown,
+  nextSyntheticTypeId: SyntheticTypeId,
 ): void {
   let current: MutableNode = root;
   for (let index = 0; index < segments.length; index += 1) {
@@ -354,7 +359,7 @@ function setModelPath(
       if (!isMutableArray(current))
         throw new Error(`Path segment ${segment} expects an array.`);
       if (last) {
-        current.element = makeLiteralNode(value, syntheticTypeId--);
+        current.element = makeLiteralNode(value, nextSyntheticTypeId());
         return;
       }
       if (
@@ -364,7 +369,9 @@ function setModelPath(
           isMutableObject(current.element as MutableNode)
         )
       ) {
-        current.element = newObjectNode() as unknown as PublicTypeNode;
+        current.element = newObjectNode(
+          nextSyntheticTypeId,
+        ) as unknown as PublicTypeNode;
       }
       current = current.element as MutableNode;
       continue;
@@ -376,7 +383,7 @@ function setModelPath(
       current.properties.set(segment, {
         name: segment,
         optional: false,
-        type: makeLiteralNode(value, syntheticTypeId--),
+        type: makeLiteralNode(value, nextSyntheticTypeId()),
       });
       return;
     }
@@ -384,8 +391,8 @@ function setModelPath(
     if (next === undefined) {
       next = (
         /^\d+$/u.test(segments[index + 1] ?? "")
-          ? newArrayNode()
-          : newObjectNode()
+          ? newArrayNode(nextSyntheticTypeId)
+          : newObjectNode(nextSyntheticTypeId)
       ) as MutableNode;
       current.properties.set(segment, {
         name: segment,
@@ -418,9 +425,16 @@ function finalizeModel(node: MutableNode): PublicTypeNode {
 export function buildCoverageModel(
   slots: readonly CoverageSlot[],
 ): CoverageModel {
-  const root = newObjectNode();
+  let syntheticTypeId = -1;
+  const nextSyntheticTypeId: SyntheticTypeId = () => syntheticTypeId--;
+  const root = newObjectNode(nextSyntheticTypeId);
   for (const slot of slots) {
-    setModelPath(root, parsePath(slot.path), slot.values[0]);
+    setModelPath(
+      root,
+      parsePath(slot.path),
+      slot.values[0],
+      nextSyntheticTypeId,
+    );
   }
   // Replace the first placeholder value with a literal union of the complete domain.
   const replaceDomains = (node: MutableNode, prefix: string): void => {
@@ -434,7 +448,7 @@ export function buildCoverageModel(
       const slot = slots.find((candidate) => candidate.path === path);
       if (slot !== undefined) {
         const members = slot.values.map((value) =>
-          makeLiteralNode(value, syntheticTypeId--),
+          makeLiteralNode(value, nextSyntheticTypeId()),
         );
         node.properties.set(name, {
           name,
@@ -444,7 +458,7 @@ export function buildCoverageModel(
               ? members[0]!
               : {
                   kind: "union",
-                  typeId: syntheticTypeId--,
+                  typeId: nextSyntheticTypeId(),
                   members,
                 },
         });

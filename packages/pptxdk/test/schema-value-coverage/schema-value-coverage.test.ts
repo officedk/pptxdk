@@ -65,8 +65,9 @@ function root(
   capability: OfficialCapabilityName,
   path: string,
   type: PublicTypeNode,
+  declaration = "shape",
 ): PublicTypeRoot {
-  return { capability, path, type };
+  return { capability, declaration, path, type };
 }
 
 function syntheticDocument(
@@ -240,6 +241,91 @@ test("a shared type exempted at one path keeps its requirement at another path",
 
   assert.deepEqual(report.missing, [
     { capability: "motion", path: "emphasis.count", value: '"y"' },
+  ]);
+});
+
+test("shared types in different top-level roots never borrow coverage from a sibling root", () => {
+  const shared = union(nextSyntheticId, [literal("x"), literal("y")]);
+  const report = analyzeAuthorValueCoverage({
+    roots: [
+      root("motion", "enter", objectOf({ type: shared })),
+      root("motion", "emphasis", objectOf({ type: shared })),
+      root(
+        "motion",
+        "motion",
+        objectOf({
+          steps: {
+            kind: "array",
+            typeId: nextSyntheticId++,
+            element: objectOf({
+              effects: {
+                kind: "array",
+                typeId: nextSyntheticId++,
+                element: objectOf({ effect: objectOf({ type: shared }) }),
+              },
+            }),
+          },
+        }),
+      ),
+    ],
+    documents: [
+      syntheticDocument(
+        {
+          enter: { type: "x" },
+          emphasis: { type: "x" },
+          motion: { steps: [] },
+        },
+        "motion",
+      ),
+      syntheticDocument(
+        {
+          enter: { type: "x" },
+          emphasis: { type: "y" },
+          motion: { steps: [] },
+        },
+        "motion",
+      ),
+    ],
+    exemptions: [
+      {
+        type: "unusable",
+        path: "enter.type",
+        value: "y",
+        reason: "Only the entrance path rejects repeated effects",
+      },
+    ],
+  });
+
+  assert.deepEqual(report.missing, [
+    {
+      capability: "motion",
+      path: "motion.steps[].effects[].effect.type",
+      value: '"x"',
+    },
+    {
+      capability: "motion",
+      path: "motion.steps[].effects[].effect.type",
+      value: '"y"',
+    },
+  ]);
+});
+
+test("keeps observed values isolated to the capability that authored them", () => {
+  const schema = objectOf({
+    mode: union(nextSyntheticId, [literal("a"), literal("b")]),
+  });
+  const report = analyzeAuthorValueCoverage({
+    roots: [root("shape", "", schema), root("box", "", schema)],
+    documents: [
+      syntheticDocument({ mode: "a" }, "box", "box-values"),
+      syntheticDocument({ mode: "b" }, "box", "box-values"),
+    ],
+    exemptions: [],
+  });
+
+  assert.deepEqual(report.missing, [
+    { capability: "shape", path: "mode", value: '"a"' },
+    { capability: "shape", path: "mode", value: '"b"' },
   ]);
 });
 
@@ -554,7 +640,7 @@ test("verifies opaque exemptions only when a scenario supplies a legal handle va
   assert.equal(invalid.length, 1);
   assert.match(
     invalid[0]!.message,
-    /No registered capability scenario supplies a legal Date value/u,
+    /No comment capability scenario supplies a legal Date value/u,
   );
 
   const valid = await verifyAuthorValueExemptions({

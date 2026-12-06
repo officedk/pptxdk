@@ -117,6 +117,7 @@ export const authorStyleVariants: readonly AuthorStyleVariant[] = [
   { width: "auto" },
   { position: "relative" },
   { position: "static" },
+  { position: "absolute" },
   { textDecoration: "none" },
   { textDecoration: "underline" },
   { textDecoration: "line-through" },
@@ -139,6 +140,19 @@ export const authorStyleVariants: readonly AuthorStyleVariant[] = [
   })),
   ...(["top", "middle", "bottom"] as const).map((verticalAlign) => ({
     verticalAlign,
+  })),
+  // Color-bearing nested style slots (borders, shadows, strokes) need every scheme color.
+  ...authorSchemeColors.map((color) => ({
+    border: { style: "solid" as const, color, width: 1 },
+  })),
+  ...authorSchemeColors.map((color) => ({
+    textStroke: { style: "solid" as const, color, width: 1 },
+  })),
+  ...authorSchemeColors.map((color) => ({
+    boxShadow: { color, blur: 4, distance: 2, angle: 45 },
+  })),
+  ...authorSchemeColors.map((color) => ({
+    textShadow: { color, blur: 4, distance: 2, angle: 45 },
   })),
 ];
 

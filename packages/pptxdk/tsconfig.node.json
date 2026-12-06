@@ -3,7 +3,7 @@
   "compilerOptions": {
     "types": ["emscripten", "node"],
     "declarationMap": false,
-    "customConditions": ["source", "pptxdk-acceptance"],
+    "customConditions": ["source"],
     "paths": {
       "fontkit": ["./types/fontkit.d.ts"]
     },

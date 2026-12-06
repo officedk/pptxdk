@@ -1,9 +1,9 @@
 import type { AuthorValueExemption } from "./author-value-coverage.ts";
 
-const containerOnlyStyleReason =
-  "Footer placeholder styles are text styles: flex and grid container layout values are accepted by the shared style schema but no footer writer consumes them, so the emitted package is byte-identical with or without the value.";
+const staticSlotStyleReason =
+  "Placeholder slot styles are neither Flex/Grid containers nor Flex/Grid children, so resolve rejects every Flex/Grid container or item property with a typed invalid-style BuildError instead of silently ignoring it.";
 
-const footerContainerValues = {
+const forbiddenSlotStyleValues = {
   alignContent: [
     "center",
     "end",
@@ -59,26 +59,80 @@ const footerContainerValues = {
   ],
 } as const;
 
-const footerSlotPaths = [
+const staticSlotStylePaths = [
   "dateTime.style",
   "footer.style",
   "slideNumber.style",
   "footerPlaceholders.dateTime.style",
   "footerPlaceholders.footer.style",
   "footerPlaceholders.slideNumber.style",
+  "placeholders.*.style",
 ] as const;
 
-const footerContainerExemptions: readonly AuthorValueExemption[] =
-  footerSlotPaths.flatMap((slotPath) =>
-    Object.entries(footerContainerValues).flatMap(([key, values]) =>
+const staticSlotStyleExemptions: readonly AuthorValueExemption[] =
+  staticSlotStylePaths.flatMap((slotPath) =>
+    Object.entries(forbiddenSlotStyleValues).flatMap(([key, values]) =>
       values.map((value): AuthorValueExemption => ({
-        type: "does-not-affect-output",
+        type: "unusable",
         path: `${slotPath}.${key}`,
         value,
-        reason: containerOnlyStyleReason,
+        reason: staticSlotStyleReason,
       })),
     ),
   );
+
+const unionVariantExemptions: readonly AuthorValueExemption[] = (
+  ["bottom", "left", "right", "top"] as const
+).flatMap((value): AuthorValueExemption[] => [
+  {
+    type: "unusable",
+    capability: "motion",
+    path: "emphasis.effect.effect.from",
+    value,
+    reason:
+      "Repeated emphasis effects only accept the numeric spin angle in the inner from slot; native direction strings are rejected during resolve.",
+  },
+  {
+    type: "unusable",
+    capability: "motion",
+    path: "emphasis.effect.from",
+    value,
+    reason:
+      "Emphasis effects only accept the numeric spin angle in the from slot; native direction strings are rejected during resolve.",
+  },
+  {
+    type: "unusable",
+    capability: "motion",
+    path: "emphasis.from",
+    value,
+    reason:
+      "Emphasis effects only accept the numeric spin angle in the from slot; native direction strings are rejected during resolve.",
+  },
+  {
+    type: "unusable",
+    capability: "motion",
+    path: "emphasis[].effect.effect.from",
+    value,
+    reason:
+      "Repeated emphasis effects only accept the numeric spin angle in the inner from slot; native direction strings are rejected during resolve.",
+  },
+  {
+    type: "unusable",
+    capability: "motion",
+    path: "emphasis[].effect.from",
+    value,
+    reason:
+      "Emphasis effects only accept the numeric spin angle in the from slot; native direction strings are rejected during resolve.",
+  },
+  {
+    type: "unusable",
+    capability: "motion",
+    path: "emphasis[].from",
+    value,
+    reason:
+      "Emphasis effects only accept the numeric spin angle in the from slot; native direction strings are rejected during resolve.",
+  },
+]);
 
 /**
  * Author schema fields that need no per-value capability scenario. Every entry is machine-checked:
@@ -169,5 +223,79 @@ export const authorValueExemptions: readonly AuthorValueExemption[] = [
     reason:
       "Exit effects reject unlimited repetition during resolve; only emphasis spin and breathe accept repeat counts, which the emphasis path covers.",
   },
-  ...footerContainerExemptions,
+  {
+    type: "unusable",
+    capability: "motion",
+    path: "enter.effect.type",
+    value: "repeated-effect",
+    reason:
+      "Native entrance repetition only supports spin and breathe emphasis presets; repeated entrance branches are rejected during resolve.",
+  },
+  {
+    type: "unusable",
+    capability: "motion",
+    path: "enter.effect.count",
+    value: "forever",
+    reason:
+      "Entrance repetition rejects unlimited repeat counts during resolve; only emphasis spin and breathe accept them.",
+  },
+  {
+    type: "unusable",
+    capability: "motion",
+    path: "exit.effect.type",
+    value: "repeated-effect",
+    reason:
+      "Native exit repetition only supports spin and breathe emphasis presets; repeated exit branches are rejected during resolve.",
+  },
+  {
+    type: "unusable",
+    capability: "motion",
+    path: "exit.effect.count",
+    value: "forever",
+    reason:
+      "Exit repetition rejects unlimited repeat counts during resolve; only emphasis spin and breathe accept them.",
+  },
+  ...[
+    ["publishStart.point", "start"],
+    ["publishStart.point", "end"],
+    ["publishStart.point", "named"],
+    ["publishEnd.point", "start"],
+    ["publishEnd.point", "end"],
+  ].map(([path, value]): AuthorValueExemption => ({
+    type: "unusable",
+    capability: "motion",
+    path: path!,
+    value,
+    reason:
+      "Raw publish moments cannot be authored directly; publish timing only accepts named moment handles created by a motion scope during resolve.",
+  })),
+  {
+    type: "unusable",
+    capability: "motion",
+    path: "publishStart.type",
+    value: "motion-moment",
+    reason:
+      "Raw publish moments cannot be authored directly; publish timing only accepts named moment handles created by a motion scope during resolve.",
+  },
+  ...(
+    [
+      ["enter[].type", "repeated-effect"],
+      ["enter[].count", "forever"],
+      ["enter[].effect.type", "repeated-effect"],
+      ["enter[].effect.count", "forever"],
+      ["exit[].type", "repeated-effect"],
+      ["exit[].count", "forever"],
+      ["exit[].effect.type", "repeated-effect"],
+      ["exit[].effect.count", "forever"],
+    ] as const
+  ).map(([path, value]): AuthorValueExemption => ({
+    type: "unusable",
+    capability: "motion",
+    path,
+    value,
+    reason:
+      "Native effect arrays only repeat spin and breathe emphasis presets, and entrance/exit repetition rejects unlimited counts; resolve rejects these branches.",
+  })),
+  ...unionVariantExemptions,
+  ...staticSlotStyleExemptions,
 ];

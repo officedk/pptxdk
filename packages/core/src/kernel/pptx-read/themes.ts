@@ -659,6 +659,8 @@ function readFormatFillStyle(
       };
     }
     if (linear !== undefined && pathSpec !== undefined) {
+      // EG_ShadeProperties is an xsd:choice; keep the linear shade and report the extra path
+      // choice so a rebuild never reproduces an invalid gradient.
       diagnostics.push({
         code: "invalid-xml-value",
         category: "corrupt-input",

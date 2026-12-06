@@ -7,6 +7,11 @@ import {
   type LayoutSolverNode,
   type LayoutSolverPort,
 } from "#/kernel/layout-protocol.ts";
+import {
+  flexGridSharedContainerStyleKeys,
+  gridContainerStyleKeys,
+  gridItemStyleKeys,
+} from "#/kernel/layout-schemas.ts";
 import type { LayoutLength, LayoutStyle } from "#/kernel/types.ts";
 
 type GridTrack =
@@ -45,15 +50,6 @@ type GridModel = {
   readonly height: number;
   readonly naturalHeight: number;
 };
-
-const gridContainerProperties = [
-  "gridTemplateColumns",
-  "gridTemplateRows",
-  "gridAutoRows",
-  "justifyItems",
-] as const;
-
-const gridItemProperties = ["gridColumn", "gridRow", "justifySelf"] as const;
 
 function fail(
   path: string,
@@ -387,12 +383,13 @@ function validateGridContainerStyle(
       "Grid containers do not support baseline alignment",
     );
   }
-  for (const key of gridContainerProperties) {
+  for (const key of gridContainerStyleKeys) {
     if (value[key] !== undefined && resolvedDisplay !== "grid") {
       fail(
         path,
-        "invalid-layout-context",
+        "invalid-layout-style",
         `${key} is only applicable to display: "grid" containers`,
+        { field: `style.${key}` },
       );
     }
   }
@@ -407,6 +404,16 @@ function validateGridItemStyle(
   parentStyle: LayoutStyle,
   path: string,
 ): void {
+  const parentDisplay = parentStyle.display ?? "block";
+  for (const key of gridItemStyleKeys) {
+    if (style[key] === undefined || parentDisplay === "grid") continue;
+    fail(
+      path,
+      "invalid-layout-style",
+      `${key} is only applicable to children of display: "grid" containers`,
+      { field: `style.${key}` },
+    );
+  }
   if (
     parentStyle.display === "grid" &&
     style.position === "absolute" &&
@@ -1100,15 +1107,9 @@ export function createGridContainerSolver(): CustomContainerSolver {
  */
 export const gridLayoutMode: CustomContainerMode = {
   display: "grid",
-  containerStyleKeys: gridContainerProperties,
-  itemStyleKeys: gridItemProperties,
-  sharedContainerProperties: [
-    "alignItems",
-    "alignContent",
-    "gap",
-    "rowGap",
-    "columnGap",
-  ],
+  containerStyleKeys: gridContainerStyleKeys,
+  itemStyleKeys: gridItemStyleKeys,
+  sharedContainerProperties: flexGridSharedContainerStyleKeys,
   validateContainerStyle: validateGridContainerStyle,
   validateStyleValues: validateGridStyleValues,
   validateItemStyle: validateGridItemStyle,

@@ -976,7 +976,7 @@ export type LayoutRejectionCase = {
 export const layoutBlockFlexRejectionCases: readonly LayoutRejectionCase[] = [
   {
     id: "flex-direction-on-block-container",
-    expectedCode: "invalid-structure",
+    expectedCode: "invalid-style",
     expectedPathSubstring: "box[bad-block]",
     jsx() {
       return createElement(

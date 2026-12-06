@@ -658,6 +658,20 @@ function readFormatFillStyle(
         ...(fillToRect === undefined ? {} : { fillToRect }),
       };
     }
+    if (linear !== undefined && pathSpec !== undefined) {
+      diagnostics.push({
+        code: "invalid-xml-value",
+        category: "corrupt-input",
+        disposition: "recovered",
+        location: {
+          part: partPath,
+          xpath: pathCursor?.xpath ?? cursor.xpath,
+          ...(slideIndex === undefined ? {} : { slideIndex }),
+        },
+        attributeOrElement: "a:path",
+      });
+      pathSpec = undefined;
+    }
     cursor.ignoreEmptyChild(A_NS, "tileRect");
     return {
       kind: "gradient",

@@ -79,7 +79,6 @@ async function checkConsumer(consumer: string, node: string, spec: string) {
       devDependencies: {
         "@types/node": version("@types/node"),
         "@types/react": version("@types/react"),
-        fflate: version("fflate"),
       },
     }),
   );

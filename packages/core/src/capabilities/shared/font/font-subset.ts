@@ -55,7 +55,7 @@ async function loadHarfBuzzSubset(): Promise<HarfBuzzSubset> {
   const { harfbuzzSubsetWasmBase64 } =
     await import("./harfbuzz-subset-wasm.ts");
   const wasmBytes = inflateSync(base64ToBytes(harfbuzzSubsetWasmBase64));
-  const { instance } = await WebAssembly.instantiate(wasmBytes as BufferSource);
+  const { instance } = await WebAssembly.instantiate(wasmBytes);
   return (loadedHarfBuzzSubset ??=
     instance.exports as unknown as HarfBuzzSubset);
 }

@@ -1,14 +1,18 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 
+import { path, preset } from "@officedk/pptxdk";
 import { paintPng } from "@officedk/pptxdk/node";
-import { path, preset } from "@pptxdk/core/capabilities/shape";
-import { deck, image, shape, slide } from "@pptxdk/core/document";
-import { decodePng, encodePng, type DecodedPng } from "@pptxdk/preview/png";
+import { deck, image, shape, slide } from "@officedk/pptxdk/vanilla";
 import { strFromU8, unzipSync } from "fflate";
 import { createElement } from "react";
 import { expect } from "vitest";
 
+import {
+  decodePng,
+  encodePng,
+  type DecodedPng,
+} from "../../../../helpers/png.ts";
 import type { CapabilityScenario } from "../../../acceptance-runner.ts";
 import { Image } from "../../../adapters.ts";
 import { Shape } from "../../../adapters.ts";

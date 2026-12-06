@@ -1,20 +1,22 @@
 import assert from "node:assert/strict";
 
-import { imageCapability } from "@pptxdk/core/capabilities/image";
-import { path, preset } from "@pptxdk/core/capabilities/shape";
+import { path, preset } from "@officedk/pptxdk";
+import { defineSlideLayout } from "@officedk/pptxdk";
+import {
+  selectCapabilities,
+  createImporter,
+} from "@officedk/pptxdk/capabilities";
 import {
   deck,
-  defineSlideLayout,
   image,
   slide,
   slideLayout,
   slideMaster,
-} from "@pptxdk/core/document";
-import { createImporter } from "@pptxdk/core/stages";
-import { encodePng } from "@pptxdk/preview/png";
+} from "@officedk/pptxdk/vanilla";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { createElement } from "react";
 
+import { encodePng } from "../../../../helpers/png.ts";
 import type { CapabilityScenario } from "../../../acceptance-runner.ts";
 import { Image } from "../../../adapters.ts";
 import { Deck, Slide, SlideLayout, SlideMaster } from "../../../adapters.ts";
@@ -336,7 +338,9 @@ export const imageMechanismVerifications = {
             '<p:nvPr><a:videoFile r:link="rId99"/></p:nvPr></p:nvPicPr>',
           ),
         );
-        const importWithoutMedia = createImporter([imageCapability]);
+        const importWithoutMedia = createImporter(
+          await selectCapabilities(["image"]),
+        );
         const imported = await importWithoutMedia(zipSync(files));
         assert.ok(
           imported.report.diagnostics.some(

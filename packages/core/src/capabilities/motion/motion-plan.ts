@@ -1018,10 +1018,14 @@ function expansionFor(
     return { type: "single", count: 1 };
   }
   if (effect.by === "word" || effect.by === "letter") {
-    if (!target.textBody || !target.paragraphCount) {
+    if (
+      !target.textBody ||
+      !target.paragraphCount ||
+      target.range !== undefined
+    ) {
       fail(
         "invalid-motion-granularity",
-        `by: "${effect.by}" requires native object with text`,
+        `by: "${effect.by}" requires native whole text object`,
         path,
         `${effect.authorField}.by`,
       );
@@ -1036,10 +1040,10 @@ function expansionFor(
   }
   if (effect.by === "paragraph") {
     const count = target.paragraphCount ?? 0;
-    if (!target.textBody || count < 1) {
+    if (!target.textBody || count < 1 || target.range !== undefined) {
       fail(
         "invalid-motion-granularity",
-        'by: "paragraph" requires native text object with paragraphs',
+        'by: "paragraph" requires native whole text object with paragraphs',
         path,
         `${effect.authorField}.by`,
       );

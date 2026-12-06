@@ -586,11 +586,15 @@ describe("public React Mount adoption", () => {
       colors: { accent1: "#1D4ED8", accent2: "#BE123C" },
     });
 
-    const createTile = (id: string, accentColor: ThemeColor = "accent1") =>
+    const createTile = (
+      id: string,
+      accentColor: ThemeColor = "accent1",
+      flex?: number,
+    ) =>
       shape(id, {
         id,
         style: {
-          flex: 1,
+          ...(flex === undefined ? {} : { flex }),
           height: 44,
           background: accentColor,
           color: "#FFFFFF",
@@ -600,8 +604,8 @@ describe("public React Mount adoption", () => {
 
     const narrowA = createTile("narrow-a", "accent1");
     const narrowB = createTile("narrow-b", "accent1");
-    const wideA = createTile("wide-a", "accent2");
-    const wideB = createTile("wide-b", "accent2");
+    const wideA = createTile("wide-a", "accent2", 1);
+    const wideB = createTile("wide-b", "accent2", 1);
 
     const doc = await expandDocument(
       createElement(

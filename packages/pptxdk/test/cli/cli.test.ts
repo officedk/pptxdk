@@ -18,7 +18,20 @@ import { deck, slide } from "@officedk/pptxdk/vanilla";
 import { strFromU8, unzipSync, zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
 
-import { runCli } from "../../src/cli-commands.ts";
+type RunCli = (runtime: {
+  readonly argv: readonly string[];
+  readonly cwd?: string;
+  readonly signal?: AbortSignal;
+  readonly write: (output: {
+    readonly destination: "stdout" | "stderr";
+    readonly chunk: string;
+  }) => void;
+}) => Promise<number>;
+
+// Drive the built CLI commands in-process while child processes exercise the packaged bin.
+const { runCli } = (await import(
+  new URL("../../dist/pptxdk/src/cli-commands.js", import.meta.url).href
+)) as { readonly runCli: RunCli };
 
 const fixture = (name: string) => join(import.meta.dirname, "fixtures", name);
 const cli = join(import.meta.dirname, "../../dist/cli.js");
@@ -2502,11 +2515,11 @@ describe("pptxdk CLI preview", () => {
     // Running CLI `build` must never load @resvg/resvg-js even though CLI imports the public preview schemas.
     const directory = await mkdtemp(join(tmpdir(), "pptxdk cli-isolation "));
     try {
-      const cliRoot = join(import.meta.dirname, "../..");
       const outPath = join(directory, "isolated.pptx");
-      const script = `
-import { registerHooks } from "node:module";
-
+      const hookPath = join(directory, "forbid-resvg.mjs");
+      await writeFile(
+        hookPath,
+        `import { registerHooks } from "node:module";
 registerHooks({
   resolve(specifier, context, nextResolve) {
     if (specifier.includes("@resvg/resvg-js")) {
@@ -2515,24 +2528,23 @@ registerHooks({
     return nextResolve(specifier, context);
   },
 });
-
-const { runCli } = await import("./src/cli-commands.ts");
-const code = await runCli({
-  argv: ["node", "pptxdk", "build", ${JSON.stringify(fixture("source deck.tsx"))}, "--out", ${JSON.stringify(outPath)}],
-  cwd: ${JSON.stringify(directory)},
-  write: () => {},
-});
-if (code !== 0) {
-  throw new Error("CLI build exited with code " + code);
-}
-process.stdout.write("ok");
-`;
+`,
+        "utf8",
+      );
       const child = runNode(
-        ["--conditions=source", "--input-type=module", "--eval", script],
-        cliRoot,
+        [
+          "--import",
+          hookPath,
+          cli,
+          "build",
+          fixture("source deck.tsx"),
+          "--out",
+          outPath,
+        ],
+        directory,
       );
       expect(child.code).toBe(0);
-      expect(child.stdout).toBe("ok");
+      expect(existsSync(outPath)).toBe(true);
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
@@ -3149,11 +3161,11 @@ describe("pptxdk CLI codegen", () => {
       expect(existsSync(cancelledOutDir)).toBe(false);
 
       // Running CLI `codegen` must never load @resvg/resvg-js.
-      const cliRoot = join(import.meta.dirname, "../..");
       const isolatedOut = join(directory, "isolated-codegen.zip");
-      const script = `
-import { registerHooks } from "node:module";
-
+      const hookPath = join(directory, "forbid-resvg-codegen.mjs");
+      await writeFile(
+        hookPath,
+        `import { registerHooks } from "node:module";
 registerHooks({
   resolve(specifier, context, nextResolve) {
     if (specifier.includes("@resvg/resvg-js")) {
@@ -3162,24 +3174,25 @@ registerHooks({
     return nextResolve(specifier, context);
   },
 });
-
-const { runCli } = await import("./src/cli-commands.ts");
-const code = await runCli({
-  argv: ["node", "pptxdk", "codegen", ${JSON.stringify(healthyPath)}, "--target", "react", "--out-zip", ${JSON.stringify(isolatedOut)}],
-  cwd: ${JSON.stringify(directory)},
-  write: () => {},
-});
-if (code !== 0) {
-  throw new Error("CLI codegen exited with code " + code);
-}
-process.stdout.write("ok");
-`;
+`,
+        "utf8",
+      );
       const child = runNode(
-        ["--conditions=source", "--input-type=module", "--eval", script],
-        cliRoot,
+        [
+          "--import",
+          hookPath,
+          cli,
+          "codegen",
+          healthyPath,
+          "--target",
+          "react",
+          "--out-zip",
+          isolatedOut,
+        ],
+        directory,
       );
       expect(child.code).toBe(0);
-      expect(child.stdout).toBe("ok");
+      expect(existsSync(isolatedOut)).toBe(true);
     } finally {
       await rm(directory, { recursive: true, force: true });
     }

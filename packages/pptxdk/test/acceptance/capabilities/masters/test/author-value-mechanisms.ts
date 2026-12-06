@@ -1,27 +1,27 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-import {
-  deck,
-  defineSlideLayout,
-  font,
-  slide,
-  slideLayout,
-  slideMaster,
-} from "@pptxdk/core/document";
-import type { SlideLayoutDefinition } from "@pptxdk/core/document";
+import { defineSlideLayout, font } from "@officedk/pptxdk";
+import { type SlideLayoutDefinition } from "@officedk/pptxdk";
 import {
   defaultColorMap,
   nativeColorSlots,
   slideLayoutTypeValues,
-} from "@pptxdk/core/kernel";
-import type {
-  ColorMap,
-  FormatFillStyle,
-  FormatLineStyle,
-  FormatScheme,
-  ThemeOverride,
-} from "@pptxdk/core/kernel";
+} from "@officedk/pptxdk";
+import {
+  type ColorMap,
+  type FormatScheme,
+  type ThemeOverride,
+} from "@officedk/pptxdk";
+import {
+  deck,
+  slide,
+  slideLayout,
+  slideMaster,
+} from "@officedk/pptxdk/vanilla";
+
+type FormatFillStyle = NonNullable<FormatScheme["fillStyles"]>[number];
+type FormatLineStyle = NonNullable<FormatScheme["lineStyles"]>[number];
 import { createElement } from "react";
 
 import type { CapabilityScenario } from "../../../acceptance-runner.ts";
@@ -108,6 +108,12 @@ const formatScheme: FormatScheme = {
   name: "Author Value Format Scheme",
   fillStyles,
   lineStyles,
+  effectStyles: [
+    { shadow: { color: "bg1" } },
+    { shadow: { color: "bg2" } },
+    { shadow: { color: "tx1" } },
+    { shadow: { color: "tx2" } },
+  ],
 };
 
 const layoutTypeDefs: readonly SlideLayoutDefinition[] =
@@ -120,9 +126,10 @@ const layoutTypeDefs: readonly SlideLayoutDefinition[] =
     }),
   );
 
-const colorMapVariants: readonly ColorMap[] = nativeColorSlots.map(
-  (slot) => ({ ...defaultColorMap, bg1: slot }) as ColorMap,
-);
+const colorMapVariants: readonly ColorMap[] = nativeColorSlots.map((slot) => ({
+  ...defaultColorMap,
+  bg1: slot,
+}));
 
 const colorLayoutDefs: readonly SlideLayoutDefinition[] = colorMapVariants.map(
   (_, index) =>
@@ -182,7 +189,24 @@ export const mastersAuthorValueScenario: CapabilityScenario = {
       { width: 640, height: 360 },
       createElement(
         SlideMaster,
-        { id: "av-master-types", name: "Author Value Types", preserve: true },
+        {
+          id: "av-master-types",
+          name: "Author Value Types",
+          preserve: true,
+          placeholders: {
+            hdr: {
+              type: "hdr",
+              size: "quarter",
+              style: {
+                position: "absolute",
+                left: 20,
+                top: 12,
+                width: 160,
+                height: 24,
+              },
+            },
+          },
+        },
         ...layoutTypeDefs.map((layout) =>
           createElement(SlideLayout, { key: layout.id, layout }),
         ),
@@ -224,6 +248,19 @@ export const mastersAuthorValueScenario: CapabilityScenario = {
         id: "av-master-types",
         name: "Author Value Types",
         preserve: true,
+        placeholders: {
+          hdr: {
+            type: "hdr",
+            size: "quarter",
+            style: {
+              position: "absolute",
+              left: 20,
+              top: 12,
+              width: 160,
+              height: 24,
+            },
+          },
+        },
       }).append(...layoutTypeDefs.map((layout) => slideLayout(layout))),
       ...colorMapVariants.map((colorMap, index) =>
         slideMaster({
@@ -231,7 +268,7 @@ export const mastersAuthorValueScenario: CapabilityScenario = {
           name: `Author Value Color ${index}`,
           preserve: true,
           colorMap,
-        }).append(slideLayout(colorLayoutDefs[index]!)),
+        }).append(slideLayout(colorLayoutDefs[index])),
       ),
       slideMaster({
         id: "av-master-overrides",

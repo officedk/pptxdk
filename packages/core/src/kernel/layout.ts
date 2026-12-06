@@ -6,6 +6,7 @@ import {
   paddingStyleKeys,
   validateBlockFlexContainerContext,
   validateBlockFlexContainerProperties,
+  validateBlockFlexItemProperties,
   validateBlockFlexLayoutContextBounds,
 } from "#/kernel/block-flex-layout.ts";
 import {
@@ -466,42 +467,54 @@ export class LayoutPass {
       element: CapabilityElement,
     ) => PlaceholderResolutionContext | undefined,
   ): ResolveWork<LayoutPassResult> {
-    this.#placeholderFor = placeholderFor ?? (() => undefined);
-    const rootStyle = readStyle(
-      slideStyle,
-      parentPath,
-      true,
-      true,
-      new Set(textStyleKeys),
-    );
-    const root = this.#solver.createRoot({
-      path: parentPath,
-      style: rootStyle,
-    });
-    yield* this.#appendChildren(children, parentPath, root, theme);
-    this.#solver.solve((node, box, meta) => {
-      const elementMeta = this.#nodeMeta.get(node);
-      if (elementMeta === undefined) return;
-      this.#boxes.set(elementMeta.element, box);
-      if (meta?.gridTracks !== undefined) {
-        this.#gridTracks.set(elementMeta.element, {
-          columnWidths: meta.gridTracks.columnWidths.map(roundLayoutMetric),
-          rowHeights: meta.gridTracks.rowHeights.map(roundLayoutMetric),
-        });
+    try {
+      this.#placeholderFor = placeholderFor ?? (() => undefined);
+      const rootStyle = readStyle(
+        slideStyle,
+        parentPath,
+        true,
+        true,
+        new Set(textStyleKeys),
+      );
+      validateBlockFlexItemProperties(
+        rootStyle,
+        { display: "block" },
+        parentPath,
+      );
+      for (const mode of customContainerModes) {
+        mode.validateItemStyle(rootStyle, { display: "block" }, parentPath);
       }
-      if (meta?.gridArea !== undefined) {
-        this.#gridAreas.set(elementMeta.element, roundRect(meta.gridArea));
-      }
-    });
-    return {
-      boxes: this.#boxes,
-      sizedAxes: this.#sizedAxes,
-      gridTracks: this.#gridTracks,
-      gridAreas: this.#gridAreas,
-      themes: this.#themes,
-      hidden: this.#hidden,
-      bound: this.#boundObjects,
-    };
+      const root = this.#solver.createRoot({
+        path: parentPath,
+        style: rootStyle,
+      });
+      yield* this.#appendChildren(children, parentPath, root, theme);
+      this.#solver.solve((node, box, meta) => {
+        const elementMeta = this.#nodeMeta.get(node);
+        if (elementMeta === undefined) return;
+        this.#boxes.set(elementMeta.element, box);
+        if (meta?.gridTracks !== undefined) {
+          this.#gridTracks.set(elementMeta.element, {
+            columnWidths: meta.gridTracks.columnWidths.map(roundLayoutMetric),
+            rowHeights: meta.gridTracks.rowHeights.map(roundLayoutMetric),
+          });
+        }
+        if (meta?.gridArea !== undefined) {
+          this.#gridAreas.set(elementMeta.element, roundRect(meta.gridArea));
+        }
+      });
+      return {
+        boxes: this.#boxes,
+        sizedAxes: this.#sizedAxes,
+        gridTracks: this.#gridTracks,
+        gridAreas: this.#gridAreas,
+        themes: this.#themes,
+        hidden: this.#hidden,
+        bound: this.#boundObjects,
+      };
+    } finally {
+      this.#solver.dispose();
+    }
   }
 
   *#bindCapability(
@@ -550,13 +563,18 @@ export class LayoutPass {
     parent: LayoutSolverNode,
     themeContext: ThemeContext,
   ): ResolveWork<void> {
+    if (parent.style.display === "none") {
+      yield* this.#validateHiddenChildren(
+        children,
+        parentPath,
+        parent.style,
+        themeContext,
+      );
+      return;
+    }
     for (const [index, child] of children.entries()) {
       if (!element(child)) continue;
       const childPath = `${parentPath}/${label(child, index)}`;
-      if (parent.style.display === "none") {
-        this.#markHidden(child);
-        continue;
-      }
       const module = this.#modules.get(child.type);
       if (module !== undefined && "compileDeclaration" in module) {
         this.#themes.set(child, themeContext);
@@ -582,8 +600,29 @@ export class LayoutPass {
           placeholder,
         );
         const contract = bound.contract;
+        // Item-mode validation must precede every early skip. Hidden children and bound native
+        // placeholders never enter the flow, so flex/grid item properties on them would otherwise
+        // be silently swallowed instead of rejecting the cross-mode style.
+        this.#validateItemStyle(
+          contract.layoutStyle,
+          parent.style,
+          childPath,
+          placeholder !== undefined,
+        );
         if (contract.layoutStyle.display === "none") {
-          this.#markHidden(child);
+          this.#hidden.add(child);
+          if (bound.container !== undefined) {
+            const hiddenTheme = bound.container.theme ?? themeContext;
+            this.#themes.set(child, hiddenTheme);
+            yield* this.#validateHiddenChildren(
+              bound.container.children,
+              childPath,
+              contract.layoutStyle,
+              hiddenTheme,
+            );
+          } else {
+            this.#markHidden(child);
+          }
           continue;
         }
         if (placeholder !== undefined) {
@@ -595,9 +634,6 @@ export class LayoutPass {
         if (contract.excludedFromLayout === true) {
           this.#themes.set(child, themeContext);
           continue;
-        }
-        for (const mode of customContainerModes) {
-          mode.validateItemStyle(contract.layoutStyle, parent.style, childPath);
         }
         if (bound.container !== undefined) {
           const built = yield* this.#buildContainer(
@@ -622,6 +658,107 @@ export class LayoutPass {
         );
         this.#solver.appendChild(parent, built);
       }
+    }
+  }
+
+  #validateItemStyle(
+    style: LayoutStyle,
+    parentStyle: LayoutStyle,
+    path: string,
+    isBoundPlaceholder: boolean,
+  ): void {
+    // Bound native placeholders detach from flow containers and resolve geometry from
+    // master/layout/local coordinates, so parent flex/grid formatting contexts never apply to them.
+    const effectiveParentStyle: LayoutStyle = isBoundPlaceholder
+      ? { display: "block" }
+      : parentStyle;
+    validateBlockFlexItemProperties(style, effectiveParentStyle, path);
+    for (const mode of customContainerModes) {
+      mode.validateItemStyle(style, effectiveParentStyle, path);
+    }
+    if (isBoundPlaceholder) {
+      for (const key of [
+        "margin",
+        "marginTop",
+        "marginRight",
+        "marginBottom",
+        "marginLeft",
+        "minWidth",
+        "minHeight",
+        "maxWidth",
+        "maxHeight",
+        "aspectRatio",
+      ] as const) {
+        if (style[key] === undefined) continue;
+        fail(
+          path,
+          "invalid-layout-style",
+          `${key} is not applicable to bound native placeholders`,
+          { field: `style.${key}` },
+        );
+      }
+    }
+  }
+
+  *#validateHiddenChildren(
+    children: readonly CapabilityChild[],
+    parentPath: string,
+    parentStyle: LayoutStyle,
+    themeContext: ThemeContext,
+  ): ResolveWork<void> {
+    for (const [index, child] of children.entries()) {
+      if (!element(child)) continue;
+      this.#hidden.add(child);
+      const childPath = `${parentPath}/${label(child, index)}`;
+      const module = this.#modules.get(child.type);
+      if (module !== undefined && "compileDeclaration" in module) {
+        this.#themes.set(child, themeContext);
+        if (module.children === "owned") {
+          this.#markHidden(child);
+          continue;
+        }
+        yield* this.#validateHiddenChildren(
+          child.children,
+          childPath,
+          parentStyle,
+          themeContext,
+        );
+        continue;
+      }
+      if (objectModule(module)) {
+        const placeholder = this.#placeholderFor(child);
+        const elementTheme =
+          placeholder === undefined ? themeContext : placeholder.masterTheme;
+        const bound = yield* this.#bindCapability(
+          child,
+          childPath,
+          elementTheme,
+          module,
+          placeholder,
+        );
+        const contract = bound.contract;
+        this.#validateItemStyle(
+          contract.layoutStyle,
+          parentStyle,
+          childPath,
+          placeholder !== undefined,
+        );
+        if (bound.container !== undefined) {
+          const hiddenTheme = bound.container.theme ?? themeContext;
+          this.#themes.set(child, hiddenTheme);
+          yield* this.#validateHiddenChildren(
+            bound.container.children,
+            childPath,
+            contract.layoutStyle,
+            hiddenTheme,
+          );
+        } else {
+          this.#themes.set(child, elementTheme);
+          this.#markHidden(child);
+        }
+        continue;
+      }
+      this.#markHidden(child);
     }
   }
 

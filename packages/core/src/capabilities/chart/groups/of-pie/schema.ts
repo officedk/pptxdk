@@ -79,7 +79,6 @@ const schema = z
   });
 export const ofPieDeclaration = {
   shape: schema.shape,
-  authorSchema: schema,
   parse: (value: unknown) =>
     schema.safeParse(value) as z.ZodSafeParseResult<
       PieOfPieChartGroup | BarOfPieChartGroup

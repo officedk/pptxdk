@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { build } from "@officedk/pptxdk";
@@ -15,11 +16,15 @@ const png1x1Base64 =
 const jpeg1x1Base64 =
   "/9j/4AAQSkZJRgABAQAAAQABAAD/2wCEAAMCAgMCAgMDAwMEAwMEBQgFBQQEBQoHBwYIDAoMDAsKCwsNDhIQDQ4RDgsLEBYQERMUFRUVDA8XGBYUGBIUFRQBAwQEBQQFCQUFCRQNCw0UFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFP/AABEIAAEAAQMBEQACEQEDEQH/xAGiAAABBQEBAQEBAQAAAAAAAAAAAQIDBAUGBwgJCgsQAAIBAwMCBAMFBQQEAAABfQECAwAEEQUSITFBBhNRYQcicRQygZGhCCNCscEVUtHwJDNicoIJChYXGBkaJSYnKCkqNDU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6g4SFhoeIiYqSk5SVlpeYmZqio6Slpqeoqaqys7S1tre4ubrCw8TFxsfIycrS09TV1tfY2drh4uPk5ebn6Onq8fLz9PX29/j5+gEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoLEQACAQIEBAMEBwUEBAABAncAAQIDEQQFITEGEkFRB2FxEyIygQgUQpGhscEJIzNS8BVictEKFiQ04SXxFxgZGiYnKCkqNTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqCg4SFhoeIiYqSk5SVlpeYmZqio6Slpqeoqaqys7S1tre4ubrCw8TFxsfIycrS09TV1tfY2dri4+Tl5ufo6ery8/T19vf4+fr/2gAMAwEAAhEDEQA/AOMr+qz+cj//2Q==";
 
-function runIsolated(conditions: readonly string[], script: string): string {
+function runIsolated(script: string): string {
   const child = spawnSync(
     process.execPath,
-    [...conditions, "--input-type=module", "--eval", script],
-    { cwd: packageRoot, encoding: "utf8" },
+    ["--input-type=module", "--eval", script],
+    {
+      cwd: packageRoot,
+      encoding: "utf8",
+      env: { ...process.env, NODE_OPTIONS: "" },
+    },
   );
   assert.equal(child.status, 0, child.stderr || child.stdout);
   return child.stdout;
@@ -27,43 +32,35 @@ function runIsolated(conditions: readonly string[], script: string): string {
 
 describe("@officedk/pptxdk centralized on-demand module isolation", () => {
   it("loads only the root consumer's selected implementations", () => {
-    for (const conditions of [["--conditions=source"], []]) {
-      for (const scenario of ["import", "empty", "text"]) {
-        const child = spawnSync(
-          process.execPath,
-          [...conditions, "scripts/consumer/root-isolation.ts", scenario],
-          {
-            cwd: packageRoot,
-            encoding: "utf8",
-            env: { ...process.env, NODE_OPTIONS: "" },
-          },
-        );
-        assert.equal(child.status, 0, child.stderr || child.stdout);
-      }
+    for (const scenario of ["import", "empty", "text"]) {
+      const child = spawnSync(
+        process.execPath,
+        ["scripts/consumer/root-isolation.ts", scenario],
+        {
+          cwd: packageRoot,
+          encoding: "utf8",
+          env: { ...process.env, NODE_OPTIONS: "" },
+        },
+      );
+      assert.equal(child.status, 0, child.stderr || child.stdout);
     }
   });
   for (const capability of officialCapabilityNames) {
-    it(`loads only ${capability} through the source and dist capability entrypoints`, () => {
-      for (const conditions of [["--conditions=source"], []] as const) {
-        const child = spawnSync(
-          process.execPath,
-          [
-            ...conditions,
-            "scripts/consumer/capability-isolation.ts",
-            capability,
-          ],
-          {
-            cwd: packageRoot,
-            encoding: "utf8",
-            env: { ...process.env, NODE_OPTIONS: "" },
-          },
-        );
-        assert.equal(child.status, 0, child.stderr || child.stdout);
-      }
+    it(`loads only ${capability} through the dist capability entrypoint`, () => {
+      const child = spawnSync(
+        process.execPath,
+        ["scripts/consumer/capability-isolation.ts", capability],
+        {
+          cwd: packageRoot,
+          encoding: "utf8",
+          env: { ...process.env, NODE_OPTIONS: "" },
+        },
+      );
+      assert.equal(child.status, 0, child.stderr || child.stdout);
     });
   }
 
-  it("runs vanilla build, resolve, emit, importPptx, codegen, and @pptxdk/core without loading React, preview, resvg, image decoders, validation, or cli-contract across source and dist", () => {
+  it("runs vanilla build, resolve, emit, importPptx, and codegen without loading React, preview, resvg, image decoders, validation, or cli-contract", () => {
     const script = `
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
@@ -74,9 +71,10 @@ registerHooks({
       specifier === "react" ||
       specifier === "react-reconciler" ||
       specifier.startsWith("react/") ||
-      specifier === "@pptxdk/react" ||
-      specifier.startsWith("@pptxdk/react/") ||
-      specifier.includes("@pptxdk/preview") ||
+      specifier === "@officedk/pptxdk/react" ||
+      specifier.startsWith("@officedk/pptxdk/react/") ||
+      specifier === "@officedk/pptxdk/preview" ||
+      specifier.startsWith("@officedk/pptxdk/preview/") ||
       specifier.includes("@resvg/resvg-js") ||
       specifier.includes("jpeg-js") ||
       specifier.includes("@pptxdk/validation") ||
@@ -90,8 +88,9 @@ registerHooks({
     }
     const resolved = nextResolve(specifier, context);
     assert.ok(
-      !resolved.url.includes("/preview/src/") && !resolved.url.includes("/preview/dist/"),
-      "Vanilla processing loaded the preview package: " + resolved.url,
+      !resolved.url.includes("/dist/preview/") &&
+        !resolved.url.includes("/dist/react/"),
+      "Vanilla processing loaded the preview or React package: " + resolved.url,
     );
     return resolved;
   },
@@ -101,18 +100,6 @@ const root = await import("@officedk/pptxdk");
 const vanilla = await import("@officedk/pptxdk/vanilla");
 const extensions = await import("@officedk/pptxdk/capabilities");
 await import("@officedk/pptxdk/node");
-const coreHost = await import("@pptxdk/core/kernel");
-
-for (const key of [
-  "hostNodeCreator",
-  "insertDeclarationChild",
-  "removeDeclarationChild",
-  "replaceDeclarationProps",
-  "setDeclarationText",
-  "validateAuthorIdScopes",
-]) {
-  assert.ok(key in coreHost, "@pptxdk/core/host missing " + key);
-}
 
 assert.equal(typeof root.preview, "function");
 assert.equal(typeof root.PreviewPageRangeError, "function");
@@ -163,9 +150,7 @@ assert.equal(typeof generated.files[generated.entry], "string");
 process.stdout.write("ok");
 `;
 
-    for (const conditions of [["--conditions=source"], []] as const) {
-      assert.equal(runIsolated(conditions, script), "ok");
-    }
+    assert.equal(runIsolated(script), "ok");
   }, 45_000);
 
   it("lazily awaits the shared HarfBuzz WASM initialization and cancels only the requesting emit", () => {
@@ -217,12 +202,10 @@ assert.equal(initializations, 1);
 process.stdout.write("ok");
 `;
 
-    for (const conditions of [["--conditions=source"], []] as const) {
-      assert.equal(runIsolated(conditions, script), "ok");
-    }
+    assert.equal(runIsolated(script), "ok");
   }, 45_000);
 
-  it("defers React loading until JSX build and never loads preview, rasterizer, decoders, or validation during JSX build across source and dist", () => {
+  it("defers React loading until JSX build and never loads preview, rasterizer, decoders, or validation during JSX build", () => {
     const script = `
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
@@ -231,7 +214,8 @@ const loaded = new Set();
 registerHooks({
   resolve(specifier, context, nextResolve) {
     if (
-      specifier.includes("@pptxdk/preview") ||
+      specifier === "@officedk/pptxdk/preview" ||
+      specifier.startsWith("@officedk/pptxdk/preview/") ||
       specifier.includes("@resvg/resvg-js") ||
       specifier.includes("jpeg-js") ||
       specifier.includes("@pptxdk/validation")
@@ -242,8 +226,11 @@ registerHooks({
     if (specifier === "react" || specifier === "react-reconciler") {
       loaded.add(specifier);
     }
-    if (specifier === "@pptxdk/react" || resolved.url.endsWith("/react/dist/index.js")) {
-      loaded.add("@pptxdk/react");
+    if (
+      specifier === "@officedk/pptxdk/react" ||
+      resolved.url.includes("/dist/react/")
+    ) {
+      loaded.add("@officedk/pptxdk/react");
     }
     return resolved;
   },
@@ -271,16 +258,14 @@ const result = await build(
   ),
 );
 assert.ok(result.pptx instanceof Uint8Array && result.pptx.byteLength > 0);
-assert.ok(loaded.has("@pptxdk/react") && loaded.has("react") && loaded.has("react-reconciler"));
+assert.ok(loaded.has("@officedk/pptxdk/react") && loaded.has("react") && loaded.has("react-reconciler"));
 process.stdout.write("ok");
 `;
 
-    for (const conditions of [["--conditions=source"], []] as const) {
-      assert.equal(runIsolated(conditions, script), "ok");
-    }
+    assert.equal(runIsolated(script), "ok");
   }, 45_000);
 
-  it("isolates preview entrypoints: plain document, JSX, and @pptxdk/preview paint avoid resvg; zero-page/error paintPng avoids resvg; non-preview ./node APIs avoid resvg; renderable PNG preview loads resvg on demand", () => {
+  it("isolates preview entrypoints: plain document, JSX, and public preview paint avoid resvg; zero-page/error paintPng avoids resvg; non-preview ./node APIs avoid resvg; renderable PNG preview loads resvg on demand", () => {
     const plainPreviewScript = `
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
@@ -292,8 +277,8 @@ registerHooks({
       specifier === "react" ||
       specifier === "react-reconciler" ||
       specifier.startsWith("react/") ||
-      specifier === "@pptxdk/react" ||
-      specifier.startsWith("@pptxdk/react/") ||
+      specifier === "@officedk/pptxdk/react" ||
+      specifier.startsWith("@officedk/pptxdk/react/") ||
       specifier.includes("@resvg/resvg-js") ||
       specifier.includes("@pptxdk/validation")
     ) {
@@ -301,7 +286,7 @@ registerHooks({
     }
     if (specifier === "jpeg-js") {
       assert.ok(
-        context.parentURL?.includes("/preview/src/") || context.parentURL?.includes("/preview/dist/"),
+        context.parentURL?.includes("/dist/preview/"),
         "Raster decoder must be loaded by the preview package: " + context.parentURL,
       );
       rasterDecoders.add(specifier);
@@ -332,15 +317,18 @@ assert.deepEqual(rootResult.pages[0]?.errors, []);
 assert.equal("png" in rootResult.pages[0], false);
 assert.equal(rootResult.pages[0]?.svg, result.pages[0]?.svg);
 
-const { paint } = await import("@pptxdk/preview");
-const { createResolver } = await import("@pptxdk/core/kernel");
-const { createDeckNode, createSlideNode } = await import("@pptxdk/core/kernel");
-const { shapeCapability, createShapeNode } = await import("@pptxdk/core/capabilities/shape");
-const d = createDeckNode({ width: 320, height: 180 });
-const s = createSlideNode({ id: "s1" });
-s.append(createShapeNode({ id: "box", style: { position: "absolute", left: 10, top: 10, width: 40, height: 40, background: "#2563EB" } }));
-d.append(s);
-const painted = await paint(await createResolver([shapeCapability])({ children: [d] }));
+const { paint } = await import("@officedk/pptxdk/preview");
+const { createResolver, selectCapabilities } = await import("@officedk/pptxdk/capabilities");
+const { deck: paintDeck, shape: paintShape, slide: paintSlide } = await import("@officedk/pptxdk/vanilla");
+const painted = await paint(
+  await createResolver(await selectCapabilities(["shape"]))(
+    paintDeck({ width: 320, height: 180 }).append(
+      paintSlide({ id: "s1" }).append(
+        paintShape({ id: "box", style: { position: "absolute", left: 10, top: 10, width: 40, height: 40, background: "#2563EB" } }),
+      ),
+    ),
+  ),
+);
 assert.equal("png" in painted.pages[0], false);
 assert.ok(painted.pages[0]?.svg?.includes('fill="#2563EB"'));
 process.stdout.write("ok");
@@ -510,20 +498,15 @@ assert.ok(result.pages[0]?.svg?.includes('fill="#2563EB"'));
 process.stdout.write("ok");
 `;
 
-    for (const conditions of [["--conditions=source"], []] as const) {
-      assert.equal(runIsolated(conditions, plainPreviewScript), "ok");
-      assert.equal(runIsolated(conditions, nodeNonRenderableScript), "ok");
-      assert.equal(runIsolated(conditions, jsxPreviewClosureScript), "ok");
-      for (const mode of [
-        "paintPng",
-        "previewPng",
-        "previewFromSource",
-      ] as const) {
-        assert.equal(
-          runIsolated(conditions, nodeOnDemandPngScript(mode)),
-          "ok",
-        );
-      }
+    assert.equal(runIsolated(plainPreviewScript), "ok");
+    assert.equal(runIsolated(nodeNonRenderableScript), "ok");
+    assert.equal(runIsolated(jsxPreviewClosureScript), "ok");
+    for (const mode of [
+      "paintPng",
+      "previewPng",
+      "previewFromSource",
+    ] as const) {
+      assert.equal(runIsolated(nodeOnDemandPngScript(mode)), "ok");
     }
   }, 45_000);
 
@@ -568,11 +551,8 @@ registerHooks({
   resolve(specifier, context, nextResolve) {
     const resolved = nextResolve(specifier, context);
     if (
-      resolved.url.endsWith("/core/src/capabilities/text/text.ts") ||
       resolved.url.endsWith("/core/dist/capabilities/text/text.js") ||
-      resolved.url.endsWith("/core/src/capabilities/chart/chart.ts") ||
       resolved.url.endsWith("/core/dist/capabilities/chart/chart.js") ||
-      resolved.url.endsWith("/core/src/capabilities/table/table.ts") ||
       resolved.url.endsWith("/core/dist/capabilities/table/table.js")
     ) {
       throw new Error("unselected capability implementation loaded: " + resolved.url);
@@ -581,9 +561,10 @@ registerHooks({
       specifier === "react" ||
       specifier === "react-reconciler" ||
       specifier.startsWith("react/") ||
-      specifier === "@pptxdk/react" ||
-      specifier.startsWith("@pptxdk/react/") ||
-      specifier.includes("@pptxdk/preview") ||
+      specifier === "@officedk/pptxdk/react" ||
+      specifier.startsWith("@officedk/pptxdk/react/") ||
+      specifier === "@officedk/pptxdk/preview" ||
+      specifier.startsWith("@officedk/pptxdk/preview/") ||
       specifier.includes("@resvg/resvg-js")
     ) {
       throw new Error("vanilla trimmed build loaded forbidden dependency: " + specifier);
@@ -635,16 +616,18 @@ registerHooks({
   resolve(specifier, context, nextResolve) {
     const resolved = nextResolve(specifier, context);
     if (
-      resolved.url.endsWith("/core/src/capabilities/text/text.ts") ||
       resolved.url.endsWith("/core/dist/capabilities/text/text.js") ||
-      resolved.url.endsWith("/core/src/capabilities/chart/chart.ts") ||
       resolved.url.endsWith("/core/dist/capabilities/chart/chart.js") ||
-      resolved.url.endsWith("/core/src/capabilities/table/table.ts") ||
       resolved.url.endsWith("/core/dist/capabilities/table/table.js")
     ) {
       throw new Error("unselected capability implementation loaded: " + resolved.url);
     }
-    if (specifier.includes("@pptxdk/preview") || specifier.includes("@resvg/resvg-js")) {
+    if (
+      specifier === "@officedk/pptxdk/preview" ||
+      specifier.startsWith("@officedk/pptxdk/preview/") ||
+      resolved.url.includes("/dist/preview/") ||
+      specifier.includes("@resvg/resvg-js")
+    ) {
       throw new Error("react trimmed build loaded preview dependency: " + specifier);
     }
     return resolved;
@@ -699,14 +682,14 @@ registerHooks({
   resolve(specifier, context, nextResolve) {
     const resolved = nextResolve(specifier, context);
     if (
-      specifier === "@pptxdk/core" ||
-      resolved.url.endsWith("/core/src/document/all.ts") ||
       resolved.url.endsWith("/core/dist/document/all.js") ||
-      resolved.url.endsWith("/core/src/capabilities/chart/chart.ts") ||
       resolved.url.endsWith("/core/dist/capabilities/chart/chart.js") ||
       specifier === "react" ||
-      specifier === "@pptxdk/react" ||
-      specifier.includes("@pptxdk/preview") ||
+      specifier === "@officedk/pptxdk/react" ||
+      specifier === "@officedk/pptxdk/preview" ||
+      specifier.startsWith("@officedk/pptxdk/preview/") ||
+      resolved.url.includes("/dist/react/") ||
+      resolved.url.includes("/dist/preview/") ||
       specifier.includes("@resvg/resvg-js") ||
       specifier.includes("@pptxdk/validation")
     ) {
@@ -737,52 +720,38 @@ import { registerHooks } from "node:module";
 
 registerHooks({
   resolve(specifier, context, nextResolve) {
-    if (
-      specifier === "@pptxdk/core/capabilities/text" ||
-      specifier.includes("@resvg/resvg-js") ||
-      specifier.endsWith("/core/src/capabilities/text/text.ts") ||
-      specifier.endsWith("/core/dist/capabilities/text/text.js")
-    ) {
+    if (specifier.includes("@resvg/resvg-js")) {
       throw new Error("Loaded forbidden module: " + specifier);
     }
     const resolved = nextResolve(specifier, context);
-    if (
-      resolved.url.endsWith("/core/src/capabilities/text/text.ts") ||
-      resolved.url.endsWith("/core/dist/capabilities/text/text.js")
-    ) {
+    if (resolved.url.endsWith("/core/dist/capabilities/text/text.js")) {
       throw new Error("Loaded forbidden text capability module: " + resolved.url);
     }
     return resolved;
   },
 });
 
-const { createResolver } = await import("@pptxdk/core/kernel");
-const { createDeckNode, createSlideNode } = await import("@pptxdk/core/kernel");
-const { tableCapability, createTableNode, createRowNode, createCellNode } = await import("@pptxdk/core/capabilities/table");
-const { chartCapability, createChartNode } = await import("@pptxdk/core/capabilities/chart");
-const { font } = await import("@pptxdk/core/document");
-const { emit } = await import("@pptxdk/core/stages");
-const { paint } = await import("@pptxdk/preview");
+const { emit } = await import("@officedk/pptxdk");
+const { createResolver, selectCapabilities } = await import("@officedk/pptxdk/capabilities");
+const { paint } = await import("@officedk/pptxdk/preview");
+const { cell, chart, deck, font, row, slide, table } = await import("@officedk/pptxdk/vanilla");
 
 const jost = font("Jost*", [{ weight: 400, data: new Uint8Array(readFileSync(${JSON.stringify(jostReadPath)})) }]);
-const doc = createDeckNode({ width: 640, height: 360 });
-const s1 = createSlideNode({ id: "table-and-chart" });
-const tbl = createTableNode({ id: "tbl", columns: [120, 120], style: { position: "absolute", left: 20, top: 20, width: 240, fontFamily: jost, fontSize: 16, color: "#111827" } });
-const row1 = createRowNode({ style: { height: 40 } });
-row1.append(createCellNode({}).content("Alpha"), createCellNode({}).content("Beta"));
-tbl.append(row1);
-s1.append(
-  tbl,
-  createChartNode({
-    id: "cht",
-    title: "Sales",
-    legend: "bottom",
-    style: { position: "absolute", left: 280, top: 20, width: 320, height: 240, fontFamily: jost, fontSize: 14 },
-    groups: [{ kind: "column", data: { kind: "shared-categories", categories: ["Q1", "Q2"] }, series: [{ name: "Actual", values: [12, 24] }] }],
-  }),
+const doc = deck({ width: 640, height: 360 }).append(
+  slide({ id: "table-and-chart" }).append(
+    table({ id: "tbl", columns: [120, 120], style: { position: "absolute", left: 20, top: 20, width: 240, fontFamily: jost, fontSize: 16, color: "#111827" } }).append(
+      row({ style: { height: 40 } }).append(cell("Alpha"), cell("Beta")),
+    ),
+    chart({
+      id: "cht",
+      title: "Sales",
+      legend: "bottom",
+      style: { position: "absolute", left: 280, top: 20, width: 320, height: 240, fontFamily: jost, fontSize: 14 },
+      groups: [{ kind: "column", data: { kind: "shared-categories", categories: ["Q1", "Q2"] }, series: [{ name: "Actual", values: [12, 24] }] }],
+    }),
+  ),
 );
-doc.append(s1);
-const resolution = await createResolver([tableCapability, chartCapability])({ children: [doc] });
+const resolution = await createResolver(await selectCapabilities(["table", "chart"]))(doc);
 if ((await emit(resolution)).pptx.byteLength === 0) throw new Error("Expected PPTX output");
 const page = (await paint(resolution)).pages[0];
 if (!page || page.errors.length > 0 || "png" in page || !page.svg?.includes("<path")) {
@@ -791,20 +760,43 @@ if (!page || page.errors.length > 0 || "png" in page || !page.svg?.includes("<pa
 process.stdout.write("ok");
 `;
 
-    for (const conditions of [["--conditions=source"], []] as const) {
-      assert.deepEqual(
-        JSON.parse(runIsolated(conditions, trimmedVanillaScript)),
-        ["!!hero", "labeled", "rich"],
-      );
-      assert.deepEqual(
-        JSON.parse(runIsolated(conditions, trimmedReactScript)),
-        ["!!hero", "labeled", "rich"],
-      );
-      assert.equal(runIsolated(conditions, selectiveImportScript), "ok");
-    }
-    assert.equal(
-      runIsolated(["--conditions=source"], tableChartWithoutTextScript),
-      "ok",
-    );
+    assert.deepEqual(JSON.parse(runIsolated(trimmedVanillaScript)), [
+      "!!hero",
+      "labeled",
+      "rich",
+    ]);
+    assert.deepEqual(JSON.parse(runIsolated(trimmedReactScript)), [
+      "!!hero",
+      "labeled",
+      "rich",
+    ]);
+    assert.equal(runIsolated(selectiveImportScript), "ok");
+    assert.equal(runIsolated(tableChartWithoutTextScript), "ok");
   }, 45_000);
+
+  it("excludes test directories, test files, and binary fixtures from the built package", () => {
+    const forbiddenEntries: string[] = [];
+    const visit = (dir: string, relativePrefix: string): void => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const rel =
+          relativePrefix === ""
+            ? entry.name
+            : `${relativePrefix}/${entry.name}`;
+        if (entry.isDirectory()) {
+          if (entry.name === "test") {
+            forbiddenEntries.push(rel);
+            continue;
+          }
+          visit(join(dir, entry.name), rel);
+        } else if (
+          /\.test(?:\.d)?\.[cm]?[jt]sx?(?:\.map)?$/u.test(entry.name) ||
+          /\.(?:pptx|ttf|woff2|png)$/u.test(entry.name)
+        ) {
+          forbiddenEntries.push(rel);
+        }
+      }
+    };
+    visit(join(packageRoot, "dist"), "");
+    assert.deepEqual(forbiddenEntries, []);
+  });
 });

@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 
 import { BuildError, CodegenError, codegen, resolve } from "@officedk/pptxdk";
-import type { ChartProps } from "@pptxdk/core/capabilities/chart";
-import { chart, deck, slide } from "@pptxdk/core/document";
+import { type ChartProps } from "@officedk/pptxdk/react";
+import { chart, deck, slide } from "@officedk/pptxdk/vanilla";
 import { describe, it } from "vitest";
 
 const data = { kind: "shared-categories" as const, categories: ["A", "B"] };
@@ -20,7 +20,7 @@ function chartProps(id: string, extra: Record<string, unknown>): ChartProps {
     },
     groups: [{ kind: "column", data, series }],
     ...extra,
-  } as ChartProps;
+  };
 }
 
 function chartDeck(id: string, extra: Record<string, unknown>) {

@@ -35,8 +35,9 @@ import {
   slideMaster,
   text,
 } from "@officedk/pptxdk/vanilla";
-import { decodePng } from "@pptxdk/preview/png";
 import { describe, it } from "vitest";
+
+import { decodePng } from "./helpers/png.ts";
 
 const jostBook = new Uint8Array(
   readFileSync(new URL("./assets/fonts/Jost-400-Book.ttf", import.meta.url)),

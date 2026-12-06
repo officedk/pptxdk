@@ -44,6 +44,7 @@
       "inputs": [
         "src/**",
         "test/**",
+        "dist/**",
         "fonts/**",
         "native/**",
         "scripts/**",
@@ -60,12 +61,15 @@
       "inputs": [
         "src/**",
         "test/acceptance/**",
+        "dist/**",
         "fonts/**",
         "native/**",
         "test/assets/**",
         "package.json",
+        "vitest.config.ts",
         "vitest.acceptance.config.ts",
-        "tsconfig.node.json"
+        "tsconfig.node.json",
+        "test/helpers/**"
       ],
       "outputs": [],
       "cache": false,
@@ -77,12 +81,16 @@
         "src/**",
         "test/acceptance/**",
         "test/schema-value-coverage/**",
+        "test/public-type-extractor/**",
+        "dist/**",
         "fonts/**",
         "native/**",
         "test/assets/**",
         "package.json",
+        "vitest.config.ts",
         "vitest.schema-coverage.config.ts",
-        "tsconfig.node.json"
+        "tsconfig.node.json",
+        "test/helpers/**"
       ],
       "outputs": [],
       "cache": false,
@@ -92,15 +100,17 @@
       "dependsOn": ["build", "^build"],
       "inputs": [
         "src/**",
+        "scripts/**",
         "test/acceptance/**",
         "test/schema-value-coverage/**",
+        "test/public-type-extractor/**",
         "fonts/**",
         "native/**",
         "test/assets/**",
         "package.json",
-        "vitest.artifacts.config.ts",
-        "vitest.config.ts",
-        "tsconfig.node.json"
+        "tsconfig.node.json",
+        "test/helpers/**",
+        "dist/**"
       ],
       "outputs": [],
       "passThroughEnv": ["PPTXDK_ACCEPTANCE_ARTIFACT_DIR"],
@@ -123,7 +133,9 @@
         "package.json",
         "vitest.browser.config.ts",
         "tsconfig.browser.json",
-        "tsconfig.browser-worker.json"
+        "tsconfig.browser-worker.json",
+        "dist/**",
+        "fonts/**"
       ],
       "outputs": [],
       "passThroughEnv": ["PLAYWRIGHT_BROWSERS_PATH"],
@@ -141,6 +153,45 @@
       ],
       "cache": false,
       "tags": ["quality:conditional"]
+    },
+    "test:generative": {
+      "dependsOn": ["build", "^build"],
+      "inputs": [
+        "dist/**",
+        "src/**",
+        "test/public-type-extractor/**",
+        "test/generative/**",
+        "test/assets/**",
+        "fonts/**",
+        "native/**",
+        "package.json",
+        "vitest.generative.config.ts",
+        "vitest.config.ts",
+        "tsconfig.node.json",
+        "test/helpers/**"
+      ],
+      "outputs": [],
+      "cache": false,
+      "tags": ["quality:heavy"]
+    },
+    "sweep:generative": {
+      "dependsOn": ["build", "^build"],
+      "inputs": [
+        "dist/**",
+        "src/**",
+        "scripts/sweep-generative.ts",
+        "test/public-type-extractor/**",
+        "test/generative/**",
+        "test/assets/**",
+        "fonts/**",
+        "native/**",
+        "package.json",
+        "tsconfig.node.json",
+        "test/helpers/**"
+      ],
+      "outputs": [],
+      "cache": false,
+      "tags": ["work:on-demand"]
     }
   }
 }

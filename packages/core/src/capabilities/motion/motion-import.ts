@@ -771,15 +771,20 @@ function shapeFillState(node: CommonNode): {
   return { filled: true, solidFilled };
 }
 
-function isValidRepeatModifier(args: {
-  readonly preset: Effect["preset"];
-  readonly repeatCount: RepeatCount;
-  readonly by?: MotionGranularity | number;
-  readonly durationMs: number;
-  readonly delayMs: number;
-}): boolean {
+function isValidRepeatModifier(
+  args: {
+    readonly preset: Effect["preset"];
+    readonly repeatCount: RepeatCount;
+    readonly by?: MotionGranularity | number;
+    readonly durationMs: number;
+    readonly delayMs: number;
+  },
+  ownerTiming: boolean,
+): boolean {
   const { preset, repeatCount, by, durationMs, delayMs } = args;
-  if (preset !== "spin" && preset !== "breathe") return false;
+  // Master and layout owner timing writes repeated entrance and exit effects natively; slide
+  // declarations still expose repetition only for spin and breathe.
+  if (!ownerTiming && preset !== "spin" && preset !== "breathe") return false;
   if (repeatCount === "forever") return preset === "breathe";
   if (by !== undefined && typeof by !== "number") return false;
   if (
@@ -811,6 +816,7 @@ export function readSlideMotionImport(
 ): SlideImportOutcome {
   const timingCursors = context.slideCursor.children(P_NS, "timing");
   if (timingCursors.length === 0) return {};
+  const ownerTiming = context.placeholderKeyBySpid !== undefined;
 
   const diagnostics: ImportDiagnostic[] = [];
   for (const extraTiming of timingCursors.slice(1)) {
@@ -1644,11 +1650,15 @@ export function readSlideMotionImport(
     let by: MotionGranularity | number | undefined = node.iterateBy;
     let iterateIntervalMs = node.iterateIntervalMs;
     const targetNode = context.objectBySpid?.get(targetId);
+    const rotBehavior =
+      preset === "spin"
+        ? node.behaviors.find((b) => b.localName === "animRot")
+        : undefined;
     if (
       by !== undefined &&
       (preset === "fillColor" ||
         preset === "breathe" ||
-        preset === "spin" ||
+        (preset === "spin" && rotBehavior?.rotationBy !== undefined) ||
         (targetNode !== undefined && targetParagraphCount(targetNode) === 0))
     ) {
       diagnostics.push({
@@ -1664,7 +1674,6 @@ export function readSlideMotionImport(
     }
 
     if (preset === "spin") {
-      const rotBehavior = node.behaviors.find((b) => b.localName === "animRot");
       if (rotBehavior?.rotationBy !== undefined) {
         by = rotBehavior.rotationBy / 60_000;
       } else {
@@ -1698,13 +1707,16 @@ export function readSlideMotionImport(
     let effectiveRepeatCount = node.repeatCount;
     if (
       effectiveRepeatCount !== undefined &&
-      !isValidRepeatModifier({
-        preset,
-        repeatCount: effectiveRepeatCount,
-        ...(by === undefined ? {} : { by }),
-        durationMs,
-        delayMs: effectiveDelayMs,
-      })
+      !isValidRepeatModifier(
+        {
+          preset,
+          repeatCount: effectiveRepeatCount,
+          ...(by === undefined ? {} : { by }),
+          durationMs,
+          delayMs: effectiveDelayMs,
+        },
+        ownerTiming,
+      )
     ) {
       diagnostics.push({
         code: "invalid-xml-value",

@@ -39,11 +39,6 @@
       "types": "./dist/document/document.d.ts",
       "default": "./dist/document/document.js"
     },
-    "./author-schema-roots": {
-      "source": "./src/document/author-schema-roots.ts",
-      "types": "./dist/document/author-schema-roots.d.ts",
-      "default": "./dist/document/author-schema-roots.js"
-    },
     "./node-placement": {
       "source": "./src/document/node-placement.ts",
       "types": "./dist/document/node-placement.d.ts",
@@ -77,8 +72,7 @@
     "lint:fix": "oxlint --type-aware --format=unix . --fix",
     "typecheck": "tsc --build tsconfig.json --noEmit --pretty false",
     "build": "rm -rf dist && tsc -p tsconfig.build.json --pretty false",
-    "test": "NODE_OPTIONS=--conditions=source vitest run",
-    "test:acceptance": "NODE_OPTIONS=--conditions=source vitest run --config vitest.acceptance.config.ts"
+    "test": "NODE_OPTIONS=--conditions=source vitest run"
   },
   "dependencies": {
     "@xmldom/xmldom": "catalog:",

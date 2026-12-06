@@ -3,7 +3,8 @@ import { readFileSync } from "node:fs";
 
 import { importPptx } from "@officedk/pptxdk";
 import type { CommonNode } from "@officedk/pptxdk";
-import { chart, deck, font, shape, slide } from "@pptxdk/core/document";
+import { font } from "@officedk/pptxdk";
+import { chart, deck, shape, slide } from "@officedk/pptxdk/vanilla";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { createElement } from "react";
 

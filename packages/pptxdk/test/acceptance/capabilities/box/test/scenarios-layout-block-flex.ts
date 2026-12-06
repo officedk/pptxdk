@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-import { box, deck, font, shape, slide, text } from "@pptxdk/core/document";
-import type { CommonNode } from "@pptxdk/core/kernel";
+import { font } from "@officedk/pptxdk";
+import { CommonNode } from "@officedk/pptxdk";
+import { box, deck, shape, slide, text } from "@officedk/pptxdk/vanilla";
 import { createElement, type ReactNode } from "react";
 
 import type { CapabilityScenario } from "../../../acceptance-runner.ts";
@@ -976,7 +977,7 @@ export type LayoutRejectionCase = {
 export const layoutBlockFlexRejectionCases: readonly LayoutRejectionCase[] = [
   {
     id: "flex-direction-on-block-container",
-    expectedCode: "invalid-structure",
+    expectedCode: "invalid-style",
     expectedPathSubstring: "box[bad-block]",
     jsx() {
       return createElement(

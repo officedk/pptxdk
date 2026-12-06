@@ -131,6 +131,7 @@
     "packages/tooling-config/*.json",
     "packages/tooling-config/oxfmt.config.ts",
     "packages/tooling-config/oxlint.config.ts",
+    "packages/tooling-config/vitest.config.ts",
     "verule.config.ts",
     "packages/tooling-config/verule.ts",
     "packages/tooling-config/rules/**/*.ts"

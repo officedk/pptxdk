@@ -3,10 +3,8 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { documentCapabilities } from "@pptxdk/core";
-import { BuildError, type CommonNode } from "@pptxdk/core/kernel";
-import { createResolver } from "@pptxdk/core/stages";
-import type { ReactNode } from "react";
+import { resolve } from "@officedk/pptxdk";
+import { BuildError, type CommonNode } from "@officedk/pptxdk";
 import { describe, it } from "vitest";
 
 import { runCapabilityScenario } from "../../../acceptance-runner.ts";
@@ -21,7 +19,7 @@ import {
 } from "./scenarios-layout-grid.ts";
 import { boxPositiveScenario, boxRejectionScenario } from "./scenarios.ts";
 
-const resolveAll = createResolver(documentCapabilities);
+const resolveAll = resolve;
 
 describe("Box and layout capability acceptance", () => {
   it("runs Box and Block/Flex/Grid dual-author scenarios through shared runner", async () => {
@@ -55,7 +53,7 @@ describe("Box and layout capability acceptance", () => {
       for (const author of ["jsx", "document"] as const) {
         const document: CommonNode =
           author === "jsx"
-            ? await expandDocument(entry.jsx() as ReactNode)
+            ? await expandDocument(entry.jsx())
             : entry.document();
         await assert.rejects(
           () => resolveAll(document),

@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
+import { resolve } from "@officedk/pptxdk";
+import { defineSlideLayout, font } from "@officedk/pptxdk";
+import { CommonNode, DeckContainer } from "@officedk/pptxdk";
 import { paintPng } from "@officedk/pptxdk/node";
-import { documentCapabilities } from "@pptxdk/core";
 import {
   box,
   deck,
-  defineSlideLayout,
-  font,
   group,
   image,
   shape,
@@ -15,13 +15,11 @@ import {
   slideLayout,
   slideMaster,
   text,
-} from "@pptxdk/core/document";
-import { CommonNode, DeckContainer } from "@pptxdk/core/kernel";
-import { createResolver } from "@pptxdk/core/stages";
-import { decodePng, encodePng } from "@pptxdk/preview/png";
+} from "@officedk/pptxdk/vanilla";
 import { strFromU8, unzipSync } from "fflate";
 import { createElement } from "react";
 
+import { decodePng, encodePng } from "../../../../helpers/png.ts";
 import type { CapabilityScenario } from "../../../acceptance-runner.ts";
 import { Box } from "../../../adapters.ts";
 import { Group } from "../../../adapters.ts";
@@ -397,8 +395,7 @@ export const masterSharedCanvasMechanismVerifications: Pick<
       );
       assert.ok(logoNode, "imported master must retain Logo Image node");
       logoNode.style({ left: 540 });
-      const editedResolution =
-        await createResolver(documentCapabilities)(editableDocument);
+      const editedResolution = await resolve(editableDocument);
       const editedPaint = await paintPng(editedResolution);
       assert.equal(editedPaint.pages.length, 3);
       for (const page of editedPaint.pages) {

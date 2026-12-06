@@ -7,6 +7,16 @@ import type { VerificationExemption } from "./verification-files.ts";
  */
 export const testOutputExemptions: readonly VerificationExemption[] = [
   {
+    file: "packages/pptxdk/test/generative/oracle-runner.ts",
+    reason:
+      "Generative property oracle runner: executes the total-function binary contract (emit, validatePptx, paint, and pure-file roundtrip), byte-diff perturbation checks, and public option surface verification without inspecting business XML semantics.",
+  },
+  {
+    file: "packages/pptxdk/scripts/check-external-corpus.ts",
+    reason:
+      "External corpus gate: imports, re-resolves, emits, paints, and validates corpus decks to prove compatibility; it verifies shipped bytes only through validatePptx and stage reports.",
+  },
+  {
     file: "packages/pptxdk/test/acceptance/acceptance-runner.ts",
     reason:
       "Capability scenario runner: the single test module that builds, emits, validates, paints, round-trips, and generates source for every capability scenario.",
@@ -44,37 +54,32 @@ export const testOutputExemptions: readonly VerificationExemption[] = [
   {
     file: "packages/pptxdk/scripts/consumer/verify.ts",
     reason:
-      "Packaged consumer acceptance: proves the installed tarball can resolve, preview, build, codegen, and import end to end.",
+      "Packaged consumer acceptance: builds and previews both installed authoring entries; generated PPTX bytes are only checked for non-empty output.",
   },
   {
     file: "packages/pptxdk/scripts/consumer/default-fonts.ts",
     reason:
-      "Packaged consumer acceptance: proves default bundled fonts and the packed artifact's width and missing-glyph behavior.",
+      "Packaged consumer acceptance: proves bundled font resolution and host rasterization from the packed artifact; generated PPTX content is not inspected.",
   },
   {
     file: "packages/pptxdk/scripts/consumer/extension.ts",
     reason:
-      "Packaged consumer acceptance: proves the packed artifact's extension and codegen entry behavior.",
-  },
-  {
-    file: "packages/pptxdk/scripts/consumer/linux-fonts.ts",
-    reason:
-      "Packaged consumer acceptance: proves installed system-font and emit behavior from the packed artifact.",
+      "Packaged consumer acceptance: proves the packed artifact's extension and codegen entry behavior; emitted bytes are only checked for non-empty output.",
   },
   {
     file: "packages/pptxdk/scripts/consumer/root-isolation.ts",
     reason:
-      "Packaged consumer acceptance: proves the packed artifact's root entry isolation and on-demand loading.",
+      "Packaged consumer acceptance: proves the packed artifact's root entry isolation and on-demand loading; generated content is not inspected.",
   },
   {
     file: "packages/pptxdk/scripts/consumer/selection.ts",
     reason:
-      "Packaged consumer acceptance: proves capability selection and trimmed build behavior from the packed artifact.",
+      "Packaged consumer acceptance: proves capability selection and trimmed build behavior from the packed artifact without inspecting PPTX content.",
   },
   {
     file: "packages/pptxdk/scripts/consumer/windows-fonts.ts",
     reason:
-      "Packaged consumer acceptance: proves installed Windows system-font discovery and font-provider behavior from the packed artifact.",
+      "Packaged consumer acceptance: proves installed Windows system-font discovery and non-embeddable rejection from the packed artifact; PPTX content is not inspected.",
   },
   {
     file: "examples/aether-link/test/aether-link.test.tsx",

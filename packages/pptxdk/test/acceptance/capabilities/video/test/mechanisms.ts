@@ -1,20 +1,20 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 
+import { defineSlideLayout } from "@officedk/pptxdk";
 import { Video } from "@officedk/pptxdk/react";
 import {
   deck,
-  defineSlideLayout,
   slide,
   slideLayout,
   slideMaster,
   video,
   type VideoDeclarationProps,
-} from "@pptxdk/core/document";
-import { encodePng } from "@pptxdk/preview/png";
+} from "@officedk/pptxdk/vanilla";
 import { strFromU8, unzipSync } from "fflate";
 import { createElement } from "react";
 
+import { encodePng } from "../../../../helpers/png.ts";
 import type { CapabilityScenario } from "../../../acceptance-runner.ts";
 import { Deck, Slide, SlideLayout, SlideMaster } from "../../../adapters.ts";
 import type { ExhaustiveMechanismVerificationMap } from "../../../mechanism-verification.ts";

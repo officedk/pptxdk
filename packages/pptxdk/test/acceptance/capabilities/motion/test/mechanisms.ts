@@ -18,14 +18,17 @@ import {
   stretch,
   wipe,
   zoom,
-} from "@pptxdk/core/capabilities/motion";
-import { transitions } from "@pptxdk/core/capabilities/transition";
+} from "@officedk/pptxdk";
+import { transitions } from "@officedk/pptxdk";
 import {
-  chart as documentChart,
   createMotionScopeHandle,
-  deck,
   defineSlideLayout,
   font,
+} from "@officedk/pptxdk";
+import { createMorphScope } from "@officedk/pptxdk";
+import {
+  chart as documentChart,
+  deck,
   group as documentGroup,
   motionScope,
   paragraph,
@@ -35,8 +38,7 @@ import {
   slideMaster,
   step,
   text,
-} from "@pptxdk/core/document";
-import { createMorphScope } from "@pptxdk/core/kernel";
+} from "@officedk/pptxdk/vanilla";
 import type {
   FileAnimationEffect,
   FileAnimationStep,
@@ -95,6 +97,21 @@ const motionMasterLayout = defineSlideLayout({
             target: { placeholder: "title" },
             effect: fade({ duration: 250 }),
           },
+          {
+            target: { placeholder: "title" },
+            effect: repeat(fade({ duration: 200 }), 2),
+          },
+          {
+            target: { placeholder: "title" },
+            effect: repeat(
+              breathe({ period: 800, from: "#164E3D", to: "#4ADE80" }),
+              "forever",
+            ),
+          },
+          {
+            target: { placeholder: "title" },
+            effect: repeat(fadeOut({ duration: 200 }), 2),
+          },
         ],
       },
     ],
@@ -143,6 +160,25 @@ export const motionRoundtripScenario: CapabilityScenario = {
                   {
                     target: { placeholder: "ftr" },
                     effect: wipe({ from: "left", duration: 200 }),
+                  },
+                  {
+                    target: { placeholder: "ftr" },
+                    effect: repeat(fade({ duration: 200 }), 2),
+                  },
+                  {
+                    target: { placeholder: "ftr" },
+                    effect: repeat(
+                      breathe({
+                        period: 800,
+                        from: "#164E3D",
+                        to: "#4ADE80",
+                      }),
+                      "forever",
+                    ),
+                  },
+                  {
+                    target: { placeholder: "ftr" },
+                    effect: repeat(fadeOut({ duration: 200 }), 2),
                   },
                 ],
               },
@@ -429,6 +465,25 @@ export const motionRoundtripScenario: CapabilityScenario = {
                   target: { placeholder: "ftr" },
                   effect: wipe({ from: "left", duration: 200 }),
                 },
+                {
+                  target: { placeholder: "ftr" },
+                  effect: repeat(fade({ duration: 200 }), 2),
+                },
+                {
+                  target: { placeholder: "ftr" },
+                  effect: repeat(
+                    breathe({
+                      period: 800,
+                      from: "#164E3D",
+                      to: "#4ADE80",
+                    }),
+                    "forever",
+                  ),
+                },
+                {
+                  target: { placeholder: "ftr" },
+                  effect: repeat(fadeOut({ duration: 200 }), 2),
+                },
               ],
             },
           ],
@@ -696,7 +751,7 @@ async function assertOwnerRangeImportFallback(
     );
     const timing = xml.slice(timingStart, timingEnd);
     const ranged = timing.replace(
-      /(<p:spTgt\b[^>]*>)(<\/p:spTgt>)/gu,
+      /(<p:spTgt\b[^>]*>)(<\/p:spTgt>)/u,
       `$1${rangeXml}$2`,
     );
     assert.notEqual(ranged, timing, `${part} has an animated object target`);
@@ -749,17 +804,23 @@ async function assertOwnerRangeImportFallback(
   const masterEffects = effectsOf(
     roundtrip.validation.masters?.[0]?.animations,
   );
-  assert.equal(masterEffects.length, 1);
-  assert.equal(masterEffects[0]?.preset, "wipe");
-  assert.equal(masterEffects[0]?.targetRange, undefined);
-  assert.equal(masterEffects[0]?.nativeBuild, undefined);
+  const masterPrimary = masterEffects.find(
+    (effect) => effect.preset === "wipe",
+  );
+  assert.ok(masterPrimary !== undefined);
+  assert.equal(masterPrimary.targetRange, undefined);
+  assert.equal(masterPrimary.nativeBuild, undefined);
+  assert.ok(masterEffects.every((effect) => effect.targetRange === undefined));
   const layoutEffects = effectsOf(
     roundtrip.validation.masters?.[0]?.layouts[0]?.animations,
   );
-  assert.equal(layoutEffects.length, 1);
-  assert.equal(layoutEffects[0]?.preset, "fade");
-  assert.equal(layoutEffects[0]?.targetRange, undefined);
-  assert.equal(layoutEffects[0]?.nativeBuild, undefined);
+  const layoutPrimary = layoutEffects.find(
+    (effect) => effect.preset === "fade",
+  );
+  assert.ok(layoutPrimary !== undefined);
+  assert.equal(layoutPrimary.targetRange, undefined);
+  assert.equal(layoutPrimary.nativeBuild, undefined);
+  assert.ok(layoutEffects.every((effect) => effect.targetRange === undefined));
 }
 
 type MotionMechanismKey =
@@ -938,6 +999,34 @@ export const motionMechanismVerifications: Pick<
           ?.preset,
         "fade",
       );
+      const masterOwnerEffects =
+        validation.masters?.[0]?.animations?.flatMap((step) => step.effects) ??
+        [];
+      const layoutOwnerEffects =
+        validation.masters?.[0]?.layouts[0]?.animations?.flatMap(
+          (step) => step.effects,
+        ) ?? [];
+      for (const ownerEffects of [masterOwnerEffects, layoutOwnerEffects]) {
+        assert.ok(
+          ownerEffects.some(
+            (effect) => effect.preset === "fade" && effect.repeatCount === 2,
+          ),
+          `${stage} missing repeated entrance owner motion`,
+        );
+        assert.ok(
+          ownerEffects.some(
+            (effect) =>
+              effect.preset === "breathe" && effect.repeatCount === "forever",
+          ),
+          `${stage} missing repeated emphasis owner motion`,
+        );
+        assert.ok(
+          ownerEffects.some(
+            (effect) => effect.preset === "fadeOut" && effect.repeatCount === 2,
+          ),
+          `${stage} missing repeated exit owner motion`,
+        );
+      }
       assert.equal(
         validation.slides[0]?.objects.at(-1)?.name,
         validation.slides[1]?.objects[0]?.name,

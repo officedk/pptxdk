@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 
 import { Comment, Deck, Slide } from "@officedk/pptxdk/react";
 import { comment, deck, slide } from "@officedk/pptxdk/vanilla";
-import type { legacyCommentsMechanism } from "@pptxdk/core/capabilities/comment";
 import type { ValidationResult } from "@pptxdk/validation";
 import { strFromU8, unzipSync } from "fflate";
 
@@ -10,7 +9,10 @@ import type {
   CapabilityScenario,
   NativeRoundtripAssertContext,
 } from "../../../acceptance-runner.ts";
-import type { ExhaustiveMechanismVerificationMap } from "../../../mechanism-verification.ts";
+import type {
+  MechanismByKey,
+  ExhaustiveMechanismVerificationMap,
+} from "../../../mechanism-verification.ts";
 
 const reviewedAt = "2016-10-15T13:41:14.253";
 const followedUpAt = new Date("2024-02-03T04:05:06Z");
@@ -161,4 +163,6 @@ export const commentMechanismVerifications = {
     scenario: commentRoundtripScenario,
     assertNative: assertCommentParts,
   },
-} satisfies ExhaustiveMechanismVerificationMap<typeof legacyCommentsMechanism>;
+} satisfies ExhaustiveMechanismVerificationMap<
+  MechanismByKey<"legacy-comments">
+>;

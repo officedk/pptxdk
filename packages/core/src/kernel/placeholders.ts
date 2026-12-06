@@ -1,9 +1,14 @@
 import { z } from "zod";
 
+import { BuildError } from "#/kernel/diagnostics.ts";
 import { emuToPx, paragraphIndentToEmu } from "#/kernel/drawing-units.ts";
 import { geometrySchema, type Geometry } from "#/kernel/geometry-schemas.ts";
 import { resolvePercent } from "#/kernel/layout-protocol.ts";
 import {
+  flexContainerStyleKeys,
+  flexItemStyleKeys,
+  gridContainerStyleKeys,
+  gridItemStyleKeys,
   layoutStyleShape,
   paddingStyleShape,
   type LayoutLength,
@@ -121,6 +126,32 @@ export const layoutPlaceholderRoles: readonly LayoutContentPlaceholderRole[] =
     (role): role is LayoutContentPlaceholderRole => role !== "hdr",
   );
 const rawLayoutPlaceholderRoleSchema = z.enum(layoutPlaceholderRoles);
+
+/**
+ * Placeholder roles accepted by desktop Microsoft PowerPoint on `<p:sldMaster>` (`slideMaster*.xml`).
+ * PowerPoint refuses to open (`HRESULT E_FAIL`) slide masters with any other `<p:ph type>` or an omitted `type`.
+ */
+export const masterPlaceholderRoles = [
+  "title",
+  "body",
+  "dt",
+  "sldNum",
+  "ftr",
+  "hdr",
+] as const;
+
+export type MasterPlaceholderRole = (typeof masterPlaceholderRoles)[number];
+const rawMasterPlaceholderRoleSchema = z.enum(masterPlaceholderRoles);
+export const masterPlaceholderRoleSchema: z.ZodType<MasterPlaceholderRole> =
+  rawMasterPlaceholderRoleSchema satisfies z.ZodType<
+    AssertExact<
+      MasterPlaceholderRole,
+      z.infer<typeof rawMasterPlaceholderRoleSchema>
+    > extends true
+      ? MasterPlaceholderRole
+      : never
+  >;
+
 const rawPlaceholderRoleSchema = z.enum(contentPlaceholderRoles);
 export const placeholderRoleSchema: z.ZodType<ContentPlaceholderRole> =
   rawPlaceholderRoleSchema satisfies z.ZodType<
@@ -258,6 +289,67 @@ export const placeholderStyleSchema: z.ZodType<PlaceholderStyle> =
       : never
   >;
 
+const placeholderForbiddenStyleKeys = [
+  "display",
+  ...flexContainerStyleKeys,
+  ...gridContainerStyleKeys,
+  ...flexItemStyleKeys,
+  ...gridItemStyleKeys,
+  "alignSelf",
+  "margin",
+  "marginTop",
+  "marginRight",
+  "marginBottom",
+  "marginLeft",
+  "minWidth",
+  "minHeight",
+  "maxWidth",
+  "maxHeight",
+  "aspectRatio",
+  "zIndex",
+] as const;
+
+/**
+ * Rejects flow box-model, display/hiding, non-absolute positioning, and Flex/Grid container or
+ * item properties on fixed slot styles (master/layout placeholder definitions and
+ * footer/date/slide-number overrides).
+ *
+ * Fixed slots resolve canvas coordinates (`left`/`top`/`right`/`bottom`/`inset`/`width`/`height`)
+ * plus padding, text, and visual styles outside Yoga/Grid flow. Any flow-only property cannot
+ * affect output, so resolve rejects it with the public `invalid-style` code instead of silently
+ * ignoring author intent.
+ */
+export function validatePlaceholderSlotStyle(
+  style: unknown,
+  path: string,
+  fieldPrefix = "style",
+): void {
+  if (typeof style !== "object" || style === null || Array.isArray(style))
+    return;
+  const record = style as Readonly<Record<string, unknown>>;
+  if (record["position"] !== undefined && record["position"] !== "absolute") {
+    throw new BuildError([
+      {
+        code: "invalid-style",
+        path,
+        field: `${fieldPrefix}.position`,
+        message: 'position on placeholder slot styles only supports "absolute"',
+      },
+    ]);
+  }
+  for (const key of placeholderForbiddenStyleKeys) {
+    if (record[key] === undefined) continue;
+    throw new BuildError([
+      {
+        code: "invalid-style",
+        path,
+        field: `${fieldPrefix}.${key}`,
+        message: `${key} is not applicable to placeholder slot styles`,
+      },
+    ]);
+  }
+}
+
 export type LayoutPlaceholderSpec<
   Role extends ContentPlaceholderRole = LayoutContentPlaceholderRole,
 > = {
@@ -302,10 +394,10 @@ export const layoutPlaceholderSpecSchema: z.ZodType<LayoutPlaceholderSpec> =
   >;
 
 export type MasterPlaceholderSpec =
-  LayoutPlaceholderSpec<ContentPlaceholderRole>;
+  LayoutPlaceholderSpec<MasterPlaceholderRole>;
 const rawMasterPlaceholderSpecSchema = z
   .strictObject({
-    type: rawPlaceholderRoleSchema,
+    type: rawMasterPlaceholderRoleSchema,
     ...placeholderSpecFields,
   })
   .readonly();
@@ -595,7 +687,10 @@ export function allocatePlaceholderAuthorKeys(
 
 /** Minimal placeholder shape needed to match a slide `<p:ph>` reference onto a slot. */
 type PlaceholderKeyLookup = Readonly<
-  Record<string, Pick<MasterPlaceholderSpec, "type" | "idx">>
+  Record<
+    string,
+    Pick<LayoutPlaceholderSpec<ContentPlaceholderRole>, "type" | "idx">
+  >
 >;
 
 /**

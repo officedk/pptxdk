@@ -49,7 +49,6 @@ const stackedSchema = ColumnOrBarStackedGroupSchema.superRefine(
 );
 export const barColumnDeclaration = {
   shape: ColumnOrBarStackedGroupSchema.unwrap().shape,
-  authorSchema: z.union([unstackedSchema, stackedSchema]),
   parse: (value: Record<string, unknown>) =>
     (value["stacking"] === undefined
       ? unstackedSchema

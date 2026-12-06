@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-import type { ChartProps } from "@pptxdk/core/capabilities/chart";
-import { chart, deck, font, slide } from "@pptxdk/core/document";
+import { font } from "@officedk/pptxdk";
+import { type ChartProps } from "@officedk/pptxdk/react";
+import { chart, deck, slide } from "@officedk/pptxdk/vanilla";
 import { createElement } from "react";
 
 import type { CapabilityScenario } from "../../../acceptance-runner.ts";

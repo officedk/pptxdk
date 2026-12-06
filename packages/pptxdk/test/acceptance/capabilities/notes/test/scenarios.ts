@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
+import { font } from "@officedk/pptxdk";
 import { paintPng } from "@officedk/pptxdk/node";
 import {
   deck,
-  font,
   notes,
   paragraph,
   shape,
@@ -12,11 +12,11 @@ import {
   slideNumber,
   span,
   text,
-} from "@pptxdk/core/document";
-import { decodePng } from "@pptxdk/preview/png";
+} from "@officedk/pptxdk/vanilla";
 import { strFromU8, unzipSync } from "fflate";
 import { createElement } from "react";
 
+import { decodePng } from "../../../../helpers/png.ts";
 import type { CapabilityScenario } from "../../../acceptance-runner.ts";
 import { Notes } from "../../../adapters.ts";
 import { Shape } from "../../../adapters.ts";

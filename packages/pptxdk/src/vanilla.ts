@@ -61,6 +61,7 @@ export type {
   LineHeight,
   LinearGradient,
   MasterPlaceholderMap,
+  MasterPlaceholderRole,
   MasterPlaceholderSpec,
   MasterTextStyles,
   MorphKey,

@@ -1,10 +1,6 @@
 import assert from "node:assert/strict";
 
 import { CommonNode, resolve } from "@officedk/pptxdk";
-import type {
-  presentationSectionsMechanism,
-  speakerNotesMechanism,
-} from "@pptxdk/core/capabilities/notes";
 import {
   deck,
   notes,
@@ -14,7 +10,7 @@ import {
   slide,
   slideNumber,
   span,
-} from "@pptxdk/core/document";
+} from "@officedk/pptxdk/vanilla";
 import { strFromU8, unzipSync } from "fflate";
 import { createElement } from "react";
 
@@ -24,6 +20,7 @@ import { Shape } from "../../../adapters.ts";
 import { P, SlideNumber, Span } from "../../../adapters.ts";
 import { Deck, Section, Slide } from "../../../adapters.ts";
 import type {
+  MechanismByKey,
   ExhaustiveMechanismVerificationMap,
   MechanismVerificationEntry,
 } from "../../../mechanism-verification.ts";
@@ -363,7 +360,7 @@ export const notesMechanismVerifications = {
         assert.doesNotMatch(xml, /<a:bodyPr\/>/u);
       }
     },
-  } satisfies MechanismVerificationEntry<typeof speakerNotesMechanism>,
+  } satisfies MechanismVerificationEntry<MechanismByKey<"speaker-notes">>,
   "presentation-sections": {
     scenario: notesAndSectionsRoundtripScenario,
     assertNative({ stage, report, validation, importedDocument }) {
@@ -451,7 +448,9 @@ export const notesMechanismVerifications = {
         assert.equal(link?.id, "Section-2");
       }
     },
-  } satisfies MechanismVerificationEntry<typeof presentationSectionsMechanism>,
+  } satisfies MechanismVerificationEntry<
+    MechanismByKey<"presentation-sections">
+  >,
 } satisfies ExhaustiveMechanismVerificationMap<
-  typeof speakerNotesMechanism | typeof presentationSectionsMechanism
+  MechanismByKey<"speaker-notes"> | MechanismByKey<"presentation-sections">
 >;

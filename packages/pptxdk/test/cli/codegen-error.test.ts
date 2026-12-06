@@ -3,17 +3,19 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { build } from "@officedk/pptxdk";
+import { runCliScenario } from "@boringparts/cli-contract/testing";
+import { CodegenError, build } from "@officedk/pptxdk";
 import { deck, slide, text } from "@officedk/pptxdk/vanilla";
 import { strFromU8, unzipSync, zipSync } from "fflate";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
+
+type CliContract = Parameters<typeof runCliScenario>[0];
+
+const { cliContract } = (await import(
+  new URL("../../dist/pptxdk/src/cli-commands.js", import.meta.url).href
+)) as { readonly cliContract: CliContract };
 
 describe("pptxdk CLI codegen CodegenError handling", () => {
-  afterEach(() => {
-    vi.doUnmock("@officedk/pptxdk");
-    vi.resetModules();
-  });
-
   it("maps CodegenError to codegenFailed with declaration location and prior import diagnostics without disk writes", async () => {
     const directory = await mkdtemp(join(tmpdir(), "pptxdk-cli-codegen-err-"));
     try {
@@ -49,63 +51,37 @@ describe("pptxdk CLI codegen CodegenError handling", () => {
         }),
       );
 
-      vi.resetModules();
-      vi.doMock("@officedk/pptxdk", async (importOriginal) => {
-        const actual =
-          await importOriginal<typeof import("@officedk/pptxdk")>();
-        return {
-          ...actual,
-          codegen: () => {
-            throw new actual.CodegenError([
-              {
-                path: "deck/slide[s1]/shape[unsupported]",
-                code: "unsupported-declaration",
-                declaration: "shape",
-                message: "Cannot serialize custom declaration node",
-              },
-            ]);
-          },
-        };
-      });
-
-      const { runCli } = await import("../../src/cli-commands.ts");
+      const dependencies = {
+        cwd: directory,
+        codegen: () => {
+          throw new CodegenError([
+            {
+              path: "deck/slide[s1]/shape[unsupported]",
+              code: "unsupported-declaration",
+              declaration: "shape",
+              message: "Cannot serialize custom declaration node",
+            },
+          ]);
+        },
+      } as const;
 
       const outDir = join(directory, "should-not-exist");
-      let textStdout = "";
-      let textStderr = "";
-      const textCode = await runCli({
-        argv: [
-          "node",
-          "pptxdk",
-          "codegen",
-          partialPath,
-          "-t",
-          "vanilla",
-          "--out-dir",
-          outDir,
-        ],
-        cwd: directory,
-        write: ({ destination, chunk }) => {
-          if (destination === "stdout") textStdout += chunk;
-          else textStderr += chunk;
-        },
+      const textObservation = await runCliScenario(cliContract, {
+        argv: ["codegen", partialPath, "-t", "vanilla", "--out-dir", outDir],
+        dependencies,
       });
-      expect(textCode).toBe(1);
-      expect(textStdout).toBe("");
-      expect(textStderr).toContain("ppt/slides/slide1.xml");
-      expect(textStderr).toContain("Source generation failed:");
-      expect(textStderr).toContain(
+      expect(textObservation.termination.exitCode).toBe(1);
+      expect(textObservation.stdout).toBe("");
+      expect(textObservation.stderr).toContain("ppt/slides/slide1.xml");
+      expect(textObservation.stderr).toContain("Source generation failed:");
+      expect(textObservation.stderr).toContain(
         "deck/slide[s1]/shape[unsupported] [unsupported-declaration]: Cannot serialize custom declaration node",
       );
       expect(existsSync(outDir)).toBe(false);
 
       const outZip = join(directory, "should-not-exist.zip");
-      let jsonStdout = "";
-      let jsonStderr = "";
-      const jsonCode = await runCli({
+      const jsonObservation = await runCliScenario(cliContract, {
         argv: [
-          "node",
-          "pptxdk",
           "codegen",
           partialPath,
           "-t",
@@ -115,15 +91,11 @@ describe("pptxdk CLI codegen CodegenError handling", () => {
           "--output",
           "structured",
         ],
-        cwd: directory,
-        write: ({ destination, chunk }) => {
-          if (destination === "stdout") jsonStdout += chunk;
-          else jsonStderr += chunk;
-        },
+        dependencies,
       });
-      expect(jsonCode).toBe(1);
-      expect(jsonStdout).toBe("");
-      expect(JSON.parse(jsonStderr)).toMatchObject({
+      expect(jsonObservation.termination.exitCode).toBe(1);
+      expect(jsonObservation.stdout).toBe("");
+      expect(JSON.parse(jsonObservation.stderr)).toMatchObject({
         schemaVersion: "3",
         command: "codegen",
         outputMode: "structured",

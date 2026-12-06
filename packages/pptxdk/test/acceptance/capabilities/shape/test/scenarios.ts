@@ -1,33 +1,37 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-import { paintPng } from "@officedk/pptxdk/node";
 import {
   blockArc,
   linearGradient,
   path,
   preset,
-  presetGeometryTuple,
   radialGradient,
   type CustomGeometry,
   type PresetGeometryName,
-} from "@pptxdk/core/capabilities/shape";
+} from "@officedk/pptxdk";
+import { font } from "@officedk/pptxdk";
+import { paintPng } from "@officedk/pptxdk/node";
 import {
   box,
   deck,
-  font,
   line,
   paragraph,
   shape,
   slide,
   slideNumber,
   span,
-} from "@pptxdk/core/document";
-import { decodePng, encodePng, type DecodedPng } from "@pptxdk/preview/png";
+} from "@officedk/pptxdk/vanilla";
 import { strFromU8, unzipSync } from "fflate";
 import { createElement, Fragment } from "react";
 import { expect } from "vitest";
 
+import {
+  decodePng,
+  encodePng,
+  type DecodedPng,
+} from "../../../../helpers/png.ts";
+import { presetGeometryTuple } from "../../../../helpers/preset-geometries.ts";
 import type { CapabilityScenario } from "../../../acceptance-runner.ts";
 import { Box } from "../../../adapters.ts";
 import { Line } from "../../../adapters.ts";

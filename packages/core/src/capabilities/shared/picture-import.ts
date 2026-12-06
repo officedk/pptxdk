@@ -36,6 +36,11 @@ import {
   resolveUnboundPlaceholderBox,
 } from "#/capabilities/shared/placeholder-import.ts";
 import {
+  readBlipFill,
+  readDrawingColor,
+  readGradientFill,
+} from "#/capabilities/shared/visual.ts";
+import {
   schemeColorNameSchema,
   type BorderStyle,
   type ColorValue,
@@ -989,7 +994,41 @@ export function readPicture(
     },
     diagnostics,
   );
-  spPr.ignoreEmptyChild(A_NS, "noFill");
+  let background: ImageVisualStyle["background"];
+  const hasNoFill = spPr.child(A_NS, "noFill") !== undefined;
+  const solidFill = spPr.child(A_NS, "solidFill");
+  const gradFill =
+    solidFill === undefined ? spPr.child(A_NS, "gradFill") : undefined;
+  const spBlipFill =
+    solidFill === undefined && gradFill === undefined
+      ? spPr.child(A_NS, "blipFill")
+      : undefined;
+  if (solidFill !== undefined) {
+    background = readDrawingColor(solidFill, picLocation, diagnostics);
+  } else if (gradFill !== undefined) {
+    background = readGradientFill(gradFill, picLocation, diagnostics);
+  } else if (spBlipFill !== undefined) {
+    const parsedBlip = readBlipFill(
+      spBlipFill,
+      context.package,
+      picLocation,
+      diagnostics,
+    );
+    if (parsedBlip !== undefined) {
+      background = {
+        image: parsedBlip.image,
+        ...(parsedBlip.opacity === undefined
+          ? {}
+          : { opacity: parsedBlip.opacity }),
+        ...(parsedBlip.fit === undefined ? {} : { fit: parsedBlip.fit }),
+        ...(parsedBlip.position === undefined
+          ? {}
+          : { position: parsedBlip.position }),
+      };
+    }
+  } else if (hasNoFill && claim !== undefined) {
+    background = "none";
+  }
 
   let border: ReturnType<typeof readBorderStyle> = {};
   const ln = spPr.child(A_NS, "ln");
@@ -1008,6 +1047,9 @@ export function readPicture(
   }
 
   const localVisualStyle: Record<string, unknown> = {
+    ...(options.objectKind === "audio" || background === undefined
+      ? {}
+      : { background }),
     ...(flipH === undefined ? {} : { flipH }),
     ...(flipV === undefined ? {} : { flipV }),
     ...(opacity === undefined ? {} : { opacity }),

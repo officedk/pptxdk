@@ -23,19 +23,15 @@ import {
   wipeOut,
   zoom,
   zoomOut,
-} from "@pptxdk/core";
-import type { ChartProps } from "@pptxdk/core/capabilities/chart";
-import type { BoxAuthorProps, ShapeAuthorProps } from "@pptxdk/core/document";
+} from "@officedk/pptxdk";
+import { font } from "@officedk/pptxdk";
+import { type ColorMap } from "@officedk/pptxdk";
+import { type ChartProps } from "@officedk/pptxdk/react";
 import {
-  box,
-  chart,
-  deck,
-  font,
-  shape,
-  slide,
-  text,
-} from "@pptxdk/core/document";
-import type { ColorMap } from "@pptxdk/core/kernel";
+  type BoxAuthorProps,
+  type ShapeAuthorProps,
+} from "@officedk/pptxdk/vanilla";
+import { box, chart, deck, shape, slide, text } from "@officedk/pptxdk/vanilla";
 import { strFromU8, unzipSync } from "fflate";
 import { createElement } from "react";
 
@@ -789,21 +785,6 @@ const boxStyles: readonly BoxStyle[] = [
   { display: "grid", justifyItems: "flex-start" },
   { display: "grid", justifyItems: "flex-end" },
   { display: "grid", justifyItems: "stretch" },
-  { display: "grid", justifySelf: "start" },
-  { display: "grid", justifySelf: "end" },
-  { display: "grid", justifySelf: "center" },
-  { display: "grid", justifySelf: "flex-start" },
-  { display: "grid", justifySelf: "flex-end" },
-  { display: "grid", justifySelf: "auto" },
-  { display: "grid", justifySelf: "stretch" },
-  { alignSelf: "auto" },
-  { alignSelf: "start" },
-  { alignSelf: "end" },
-  { alignSelf: "center" },
-  { alignSelf: "flex-start" },
-  { alignSelf: "flex-end" },
-  { alignSelf: "baseline" },
-  { alignSelf: "stretch" },
   { position: "relative" },
   { position: "static" },
   { position: "relative", inset: "auto" },
@@ -825,7 +806,7 @@ function boxPageStyle(index: number): BoxStyle {
           ...(variant.width === "auto" ? { right: 20 } : {}),
         }),
     ...variant,
-  } as BoxStyle;
+  };
 }
 
 function pageCharts(pages: readonly (readonly ChartProps[])[]) {
@@ -952,9 +933,7 @@ function countChartProps(
   node: CommonNode,
   predicate: (props: Readonly<Record<string, unknown>>) => boolean,
 ): number {
-  let count = predicate(node.props as Readonly<Record<string, unknown>>)
-    ? 1
-    : 0;
+  let count = predicate(node.props) ? 1 : 0;
   for (const child of node.children) {
     if (typeof child === "object" && child !== null && "props" in child) {
       count += countChartProps(child as CommonNode, predicate);

@@ -1,26 +1,25 @@
 import assert from "node:assert/strict";
 
-import { documentCapabilities } from "@pptxdk/core";
-import { font } from "@pptxdk/core/document";
+import { resolve } from "@officedk/pptxdk";
+import { font } from "@officedk/pptxdk";
+import { linearGradient } from "@officedk/pptxdk";
+import { BuildError } from "@officedk/pptxdk";
 import {
   deck,
-  linearGradient,
   paragraph,
   slide,
   span,
   sub,
   sup,
   text,
-} from "@pptxdk/core/document";
-import { BuildError } from "@pptxdk/core/kernel";
-import { createResolver } from "@pptxdk/core/stages";
+} from "@officedk/pptxdk/vanilla";
 import { createElement } from "react";
 import { describe, it } from "vitest";
 
 import { P, SlideNumber, Span, Text } from "../../../adapters.ts";
 import { Deck, Slide, expandDocument } from "../../../adapters.ts";
 
-const resolveAll = createResolver(documentCapabilities);
+const resolveAll = resolve;
 
 describe("Text author schema and resolved contract", () => {
   it("resolves valid textList, paragraphStyle, runStyle, and insets across public JSX and resolver boundaries", async () => {

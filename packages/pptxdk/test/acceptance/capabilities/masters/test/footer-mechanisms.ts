@@ -1,34 +1,36 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
+import { importPptx } from "@officedk/pptxdk";
+import { defineSlideLayout, font } from "@officedk/pptxdk";
+import { CommonNode } from "@officedk/pptxdk";
+import { defineTheme } from "@officedk/pptxdk";
+import {
+  selectCapabilities,
+  createImporter,
+} from "@officedk/pptxdk/capabilities";
 import { paintPng } from "@officedk/pptxdk/node";
-import { documentCapabilities } from "@pptxdk/core";
-import { footerPlaceholderCapability } from "@pptxdk/core/capabilities/footer-placeholder";
-import type { footerPlaceholderMechanism } from "@pptxdk/core/capabilities/footer-placeholder";
-import { mastersCapability } from "@pptxdk/core/capabilities/masters";
 import {
   deck,
-  defineSlideLayout,
-  font,
   slide,
   slideLayout,
   slideMaster,
   text,
-} from "@pptxdk/core/document";
-import { CommonNode } from "@pptxdk/core/kernel";
-import { defineTheme } from "@pptxdk/core/kernel";
-import { createImporter } from "@pptxdk/core/stages";
-import { decodePng } from "@pptxdk/preview/png";
+} from "@officedk/pptxdk/vanilla";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { createElement } from "react";
 
+import { decodePng } from "../../../../helpers/png.ts";
 import type {
   CapabilityScenario,
   NativeRoundtripAssertContext,
 } from "../../../acceptance-runner.ts";
 import { Text } from "../../../adapters.ts";
 import { Deck, Slide, SlideLayout, SlideMaster } from "../../../adapters.ts";
-import type { MechanismVerificationEntry } from "../../../mechanism-verification.ts";
+import type {
+  MechanismByKey,
+  MechanismVerificationEntry,
+} from "../../../mechanism-verification.ts";
 
 const jostFont = font("Jost*", [
   {
@@ -295,7 +297,7 @@ export const footerPlaceholderScenario: CapabilityScenario = {
     assert.notEqual(mutated, slideXml);
     entries["ppt/slides/slide2.xml"] = strToU8(mutated);
     const corrupted = new Uint8Array(zipSync(entries));
-    const imported = await createImporter(documentCapabilities)(corrupted);
+    const imported = await importPptx(corrupted);
     assert.equal(imported.report.diagnostics.length, 3);
     for (const diagnostic of imported.report.diagnostics) {
       assert.equal(diagnostic.code, "invalid-xml-value");
@@ -324,7 +326,7 @@ export const footerPlaceholderScenario: CapabilityScenario = {
 
 export const footerPlaceholderMechanismVerifications: {
   readonly "footer-placeholder": MechanismVerificationEntry<
-    typeof footerPlaceholderMechanism
+    MechanismByKey<"footer-placeholder">
   >;
 } = {
   "footer-placeholder": {
@@ -584,7 +586,9 @@ export const footerCapabilityOwnershipScenario: CapabilityScenario = {
     );
   },
   async assert({ pptx }) {
-    const mastersOnly = await createImporter([mastersCapability])(pptx);
+    const mastersOnly = await createImporter(
+      await selectCapabilities(["masters"]),
+    )(pptx);
     assert.ok(
       mastersOnly.report.diagnostics.some(
         (diagnostic) =>
@@ -593,10 +597,9 @@ export const footerCapabilityOwnershipScenario: CapabilityScenario = {
       ),
       "Master footer date fields require the footer capability",
     );
-    const withFooter = await createImporter([
-      mastersCapability,
-      footerPlaceholderCapability,
-    ])(pptx);
+    const withFooter = await createImporter(
+      await selectCapabilities(["masters", "footer-placeholder"]),
+    )(pptx);
     assert.equal(
       withFooter.report.diagnostics.some(
         (diagnostic) => diagnostic.code === "unsupported-mechanism",

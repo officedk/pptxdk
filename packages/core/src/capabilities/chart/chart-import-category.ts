@@ -553,10 +553,10 @@ export function normalizeCategoryData(
         ? {
             ...alignedErrorBars,
             ...(alignedErrorBars.plus && {
-              plus: keptIndices.map((i) => alignedErrorBars.plus![i] ?? null),
+              plus: keptIndices.map((i) => alignedErrorBars.plus[i] ?? null),
             }),
             ...(alignedErrorBars.minus && {
-              minus: keptIndices.map((i) => alignedErrorBars.minus![i] ?? null),
+              minus: keptIndices.map((i) => alignedErrorBars.minus[i] ?? null),
             }),
           }
         : alignedErrorBars;

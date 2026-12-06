@@ -28,7 +28,11 @@ import {
   type LayoutSolverNode,
   type LayoutSolverPort,
 } from "#/kernel/layout-protocol.ts";
-import { paddingStyleShape } from "#/kernel/layout-schemas.ts";
+import {
+  flexContainerStyleKeys,
+  flexItemStyleKeys,
+  paddingStyleShape,
+} from "#/kernel/layout-schemas.ts";
 import type {
   LayoutLength,
   LayoutStyle,
@@ -52,17 +56,6 @@ function ceilFloat32(value: number): number {
   }
   return f32Buf[0];
 }
-
-const blockFlexContainerProperties = [
-  "flexDirection",
-  "flexWrap",
-  "justifyContent",
-  "alignItems",
-  "alignContent",
-  "gap",
-  "rowGap",
-  "columnGap",
-] as const;
 
 function fail(
   path: string,
@@ -133,9 +126,8 @@ export function validateBlockFlexContainerContext(
       value["display"] !== "block") ||
       Object.keys(value).some(
         (key) =>
-          blockFlexContainerProperties.includes(
-            key as (typeof blockFlexContainerProperties)[number],
-          ) || customContainerKeys.includes(key),
+          (flexContainerStyleKeys as readonly string[]).includes(key) ||
+          customContainerKeys.includes(key),
       ))
   ) {
     fail(
@@ -174,7 +166,7 @@ export function validateBlockFlexContainerProperties(
   const activeCustomMode = customContainers.find(
     (mode) => mode.display === resolvedDisplay,
   );
-  for (const key of blockFlexContainerProperties) {
+  for (const key of flexContainerStyleKeys) {
     if (
       value[key] !== undefined &&
       resolvedDisplay !== "flex" &&
@@ -186,18 +178,61 @@ export function validateBlockFlexContainerProperties(
           .filter((mode) => mode.sharedContainerProperties.includes(key))
           .map((mode) => mode.display),
       ];
-      const label =
-        supported.length === 1
-          ? `"${supported[0]}"`
-          : `"${supported[0]}" or ${supported.slice(1).join(", ")}`;
-      // Gap tracks on a block or hidden container are a style-level mistake, so they report the
-      // same invalid-style diagnostic as the container style schema instead of a structure error.
-      const isGap = key === "gap" || key === "rowGap" || key === "columnGap";
+      const label = supported.map((mode) => `"${mode}"`).join(" or ");
+      // Property mode mismatches are style-level mistakes. The internal `invalid-layout-style`
+      // code is mapped by diagnostics.ts to the public `invalid-style` diagnostic code, the same
+      // code used for any other value that the active display mode cannot honor.
       fail(
         path,
-        isGap ? "invalid-style" : "invalid-layout-context",
+        "invalid-layout-style",
         `${key} is only applicable to display: ${label} containers`,
-        isGap ? { field: `style.${key}` } : undefined,
+        { field: `style.${key}` },
+      );
+    }
+  }
+}
+
+/**
+ * Rejects flex item properties on objects whose parent does not establish a flex formatting
+ * context, and self alignment on parents that are neither flex nor grid.
+ */
+export function validateBlockFlexItemProperties(
+  style: LayoutStyle,
+  parentStyle: LayoutStyle,
+  path: string,
+): void {
+  const parentDisplay = parentStyle.display ?? "block";
+  for (const key of flexItemStyleKeys) {
+    if (style[key] === undefined || parentDisplay === "flex") continue;
+    fail(
+      path,
+      "invalid-layout-style",
+      `${key} is only applicable to children of display: "flex" containers`,
+      { field: `style.${key}` },
+    );
+  }
+  if (
+    style.alignSelf !== undefined &&
+    parentDisplay !== "flex" &&
+    parentDisplay !== "grid"
+  ) {
+    fail(
+      path,
+      "invalid-layout-style",
+      'alignSelf is only applicable to children of display: "flex" or "grid" containers',
+      { field: "style.alignSelf" },
+    );
+  }
+  // Absolutely positioned children leave the flex formatting context, so flex item properties
+  // cannot participate in layout. Match grid behavior and reject them instead of ignoring them.
+  if (parentDisplay === "flex" && style.position === "absolute") {
+    for (const key of [...flexItemStyleKeys, "alignSelf"] as const) {
+      if (style[key] === undefined) continue;
+      fail(
+        path,
+        "invalid-layout-style",
+        `${key} is not applicable to position: "absolute" children of display: "flex" containers`,
+        { field: `style.${key}` },
       );
     }
   }
@@ -594,7 +629,9 @@ export function createBlockFlexLayoutSolver(options: {
   const config = Yoga.Config.create();
   config.setPointScaleFactor(0);
   const internalNodes = new WeakMap<LayoutSolverNode, BlockFlexNode>();
+  const orphanNodes = new Set<BlockFlexNode>();
   let rootNode: BlockFlexNode | undefined;
+  let disposed = false;
 
   const findCustomHandler = (
     display: LayoutStyle["display"],
@@ -1413,27 +1450,48 @@ export function createBlockFlexLayoutSolver(options: {
 
   const freeEscaped = (node: BlockFlexNode): void => {
     for (const child of node.escaped) {
-      child.yoga.freeRecursive();
       freeEscaped(child);
+      child.yoga.freeRecursive();
     }
     for (const child of node.children) freeEscaped(child);
+  };
+
+  const dispose = (): void => {
+    if (disposed) return;
+    disposed = true;
+    if (rootNode !== undefined) {
+      freeEscaped(rootNode);
+      rootNode.yoga.freeRecursive();
+      rootNode = undefined;
+    }
+    for (const orphan of orphanNodes) {
+      freeEscaped(orphan);
+      orphan.yoga.freeRecursive();
+    }
+    orphanNodes.clear();
+    config.free();
   };
 
   return {
     createRoot(spec) {
       const yoga = Yoga.Node.create(config);
       const customHandler = findCustomHandler(spec.style.display);
-      yoga.setWidth(dimensions.width);
-      yoga.setHeight(dimensions.height);
-      yoga.setPositionType(PositionType.Relative);
-      applyBlockFlexStyle(
-        yoga,
-        spec.style,
-        { display: "block" },
-        true,
-        true,
-        customHandler !== undefined,
-      );
+      try {
+        yoga.setWidth(dimensions.width);
+        yoga.setHeight(dimensions.height);
+        yoga.setPositionType(PositionType.Relative);
+        applyBlockFlexStyle(
+          yoga,
+          spec.style,
+          { display: "block" },
+          true,
+          true,
+          customHandler !== undefined,
+        );
+      } catch (error) {
+        yoga.free();
+        throw error;
+      }
       const childViews: LayoutSolverNode[] = [];
       const view: LayoutSolverNode = {
         path: spec.path,
@@ -1465,39 +1523,44 @@ export function createBlockFlexLayoutSolver(options: {
       const customHandler = spec.isContainer
         ? findCustomHandler(spec.style.display)
         : undefined;
-      applyBlockFlexStyle(
-        yoga,
-        spec.style,
-        parentInternal.style,
-        false,
-        spec.isContainer,
-        customHandler !== undefined,
-      );
-      if (!spec.isContainer && spec.padding !== undefined) {
-        yoga.setPadding(Edge.Top, spec.padding.top);
-        yoga.setPadding(Edge.Right, spec.padding.right);
-        yoga.setPadding(Edge.Bottom, spec.padding.bottom);
-        yoga.setPadding(Edge.Left, spec.padding.left);
-      }
-      const width = spec.style.width;
-      const height = spec.style.height;
-      if (width !== undefined) setLength(yoga, "width", width);
-      if (height !== undefined) setLength(yoga, "height", height);
-      if (
-        spec.preservesIntrinsicSize &&
-        parentInternal.style.display !== "flex" &&
-        parentInternal.customHandler === undefined &&
-        (width === undefined || width === "auto") &&
-        spec.style.alignSelf === undefined &&
-        !(
-          spec.style.position === "absolute" &&
-          (spec.style.left ?? spec.style.inset) !== undefined &&
-          (spec.style.left ?? spec.style.inset) !== "auto" &&
-          (spec.style.right ?? spec.style.inset) !== undefined &&
-          (spec.style.right ?? spec.style.inset) !== "auto"
-        )
-      ) {
-        yoga.setAlignSelf(Align.FlexStart);
+      try {
+        applyBlockFlexStyle(
+          yoga,
+          spec.style,
+          parentInternal.style,
+          false,
+          spec.isContainer,
+          customHandler !== undefined,
+        );
+        if (!spec.isContainer && spec.padding !== undefined) {
+          yoga.setPadding(Edge.Top, spec.padding.top);
+          yoga.setPadding(Edge.Right, spec.padding.right);
+          yoga.setPadding(Edge.Bottom, spec.padding.bottom);
+          yoga.setPadding(Edge.Left, spec.padding.left);
+        }
+        const width = spec.style.width;
+        const height = spec.style.height;
+        if (width !== undefined) setLength(yoga, "width", width);
+        if (height !== undefined) setLength(yoga, "height", height);
+        if (
+          spec.preservesIntrinsicSize &&
+          parentInternal.style.display !== "flex" &&
+          parentInternal.customHandler === undefined &&
+          (width === undefined || width === "auto") &&
+          spec.style.alignSelf === undefined &&
+          !(
+            spec.style.position === "absolute" &&
+            (spec.style.left ?? spec.style.inset) !== undefined &&
+            (spec.style.left ?? spec.style.inset) !== "auto" &&
+            (spec.style.right ?? spec.style.inset) !== undefined &&
+            (spec.style.right ?? spec.style.inset) !== "auto"
+          )
+        ) {
+          yoga.setAlignSelf(Align.FlexStart);
+        }
+      } catch (error) {
+        yoga.free();
+        throw error;
       }
       const childViews: LayoutSolverNode[] = [];
       const view: LayoutSolverNode = {
@@ -1532,6 +1595,7 @@ export function createBlockFlexLayoutSolver(options: {
         escaped: [],
       };
       internalNodes.set(view, node);
+      orphanNodes.add(node);
       if (spec.measure !== undefined) {
         const measure = spec.measure;
         const measureFunction: MeasureFunction = (
@@ -1573,10 +1637,12 @@ export function createBlockFlexLayoutSolver(options: {
       if (childInternal.style.position === "absolute") {
         const cb = containingBlock(parentInternal);
         if (cb !== parentInternal) {
+          orphanNodes.delete(childInternal);
           cb.escaped.push(childInternal);
           return;
         }
       }
+      orphanNodes.delete(childInternal);
       if (
         parentInternal.customHandler !== undefined &&
         childInternal.style.position !== "absolute"
@@ -1647,10 +1713,10 @@ export function createBlockFlexLayoutSolver(options: {
         }
         commit(root, { x: 0, y: 0 }, onCommit);
       } finally {
-        root.yoga.freeRecursive();
-        freeEscaped(root);
-        config.free();
+        dispose();
       }
     },
+
+    dispose,
   };
 }

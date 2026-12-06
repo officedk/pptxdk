@@ -67,6 +67,9 @@ import {
   masterTextStyleCategoryForRole,
   matchMasterPlaceholderSpec,
   resolvePlaceholderBoxFromLayers,
+  validatePlaceholderSlotStyle,
+  type ContentPlaceholderRole,
+  type LayoutPlaceholderSpec,
   type MasterPlaceholderMap,
   type MasterTextStyles,
   type PlaceholderMap,
@@ -747,6 +750,23 @@ function resolveSlides(
         ),
       ]);
     }
+    for (const [key, phSpec] of Object.entries(
+      parsedMaster.data.placeholders ?? {},
+    )) {
+      validatePlaceholderSlotStyle(
+        phSpec.style,
+        masterPath,
+        `placeholders.${key}.style`,
+      );
+    }
+    for (const [slot, spec] of Object.entries(masterFooter ?? {})) {
+      if (spec === undefined) continue;
+      validatePlaceholderSlotStyle(
+        spec.style,
+        masterPath,
+        `footerPlaceholders.${slot}.style`,
+      );
+    }
     let masterTheme: Theme;
     const rawMasterTheme = masterProps["theme"];
     if (rawMasterTheme === undefined) {
@@ -911,6 +931,23 @@ function resolveSlides(
             firstIssue,
           ),
         ]);
+      }
+      for (const [key, phSpec] of Object.entries(
+        parsedLayout.data.placeholders ?? {},
+      )) {
+        validatePlaceholderSlotStyle(
+          phSpec.style,
+          layoutPath,
+          `placeholders.${key}.style`,
+        );
+      }
+      for (const [slot, spec] of Object.entries(layoutFooter ?? {})) {
+        if (spec === undefined) continue;
+        validatePlaceholderSlotStyle(
+          spec.style,
+          layoutPath,
+          `footerPlaceholders.${slot}.style`,
+        );
       }
       if (layoutAuthorId !== undefined) {
         if (masterLayoutIds.has(layoutAuthorId)) {
@@ -3668,7 +3705,9 @@ function normalizeLayoutPlaceholderIndices(
 }
 
 function buildResolvedPlaceholders(
-  placeholders: MasterPlaceholderMap | undefined,
+  placeholders:
+    | Readonly<Record<string, LayoutPlaceholderSpec<ContentPlaceholderRole>>>
+    | undefined,
   masterPlaceholders: MasterPlaceholderMap | undefined,
   masterTextStyles: MasterTextStyles | undefined,
   dimensions: ResolutionDimensions,
@@ -3736,7 +3775,11 @@ function buildResolvedPlaceholders(
 function effectiveFooterPlaceholders(
   owner:
     | {
-        readonly placeholders?: MasterPlaceholderMap | undefined;
+        readonly placeholders?:
+          | Readonly<
+              Record<string, LayoutPlaceholderSpec<ContentPlaceholderRole>>
+            >
+          | undefined;
         readonly footerPlaceholders?: FooterPlaceholders | undefined;
       }
     | undefined,

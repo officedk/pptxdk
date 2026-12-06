@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 import { resolve } from "@officedk/pptxdk";
+import { font } from "@officedk/pptxdk";
 import { paint } from "@officedk/pptxdk/preview";
-import { chart, deck, font, slide } from "@pptxdk/core/document";
+import { chart, deck, slide } from "@officedk/pptxdk/vanilla";
 import { it } from "vitest";
 
 const jostFont = font("Jost*", [

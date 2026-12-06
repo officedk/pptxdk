@@ -1,12 +1,9 @@
 import { readFileSync } from "node:fs";
 
-import {
-  font,
-  linearGradient,
-  radialGradient,
-  type TextAuthorProps,
-} from "@pptxdk/core/document";
-import { encodePng } from "@pptxdk/preview/png";
+import { font, linearGradient, radialGradient } from "@officedk/pptxdk";
+import type { TextAuthorProps } from "@officedk/pptxdk/vanilla";
+
+import { encodePng } from "../../helpers/png.ts";
 
 /** Text, placeholder, and footer styles share this author style vocabulary. */
 export type AuthorStyleVariant = NonNullable<TextAuthorProps["style"]>;
@@ -120,6 +117,7 @@ export const authorStyleVariants: readonly AuthorStyleVariant[] = [
   { width: "auto" },
   { position: "relative" },
   { position: "static" },
+  { position: "absolute" },
   { textDecoration: "none" },
   { textDecoration: "underline" },
   { textDecoration: "line-through" },
@@ -135,11 +133,26 @@ export const authorStyleVariants: readonly AuthorStyleVariant[] = [
   { fontWeight: "normal" },
   { fontWeight: "bold" },
   { fontFamily: authorItalicFont },
+  { eastAsianFontFamily: "major" },
+  { eastAsianFontFamily: "minor" },
   ...(["left", "center", "right", "justify"] as const).map((align) => ({
     align,
   })),
   ...(["top", "middle", "bottom"] as const).map((verticalAlign) => ({
     verticalAlign,
+  })),
+  // Color-bearing nested style slots (borders, shadows, strokes) need every scheme color.
+  ...authorSchemeColors.map((color) => ({
+    border: { style: "solid" as const, color, width: 1 },
+  })),
+  ...authorSchemeColors.map((color) => ({
+    textStroke: { style: "solid" as const, color, width: 1 },
+  })),
+  ...authorSchemeColors.map((color) => ({
+    boxShadow: { color, blur: 4, distance: 2, angle: 45 },
+  })),
+  ...authorSchemeColors.map((color) => ({
+    textShadow: { color, blur: 4, distance: 2, angle: 45 },
   })),
 ];
 
@@ -185,9 +198,29 @@ function omitStyleKeys(
   );
 }
 
-/** Footer slot styles exclude the visual style fields the footer schema does not accept. */
+function sanitizeStaticSlotStyle(
+  variant: AuthorStyleVariant,
+): AuthorStyleVariant {
+  return Object.fromEntries(
+    Object.entries(variant).filter(([key, value]) => {
+      if (key === "display") return false;
+      if (key === "position" && value !== "absolute") return false;
+      return true;
+    }),
+  );
+}
+
+/** Fixed master/layout placeholder slot styles exclude flow display and non-absolute positioning. */
+export const placeholderSlotStyleVariants: readonly AuthorStyleVariant[] =
+  authorStyleVariants
+    .map((variant) => sanitizeStaticSlotStyle(variant))
+    .filter((variant) => Object.keys(variant).length > 0);
+
+/** Footer slot styles exclude visual style fields and flow-only slot layout fields. */
 export const footerStyleVariants: readonly AuthorStyleVariant[] =
-  authorStyleVariants.map((variant) => omitStyleKeys(variant, visualStyleKeys));
+  placeholderSlotStyleVariants
+    .map((variant) => omitStyleKeys(variant, visualStyleKeys))
+    .filter((variant) => Object.keys(variant).length > 0);
 
 /** Placeholder declarations accept layout and visual styles but no text run styles. */
 export const placeholderDeclarationStyleVariants: readonly AuthorStyleVariant[] =

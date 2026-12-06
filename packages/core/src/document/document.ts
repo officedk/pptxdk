@@ -342,7 +342,6 @@ export type ImperativePlaceholders<P extends PlaceholderMap> = {
 
 export type SlidePropsBase = SlideCoreDataProps &
   AnimatedContainerProps & {
-    readonly motion?: OwnerMotion | undefined;
     readonly dateTime?: SlideDateTimeValue | undefined;
     readonly footer?: SlideFooterValue | undefined;
     readonly slideNumber?: SlideNumberValue | undefined;
@@ -379,7 +378,6 @@ export const slidePropsSchema: z.ZodType<SlideAuthorProps> =
   slideCorePropsObjectSchema
     .extend({
       ...animatedContainerShape,
-      motion: ownerMotionSchema.optional(),
       dateTime: slideDateTimeValueSchema.optional(),
       footer: slideFooterValueSchema.optional(),
       slideNumber: slideNumberValueSchema.optional(),

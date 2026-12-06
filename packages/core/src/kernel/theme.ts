@@ -993,12 +993,17 @@ export type FormatFillStyle =
       readonly kind: "gradient";
       readonly rotWithShape?: boolean | undefined;
       readonly stops: readonly FormatGradientStop[];
+      /**
+       * Linear shade of the gradient. Mutually exclusive with `path`: resolve rejects a gradient
+       * that declares both, matching DrawingML `EG_ShadeProperties` as an xsd:choice.
+       */
       readonly linear?:
         | {
             readonly angle: number;
             readonly scaled?: boolean | undefined;
           }
         | undefined;
+      /** Radial/path shade of the gradient. Mutually exclusive with `linear`. */
       readonly path?:
         | {
             readonly shape: "circle" | "rect" | "shape";
@@ -1054,7 +1059,11 @@ const rawFormatFillStyleSchema = z.union([
         .readonly()
         .optional(),
     })
-    .readonly(),
+    .readonly()
+    .refine(
+      (value) => value.linear === undefined || value.path === undefined,
+      "Gradient fill shading must choose either linear or path, not both",
+    ),
 ]);
 export const formatFillStyleSchema: z.ZodType<FormatFillStyle> =
   rawFormatFillStyleSchema satisfies z.ZodType<

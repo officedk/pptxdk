@@ -1,10 +1,14 @@
 import shared from "@pptxdk/tooling-config/vitest";
 import { defineConfig } from "vitest/config";
 
-// Native loading keeps a single set of core classes and WeakMaps for eager ESM and synchronous codegen.
+// Run every suite against the built package and let native Node own its ESM instances so eager
+// imports, dynamic `import()` and synchronous codegen share one set of core classes and WeakMaps.
 export const sdkTest = {
-  execArgv: ["--conditions=source"],
-  server: { deps: { external: [/\/packages\/(?:core|react|preview)\//u] } },
+  server: {
+    deps: {
+      external: [/^@officedk\/pptxdk(?:\/|$)/u, /\/packages\/pptxdk\/dist\//u],
+    },
+  },
 };
 
 export default defineConfig({
@@ -26,6 +30,8 @@ export default defineConfig({
             "test/acceptance/**",
             "test/browser/**",
             "test/schema-value-coverage/**",
+            "test/public-type-extractor/**",
+            "test/generative/**",
           ],
         },
       },

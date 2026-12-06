@@ -21,7 +21,6 @@ import type {
   SlideLayoutSource,
   SlideProps as AuthorSlideProps,
 } from "@officedk/pptxdk/react";
-import { validatePaintOptions } from "@pptxdk/preview";
 import type { Key, ReactElement, ReactNode } from "react";
 
 export type ElementProps = { readonly children?: ReactNode };
@@ -100,9 +99,11 @@ export function runSdkNode(args: readonly string[]): SpawnSyncReturns<string> {
 }
 
 export const {
+  Audio,
   Box,
   Cell,
   Chart,
+  Comment,
   Deck,
   Group,
   Image,
@@ -124,6 +125,7 @@ export const {
   Sup,
   Table,
   Text,
+  Video,
   appendJSX,
   expandDocument,
   useMotionScope,
@@ -134,4 +136,4 @@ export const Slide = author.Slide as (
   props: SlideProps & ElementProps & { readonly key?: Key | null },
 ) => ReactNode;
 
-export { paint, validatePaintOptions };
+export { paint };

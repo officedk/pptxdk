@@ -259,7 +259,7 @@ describe("L4 decoupled conditional external corpus runner", () => {
 
       const missingInputCli = spawnSync(
         process.execPath,
-        ["--conditions=source", "scripts/check-external-corpus.ts"],
+        ["scripts/check-external-corpus.ts"],
         { cwd: packageRoot, encoding: "utf8" },
       );
       assert.equal(missingInputCli.status, 2);

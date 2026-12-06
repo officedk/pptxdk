@@ -15,9 +15,9 @@ import {
   type BoundSlideCapability,
   type ColorMap,
   type ColorMapOverride,
+  type ContentPlaceholderRole,
   type LayoutPlaceholderSpec,
   type PaintOutput,
-  type PlaceholderMap,
   type SealedCanvasMechanism,
   type SlideCapabilityModule,
   type Theme,
@@ -63,7 +63,9 @@ const readMasterPlaceholderVisuals: PlaceholderVisualReader = (args) =>
   });
 
 function resolvePlaceholderVisualEntries(
-  placeholders: PlaceholderMap | undefined,
+  placeholders:
+    | Readonly<Record<string, LayoutPlaceholderSpec<ContentPlaceholderRole>>>
+    | undefined,
   theme: ThemeContext,
   dimensions: { readonly width: number; readonly height: number },
 ): readonly ResolvedPlaceholderVisualEntry[] {
@@ -441,7 +443,7 @@ export const mastersCapability: SlideCapabilityModule<
   mastersEmitDriver,
   bindSlide(input, context): BoundSlideCapability {
     const placeholders = input.props["placeholders"] as
-      | Readonly<Record<string, LayoutPlaceholderSpec>>
+      | Readonly<Record<string, LayoutPlaceholderSpec<ContentPlaceholderRole>>>
       | undefined;
     const entries = resolvePlaceholderVisualEntries(
       placeholders,

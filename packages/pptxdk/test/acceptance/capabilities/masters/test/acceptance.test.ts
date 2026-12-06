@@ -15,6 +15,7 @@ import {
   masterLayoutOwnershipScenario,
 } from "./master-layout-mechanisms.ts";
 import { masterSharedCanvasScenario } from "./shared-canvas-mechanisms.ts";
+import { themeGradientScenario } from "./theme-gradient-mechanisms.ts";
 import { nativeThemesRoundtripScenario } from "./theme-mechanisms.ts";
 
 describe("Masters capability acceptance", () => {
@@ -28,6 +29,7 @@ describe("Masters capability acceptance", () => {
       footerBodyInheritanceScenario,
       footerCapabilityOwnershipScenario,
       nativeThemesRoundtripScenario,
+      themeGradientScenario,
       ...footerAuthorValueScenarios,
     ]) {
       const execution = await runCapabilityScenario(scenario);

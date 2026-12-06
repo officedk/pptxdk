@@ -1,17 +1,16 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
+import { type LineChartPoint } from "@officedk/pptxdk";
+import { font } from "@officedk/pptxdk";
 import { paintPng } from "@officedk/pptxdk/node";
-import type {
-  LineChartPoint,
-  ChartProps,
-} from "@pptxdk/core/capabilities/chart";
-import { chart, deck, font, slide } from "@pptxdk/core/document";
-import { decodePng } from "@pptxdk/preview/png";
+import { type ChartProps } from "@officedk/pptxdk/react";
+import { chart, deck, slide } from "@officedk/pptxdk/vanilla";
 import { strFromU8, unzipSync } from "fflate";
 import { createElement } from "react";
 import { expect } from "vitest";
 
+import { decodePng } from "../../../../helpers/png.ts";
 import type { CapabilityScenario } from "../../../acceptance-runner.ts";
 import { Chart } from "../../../adapters.ts";
 import { Deck, Slide } from "../../../adapters.ts";

@@ -2,18 +2,25 @@ import assert from "node:assert/strict";
 
 import { BuildError, type CommonNode } from "@officedk/pptxdk";
 import type { OfficialCapabilityName } from "@officedk/pptxdk/capabilities";
-import type { AuthorSchemaRoot } from "@pptxdk/core/author-schema-roots";
-import type { z } from "zod";
 
 import type { CapabilityScenario } from "../acceptance/acceptance-runner.ts";
 import { expandDocument } from "../acceptance/adapters.ts";
+import type {
+  OpaqueHandleKind,
+  PublicTypeNode,
+  PublicTypeRoot,
+} from "../public-type-extractor/extract-public-types.ts";
+import {
+  isCommonNodeLike,
+  walkDocumentNodes,
+} from "../public-type-extractor/walk-document-nodes.ts";
 
 export type AuthorValueScenarioRegistry = Readonly<
   Record<OfficialCapabilityName, readonly CapabilityScenario[]>
 >;
 
 /**
- * One author schema value that a capability scenario must exercise.
+ * One public author type value that a capability scenario must exercise.
  * `value` is the JSON rendering used in failure messages.
  */
 export type AuthorValuePair = {
@@ -22,41 +29,42 @@ export type AuthorValuePair = {
   readonly value: string;
 };
 
-/** A `z.custom` path whose interior cannot be enumerated by the generic schema walker. */
-export type AuthorSchemaOpaquePath = {
+/** One opaque handle path that needs an explicit exemption. */
+export type AuthorOpaquePath = {
   readonly capability: OfficialCapabilityName;
   readonly path: string;
-};
-
-export type AuthorSchemaUnsupportedPath = {
-  readonly capability: OfficialCapabilityName;
-  readonly path: string;
-  readonly nodeType: string;
 };
 
 /**
- * An exemption whose validity is machine-checked. `unusable` and `does-not-affect-output`
- * target one enumerated value; `opaque` targets a `z.custom` path and must be proven by a legal
- * value in a registered capability scenario.
+ * An exemption whose validity is machine-checked. `unusable` and
+ * `does-not-affect-output` target one enumerated value; `opaque` targets a
+ * sealed runtime handle and must be proven by a legal value in a scenario.
  */
+type AuthorValueExemptionScope = {
+  /** Restricts the exemption to one capability; omitted means every capability. */
+  readonly capability?: OfficialCapabilityName | undefined;
+  /** Restricts the exemption to one public declaration; omitted means every declaration. */
+  readonly declaration?: string | undefined;
+};
+
 export type AuthorValueExemption =
-  | {
+  | ({
       readonly type: "does-not-affect-output";
       readonly path: string;
       readonly value: unknown;
       readonly reason: string;
-    }
-  | {
+    } & AuthorValueExemptionScope)
+  | ({
       readonly type: "unusable";
       readonly path: string;
       readonly value: unknown;
       readonly reason: string;
-    }
-  | {
+    } & AuthorValueExemptionScope)
+  | ({
       readonly type: "opaque";
       readonly path: string;
       readonly reason: string;
-    };
+    } & AuthorValueExemptionScope);
 
 export type AuthorValueInvalidExemption = {
   readonly exemption: AuthorValueExemption;
@@ -78,22 +86,20 @@ export type AuthorValueVerificationSource = {
 };
 
 export type AuthorValueCoverageReport = {
-  /** Schema values that no registered scenario exercises and no value exemption covers. */
+  /** Public type values that no registered scenario exercises and no exemption covers. */
   readonly missing: readonly AuthorValuePair[];
-  /** Opaque `z.custom` paths without an opaque exemption. */
-  readonly unregisteredOpaque: readonly AuthorSchemaOpaquePath[];
-  /** Exemption paths or path/value pairs that no longer exist in the author schemas. */
+  /** Opaque handle paths without an opaque exemption. */
+  readonly unregisteredOpaque: readonly AuthorOpaquePath[];
+  /** Exemption paths or path/value pairs that no longer exist in the public types. */
   readonly staleExemptions: readonly AuthorValueExemption[];
   /** Exemption entries without a non-empty reason. */
   readonly unexplainedExemptions: readonly AuthorValueExemption[];
-  /** Exemptions attached to the wrong kind of schema path. */
+  /** Exemptions attached to the wrong kind of path. */
   readonly invalidExemptions: readonly AuthorValueInvalidExemption[];
-  /** Schema constructs the walker cannot enumerate; these are checker gaps, not author values. */
-  readonly unsupported: readonly AuthorSchemaUnsupportedPath[];
 };
 
 export type AuthorValueCoverageInput = {
-  readonly roots: readonly AuthorSchemaRoot[];
+  readonly roots: readonly PublicTypeRoot[];
   readonly documents: readonly AuthorValueDocument[];
   readonly exemptions: readonly AuthorValueExemption[];
 };
@@ -115,21 +121,30 @@ export type AuthorValueExemptionFailure = {
 type PathSegment =
   | { readonly kind: "key"; readonly key: string }
   | { readonly kind: "item" }
-  | { readonly kind: "anyKey" };
+  | { readonly kind: "anyKey" }
+  | { readonly kind: "rest" };
 
-type SchemaValueTarget = AuthorValuePair & {
-  readonly segments: readonly PathSegment[];
+type OpaqueTarget = AuthorOpaquePath & {
+  readonly declaration: string;
+  readonly handle: OpaqueHandleKind;
 };
 
-type SchemaOpaqueTarget = AuthorSchemaOpaquePath & {
-  readonly segments: readonly PathSegment[];
-  readonly schema: z.ZodType;
+type ValueDomain = {
+  readonly key: string;
+  readonly capability: OfficialCapabilityName;
+  /** Public declaration that mounts this root. */
+  readonly declaration: string;
+  /** Top-level property root that owns this vocabulary. Mount roots never share a domain. */
+  readonly root: string;
+  readonly typeId: number;
+  readonly values: ReadonlySet<string>;
+  readonly pathsByValue: ReadonlyMap<string, readonly string[]>;
+  readonly segmentsByPath: ReadonlyMap<string, readonly PathSegment[]>;
 };
 
-type WalkedSchema = {
-  readonly values: readonly SchemaValueTarget[];
-  readonly opaque: readonly SchemaOpaqueTarget[];
-  readonly unsupported: readonly AuthorSchemaUnsupportedPath[];
+type WalkedRoots = {
+  readonly domains: readonly ValueDomain[];
+  readonly opaque: readonly OpaqueTarget[];
 };
 
 function formatPath(segments: readonly PathSegment[]): string {
@@ -139,6 +154,8 @@ function formatPath(segments: readonly PathSegment[]): string {
       formatted += "[]";
     } else if (segment.kind === "anyKey") {
       formatted += formatted === "" ? "*" : ".*";
+    } else if (segment.kind === "rest") {
+      formatted += formatted === "" ? "**" : ".**";
     } else if (/^[A-Za-z_$][\w$]*$/u.test(segment.key)) {
       formatted += formatted === "" ? segment.key : `.${segment.key}`;
     } else {
@@ -148,14 +165,21 @@ function formatPath(segments: readonly PathSegment[]): string {
   return formatted;
 }
 
-/** Parses registry paths such as `theme`, `style.background`, or `groups[]`. */
-function parseRootPath(path: string): readonly PathSegment[] {
+/** Parses paths such as `theme`, `style.background`, `groups[]`, or `axes.*.min`. */
+function parsePath(path: string): readonly PathSegment[] {
   if (path === "") return [];
   const segments: PathSegment[] = [];
   for (const part of path.split(".")) {
     if (part === "") continue;
-    if (part.endsWith("[]")) {
-      segments.push({ kind: "key", key: part.slice(0, -2) }, { kind: "item" });
+    if (part === "*") {
+      segments.push({ kind: "anyKey" });
+    } else if (part === "**") {
+      segments.push({ kind: "rest" });
+    } else if (part.endsWith("[]")) {
+      const key = part.slice(0, -2);
+      segments.push(key === "*" ? { kind: "anyKey" } : { kind: "key", key }, {
+        kind: "item",
+      });
     } else {
       segments.push({ kind: "key", key: part });
     }
@@ -205,319 +229,250 @@ function formatExemptionValue(value: unknown): string {
   return canonicalValue(value) ?? String(value);
 }
 
-type SchemaWalkState = {
+function literalCanonical(value: string | number | boolean): string {
+  return canonicalValue(value)!;
+}
+
+type WalkState = {
   readonly capability: OfficialCapabilityName;
-  readonly values: SchemaValueTarget[];
-  readonly opaque: SchemaOpaqueTarget[];
-  readonly unsupported: AuthorSchemaUnsupportedPath[];
+  readonly declaration: string;
+  /** Top-level property root of the current traversal; independent semantic slot. */
+  readonly root: string;
+  readonly domains: Map<
+    string,
+    {
+      typeId: number;
+      values: Set<string>;
+      pathsByValue: Map<string, Set<string>>;
+      segmentsByPath: Map<string, readonly PathSegment[]>;
+    }
+  >;
+  readonly opaque: Map<string, OpaqueTarget>;
 };
 
-const maximumSchemaDepth = 256;
-
-function addSchemaValue(
-  state: SchemaWalkState,
+function addDomainValue(
+  state: WalkState,
+  domainKey: string,
+  typeId: number,
   path: readonly PathSegment[],
-  rawValue: unknown,
+  values: readonly (string | number | boolean)[],
 ): void {
-  const value = canonicalValue(rawValue);
-  if (value === undefined) return;
-  state.values.push({
-    capability: state.capability,
-    path: formatPath(path),
-    segments: path,
-    value,
-  });
-}
-
-function addOpaque(
-  state: SchemaWalkState,
-  path: readonly PathSegment[],
-  schema: z.ZodType,
-): void {
-  state.opaque.push({
-    capability: state.capability,
-    path: formatPath(path),
-    segments: path,
-    schema,
-  });
-}
-
-function addUnsupported(
-  state: SchemaWalkState,
-  path: readonly PathSegment[],
-  nodeType: string,
-): void {
-  state.unsupported.push({
-    capability: state.capability,
-    path: formatPath(path),
-    nodeType,
-  });
-}
-
-type ZodDef = {
-  readonly type: string;
-  readonly innerType?: z.ZodType;
-  readonly element?: z.ZodType;
-  readonly items?: readonly z.ZodType[];
-  readonly rest?: z.ZodType | null | undefined;
-  readonly valueType?: z.ZodType;
-  readonly keyType?: z.ZodType;
-  readonly options?: readonly z.ZodType[];
-  readonly entries?: Readonly<Record<string, unknown>>;
-  readonly values?: readonly unknown[];
-  readonly value?: unknown;
-  readonly shape?: Readonly<Record<string, z.ZodType>>;
-  readonly catchall?: z.ZodType | undefined;
-  readonly left?: z.ZodType;
-  readonly right?: z.ZodType;
-  readonly in?: z.ZodType;
-  readonly getter?: () => z.ZodType;
-};
-
-function zodDefOf(schema: z.ZodType | null | undefined): ZodDef | undefined {
-  if (schema === null || schema === undefined || typeof schema !== "object") {
-    return undefined;
+  let domain = state.domains.get(domainKey);
+  if (domain === undefined) {
+    domain = {
+      typeId,
+      values: new Set(),
+      pathsByValue: new Map(),
+      segmentsByPath: new Map(),
+    };
+    state.domains.set(domainKey, domain);
   }
-  return (schema as unknown as { readonly _zod?: { readonly def?: ZodDef } })
-    ._zod?.def;
+  const pathText = formatPath(path);
+  for (const raw of values) {
+    const value = literalCanonical(raw);
+    domain.values.add(value);
+    let paths = domain.pathsByValue.get(value);
+    if (paths === undefined) {
+      paths = new Set();
+      domain.pathsByValue.set(value, paths);
+    }
+    paths.add(pathText);
+  }
+  domain.segmentsByPath.set(pathText, path);
 }
 
-function walkSchema(
-  schema: z.ZodType,
+function walkPublicType(
+  node: PublicTypeNode,
   path: readonly PathSegment[],
-  state: SchemaWalkState,
-  visited: Set<z.ZodType>,
-  lazyStack: ReadonlySet<z.ZodType> = new Set(),
-  depth = 0,
+  state: WalkState,
 ): void {
-  if (depth > maximumSchemaDepth) {
-    addUnsupported(state, path, "maximum-depth");
-    return;
-  }
-  if (visited.has(schema)) return;
-  // Shared style, color, and motion schemas are embedded at many author paths. Enumerating each
-  // schema object once per capability keeps one representative path per value vocabulary, so a
-  // scene does not have to repeat the same palette at every embedding site.
-  visited.add(schema);
-  const def = zodDefOf(schema);
-  if (def === undefined || typeof def.type !== "string") {
-    addUnsupported(state, path, "unknown");
-    return;
-  }
-  switch (def.type) {
-    case "enum": {
-      const values =
-        def.entries === undefined ? [] : Object.values(def.entries);
-      for (const value of values) addSchemaValue(state, path, value);
+  switch (node.kind) {
+    case "union": {
+      const literalValues: (string | number | boolean)[] = [];
+      for (const member of node.members) {
+        if (member.kind === "literal") literalValues.push(member.value);
+      }
+      if (literalValues.length > 0) {
+        addDomainValue(
+          state,
+          `${state.capability}\u0000${state.declaration}\u0000${state.root}\u0000u:${node.typeId}`,
+          node.typeId,
+          path,
+          literalValues,
+        );
+      }
+      for (const member of node.members) {
+        if (member.kind === "literal") continue;
+        walkPublicType(member, path, state);
+      }
       return;
     }
     case "literal": {
-      for (const value of def.values ?? [def.value]) {
-        addSchemaValue(state, path, value);
-      }
-      return;
-    }
-    case "union": {
-      for (const option of def.options ?? []) {
-        walkSchema(option, path, state, visited, lazyStack, depth + 1);
-      }
+      addDomainValue(
+        state,
+        `${state.capability}\u0000${state.declaration}\u0000${state.root}\u0000l:${node.typeId}:${formatPath(path)}`,
+        node.typeId,
+        path,
+        [node.value],
+      );
       return;
     }
     case "object": {
-      for (const [key, child] of Object.entries(def.shape ?? {})) {
-        walkSchema(
-          child,
-          appendKey(path, key),
-          state,
-          visited,
-          lazyStack,
-          depth + 1,
-        );
+      for (const property of node.properties) {
+        walkPublicType(property.type, appendKey(path, property.name), state);
       }
-      if (def.catchall !== undefined) {
-        const catchallType = zodDefOf(def.catchall)?.type;
-        if (catchallType !== undefined && catchallType !== "never") {
-          walkSchema(
-            def.catchall,
-            appendAnyKey(path),
-            state,
-            visited,
-            lazyStack,
-            depth + 1,
-          );
-        }
+      if (node.indexValue !== undefined) {
+        walkPublicType(node.indexValue, appendAnyKey(path), state);
       }
       return;
     }
     case "array": {
-      if (def.element !== undefined) {
-        walkSchema(
-          def.element,
-          appendItem(path),
-          state,
-          visited,
-          lazyStack,
-          depth + 1,
-        );
-      }
+      walkPublicType(node.element, appendItem(path), state);
       return;
     }
     case "tuple": {
-      for (const item of def.items ?? []) {
-        walkSchema(
-          item,
-          appendItem(path),
-          state,
-          visited,
-          lazyStack,
-          depth + 1,
-        );
-      }
-      if (def.rest !== undefined && def.rest !== null) {
-        walkSchema(
-          def.rest,
-          appendItem(path),
-          state,
-          visited,
-          lazyStack,
-          depth + 1,
-        );
+      for (const element of node.elements) {
+        walkPublicType(element.type, appendItem(path), state);
       }
       return;
     }
-    case "record": {
-      if (def.valueType !== undefined) {
-        walkSchema(
-          def.valueType,
-          appendAnyKey(path),
-          state,
-          visited,
-          lazyStack,
-          depth + 1,
-        );
-      }
+    case "opaque": {
+      state.opaque.set(
+        `${state.capability}\u0000${state.declaration}\u0000${formatPath(path)}`,
+        {
+          capability: state.capability,
+          declaration: state.declaration,
+          path: formatPath(path),
+          handle: node.handle,
+        },
+      );
       return;
     }
-    case "intersection": {
-      if (def.left !== undefined) {
-        walkSchema(def.left, path, state, visited, lazyStack, depth + 1);
-      }
-      if (def.right !== undefined) {
-        walkSchema(def.right, path, state, visited, lazyStack, depth + 1);
-      }
-      return;
-    }
-    case "pipe": {
-      if (def.in !== undefined) {
-        walkSchema(def.in, path, state, visited, lazyStack, depth + 1);
-      }
-      return;
-    }
-    case "custom": {
-      addOpaque(state, path, schema);
-      return;
-    }
-    case "lazy": {
-      if (lazyStack.has(schema)) {
-        addUnsupported(state, path, "recursive-lazy");
-        return;
-      }
-      const nextStack = new Set(lazyStack);
-      nextStack.add(schema);
-      const target = def.getter?.();
-      if (target === undefined) {
-        addUnsupported(state, path, "lazy");
-        return;
-      }
-      walkSchema(target, path, state, visited, nextStack, depth + 1);
-      return;
-    }
-    case "optional":
-    case "nullable":
-    case "nonoptional":
-    case "readonly":
-    case "default":
-    case "prefault":
-    case "catch":
-    case "success": {
-      if (def.innerType !== undefined) {
-        walkSchema(def.innerType, path, state, visited, lazyStack, depth + 1);
-      } else {
-        addUnsupported(state, path, def.type);
-      }
-      return;
-    }
-    case "any":
-    case "unknown":
-    case "never":
-    case "void":
-    case "undefined":
+    case "scalar":
     case "null":
-    case "boolean":
-    case "string":
-    case "number":
-    case "bigint":
-    case "nan":
-    case "symbol":
-    case "function":
-    case "date":
-    case "file":
+    case "never":
+    case "cycle":
       return;
-    default:
-      addUnsupported(state, path, def.type);
   }
 }
 
-/** Enumerates every enum, literal, and discriminated union value reachable from `roots`. */
-export function enumerateAuthorSchemaValues(
-  roots: readonly AuthorSchemaRoot[],
-): readonly AuthorValuePair[] {
-  return walkAuthorSchema(roots)
-    .values.map(({ capability, path, value }) => ({
-      capability,
-      path,
-      value,
-    }))
-    .sort(comparePairs);
-}
-
-function walkAuthorSchema(roots: readonly AuthorSchemaRoot[]): WalkedSchema {
-  const values = new Map<string, SchemaValueTarget>();
-  const opaque = new Map<string, SchemaOpaqueTarget>();
-  const unsupported = new Map<string, AuthorSchemaUnsupportedPath>();
-  const visitedByCapability = new Map<OfficialCapabilityName, Set<z.ZodType>>();
+function walkRoots(roots: readonly PublicTypeRoot[]): WalkedRoots {
+  const domains = new Map<string, ValueDomain>();
+  const opaque = new Map<string, OpaqueTarget>();
   for (const root of roots) {
-    let visited = visitedByCapability.get(root.capability);
-    if (visited === undefined) {
-      visited = new Set();
-      visitedByCapability.set(root.capability, visited);
-    }
-    const state: SchemaWalkState = {
+    // Each root is an independent traversal scope: shared types at other roots
+    // are never skipped because an earlier root already visited them.
+    const state: WalkState = {
       capability: root.capability,
-      values: [],
-      opaque: [],
-      unsupported: [],
+      declaration: root.declaration,
+      root: root.path,
+      domains: new Map(),
+      opaque: new Map(),
     };
-    walkSchema(root.schema, parseRootPath(root.path), state, visited);
-    for (const pair of state.values) {
-      const key = `${pair.capability}\u0000${pair.path}\u0000${pair.value}`;
-      if (!values.has(key)) values.set(key, pair);
+    walkPublicType(root.type, parsePath(root.path), state);
+    for (const [key, domain] of state.domains) {
+      const existing = domains.get(key);
+      if (existing === undefined) {
+        domains.set(key, {
+          key,
+          capability: root.capability,
+          declaration: root.declaration,
+          root: root.path,
+          typeId: domain.typeId,
+          values: new Set(domain.values),
+          pathsByValue: new Map(
+            [...domain.pathsByValue].map(([value, paths]) => [
+              value,
+              [...paths].sort(),
+            ]),
+          ),
+          segmentsByPath: new Map(domain.segmentsByPath),
+        });
+        continue;
+      }
+      const merged = {
+        key,
+        capability: existing.capability,
+        declaration: existing.declaration,
+        root: existing.root,
+        typeId: existing.typeId,
+        values: new Set([...existing.values, ...domain.values]),
+        pathsByValue: new Map(existing.pathsByValue),
+        segmentsByPath: new Map(existing.segmentsByPath),
+      };
+      for (const [value, paths] of domain.pathsByValue) {
+        const bucket = new Set(merged.pathsByValue.get(value) ?? []);
+        for (const path of paths) bucket.add(path);
+        merged.pathsByValue.set(value, [...bucket].sort());
+      }
+      for (const [path, segments] of domain.segmentsByPath) {
+        merged.segmentsByPath.set(path, segments);
+      }
+      domains.set(key, merged);
     }
-    for (const entry of state.opaque) {
-      opaque.set(`${entry.capability}\u0000${entry.path}`, entry);
-    }
-    for (const entry of state.unsupported) {
-      unsupported.set(
-        `${entry.capability}\u0000${entry.path}\u0000${entry.nodeType}`,
-        entry,
-      );
+    for (const [key, target] of state.opaque) {
+      opaque.set(key, target);
     }
   }
   return {
-    values: [...values.values()],
+    domains: subsumeDomains([...domains.values()]),
     opaque: [...opaque.values()],
-    unsupported: [...unsupported.values()],
   };
+}
+
+/**
+ * Merges a shared value vocabulary reached through a wrapper alias within one
+ * top-level property root. `ThemeColor` inside a `SlideBackground` wrapper, for
+ * example, does not need a second independent pass over the same scheme colors.
+ *
+ * Domains never merge across top-level roots (`enter`, `emphasis`, `exit`,
+ * `motion`, `notesHeaderFooter`, `placeholders`, ...). Each unexempted root must
+ * be covered on its own, so one covered mount point can never mask a sibling.
+ */
+function subsumeDomains(
+  domains: readonly ValueDomain[],
+): readonly ValueDomain[] {
+  const byRoot = new Map<string, ValueDomain[]>();
+  for (const domain of domains) {
+    const key = `${domain.capability}\u0000${domain.declaration}\u0000${domain.root}`;
+    const bucket = byRoot.get(key) ?? [];
+    byRoot.set(key, [...bucket, domain]);
+  }
+  const result: ValueDomain[] = [];
+  for (const bucket of byRoot.values()) {
+    const ordered = [...bucket].sort(
+      (left, right) =>
+        right.values.size - left.values.size ||
+        left.key.localeCompare(right.key),
+    );
+    const kept: ValueDomain[] = [];
+    for (const domain of ordered) {
+      const target = kept.find((candidate) =>
+        [...domain.values].every((value) => candidate.values.has(value)),
+      );
+      if (target === undefined) {
+        kept.push(domain);
+        continue;
+      }
+      const pathsByValue = new Map(target.pathsByValue);
+      for (const [value, paths] of domain.pathsByValue) {
+        const bucketPaths = new Set(pathsByValue.get(value) ?? []);
+        for (const path of paths) bucketPaths.add(path);
+        pathsByValue.set(value, [...bucketPaths].sort());
+      }
+      const segmentsByPath = new Map(target.segmentsByPath);
+      for (const [path, segments] of domain.segmentsByPath) {
+        segmentsByPath.set(path, segments);
+      }
+      kept[kept.indexOf(target)] = {
+        ...target,
+        pathsByValue,
+        segmentsByPath,
+      };
+    }
+    result.push(...kept);
+  }
+  return result;
 }
 
 function comparePairs(left: AuthorValuePair, right: AuthorValuePair): number {
@@ -528,24 +483,93 @@ function comparePairs(left: AuthorValuePair, right: AuthorValuePair): number {
   );
 }
 
+/** Enumerates every sealed runtime handle path reachable from the public type roots. */
+export function enumerateAuthorOpaquePaths(
+  roots: readonly PublicTypeRoot[],
+): readonly AuthorOpaquePath[] {
+  return walkRoots(roots)
+    .opaque.map(({ capability, path }) => ({ capability, path }))
+    .sort(
+      (left, right) =>
+        left.capability.localeCompare(right.capability) ||
+        left.path.localeCompare(right.path),
+    );
+}
+
+/** Enumerates every literal value reachable from the public type roots. */
+export function enumerateAuthorValueValues(
+  roots: readonly PublicTypeRoot[],
+): readonly AuthorValuePair[] {
+  const pairs = new Map<string, AuthorValuePair>();
+  for (const domain of walkRoots(roots).domains) {
+    for (const [value, paths] of domain.pathsByValue) {
+      for (const path of paths) {
+        const pair = {
+          capability: domain.capability,
+          path,
+          value,
+        };
+        pairs.set(
+          `${pair.capability}\u0000${pair.path}\u0000${pair.value}`,
+          pair,
+        );
+      }
+    }
+  }
+  return [...pairs.values()].sort(comparePairs);
+}
+
 function isTraversable(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 type ActualTarget = {
+  readonly declaration: string;
   readonly segments: readonly PathSegment[];
   readonly value: unknown;
   readonly canonical: string | undefined;
 };
 
+type AccessorCache = WeakMap<object, Map<string, unknown>>;
+
+/**
+ * Reads an own property while memoizing getter results per object identity.
+ * Sealed font faces expose `data` as a copying getter; caching once per face prevents walking
+ * thousands of nodes that share one `Font` handle from duplicating gigabytes of font bytes.
+ */
+function readOwnPropertyCached(
+  record: Record<string, unknown>,
+  key: string,
+  accessorCache: AccessorCache,
+): unknown {
+  const descriptor = Object.getOwnPropertyDescriptor(record, key);
+  if (descriptor !== undefined && descriptor.get !== undefined) {
+    let cachedByKey = accessorCache.get(record);
+    if (cachedByKey === undefined) {
+      cachedByKey = new Map();
+      accessorCache.set(record, cachedByKey);
+    }
+    if (cachedByKey.has(key)) return cachedByKey.get(key);
+    const value = record[key];
+    cachedByKey.set(key, value);
+    return value;
+  }
+  return record[key];
+}
+
 function collectActualTargets(
+  declaration: string,
   value: unknown,
   path: readonly PathSegment[],
   values: ActualTarget[],
   stack: Set<unknown>,
+  accessorCache: AccessorCache,
+  includeNonCanonical: boolean,
 ): void {
   const canonical = canonicalValue(value);
-  values.push({ segments: path, value, canonical });
+  if (includeNonCanonical || canonical !== undefined) {
+    values.push({ declaration, segments: path, value, canonical });
+  }
   if (
     typeof value === "string" ||
     typeof value === "number" ||
@@ -567,8 +591,17 @@ function collectActualTargets(
     if (stack.has(value)) return;
     stack.add(value);
     try {
-      for (const item of value)
-        collectActualTargets(item, appendItem(path), values, stack);
+      for (const item of value) {
+        collectActualTargets(
+          declaration,
+          item,
+          appendItem(path),
+          values,
+          stack,
+          accessorCache,
+          includeNonCanonical,
+        );
+      }
     } finally {
       stack.delete(value);
     }
@@ -578,8 +611,17 @@ function collectActualTargets(
   if (stack.has(value)) return;
   stack.add(value);
   try {
-    for (const [key, item] of Object.entries(value)) {
-      collectActualTargets(item, appendKey(path, key), values, stack);
+    for (const key of Object.keys(value)) {
+      const item = readOwnPropertyCached(value, key, accessorCache);
+      collectActualTargets(
+        declaration,
+        item,
+        appendKey(path, key),
+        values,
+        stack,
+        accessorCache,
+        includeNonCanonical,
+      );
     }
   } finally {
     stack.delete(value);
@@ -591,77 +633,113 @@ type DocumentValues = {
   readonly all: readonly ActualTarget[];
 };
 
+/**
+ * Observations stay attributed to both the capability whose scenario authored them and the exact
+ * public declaration (`node.type`) that mounted the prop. A document registered under `box` cannot
+ * satisfy a `shape` domain, and within one capability a `slide-layout` node cannot satisfy a
+ * `slide-master` or `slide` domain at a shared top-level root.
+ */
 function collectDocumentValues(
   documents: readonly AuthorValueDocument[],
-): DocumentValues {
-  const values: ActualTarget[] = [];
+  options: { readonly includeNonCanonical?: boolean } = {},
+): ReadonlyMap<OfficialCapabilityName, DocumentValues> {
+  const includeNonCanonical = options.includeNonCanonical ?? true;
+  const accessorCache: AccessorCache = new WeakMap();
+  const valuesByCapability = new Map<OfficialCapabilityName, ActualTarget[]>();
   for (const document of documents) {
-    const visit = (node: CommonNode): void => {
-      collectActualTargets(node.props, [], values, new Set());
-      for (const child of node.children) {
-        if (
-          typeof child === "object" &&
-          child !== null &&
-          "props" in child &&
-          "children" in child
-        ) {
-          visit(child as CommonNode);
-        }
-      }
-    };
-    visit(document.document);
+    const values = valuesByCapability.get(document.capability) ?? [];
+    walkDocumentNodes(document.document, (node) => {
+      collectActualTargets(
+        node.type,
+        node.props,
+        [],
+        values,
+        new Set(),
+        accessorCache,
+        includeNonCanonical,
+      );
+    });
+    valuesByCapability.set(document.capability, values);
   }
-  const byValue = new Map<string, ActualTarget[]>();
-  for (const value of values) {
-    if (value.canonical === undefined) continue;
-    const bucket = byValue.get(value.canonical);
-    if (bucket === undefined) byValue.set(value.canonical, [value]);
-    else bucket.push(value);
+  const byCapability = new Map<OfficialCapabilityName, DocumentValues>();
+  for (const [capability, values] of valuesByCapability) {
+    const byValue = new Map<string, ActualTarget[]>();
+    for (const value of values) {
+      if (value.canonical === undefined) continue;
+      const bucket = byValue.get(value.canonical);
+      if (bucket === undefined) byValue.set(value.canonical, [value]);
+      else bucket.push(value);
+    }
+    byCapability.set(capability, {
+      canonicalByValue: byValue,
+      all: values,
+    });
   }
-  return { canonicalByValue: byValue, all: values };
+  return byCapability;
 }
 
 function matchesPath(
   pattern: readonly PathSegment[],
   actual: readonly PathSegment[],
 ): boolean {
-  if (pattern.length !== actual.length) return false;
-  for (let index = 0; index < pattern.length; index += 1) {
-    const expected = pattern[index]!;
-    const found = actual[index]!;
-    if (expected.kind === "item") {
-      if (found.kind !== "item") return false;
-    } else if (expected.kind === "anyKey") {
-      if (found.kind !== "key") return false;
-    } else if (found.kind !== "key" || found.key !== expected.key) {
-      return false;
+  if (pattern.length === 0) return actual.length === 0;
+  const [expected, ...rest] = pattern;
+  if (expected === undefined) return actual.length === 0;
+  if (expected.kind === "rest") {
+    if (rest.length === 0) return true;
+    for (let count = 0; count <= actual.length; count += 1) {
+      if (matchesPath(rest, actual.slice(count))) return true;
     }
+    return false;
   }
-  return true;
+  const [found, ...actualRest] = actual;
+  if (found === undefined) return false;
+  if (expected.kind === "item") {
+    if (found.kind !== "item") return false;
+  } else if (expected.kind === "anyKey") {
+    if (found.kind !== "key" && found.kind !== "anyKey") return false;
+  } else if (found.kind !== "key" || found.key !== expected.key) {
+    return false;
+  }
+  return matchesPath(rest, actualRest);
 }
 
 function describeExemption(exemption: AuthorValueExemption): string {
+  const scope = [
+    exemption.capability === undefined
+      ? undefined
+      : `capability ${exemption.capability}`,
+    exemption.declaration === undefined
+      ? undefined
+      : `declaration ${exemption.declaration}`,
+  ]
+    .filter((part) => part !== undefined)
+    .join(", ");
+  const scopeText = scope === "" ? "" : ` in ${scope}`;
   return exemption.type === "opaque"
-    ? `opaque exemption ${JSON.stringify(exemption.path)}`
-    : `${exemption.type} exemption ${JSON.stringify(exemption.path)} = ${formatExemptionValue(exemption.value)}`;
+    ? `opaque exemption ${JSON.stringify(exemption.path)}${scopeText}`
+    : `${exemption.type} exemption ${JSON.stringify(exemption.path)} = ${formatExemptionValue(exemption.value)}${scopeText}`;
+}
+
+function valuePaths(domain: ValueDomain, value: string): readonly string[] {
+  return domain.pathsByValue.get(value) ?? [];
 }
 
 /**
- * Compares author schema values against the documents of registered capability scenarios.
- * Value exemptions are path-and-value scoped; opaque exemptions are path scoped because one
- * custom schema instance can be embedded at several author paths.
+ * Compares public type values against the documents of registered capability
+ * scenarios. Exemptions remove one specific value at one specific path; a
+ * shared type never loses its coverage requirement at other mounted paths.
  */
 export function analyzeAuthorValueCoverage(
   input: AuthorValueCoverageInput,
 ): AuthorValueCoverageReport {
-  const walked = walkAuthorSchema(input.roots);
-  const actual = collectDocumentValues(input.documents);
-  const valueKeys = new Set(
-    walked.values.map((target) => `${target.path}\u0000${target.value}`),
-  );
+  const walked = walkRoots(input.roots);
+  const actual = collectDocumentValues(input.documents, {
+    includeNonCanonical: false,
+  });
   const opaquePaths = new Set(walked.opaque.map((target) => target.path));
-  const exemptedValues = new Set<string>();
-  const exemptedOpaque = new Set<string>();
+  const exemptedValues = new Map<string, Set<string>>();
+  const exemptedOpaque: AuthorValueExemption[] = [];
   const staleExemptions: AuthorValueExemption[] = [];
   const unexplainedExemptions: AuthorValueExemption[] = [];
   const invalidExemptions: AuthorValueInvalidExemption[] = [];
@@ -669,13 +747,18 @@ export function analyzeAuthorValueCoverage(
   for (const exemption of input.exemptions) {
     if (exemption.reason.trim() === "") unexplainedExemptions.push(exemption);
     if (exemption.type === "opaque") {
-      if (opaquePaths.has(exemption.path)) {
-        exemptedOpaque.add(exemption.path);
-      } else if (valueKeysHasPath(walked.values, exemption.path)) {
+      const opaqueTargets = walked.opaque.filter((target) =>
+        exemptionMatchesScope(exemption, target),
+      );
+      if (opaqueOccurrenceMatches(opaqueTargets, exemption.path)) {
+        exemptedOpaque.push(exemption);
+        continue;
+      }
+      if (valuePathExists(walked.domains, exemption.path, exemption)) {
         invalidExemptions.push({
           exemption,
           message:
-            "An opaque exemption must target a z.custom path, not an enumerated value path.",
+            "An opaque exemption must target a sealed runtime handle, not an enumerated value path.",
         });
       } else {
         staleExemptions.push(exemption);
@@ -694,37 +777,69 @@ export function analyzeAuthorValueCoverage(
       invalidExemptions.push({
         exemption,
         message:
-          "An enumerated value exemption cannot target a z.custom path; use an opaque exemption.",
+          "An enumerated value exemption cannot target an opaque handle; use an opaque exemption.",
       });
       continue;
     }
-    const key = `${exemption.path}\u0000${value}`;
-    if (valueKeys.has(key)) {
-      exemptedValues.add(key);
-    } else {
-      staleExemptions.push(exemption);
+    let matched = false;
+    for (const domain of walked.domains) {
+      if (
+        (exemption.capability !== undefined &&
+          domain.capability !== exemption.capability) ||
+        (exemption.declaration !== undefined &&
+          domain.declaration !== exemption.declaration)
+      ) {
+        continue;
+      }
+      if (!valuePaths(domain, value).includes(exemption.path)) continue;
+      matched = true;
+      const key = `${domain.key}\u0000${value}`;
+      const paths = exemptedValues.get(key) ?? new Set<string>();
+      paths.add(exemption.path);
+      exemptedValues.set(key, paths);
     }
+    if (!matched) staleExemptions.push(exemption);
   }
 
   const missing: AuthorValuePair[] = [];
-  for (const target of walked.values) {
-    if (exemptedValues.has(`${target.path}\u0000${target.value}`)) continue;
-    const candidates = actual.canonicalByValue.get(target.value) ?? [];
-    if (
-      !candidates.some((candidate) =>
-        matchesPath(target.segments, candidate.segments),
-      )
-    ) {
-      missing.push({
-        capability: target.capability,
-        path: target.path,
-        value: target.value,
+  for (const domain of walked.domains) {
+    for (const value of [...domain.values].sort()) {
+      const remaining = valuePaths(domain, value).filter(
+        (path) => !exemptedValues.get(`${domain.key}\u0000${value}`)?.has(path),
+      );
+      if (remaining.length === 0) continue;
+      const candidates =
+        actual.get(domain.capability)?.canonicalByValue.get(value) ?? [];
+      const covered = remaining.some((path) => {
+        const segments = domain.segmentsByPath.get(path) ?? parsePath(path);
+        return candidates.some(
+          (candidate) =>
+            candidate.declaration === domain.declaration &&
+            matchesPath(segments, candidate.segments),
+        );
       });
+      if (!covered) {
+        missing.push({
+          capability: domain.capability,
+          path: remaining[0]!,
+          value,
+        });
+      }
     }
   }
 
-  const unregisteredOpaque: AuthorSchemaOpaquePath[] = walked.opaque
-    .filter((entry) => !exemptedOpaque.has(entry.path))
+  const unregisteredOpaque: AuthorOpaquePath[] = walked.opaque
+    .filter(
+      (entry) =>
+        !exemptedOpaque.some(
+          (exemption) =>
+            matchesPath(parsePath(exemption.path), parsePath(entry.path)) &&
+            (exemption.capability === undefined ||
+              exemption.capability === entry.capability) &&
+            (exemption.declaration === undefined ||
+              exemption.declaration === entry.declaration),
+        ),
+    )
     .map(({ capability, path }) => ({ capability, path }))
     .sort(
       (left, right) =>
@@ -733,27 +848,64 @@ export function analyzeAuthorValueCoverage(
     );
 
   return {
-    missing: missing.sort(comparePairs),
+    missing: dedupePairs(missing).sort(comparePairs),
     unregisteredOpaque,
     staleExemptions: dedupeExemptions(staleExemptions).sort(compareExemptions),
     unexplainedExemptions: dedupeExemptions(unexplainedExemptions).sort(
       compareExemptions,
     ),
     invalidExemptions: dedupeInvalid(invalidExemptions),
-    unsupported: [...walked.unsupported].sort(
-      (left, right) =>
-        left.capability.localeCompare(right.capability) ||
-        left.path.localeCompare(right.path) ||
-        left.nodeType.localeCompare(right.nodeType),
-    ),
   };
 }
 
-function valueKeysHasPath(
-  values: readonly SchemaValueTarget[],
+function valuePathExists(
+  domains: readonly ValueDomain[],
+  path: string,
+  scope: AuthorValueExemptionScope,
+): boolean {
+  return domains.some(
+    (domain) =>
+      (scope.capability === undefined ||
+        domain.capability === scope.capability) &&
+      (scope.declaration === undefined ||
+        domain.declaration === scope.declaration) &&
+      domain.segmentsByPath.has(path),
+  );
+}
+
+function exemptionMatchesScope(
+  exemption: AuthorValueExemptionScope,
+  target: {
+    readonly capability: OfficialCapabilityName;
+    readonly declaration: string;
+  },
+): boolean {
+  return (
+    (exemption.capability === undefined ||
+      exemption.capability === target.capability) &&
+    (exemption.declaration === undefined ||
+      exemption.declaration === target.declaration)
+  );
+}
+
+function opaqueOccurrenceMatches(
+  opaque: readonly OpaqueTarget[],
   path: string,
 ): boolean {
-  return values.some((target) => target.path === path);
+  const pattern = parsePath(path);
+  return opaque.some((target) => matchesPath(pattern, parsePath(target.path)));
+}
+
+function dedupePairs(pairs: readonly AuthorValuePair[]): AuthorValuePair[] {
+  const seen = new Set<string>();
+  const result: AuthorValuePair[] = [];
+  for (const pair of pairs) {
+    const key = `${pair.capability}\u0000${pair.path}\u0000${pair.value}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(pair);
+  }
+  return result;
 }
 
 function compareExemptions(
@@ -801,8 +953,7 @@ function hasCoverageFailures(report: AuthorValueCoverageReport): boolean {
     report.unregisteredOpaque.length > 0 ||
     report.staleExemptions.length > 0 ||
     report.unexplainedExemptions.length > 0 ||
-    report.invalidExemptions.length > 0 ||
-    report.unsupported.length > 0
+    report.invalidExemptions.length > 0
   );
 }
 
@@ -815,12 +966,12 @@ function formatCoverageFailures(report: AuthorValueCoverageReport): string {
   }
   for (const entry of report.unregisteredOpaque) {
     lines.push(
-      `- opaque schema path: capability ${JSON.stringify(entry.capability)} path ${JSON.stringify(entry.path)} is unenumerable and needs an opaque exemption`,
+      `- opaque handle: capability ${JSON.stringify(entry.capability)} path ${JSON.stringify(entry.path)} needs an opaque exemption`,
     );
   }
   for (const entry of report.staleExemptions) {
     lines.push(
-      `- stale exemption: ${describeExemption(entry)} no longer exists in any author schema`,
+      `- stale exemption: ${describeExemption(entry)} no longer exists in the public author types`,
     );
   }
   for (const entry of report.unexplainedExemptions) {
@@ -831,11 +982,6 @@ function formatCoverageFailures(report: AuthorValueCoverageReport): string {
   for (const entry of report.invalidExemptions) {
     lines.push(
       `- invalid exemption: ${describeExemption(entry.exemption)}: ${entry.message}`,
-    );
-  }
-  for (const entry of report.unsupported) {
-    lines.push(
-      `- unsupported schema: capability ${JSON.stringify(entry.capability)} path ${JSON.stringify(entry.path)} uses unhandled Zod node ${JSON.stringify(entry.nodeType)}`,
     );
   }
   return lines.join("\n");
@@ -893,33 +1039,23 @@ function findInjectionCandidates(
   const key = path.at(-1);
   if (key?.kind !== "key") return [];
   const candidates: InjectionCandidate[] = [];
-  const visit = (node: CommonNode): void => {
+  walkDocumentNodes(document, (node) => {
     if (locateParent(node.props, parent) !== undefined) {
       candidates.push({ node, parent, key: key.key });
     }
-    for (const child of node.children) {
-      if (
-        typeof child === "object" &&
-        child !== null &&
-        "props" in child &&
-        "children" in child
-      ) {
-        visit(child as CommonNode);
-      }
-    }
-  };
-  visit(document);
+  });
   return candidates;
 }
 
-function cloneAlongPath(
+function injectAtPath(
   value: unknown,
   segments: readonly PathSegment[],
+  key: string,
+  injected: unknown,
 ): unknown {
   if (segments.length === 0) {
-    if (Array.isArray(value)) return [...value];
-    if (isRecordLike(value)) return { ...value };
-    return value;
+    if (!isRecordLike(value)) return { [key]: injected };
+    return { ...value, [key]: injected };
   }
   const [segment, ...rest] = segments;
   if (segment === undefined) return value;
@@ -929,7 +1065,7 @@ function cloneAlongPath(
     }
     return {
       ...value,
-      [segment.key]: cloneAlongPath(value[segment.key], rest),
+      [segment.key]: injectAtPath(value[segment.key], rest, key, injected),
     };
   }
   if (segment.kind === "item") {
@@ -937,41 +1073,103 @@ function cloneAlongPath(
       throw new Error("Cannot traverse an empty array.");
     }
     const copy = [...value];
-    copy[0] = cloneAlongPath(copy[0], rest);
+    copy[0] = injectAtPath(copy[0], rest, key, injected);
     return copy;
   }
   if (!isRecordLike(value)) throw new Error("Cannot traverse a record.");
-  const key = Object.keys(value)[0];
-  if (key === undefined) throw new Error("Cannot traverse an empty record.");
-  return { ...value, [key]: cloneAlongPath(value[key], rest) };
+  const recordKey = Object.keys(value)[0];
+  if (recordKey === undefined)
+    throw new Error("Cannot traverse an empty record.");
+  return {
+    ...value,
+    [recordKey]: injectAtPath(value[recordKey], rest, key, injected),
+  };
 }
 
 function injectValue(candidate: InjectionCandidate, value: unknown): void {
-  if (
-    candidate.parent.length === 1 &&
-    candidate.parent[0]?.kind === "key" &&
-    candidate.parent[0].key === "style"
-  ) {
-    candidate.node.style({ [candidate.key]: value } as never);
-    return;
-  }
   const first = candidate.parent[0];
   if (first === undefined) {
-    candidate.node.set({ [candidate.key]: value } as never);
+    candidate.node.set({ [candidate.key]: value });
     return;
   }
   if (first.kind !== "key") {
     throw new Error("Cannot inject a value without a root property.");
   }
-  const parent = cloneAlongPath(
+  const nextValue = injectAtPath(
     candidate.node.props[first.key],
     candidate.parent.slice(1),
+    candidate.key,
+    value,
   );
-  if (!isRecordLike(parent)) {
-    throw new Error(`Cannot inject ${formatPath(candidate.parent)}.`);
+  if (first.key === "style") {
+    candidate.node.style(nextValue as never);
+    return;
   }
-  parent[candidate.key] = value;
-  candidate.node.set({ [first.key]: parent } as never);
+  if (first.key === "children") {
+    throw new Error("Cannot inject a child node value.");
+  }
+  candidate.node.set({ [first.key]: nextValue });
+}
+
+/**
+ * Injects one value into a node and returns an undo callback that restores the exact prior
+ * top-level property or style field. Mutating and restoring one freshly built document per
+ * `(scenarioId, author)` lets `verifyUnusable` test every candidate through real `resolve`
+ * without re-running React expansion tens of thousands of times.
+ */
+function injectValueWithRestore(
+  node: CommonNode,
+  originalProps: Readonly<Record<string, unknown>>,
+  parent: readonly PathSegment[],
+  key: string,
+  value: unknown,
+): () => void {
+  const first = parent[0];
+  if (first === undefined) {
+    const previous = originalProps[key];
+    node.set({ [key]: value });
+    return () => {
+      node.set({ [key]: previous });
+    };
+  }
+  if (first.kind !== "key") {
+    throw new Error("Cannot inject a value without a root property.");
+  }
+  if (first.key === "children") {
+    throw new Error("Cannot inject a child node value.");
+  }
+  if (first.key === "style") {
+    const originalStyle = originalProps["style"];
+    const styleRecord = isRecordLike(originalStyle) ? originalStyle : {};
+    const rest = parent.slice(1);
+    if (rest.length === 0) {
+      const previous = styleRecord[key];
+      node.style({ [key]: value });
+      return () => {
+        node.style({ [key]: previous });
+      };
+    }
+    const styleSegment = rest[0];
+    if (styleSegment?.kind === "key") {
+      const previous = styleRecord[styleSegment.key];
+      const nextNested = injectAtPath(previous, rest.slice(1), key, value);
+      node.style({ [styleSegment.key]: nextNested });
+      return () => {
+        node.style({ [styleSegment.key]: previous });
+      };
+    }
+    const nextStyle = injectAtPath(originalStyle, rest, key, value);
+    node.style(nextStyle as never);
+    return () => {
+      node.style(styleRecord);
+    };
+  }
+  const previous = originalProps[first.key];
+  const nextValue = injectAtPath(previous, parent.slice(1), key, value);
+  node.set({ [first.key]: nextValue });
+  return () => {
+    node.set({ [first.key]: previous });
+  };
 }
 
 function samePackage(
@@ -1015,134 +1213,319 @@ async function createSourceDocument(
   return source.create();
 }
 
-type PathSourceIndex = {
-  readonly byPath: ReadonlyMap<
-    string,
-    readonly AuthorValueVerificationSource[]
-  >;
+type UniqueVerificationSource = {
+  readonly source: AuthorValueVerificationSource;
+  readonly capabilities: ReadonlySet<OfficialCapabilityName>;
 };
 
-function sourceKey(
-  capability: OfficialCapabilityName,
-  scenarioId: string,
-  author: "jsx" | "document",
-): string {
-  return `${capability}\u0000${scenarioId}\u0000${author}`;
-}
-
-function buildPathSourceIndex(
-  documents: readonly AuthorValueDocument[],
+/**
+ * Deduplicates shared scenarios across capabilities by `(scenarioId, author)` while keeping
+ * every capability scope attached to that source. Unscoped exemptions test each unique
+ * `(scenarioId, author)` once; capability-scoped exemptions still match every capability that
+ * registered the scenario.
+ */
+function deduplicateVerificationSources(
   sources: readonly AuthorValueVerificationSource[],
-): PathSourceIndex {
-  const sourcesByKey = new Map(
-    sources.map((source) => [
-      sourceKey(source.capability, source.scenarioId, source.author),
-      source,
-    ]),
-  );
-  const byPath = new Map<string, AuthorValueVerificationSource[]>();
-  for (const document of documents) {
-    const source = sourcesByKey.get(
-      sourceKey(document.capability, document.scenarioId, document.author),
-    );
-    if (source === undefined) continue;
-    const paths = new Set<string>();
-    const visit = (node: CommonNode): void => {
-      const targets: ActualTarget[] = [];
-      collectActualTargets(node.props, [], targets, new Set());
-      for (const target of targets) {
-        if (target.canonical === undefined) {
-          paths.add(formatPath(target.segments));
-        }
-      }
-      for (const child of node.children) {
-        if (
-          typeof child === "object" &&
-          child !== null &&
-          "props" in child &&
-          "children" in child
-        ) {
-          visit(child as CommonNode);
-        }
-      }
-    };
-    visit(document.document);
-    for (const path of paths) {
-      const bucket = byPath.get(path);
-      if (bucket === undefined) byPath.set(path, [source]);
-      else bucket.push(source);
+): readonly UniqueVerificationSource[] {
+  const byKey = new Map<
+    string,
+    {
+      readonly source: AuthorValueVerificationSource;
+      readonly capabilities: Set<OfficialCapabilityName>;
     }
-  }
-  return { byPath };
-}
-
-function sourcesForParent(
-  index: PathSourceIndex,
-  parent: readonly PathSegment[],
-): readonly AuthorValueVerificationSource[] {
-  const key = formatPath(parent);
-  if (!key.includes("*") && !key.includes("[]")) {
-    return index.byPath.get(key) ?? [];
-  }
-  const sources = new Set<AuthorValueVerificationSource>();
-  for (const [path, candidates] of index.byPath) {
-    if (matchesPath(parent, parseRootPath(path))) {
-      for (const candidate of candidates) sources.add(candidate);
-    }
-  }
-  return [...sources];
-}
-
-async function verifyUnusable(
-  exemption: Extract<AuthorValueExemption, { type: "unusable" }>,
-  path: readonly PathSegment[],
-  sources: readonly AuthorValueVerificationSource[],
-  harness: AuthorValueExemptionHarness,
-): Promise<AuthorValueExemptionFailure | undefined> {
-  let foundCandidate = false;
-  let resolveAccepted = false;
-  let lastError: unknown;
+  >();
   for (const source of sources) {
-    const probe = await createSourceDocument(source);
-    const candidates = findInjectionCandidates(probe, path);
-    if (candidates.length === 0) continue;
-    foundCandidate = true;
-    for (let index = 0; index < candidates.length; index += 1) {
-      const document = index === 0 ? probe : await createSourceDocument(source);
-      const candidate = findInjectionCandidates(document, path)[index];
-      if (candidate === undefined) continue;
-      try {
-        injectValue(candidate, exemption.value);
-      } catch (error) {
-        lastError = error;
+    const key = `${source.scenarioId}\u0000${source.author}`;
+    const existing = byKey.get(key);
+    if (existing === undefined) {
+      byKey.set(key, {
+        source,
+        capabilities: new Set([source.capability]),
+      });
+    } else {
+      existing.capabilities.add(source.capability);
+    }
+  }
+  return [...byKey.values()];
+}
+
+const motionEffectRootKeys = new Set([
+  "enter",
+  "emphasis",
+  "exit",
+  "startAt",
+  "publishStart",
+  "publishEnd",
+]);
+
+function isMotionEffectPath(path: readonly PathSegment[]): boolean {
+  const first = path[0];
+  return first?.kind === "key" && motionEffectRootKeys.has(first.key);
+}
+
+type ScannedNode = {
+  readonly node: CommonNode;
+  props: Readonly<Record<string, unknown>> | undefined;
+};
+
+function getScannedNodeProps(
+  entry: ScannedNode,
+): Readonly<Record<string, unknown>> {
+  if (entry.props === undefined) {
+    entry.props = entry.node.props;
+  }
+  return entry.props;
+}
+
+type UnusableExemptionState = {
+  readonly index: number;
+  readonly exemption: Extract<AuthorValueExemption, { type: "unusable" }>;
+  readonly parent: readonly PathSegment[];
+  readonly leafKey: string;
+  injectedCount: number;
+  rejectedByBuildErrorCount: number;
+  readonly acceptedSites: string[];
+  lastUnexpectedError: unknown;
+};
+
+type UnusableCandidateGroup = {
+  readonly parentKey: string;
+  readonly parent: readonly PathSegment[];
+  readonly declaration: string | undefined;
+  readonly isMotionRoot: boolean;
+  readonly items: UnusableExemptionState[];
+};
+
+/**
+ * Temporarily moves a direct deck slide containing `targetNode` to the front of the slide list so
+ * `resolve` reaches the injected slide immediately instead of resolving unrelated earlier slides on
+ * every exemption check. All slides, masters, layouts, and ids remain intact in the deck.
+ */
+function prioritizeTargetSlide(
+  document: CommonNode,
+  targetNode: CommonNode,
+): () => void {
+  if (document.type !== "deck") return () => {};
+  let slideNode: CommonNode | undefined = targetNode;
+  while (slideNode !== undefined && slideNode.parent !== document) {
+    slideNode = slideNode.parent;
+  }
+  if (slideNode === undefined || slideNode.type !== "slide") return () => {};
+  const deckChildren = document.children;
+  const firstSlide = deckChildren.find(
+    (child): child is CommonNode =>
+      isCommonNodeLike(child) && child.type === "slide",
+  );
+  if (firstSlide === undefined || firstSlide === slideNode) return () => {};
+  const currentIndex = deckChildren.indexOf(slideNode);
+  if (currentIndex === -1) return () => {};
+  const nextSibling = deckChildren
+    .slice(currentIndex + 1)
+    .find((child): child is CommonNode => isCommonNodeLike(child));
+  (
+    slideNode as unknown as {
+      moveTo(parent: CommonNode, before?: CommonNode): unknown;
+    }
+  ).moveTo(document, firstSlide);
+  return () => {
+    (
+      slideNode as unknown as {
+        moveTo(parent: CommonNode, before?: CommonNode): unknown;
+      }
+    ).moveTo(document, nextSibling);
+  };
+}
+
+async function verifyUnusableExemptions(
+  exemptions: readonly {
+    readonly index: number;
+    readonly exemption: Extract<AuthorValueExemption, { type: "unusable" }>;
+    readonly path: readonly PathSegment[];
+  }[],
+  uniqueSources: readonly UniqueVerificationSource[],
+  harness: AuthorValueExemptionHarness,
+): Promise<ReadonlyMap<number, AuthorValueExemptionFailure>> {
+  const failures = new Map<number, AuthorValueExemptionFailure>();
+  if (exemptions.length === 0) return failures;
+
+  const states: UnusableExemptionState[] = [];
+  const groupsByKey = new Map<string, UnusableCandidateGroup>();
+  for (const entry of exemptions) {
+    const leaf = entry.path.at(-1);
+    if (leaf?.kind !== "key") continue;
+    const parent = entry.path.slice(0, -1);
+    const parentKey = formatPath(parent);
+    const isMotionRoot = isMotionEffectPath(entry.path);
+    const state: UnusableExemptionState = {
+      index: entry.index,
+      exemption: entry.exemption,
+      parent,
+      leafKey: leaf.key,
+      injectedCount: 0,
+      rejectedByBuildErrorCount: 0,
+      acceptedSites: [],
+      lastUnexpectedError: undefined,
+    };
+    states.push(state);
+    const groupKey = `${parentKey}\u0000${entry.exemption.declaration ?? "*"}\u0000${isMotionRoot ? "1" : "0"}`;
+    let group = groupsByKey.get(groupKey);
+    if (group === undefined) {
+      group = {
+        parentKey,
+        parent,
+        declaration: entry.exemption.declaration,
+        isMotionRoot,
+        items: [],
+      };
+      groupsByKey.set(groupKey, group);
+    }
+    group.items.push(state);
+  }
+  const groups = [...groupsByKey.values()];
+
+  for (const unique of uniqueSources) {
+    const document = await createSourceDocument(unique.source);
+    const scannedNodes: ScannedNode[] = [];
+    const presentTypes = new Set<string>();
+    walkDocumentNodes(document, (node) => {
+      scannedNodes.push({ node, props: undefined });
+      presentTypes.add(node.type);
+    });
+
+    const parentMatches = new Map<
+      string,
+      readonly {
+        readonly entry: ScannedNode;
+        readonly candidateIndex: number;
+      }[]
+    >();
+    const matchesForParent = (
+      parentKey: string,
+      parent: readonly PathSegment[],
+    ): readonly {
+      readonly entry: ScannedNode;
+      readonly candidateIndex: number;
+    }[] => {
+      const cached = parentMatches.get(parentKey);
+      if (cached !== undefined) return cached;
+      const matched: {
+        readonly entry: ScannedNode;
+        readonly candidateIndex: number;
+      }[] = [];
+      let candidateIndex = 0;
+      for (const entry of scannedNodes) {
+        if (locateParent(getScannedNodeProps(entry), parent) !== undefined) {
+          matched.push({ entry, candidateIndex });
+          candidateIndex += 1;
+        }
+      }
+      parentMatches.set(parentKey, matched);
+      return matched;
+    };
+
+    for (const group of groups) {
+      if (
+        group.declaration !== undefined &&
+        !presentTypes.has(group.declaration)
+      ) {
         continue;
       }
-      try {
-        await harness.resolve(document);
-        resolveAccepted = true;
-      } catch (error) {
-        if (error instanceof BuildError) return undefined;
-        lastError = error;
+      const matchingItems = group.items.filter(
+        (item) =>
+          item.exemption.capability === undefined ||
+          unique.capabilities.has(item.exemption.capability),
+      );
+      if (matchingItems.length === 0) continue;
+
+      const representatives: {
+        readonly entry: ScannedNode;
+        readonly candidateIndex: number;
+      }[] = [];
+      const candidateTypes = new Set<string>();
+      for (const candidate of matchesForParent(group.parentKey, group.parent)) {
+        const nodeType = candidate.entry.node.type;
+        if (group.declaration !== undefined && nodeType !== group.declaration) {
+          continue;
+        }
+        // A node with `motion: false` opts out of effect processing entirely; it neither accepts
+        // nor rejects the value, so it is not a candidate site for motion-effect exemptions.
+        if (
+          group.isMotionRoot &&
+          getScannedNodeProps(candidate.entry)["motion"] === false
+        ) {
+          continue;
+        }
+        // Style/parameter validation is uniform per declaration kind. One representative per kind
+        // proves every candidate kind rejects without re-resolving hundreds of identical nodes.
+        if (candidateTypes.has(nodeType)) continue;
+        candidateTypes.add(nodeType);
+        representatives.push(candidate);
+      }
+      if (representatives.length === 0) continue;
+
+      for (const { entry, candidateIndex } of representatives) {
+        const restoreOrder = prioritizeTargetSlide(document, entry.node);
+        try {
+          for (const item of matchingItems) {
+            let restore: (() => void) | undefined;
+            try {
+              restore = injectValueWithRestore(
+                entry.node,
+                getScannedNodeProps(entry),
+                group.parent,
+                item.leafKey,
+                item.exemption.value,
+              );
+            } catch (error) {
+              item.lastUnexpectedError = error;
+              continue;
+            }
+            item.injectedCount += 1;
+            try {
+              await harness.resolve(document);
+              item.acceptedSites.push(
+                `${unique.source.scenarioId} (${unique.source.author}) candidate#${candidateIndex}`,
+              );
+            } catch (error) {
+              if (error instanceof BuildError) {
+                item.rejectedByBuildErrorCount += 1;
+              } else {
+                item.lastUnexpectedError = error;
+              }
+            } finally {
+              restore();
+            }
+          }
+        } finally {
+          restoreOrder();
+        }
       }
     }
   }
-  if (!foundCandidate) {
-    return {
-      exemption,
-      message: `No registered capability scenario authors the parent path of ${JSON.stringify(exemption.path)}.`,
-    };
+
+  for (const state of states) {
+    if (state.injectedCount === 0) {
+      // The path is not mounted by any registered scenario, so no candidate can accept the value.
+      // Treat the universal claim as vacuously true; if a future scenario mounts the slot, this
+      // exemption is re-tested against it and fails loudly when resolve accepts the value.
+      continue;
+    }
+    if (state.acceptedSites.length > 0) {
+      failures.set(state.index, {
+        exemption: state.exemption,
+        message: `The value was accepted during resolve at ${state.acceptedSites.slice(0, 3).join(", ")}; every candidate site must reject with BuildError.`,
+      });
+      continue;
+    }
+    if (state.rejectedByBuildErrorCount !== state.injectedCount) {
+      failures.set(state.index, {
+        exemption: state.exemption,
+        message: `Expected every injected candidate (${state.injectedCount}) to fail with BuildError, but only ${state.rejectedByBuildErrorCount} threw BuildError${state.lastUnexpectedError === undefined ? "" : ` (last error: ${describeError(state.lastUnexpectedError)})`}.`,
+      });
+    }
   }
-  if (resolveAccepted) {
-    return {
-      exemption,
-      message:
-        "The value was accepted during resolve; it is not unusable in the authored context.",
-    };
-  }
-  return {
-    exemption,
-    message: `The value could not be injected and rejected by resolve${lastError === undefined ? "" : ` (last error: ${describeError(lastError)})`}.`,
-  };
+
+  return failures;
 }
 
 function describeError(error: unknown): string {
@@ -1153,15 +1536,31 @@ function describeError(error: unknown): string {
 async function verifyDoesNotAffectOutput(
   exemption: Extract<AuthorValueExemption, { type: "does-not-affect-output" }>,
   path: readonly PathSegment[],
-  sources: readonly AuthorValueVerificationSource[],
+  sources: readonly UniqueVerificationSource[],
   harness: AuthorValueExemptionHarness,
 ): Promise<AuthorValueExemptionFailure | undefined> {
   let foundCandidate = false;
   let lastError: unknown;
-  for (const source of sources) {
+  for (const { source, capabilities } of sources) {
+    if (
+      exemption.capability !== undefined &&
+      !capabilities.has(exemption.capability)
+    ) {
+      continue;
+    }
     const base = await createSourceDocument(source);
+    const hasCandidate = findInjectionCandidates(base, path).some(
+      (candidate) =>
+        exemption.declaration === undefined ||
+        candidate.node.type === exemption.declaration,
+    );
+    if (!hasCandidate) continue;
     const variant = await createSourceDocument(source);
-    const variantCandidate = findInjectionCandidates(variant, path)[0];
+    const variantCandidate = findInjectionCandidates(variant, path).find(
+      (candidate) =>
+        exemption.declaration === undefined ||
+        candidate.node.type === exemption.declaration,
+    );
     if (variantCandidate === undefined) continue;
     foundCandidate = true;
     try {
@@ -1193,47 +1592,73 @@ async function verifyDoesNotAffectOutput(
   };
 }
 
+function isOpaqueHandleCompatible(
+  handle: OpaqueHandleKind,
+  value: unknown,
+): boolean {
+  switch (handle) {
+    case "Uint8Array":
+      return value instanceof Uint8Array;
+    case "Date":
+      return value instanceof Date;
+    case "AbortSignal":
+      return typeof value === "object" && value !== null && "aborted" in value;
+    case "URL":
+      return value instanceof URL;
+    case "FontProvider":
+      return typeof value === "function";
+    case "CommonNode":
+      return isCommonNodeLike(value);
+    case "CommonContainer":
+      return (
+        typeof value === "object" &&
+        value !== null &&
+        "children" in value &&
+        "append" in value
+      );
+    case "ReactElement":
+      return typeof value === "object" && value !== null;
+    case "Theme":
+    case "MorphKey":
+    case "MotionScopeHandle":
+    case "SlideLayoutDefinition":
+    case "SlideLayoutContainer":
+      return (
+        (typeof value === "object" && value !== null) ||
+        typeof value === "function"
+      );
+  }
+  return false;
+}
+
 async function verifyOpaque(
   exemption: Extract<AuthorValueExemption, { type: "opaque" }>,
-  walked: WalkedSchema,
-  observed: DocumentValues,
+  walked: WalkedRoots,
+  observed: ReadonlyMap<OfficialCapabilityName, DocumentValues>,
 ): Promise<AuthorValueExemptionFailure | undefined> {
+  const pattern = parsePath(exemption.path);
   const targets = walked.opaque.filter(
-    (target) => target.path === exemption.path,
+    (target) =>
+      exemptionMatchesScope(exemption, target) &&
+      matchesPath(pattern, parsePath(target.path)),
   );
   if (targets.length === 0) {
     return {
       exemption,
-      message: `${JSON.stringify(exemption.path)} is not a z.custom schema path.`,
+      message: `${JSON.stringify(exemption.path)} is not a public opaque handle path.`,
     };
   }
-  const schemas = new Set(targets.map((target) => target.schema));
-  for (const schema of schemas) {
-    const targetSegments = targets
-      .filter((target) => target.schema === schema)
-      .map((target) => target.segments);
-    let matched = false;
-    for (const actual of observed.all) {
-      if (
-        !targetSegments.some((segments) =>
-          matchesPath(segments, actual.segments),
-        )
-      ) {
-        continue;
-      }
-      try {
-        if (schema.safeParse(actual.value).success) {
-          matched = true;
-          break;
-        }
-      } catch {
-        // A custom parser can throw for an incompatible authored value; try the next value.
-      }
-    }
+  for (const target of targets) {
+    const matched = (observed.get(target.capability)?.all ?? []).some(
+      (actual) =>
+        actual.declaration === target.declaration &&
+        matchesPath(pattern, actual.segments) &&
+        isOpaqueHandleCompatible(target.handle, actual.value),
+    );
     if (!matched) {
       return {
         exemption,
-        message: `No registered capability scenario supplies a legal value for the custom schema at ${JSON.stringify(exemption.path)}.`,
+        message: `No ${target.capability} capability scenario supplies a legal ${target.handle} value for ${JSON.stringify(exemption.path)}.`,
       };
     }
   }
@@ -1242,44 +1667,92 @@ async function verifyOpaque(
 
 /**
  * Verifies exemptions with the only accepted evidence: a typed resolve rejection, an identical
- * emitted package, or a legal custom-schema value in a scenario. Synthetic tests inject their own
+ * emitted package, or a legal sealed handle value in a scenario. Synthetic tests inject their own
  * harness; the capability check uses the real resolve and emit stages.
  */
 export async function verifyAuthorValueExemptions(input: {
-  readonly roots: readonly AuthorSchemaRoot[];
+  readonly roots: readonly PublicTypeRoot[];
   readonly documents: readonly AuthorValueDocument[];
   readonly sources: readonly AuthorValueVerificationSource[];
   readonly exemptions: readonly AuthorValueExemption[];
   readonly harness: AuthorValueExemptionHarness;
 }): Promise<readonly AuthorValueExemptionFailure[]> {
-  const walked = walkAuthorSchema(input.roots);
-  const observed = collectDocumentValues(input.documents);
-  const pathSources = buildPathSourceIndex(input.documents, input.sources);
-  const failures: AuthorValueExemptionFailure[] = [];
-  for (const exemption of input.exemptions) {
+  const failuresByIndex = new Map<number, AuthorValueExemptionFailure>();
+  const opaqueEntries: {
+    readonly index: number;
+    readonly exemption: Extract<AuthorValueExemption, { type: "opaque" }>;
+  }[] = [];
+  const unusableEntries: {
+    readonly index: number;
+    readonly exemption: Extract<AuthorValueExemption, { type: "unusable" }>;
+    readonly path: readonly PathSegment[];
+  }[] = [];
+  const noOpEntries: {
+    readonly index: number;
+    readonly exemption: Extract<
+      AuthorValueExemption,
+      { type: "does-not-affect-output" }
+    >;
+    readonly path: readonly PathSegment[];
+  }[] = [];
+
+  for (const [index, exemption] of input.exemptions.entries()) {
     if (exemption.reason.trim() === "") continue;
-    const path = parseRootPath(exemption.path);
-    let failure: AuthorValueExemptionFailure | undefined;
     if (exemption.type === "opaque") {
-      failure = await verifyOpaque(exemption, walked, observed);
+      opaqueEntries.push({ index, exemption });
     } else if (exemption.type === "unusable") {
-      failure = await verifyUnusable(
+      unusableEntries.push({
+        index,
         exemption,
-        path,
-        sourcesForParent(pathSources, path.slice(0, -1)),
-        input.harness,
-      );
+        path: parsePath(exemption.path),
+      });
     } else {
-      failure = await verifyDoesNotAffectOutput(
+      noOpEntries.push({
+        index,
         exemption,
-        path,
-        sourcesForParent(pathSources, path.slice(0, -1)),
-        input.harness,
-      );
+        path: parsePath(exemption.path),
+      });
     }
-    if (failure !== undefined) failures.push(failure);
   }
-  return failures;
+
+  // Run opaque checks first so the full observed-target index can be reclaimed before unusable
+  // resolution sweeps start.
+  if (opaqueEntries.length > 0) {
+    const walked = walkRoots(input.roots);
+    const observed = collectDocumentValues(input.documents, {
+      includeNonCanonical: true,
+    });
+    for (const { index, exemption } of opaqueEntries) {
+      const failure = await verifyOpaque(exemption, walked, observed);
+      if (failure !== undefined) failuresByIndex.set(index, failure);
+    }
+  }
+
+  const uniqueSources = deduplicateVerificationSources(input.sources);
+  if (unusableEntries.length > 0) {
+    const unusableFailures = await verifyUnusableExemptions(
+      unusableEntries,
+      uniqueSources,
+      input.harness,
+    );
+    for (const [index, failure] of unusableFailures) {
+      failuresByIndex.set(index, failure);
+    }
+  }
+
+  for (const { index, exemption, path } of noOpEntries) {
+    const failure = await verifyDoesNotAffectOutput(
+      exemption,
+      path,
+      uniqueSources,
+      input.harness,
+    );
+    if (failure !== undefined) failuresByIndex.set(index, failure);
+  }
+
+  return [...failuresByIndex.entries()]
+    .sort(([left], [right]) => left - right)
+    .map(([, failure]) => failure);
 }
 
 /**

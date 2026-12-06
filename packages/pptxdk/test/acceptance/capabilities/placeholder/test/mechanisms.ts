@@ -1,22 +1,17 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-import { documentCapabilities } from "@pptxdk/core";
+import { importPptx } from "@officedk/pptxdk";
+import { defineSlideLayout, font } from "@officedk/pptxdk";
+import { CommonContainer, CommonNode } from "@officedk/pptxdk";
 import {
-  createPlaceholderNode,
-  type contentPlaceholderMechanism,
-} from "@pptxdk/core/capabilities/placeholder";
-import {
+  placeholder,
   deck,
-  defineSlideLayout,
-  font,
   slide,
   slideLayout,
   slideMaster,
   text,
-} from "@pptxdk/core/document";
-import { CommonContainer, CommonNode } from "@pptxdk/core/kernel";
-import { createImporter } from "@pptxdk/core/stages";
+} from "@officedk/pptxdk/vanilla";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { createElement } from "react";
 
@@ -30,6 +25,7 @@ import {
   Text,
 } from "../../../adapters.ts";
 import type {
+  MechanismByKey,
   ExhaustiveMechanismVerificationMap,
   MechanismVerificationEntry,
 } from "../../../mechanism-verification.ts";
@@ -261,10 +257,10 @@ export const contentPlaceholderRoundtripScenario: CapabilityScenario = {
         preserve: true,
       }).append(slideLayout(unpopulatedLayout)),
       slide({ id: "unpopulated-inherited", layout: unpopulatedLayout }).append(
-        createPlaceholderNode({ id: "empty-obj", placeholder: "content" }),
+        placeholder({ id: "empty-obj", placeholder: "content" }),
       ),
       slide({ id: "unpopulated-local-box", layout: unpopulatedLayout }).append(
-        createPlaceholderNode({
+        placeholder({
           id: "local-obj",
           placeholder: "content",
           style: {
@@ -336,7 +332,7 @@ export const contentPlaceholderRoundtripScenario: CapabilityScenario = {
             flipH: false,
           },
         }),
-        createPlaceholderNode({
+        placeholder({
           id: "slide-content",
           placeholder: "content",
           style: {
@@ -376,7 +372,7 @@ export const contentPlaceholderRoundtripScenario: CapabilityScenario = {
     assert.notEqual(corruptedSlideXml, slideXml);
     entries["ppt/slides/slide1.xml"] = strToU8(corruptedSlideXml);
     const corrupted = new Uint8Array(zipSync(entries));
-    const imported = await createImporter(documentCapabilities)(corrupted);
+    const imported = await importPptx(corrupted);
     assert.equal(imported.report.diagnostics.length, 1);
     const diagnostic = imported.report.diagnostics[0]!;
     assert.equal(diagnostic.code, "corrupt-part");
@@ -543,7 +539,7 @@ export const placeholderMechanismVerifications = {
         assert.ok(clearedPage.svg?.includes("<svg"));
       }
     },
-  } satisfies MechanismVerificationEntry<typeof contentPlaceholderMechanism>,
+  } satisfies MechanismVerificationEntry<MechanismByKey<"content-placeholder">>,
 } satisfies ExhaustiveMechanismVerificationMap<
-  typeof contentPlaceholderMechanism
+  MechanismByKey<"content-placeholder">
 >;

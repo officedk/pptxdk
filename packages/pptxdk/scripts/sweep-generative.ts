@@ -22,6 +22,7 @@ import {
   runPositiveDeck,
 } from "../test/generative/oracle-runner.ts";
 import { runPerturbationOracle } from "../test/generative/perturbation-oracle.ts";
+import { extractPublicTypes } from "../test/public-type-extractor/extract-public-types.ts";
 
 function positiveInteger(value: string, option: string): number {
   const parsed = Number(value);
@@ -43,6 +44,29 @@ function uint32(value: string): number {
   return parsed >>> 0;
 }
 
+let replaySeed: number | undefined;
+let replayCapability: string | undefined;
+let replayStrength = 3;
+let replayRequestedCapability: string | undefined;
+
+/** Extracts the failing spec id from an oracle message and records its capability for replay. */
+function noteOracleFailure(
+  error: unknown,
+  specs: readonly { id: string; capability: string }[],
+): void {
+  const message = error instanceof Error ? error.message : String(error);
+  const matched = specs.find(
+    (spec) =>
+      message.includes(`${spec.id} case `) ||
+      message.includes(`${spec.id} isolated `),
+  );
+  if (matched !== undefined) {
+    replayCapability = matched.capability;
+  } else if (specs.length > 0) {
+    replayCapability = specs[0]!.capability;
+  }
+}
+
 async function main(): Promise<void> {
   const rawArgs = process.argv.slice(2);
   // pnpm can forward the separating `--` to the script; Node's parseArgs treats it as the end of
@@ -59,6 +83,7 @@ async function main(): Promise<void> {
     allowPositionals: false,
   });
   const strength = positiveInteger(values.strength ?? "3", "--strength");
+  replayStrength = strength;
   const seedCount = positiveInteger(values.seeds ?? "8", "--seeds");
   const singleSeed =
     values.seed === undefined ? undefined : uint32(values.seed);
@@ -90,6 +115,7 @@ async function main(): Promise<void> {
     }
   }
 
+  replayRequestedCapability = requestedCapabilities?.join(",");
   const selected = new Set(requestedCapabilities ?? []);
   const specs = buildGenerationSpecs().filter(
     (spec) => selected.size === 0 || selected.has(spec.capability),
@@ -112,20 +138,25 @@ async function main(): Promise<void> {
       : [singleSeed];
 
   const started = performance.now();
-  const oracle = await runGenerativeOracle(specs, strength);
+  let oracle: Awaited<ReturnType<typeof runGenerativeOracle>>;
+  try {
+    oracle = await runGenerativeOracle(specs, strength);
+  } catch (error) {
+    noteOracleFailure(error, specs);
+    throw error;
+  }
   const certificate = certifyCoverage({
-    specs: specs.map((spec) => ({
-      id: spec.id,
-      declaration: spec.declaration,
-      model: spec.model,
-    })),
+    surface: extractPublicTypes(),
+    targets: specs.map((spec) => spec.target),
     verifiedDecks: oracle.verifiedDecks,
     confirmedRejections: oracle.confirmedRejections,
     strength,
   });
   const boundary = await runBoundaryOracle(boundaryProbes);
   for (const seed of seeds) {
+    replaySeed = seed;
     await runPositiveDeck(buildCompositeDeck(seed), `composite seed ${seed}`);
+    replaySeed = undefined;
   }
   const perturbation = await runPerturbationOracle(
     perturbationProbes,
@@ -165,12 +196,16 @@ try {
 } catch (error) {
   const message = error instanceof Error ? error.message : String(error);
   console.error(`Generative sweep failed:\n${message}`);
-  const replay = process.argv
-    .slice(2)
-    .filter((argument, index) => !(index === 0 && argument === "--"))
-    .join(" ");
+  const replayParts = [`--strength=${replayStrength}`];
+  const capability = replayCapability ?? replayRequestedCapability;
+  if (capability !== undefined) {
+    replayParts.push(`--capability=${capability}`);
+  }
+  if (replaySeed !== undefined) {
+    replayParts.push(`--seed=${replaySeed}`);
+  }
   console.error(
-    `Reproduce: pnpm --filter @officedk/pptxdk run sweep:generative -- ${replay}`,
+    `Reproduce: pnpm --filter @officedk/pptxdk run sweep:generative -- ${replayParts.join(" ")}`,
   );
   process.exitCode = 1;
 }

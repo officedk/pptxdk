@@ -13,6 +13,7 @@ import {
   type CommonNode,
   type OfficialCapabilityName,
 } from "@officedk/pptxdk";
+import { breathe, fadeOut, spin } from "@officedk/pptxdk";
 import type { DeckAuthorProps } from "@officedk/pptxdk/vanilla";
 import {
   audio,
@@ -45,30 +46,23 @@ import {
   video,
 } from "@officedk/pptxdk/vanilla";
 
-import {
-  extractPublicTypes,
-  type PublicObjectNode,
-  type PublicPropertyField,
-  type PublicTypeNode,
-} from "../public-type-extractor/extract-public-types.ts";
+import { extractPublicTypes } from "../public-type-extractor/extract-public-types.ts";
 import {
   arrayBoundaryVariants,
   boundaryValuesForScalar,
   numberBoundaryValues,
   stringBoundaryValues,
 } from "./boundary-values.ts";
+import {
+  deriveCoverageSlots,
+  type CoverageTarget,
+  type LayoutContext,
+  type SlotDomain,
+  type VariantDiscriminator,
+} from "./coverage-certifier.ts";
 
 /** One independently assignable property path and the values the generator may select. */
-export type CoverageSlot = {
-  readonly path: string;
-  readonly values: readonly unknown[];
-};
-
-/**
- * Pruned coverage model. Leaf literal unions carry exactly the values that take part in the
- * `t`-way matrix; array nodes represent one generated element at index `0`.
- */
-export type CoverageModel = PublicObjectNode;
+export type CoverageSlot = SlotDomain;
 
 /** A generated case: target declaration props plus the surrounding legal document fragment. */
 export type CaseFragment = {
@@ -85,7 +79,7 @@ export type GenerationSpec = {
   readonly id: string;
   readonly declaration: string;
   readonly capability: OfficialCapabilityName;
-  readonly model: CoverageModel;
+  readonly target: CoverageTarget;
   readonly slots: readonly CoverageSlot[];
   /** A deck-level spec owns deck props, so it cannot share a batch with other cases. */
   readonly singleton: boolean;
@@ -125,388 +119,24 @@ function parsePath(path: string): readonly string[] {
   return segments;
 }
 
-function collectPathNodes(
-  node: PublicTypeNode,
-  segments: readonly string[],
-  depth: number,
-  out: PublicTypeNode[],
-): void {
-  if (depth >= segments.length) {
-    out.push(node);
-    return;
-  }
-  const segment = segments[depth]!;
-  switch (node.kind) {
-    case "object": {
-      const field = node.properties.find(
-        (candidate) => candidate.name === segment,
-      );
-      if (field !== undefined) {
-        collectPathNodes(field.type, segments, depth + 1, out);
-      } else if (node.indexValue !== undefined) {
-        collectPathNodes(node.indexValue, segments, depth + 1, out);
-      }
-      return;
-    }
-    case "array": {
-      if (/^\d+$/u.test(segment)) {
-        collectPathNodes(node.element, segments, depth + 1, out);
-      }
-      return;
-    }
-    case "union": {
-      for (const member of node.members) {
-        collectPathNodes(member, segments, depth, out);
-      }
-      return;
-    }
-    case "literal":
-    case "scalar":
-    case "null":
-    case "never":
-    case "opaque":
-    case "tuple":
-    case "cycle":
-      return;
-  }
-}
-
-function resolvePublicPath(
-  root: PublicTypeNode,
-  path: string,
-): readonly PublicTypeNode[] {
-  const out: PublicTypeNode[] = [];
-  collectPathNodes(root, parsePath(path), 0, out);
-  return out;
-}
-
-function canonicalValueKey(value: unknown): string {
-  return `${typeof value}:${JSON.stringify(value)}`;
-}
-
-/** Literal and boolean leaf values reachable without descending into object payloads. */
-function literalLeafValues(
-  nodes: readonly PublicTypeNode[],
-): readonly unknown[] {
-  const values = new Map<string, unknown>();
-  const visit = (node: PublicTypeNode): void => {
-    if (node.kind === "literal") {
-      values.set(canonicalValueKey(node.value), node.value);
-      return;
-    }
-    if (node.kind === "scalar" && node.scalar === "boolean") {
-      values.set("boolean:false", false);
-      values.set("boolean:true", true);
-      return;
-    }
-    if (node.kind === "union") {
-      for (const member of node.members) visit(member);
-    }
-  };
-  for (const node of nodes) visit(node);
-  return [...values.values()].sort((left, right) =>
-    canonicalValueKey(left).localeCompare(canonicalValueKey(right)),
-  );
-}
-
-type ScalarDomain = Readonly<Record<string, readonly unknown[]>>;
-
 /**
- * Numeric representative domains for scalar slots. The full boundary sweep lives in
- * `boundary-values.ts`; the `t`-way matrix uses two orthogonal states per scalar so it stays
- * tractable while still crossing the slot with every discrete property.
+ * Derives every discrete slot of a target from the compiler type tree and adds the target's
+ * explicit slots. Scalar representatives live in the boundary sweep and in the explicit slots of
+ * the few contexts where a numeric cross-axis is worth the combinatorial cost.
  */
-const scalarDomains: ScalarDomain = {
-  advanceAfter: [0, 2500],
-  "crop.left": [0, 0.25],
-  "crop.top": [0, 0.25],
-  each: [100, 250],
-  delay: [0, 120],
-  n: [1, 2],
-  "position.x": [24, 48],
-  "style.aspectRatio": [1, 2],
-  "style.borderRadius": [0, 12],
-  "style.bottom": [0, 24],
-  "style.columnGap": [0, 12],
-  "style.flex": [0, 1],
-  "style.flexBasis": [0, 100],
-  "style.flexGrow": [0, 1],
-  "style.flexShrink": [0, 2],
-  "style.fontSize": [12, 24],
-  "style.gap": [0, 12],
-  "style.gridColumn": [1, 2],
-  "style.gridRow": [1, 2],
-  "style.height": [120, 240],
-  "style.left": [0, 24],
-  "style.letterSpacing": [0, 2],
-  "style.lineHeight": [1.2, 1.6],
-  "style.marginBottom": [0, 8],
-  "style.marginLeft": [0, 8],
-  "style.marginRight": [0, 8],
-  "style.marginTop": [0, 8],
-  "style.opacity": [0.5, 0.9],
-  "style.paddingBottom": [0, 8],
-  "style.paddingLeft": [0, 8],
-  "style.paddingRight": [0, 8],
-  "style.paddingTop": [0, 8],
-  "style.right": [0, 24],
-  "style.rotate": [0, 15],
-  "style.rowGap": [0, 12],
-  "style.spacingAfter": [0, 8],
-  "style.top": [0, 24],
-  "style.width": [160, 280],
-  "style.zIndex": [0, 5],
-  "transition.duration": [200, 500],
-  volume: [0.5, 1],
-};
-
-export function coverageSlotsForPaths(
-  root: PublicTypeNode,
-  paths: readonly string[],
+export function coverageSlotsForTarget(
+  surface: ReturnType<typeof extractPublicTypes>,
+  target: CoverageTarget,
   explicit: readonly CoverageSlot[] = [],
 ): readonly CoverageSlot[] {
   const slots = new Map<string, CoverageSlot>();
-  const explicitPaths = new Set(explicit.map((slot) => slot.path));
-  for (const path of paths) {
-    if (explicitPaths.has(path)) continue;
-    const nodes = resolvePublicPath(root, path);
-    if (nodes.length === 0) {
-      throw new Error(
-        `Coverage path ${JSON.stringify(path)} does not exist in the public type tree.`,
-      );
-    }
-    const scalar = scalarDomains[path];
-    if (scalar !== undefined) {
-      slots.set(path, { path, values: scalar });
-      continue;
-    }
-    const literals = literalLeafValues(nodes);
-    if (literals.length > 0) {
-      slots.set(path, { path, values: literals });
-      continue;
-    }
-    throw new Error(
-      `Coverage path ${JSON.stringify(path)} resolves to no literal or configured scalar domain.`,
-    );
+  for (const slot of deriveCoverageSlots(surface, target)) {
+    slots.set(slot.path, slot);
   }
   for (const slot of explicit) slots.set(slot.path, slot);
   return [...slots.values()].sort((left, right) =>
     left.path.localeCompare(right.path),
   );
-}
-
-type SyntheticTypeId = () => number;
-
-function makeLiteralNode(value: unknown, typeId: number): PublicTypeNode {
-  return { kind: "literal", typeId, value: value as string | number | boolean };
-}
-
-type MutableObject = {
-  kind: "object";
-  typeId: number;
-  properties: Map<string, PublicPropertyField>;
-  indexValue?: PublicTypeNode | undefined;
-};
-
-type MutableArray = {
-  kind: "array";
-  typeId: number;
-  element: PublicTypeNode;
-};
-
-type MutableNode = MutableObject | MutableArray | PublicTypeNode;
-
-function isMutableObject(node: MutableNode): node is MutableObject {
-  return (
-    node.kind === "object" &&
-    "properties" in node &&
-    node.properties instanceof Map
-  );
-}
-
-function isMutableArray(node: MutableNode): node is MutableArray {
-  return node.kind === "array" && "element" in node;
-}
-
-function newObjectNode(nextSyntheticTypeId: SyntheticTypeId): MutableObject {
-  return {
-    kind: "object",
-    typeId: nextSyntheticTypeId(),
-    properties: new Map(),
-  };
-}
-
-function newArrayNode(nextSyntheticTypeId: SyntheticTypeId): MutableArray {
-  return {
-    kind: "array",
-    typeId: nextSyntheticTypeId(),
-    element: newObjectNode(nextSyntheticTypeId) as unknown as PublicTypeNode,
-  };
-}
-
-function setModelPath(
-  root: MutableObject,
-  segments: readonly string[],
-  value: unknown,
-  nextSyntheticTypeId: SyntheticTypeId,
-): void {
-  let current: MutableNode = root;
-  for (let index = 0; index < segments.length; index += 1) {
-    const segment = segments[index]!;
-    const last = index === segments.length - 1;
-    const numeric = /^\d+$/u.test(segment);
-    if (numeric) {
-      if (!isMutableArray(current))
-        throw new Error(`Path segment ${segment} expects an array.`);
-      if (last) {
-        current.element = makeLiteralNode(value, nextSyntheticTypeId());
-        return;
-      }
-      if (
-        !isMutableArray(current.element) &&
-        !(
-          current.element.kind === "object" &&
-          isMutableObject(current.element as MutableNode)
-        )
-      ) {
-        current.element = newObjectNode(
-          nextSyntheticTypeId,
-        ) as unknown as PublicTypeNode;
-      }
-      current = current.element as MutableNode;
-      continue;
-    }
-    if (!isMutableObject(current))
-      throw new Error(`Path segment ${segment} expects an object.`);
-    const existing = current.properties.get(segment);
-    if (last) {
-      current.properties.set(segment, {
-        name: segment,
-        optional: false,
-        type: makeLiteralNode(value, nextSyntheticTypeId()),
-      });
-      return;
-    }
-    let next = existing?.type as MutableNode | undefined;
-    if (next === undefined) {
-      next = (
-        /^\d+$/u.test(segments[index + 1] ?? "")
-          ? newArrayNode(nextSyntheticTypeId)
-          : newObjectNode(nextSyntheticTypeId)
-      ) as MutableNode;
-      current.properties.set(segment, {
-        name: segment,
-        optional: false,
-        type: next as unknown as PublicTypeNode,
-      });
-    }
-    current = next;
-  }
-}
-
-function finalizeModel(node: MutableNode): PublicTypeNode {
-  if (isMutableArray(node)) {
-    node.element = finalizeModel(node.element as MutableNode);
-    return { kind: "array", typeId: node.typeId, element: node.element };
-  }
-  if (isMutableObject(node)) {
-    const properties = [...node.properties.values()]
-      .map((field) => ({
-        name: field.name,
-        optional: false,
-        type: finalizeModel(field.type as MutableNode),
-      }))
-      .sort((left, right) => left.name.localeCompare(right.name));
-    return { kind: "object", typeId: node.typeId, properties };
-  }
-  return node;
-}
-
-export function buildCoverageModel(
-  slots: readonly CoverageSlot[],
-): CoverageModel {
-  let syntheticTypeId = -1;
-  const nextSyntheticTypeId: SyntheticTypeId = () => syntheticTypeId--;
-  const root = newObjectNode(nextSyntheticTypeId);
-  for (const slot of slots) {
-    setModelPath(
-      root,
-      parsePath(slot.path),
-      slot.values[0],
-      nextSyntheticTypeId,
-    );
-  }
-  // Replace the first placeholder value with a literal union of the complete domain.
-  const replaceDomains = (node: MutableNode, prefix: string): void => {
-    if (isMutableArray(node)) {
-      replaceDomains(node.element as MutableNode, `${prefix}[0]`);
-      return;
-    }
-    if (!isMutableObject(node)) return;
-    for (const [name, field] of node.properties) {
-      const path = prefix === "" ? name : `${prefix}.${name}`;
-      const slot = slots.find((candidate) => candidate.path === path);
-      if (slot !== undefined) {
-        const members = slot.values.map((value) =>
-          makeLiteralNode(value, nextSyntheticTypeId()),
-        );
-        node.properties.set(name, {
-          name,
-          optional: false,
-          type:
-            members.length === 1
-              ? members[0]!
-              : {
-                  kind: "union",
-                  typeId: nextSyntheticTypeId(),
-                  members,
-                },
-        });
-      } else {
-        replaceDomains(field.type as MutableNode, path);
-      }
-    }
-  };
-  replaceDomains(root, "");
-  return finalizeModel(root) as CoverageModel;
-}
-
-/** Independent model walker used by the generator only; the certifier re-implements its own. */
-export function slotsFromModel(model: PublicTypeNode): readonly CoverageSlot[] {
-  const slots: CoverageSlot[] = [];
-  const visit = (node: PublicTypeNode, path: string): void => {
-    if (node.kind === "literal") {
-      slots.push({ path, values: [node.value] });
-      return;
-    }
-    if (node.kind === "union") {
-      const members = node.members.filter(
-        (member) => member.kind === "literal",
-      );
-      if (members.length === node.members.length && members.length > 0) {
-        slots.push({
-          path,
-          values: (
-            members as Extract<PublicTypeNode, { kind: "literal" }>[]
-          ).map((member) => member.value),
-        });
-        return;
-      }
-      for (const member of node.members) visit(member, path);
-      return;
-    }
-    if (node.kind === "array") {
-      visit(node.element, `${path}[0]`);
-      return;
-    }
-    if (node.kind === "object") {
-      for (const field of node.properties) {
-        visit(field.type, path === "" ? field.name : `${path}.${field.name}`);
-      }
-    }
-  };
-  visit(model, "");
-  return slots.filter((slot) => slot.path !== "");
 }
 
 // ---------------------------------------------------------------------------
@@ -640,9 +270,12 @@ function createNodeSpec(options: {
   readonly id: string;
   readonly declaration: string;
   readonly capability: OfficialCapabilityName;
-  readonly declarationRoot: PublicTypeNode;
   readonly slotPaths: readonly string[];
+  readonly layoutContext?: LayoutContext;
+  readonly variantDiscriminator?: VariantDiscriminator;
+  readonly presencePaths?: readonly string[];
   readonly explicitSlots?: readonly CoverageSlot[];
+  readonly extraSlots?: readonly CoverageSlot[];
   readonly baseProps: Readonly<Record<string, unknown>>;
   readonly create: (
     props: Record<string, unknown>,
@@ -650,9 +283,26 @@ function createNodeSpec(options: {
   ) => CommonNode;
   readonly wrap: (target: CommonNode, index: number) => readonly CommonNode[];
 }): GenerationSpec {
-  const slots = coverageSlotsForPaths(
-    options.declarationRoot,
-    options.slotPaths,
+  const target: CoverageTarget = {
+    specId: options.id,
+    declaration: options.declaration,
+    scope: options.slotPaths,
+    ...(options.layoutContext === undefined
+      ? {}
+      : { layoutContext: options.layoutContext }),
+    ...(options.variantDiscriminator === undefined
+      ? {}
+      : { variantDiscriminator: options.variantDiscriminator }),
+    ...(options.presencePaths === undefined
+      ? {}
+      : { presencePaths: options.presencePaths }),
+    ...(options.extraSlots === undefined
+      ? {}
+      : { extraSlots: options.extraSlots }),
+  };
+  const slots = coverageSlotsForTarget(
+    publicSurface,
+    target,
     options.explicitSlots,
   );
   const propsFor = (
@@ -667,17 +317,17 @@ function createNodeSpec(options: {
     id: options.id,
     declaration: options.declaration,
     capability: options.capability,
-    model: buildCoverageModel(slots),
+    target,
     slots,
     singleton: false,
     propsFor,
     build(assignments, index) {
       const props = propsFor(assignments, index);
-      const target = options.create(props, index);
+      const targetNode = options.create(props, index);
       return {
         props,
         masters: [],
-        slides: options.wrap(target, index),
+        slides: options.wrap(targetNode, index),
         sections: [],
         deckProps: defaultDeckProps,
         summary: nodeSummary(options.declaration, props),
@@ -710,6 +360,17 @@ function richTextSlide(
   );
 }
 
+function probeText(index: number, specId: string): CommonNode {
+  return text(undefined, {
+    id: `${specId}-text-${index}`,
+    style: { width: 120, height: 24 },
+  }).append(
+    paragraph(undefined, { id: `${specId}-text-p-${index}` }).append(
+      span("Box probe", { id: `${specId}-text-span-${index}` }),
+    ),
+  );
+}
+
 function layoutDefinition(id: string): ReturnType<typeof defineSlideLayout> {
   return defineSlideLayout({
     id,
@@ -737,20 +398,6 @@ function layoutDefinition(id: string): ReturnType<typeof defineSlideLayout> {
 // ---------------------------------------------------------------------------
 
 const publicSurface = extractPublicTypes();
-
-const declarationTrees = new Map<string, PublicObjectNode>();
-for (const declaration of publicSurface.declarations) {
-  const props = declaration.vanilla?.props ?? declaration.react?.props;
-  if (props !== undefined) declarationTrees.set(declaration.kind, props);
-}
-
-function declarationRoot(kind: string): PublicObjectNode {
-  const root = declarationTrees.get(kind);
-  if (root === undefined) {
-    throw new Error(`No public declaration tree for ${JSON.stringify(kind)}.`);
-  }
-  return root;
-}
 
 const chartStyle = {
   ...canvasStyle,
@@ -789,6 +436,16 @@ const chartGroups = {
     data: { kind: "shared-categories", categories: ["A", "B", "C"] },
     series: [{ name: "Share", values: [34, 33, 33] }],
   },
+  pieOfPie: {
+    kind: "pieOfPie",
+    data: { kind: "shared-categories", categories: ["A", "B", "C"] },
+    series: [{ name: "Share", values: [34, 33, 33] }],
+  },
+  barOfPie: {
+    kind: "barOfPie",
+    data: { kind: "shared-categories", categories: ["A", "B", "C"] },
+    series: [{ name: "Share", values: [34, 33, 33] }],
+  },
   scatter: {
     kind: "scatter",
     data: { kind: "xy" },
@@ -821,6 +478,9 @@ function chartSpec(options: {
     | "column"
     | "line"
     | "pie"
+    | "doughnut"
+    | "pieOfPie"
+    | "barOfPie"
     | "scatter"
     | "bubble"
     | "radar"
@@ -839,9 +499,8 @@ function chartSpec(options: {
     id: options.id,
     declaration: "chart",
     capability: "chart",
-    declarationRoot: declarationRoot("chart"),
     slotPaths: slots,
-    explicitSlots: [
+    extraSlots: [
       {
         path: "groups[0].kind",
         values: options.kinds ?? [group.kind],
@@ -883,7 +542,42 @@ const flexHost = (
         gap: 8,
         background: "#EFF6FF",
       },
-    }).append(target),
+    }).append(
+      target,
+      shape({
+        id: `${specId}-sibling-${index}`,
+        style: { width: 400, height: 40, background: "#059669" },
+      }),
+    ),
+  ),
+];
+
+const flexGrowHost = (
+  target: CommonNode,
+  index: number,
+  specId: string,
+): CommonNode[] => [
+  slide({ id: `${specId}-slide-${index}` }).append(
+    box({
+      id: `${specId}-host-${index}`,
+      style: {
+        display: "flex",
+        flexDirection: "row",
+        position: "absolute",
+        left: 32,
+        top: 32,
+        width: 480,
+        height: 240,
+        gap: 8,
+        background: "#EFF6FF",
+      },
+    }).append(
+      target,
+      shape({
+        id: `${specId}-sibling-${index}`,
+        style: { width: 200, height: 40, background: "#059669" },
+      }),
+    ),
   ),
 ];
 
@@ -918,6 +612,9 @@ const shapeBase = {
     ...canvasStyle,
     background: "#2563EB",
     border: { color: "#0F172A", width: 1, style: "solid" },
+    textStroke: { color: "#0F172A", width: 1, style: "solid" },
+    textShadow: { color: "#0F172A", blur: 2, angle: 45, distance: 2 },
+    boxShadow: { color: "#0F172A", blur: 2, angle: 45, distance: 2 },
   },
 };
 
@@ -926,22 +623,23 @@ const shapeSpecs: readonly GenerationSpec[] = [
     id: "shape",
     declaration: "shape",
     capability: "shape",
-    declarationRoot: declarationRoot("shape"),
     slotPaths: [
       "geometry",
+      "style.align",
       "style.background",
+      "style.border.color",
       "style.border.style",
       "style.color",
-      "style.align",
+      "style.flipH",
+      "style.flipV",
       "style.fontStyle",
       "style.fontWeight",
       "style.textDecoration",
       "style.textTransform",
       "style.textWrap",
       "style.verticalAlign",
-      "style.flipH",
-      "style.flipV",
     ],
+    layoutContext: "canvas",
     baseProps: shapeBase,
     create: (props) => shape(props as never),
     wrap: (target, index) => canvas(target, index, "shape"),
@@ -950,14 +648,49 @@ const shapeSpecs: readonly GenerationSpec[] = [
     id: "shape-flex-child",
     declaration: "shape",
     capability: "box",
-    declarationRoot: declarationRoot("shape"),
     slotPaths: [
-      "style.flexGrow",
-      "style.flexShrink",
-      "style.flexBasis",
-      "style.alignSelf",
-      "style.opacity",
+      "style.align",
+      "style.background",
+      "style.border.color",
+      "style.border.style",
+      "style.color",
+      "style.flipH",
+      "style.flipV",
+      "style.fontStyle",
+      "style.fontWeight",
+      "style.textDecoration",
+      "style.textTransform",
+      "style.textWrap",
+      "style.verticalAlign",
     ],
+    layoutContext: "flex-item",
+    extraSlots: [
+      { path: "style.flexShrink", values: [0, 2] },
+      { path: "style.flexBasis", values: [0, 80] },
+      { path: "style.opacity", values: [0.5, 0.9] },
+    ],
+    baseProps: {
+      id: "shape",
+      style: {
+        width: 120,
+        height: 80,
+        background: "#2563EB",
+        border: { color: "#0F172A", width: 1, style: "solid" },
+        textStroke: { color: "#0F172A", width: 1, style: "solid" },
+        textShadow: { color: "#0F172A", blur: 2, angle: 45, distance: 2 },
+        boxShadow: { color: "#0F172A", blur: 2, angle: 45, distance: 2 },
+      },
+    },
+    create: (props) => shape(props as never),
+    wrap: (target, index) => flexHost(target, index, "shape-flex-child"),
+  }),
+  createNodeSpec({
+    id: "shape-flex-grow-child",
+    declaration: "shape",
+    capability: "box",
+    slotPaths: ["style.flexGrow"],
+    layoutContext: "flex-item",
+    extraSlots: [{ path: "style.flexGrow", values: [0, 1] }],
     baseProps: {
       id: "shape",
       style: {
@@ -967,18 +700,32 @@ const shapeSpecs: readonly GenerationSpec[] = [
       },
     },
     create: (props) => shape(props as never),
-    wrap: (target, index) => flexHost(target, index, "shape-flex-child"),
+    wrap: (target, index) =>
+      flexGrowHost(target, index, "shape-flex-grow-child"),
   }),
   createNodeSpec({
     id: "shape-grid-child",
     declaration: "shape",
     capability: "box",
-    declarationRoot: declarationRoot("shape"),
     slotPaths: [
-      "style.gridColumn",
-      "style.gridRow",
-      "style.justifySelf",
-      "style.alignSelf",
+      "style.align",
+      "style.background",
+      "style.border.color",
+      "style.border.style",
+      "style.color",
+      "style.flipH",
+      "style.flipV",
+      "style.fontStyle",
+      "style.fontWeight",
+      "style.textDecoration",
+      "style.textTransform",
+      "style.textWrap",
+      "style.verticalAlign",
+    ],
+    layoutContext: "grid-item",
+    extraSlots: [
+      { path: "style.gridColumn", values: [1, 2] },
+      { path: "style.gridRow", values: [1, 2] },
     ],
     baseProps: {
       id: "shape",
@@ -986,6 +733,10 @@ const shapeSpecs: readonly GenerationSpec[] = [
         width: 120,
         height: 80,
         background: "#2563EB",
+        border: { color: "#0F172A", width: 1, style: "solid" },
+        textStroke: { color: "#0F172A", width: 1, style: "solid" },
+        textShadow: { color: "#0F172A", blur: 2, angle: 45, distance: 2 },
+        boxShadow: { color: "#0F172A", blur: 2, angle: 45, distance: 2 },
       },
     },
     create: (props) => shape(props as never),
@@ -998,18 +749,20 @@ const boxSpecs: readonly GenerationSpec[] = [
     id: "box-block",
     declaration: "box",
     capability: "box",
-    declarationRoot: declarationRoot("box"),
     slotPaths: [
       "style.display",
       "style.background",
+      "style.border.color",
       "style.border.style",
       "style.align",
       "style.fontStyle",
+      "style.fontWeight",
       "style.textDecoration",
       "style.textTransform",
       "style.textWrap",
       "style.verticalAlign",
     ],
+    layoutContext: "block",
     baseProps: {
       id: "box",
       style: {
@@ -1017,10 +770,14 @@ const boxSpecs: readonly GenerationSpec[] = [
         ...canvasStyle,
         background: "#EFF6FF",
         border: { color: "#0F172A", width: 1, style: "solid" },
+        textStroke: { color: "#0F172A", width: 1, style: "solid" },
+        textShadow: { color: "#0F172A", blur: 2, angle: 45, distance: 2 },
+        boxShadow: { color: "#0F172A", blur: 2, angle: 45, distance: 2 },
       },
     },
-    create: (props) =>
+    create: (props, index) =>
       box(props as never).append(
+        probeText(index, "box-block"),
         shape({
           id: "block-child",
           style: { width: 80, height: 40, background: "#2563EB" },
@@ -1032,35 +789,44 @@ const boxSpecs: readonly GenerationSpec[] = [
     id: "box-flex",
     declaration: "box",
     capability: "box",
-    declarationRoot: declarationRoot("box"),
     slotPaths: [
+      "style.display",
       "style.flexDirection",
       "style.flexWrap",
       "style.justifyContent",
       "style.alignItems",
       "style.alignContent",
       "style.background",
+      "style.border.color",
       "style.border.style",
+      "style.align",
+      "style.fontStyle",
     ],
+    layoutContext: "flex-container",
     baseProps: {
       id: "box",
       style: {
         display: "flex",
         flexDirection: "row",
+        flexWrap: "wrap",
         ...canvasStyle,
         background: "#EFF6FF",
         border: { color: "#0F172A", width: 1, style: "solid" },
+        textStroke: { color: "#0F172A", width: 1, style: "solid" },
+        textShadow: { color: "#0F172A", blur: 2, angle: 45, distance: 2 },
+        boxShadow: { color: "#0F172A", blur: 2, angle: 45, distance: 2 },
       },
     },
     create: (props, index) =>
       box(props as never).append(
+        probeText(index, "box-flex"),
         shape({
           id: `flex-child-a-${index}`,
-          style: { width: 60, height: 40, background: "#2563EB" },
+          style: { width: 280, height: 20, background: "#2563EB" },
         }),
         shape({
           id: `flex-child-b-${index}`,
-          style: { width: 60, height: 40, background: "#059669" },
+          style: { width: 280, height: 80, background: "#059669" },
         }),
       ),
     wrap: (target, index) => canvas(target, index, "box-flex"),
@@ -1069,17 +835,22 @@ const boxSpecs: readonly GenerationSpec[] = [
     id: "box-grid",
     declaration: "box",
     capability: "box",
-    declarationRoot: declarationRoot("box"),
     slotPaths: [
-      "style.justifyItems",
+      "style.display",
       "style.alignItems",
-      "style.gridAutoRows",
-      "style.rowGap",
-      "style.columnGap",
+      "style.justifyItems",
       "style.background",
+      "style.border.color",
       "style.border.style",
+      "style.align",
+      "style.fontStyle",
     ],
-    explicitSlots: [{ path: "style.gridAutoRows", values: ["80px", "1fr"] }],
+    layoutContext: "grid-container",
+    explicitSlots: [
+      { path: "style.gridAutoRows", values: ["80px", "1fr"] },
+      { path: "style.rowGap", values: [0, 12] },
+      { path: "style.columnGap", values: [0, 12] },
+    ],
     baseProps: {
       id: "box",
       style: {
@@ -1089,10 +860,14 @@ const boxSpecs: readonly GenerationSpec[] = [
         ...canvasStyle,
         background: "#EFF6FF",
         border: { color: "#0F172A", width: 1, style: "solid" },
+        textStroke: { color: "#0F172A", width: 1, style: "solid" },
+        textShadow: { color: "#0F172A", blur: 2, angle: 45, distance: 2 },
+        boxShadow: { color: "#0F172A", blur: 2, angle: 45, distance: 2 },
       },
     },
     create: (props, index) =>
       box(props as never).append(
+        probeText(index, "box-grid"),
         shape({
           id: `grid-child-a-${index}`,
           style: { width: 80, height: 50, background: "#2563EB" },
@@ -1104,6 +879,14 @@ const boxSpecs: readonly GenerationSpec[] = [
         shape({
           id: `grid-child-c-${index}`,
           style: { width: 80, height: 50, background: "#D97706" },
+        }),
+        shape({
+          id: `grid-child-d-${index}`,
+          style: { width: 80, height: 50, background: "#7C3AED" },
+        }),
+        shape({
+          id: `grid-child-e-${index}`,
+          style: { width: 80, height: 50, background: "#DC2626" },
         }),
       ),
     wrap: (target, index) => canvas(target, index, "box-grid"),
@@ -1153,6 +936,26 @@ function lineCaseSlide(
 }
 
 /**
+ * Narrow flip spec used by the certifier anti-mirror test. Two boolean slots make every pair
+ * appear exactly once, so removing the generated `style.flipH` value must fail certification.
+ */
+export function buildShapeFlipCounterexampleSpec(): GenerationSpec {
+  return createNodeSpec({
+    id: "shape-flip",
+    declaration: "shape",
+    capability: "shape",
+    slotPaths: ["style.flipH", "style.flipV"],
+    layoutContext: "canvas",
+    baseProps: {
+      id: "shape",
+      style: { ...canvasStyle, background: "#2563EB" },
+    },
+    create: (props) => shape(props as never),
+    wrap: (target, index) => canvas(target, index, "shape-flip"),
+  });
+}
+
+/**
  * Narrow line-port spec used by the certifier counterexample test. Two slots make every pair
  * appear exactly once, so deleting one case removes exactly one observable tuple.
  */
@@ -1161,7 +964,6 @@ export function buildLinePortCounterexampleSpec(): GenerationSpec {
     id: "line-ports",
     declaration: "line",
     capability: "line",
-    declarationRoot: declarationRoot("line"),
     slotPaths: ["from.port", "to.port"],
     baseProps: lineBaseProps,
     create: (props) => line(props as never),
@@ -1174,7 +976,6 @@ const mediaSpecs: readonly GenerationSpec[] = [
     id: "line",
     declaration: "line",
     capability: "line",
-    declarationRoot: declarationRoot("line"),
     slotPaths: [
       "routing",
       "from.port",
@@ -1225,7 +1026,6 @@ const mediaSpecs: readonly GenerationSpec[] = [
     id: "image",
     declaration: "image",
     capability: "image",
-    declarationRoot: declarationRoot("image"),
     slotPaths: [
       "fit",
       "crop.left",
@@ -1252,7 +1052,6 @@ const mediaSpecs: readonly GenerationSpec[] = [
     id: "video",
     declaration: "video",
     capability: "video",
-    declarationRoot: declarationRoot("video"),
     slotPaths: ["fit", "loop", "muted", "autoPlay", "volume"],
     baseProps: {
       id: "video",
@@ -1266,7 +1065,6 @@ const mediaSpecs: readonly GenerationSpec[] = [
     id: "audio",
     declaration: "audio",
     capability: "audio",
-    declarationRoot: declarationRoot("audio"),
     slotPaths: ["autoPlay", "loop", "muted", "hideDuringShow", "volume"],
     baseProps: {
       id: "audio",
@@ -1283,7 +1081,6 @@ const tableSpecs: readonly GenerationSpec[] = [
     id: "table",
     declaration: "table",
     capability: "table",
-    declarationRoot: declarationRoot("table"),
     slotPaths: [
       "style.align",
       "style.background",
@@ -1315,7 +1112,6 @@ const tableSpecs: readonly GenerationSpec[] = [
     id: "row",
     declaration: "row",
     capability: "table",
-    declarationRoot: declarationRoot("row"),
     slotPaths: [
       "style.align",
       "style.background",
@@ -1347,7 +1143,6 @@ const tableSpecs: readonly GenerationSpec[] = [
     id: "cell",
     declaration: "cell",
     capability: "table",
-    declarationRoot: declarationRoot("cell"),
     slotPaths: [
       "style.align",
       "style.background",
@@ -1400,6 +1195,75 @@ const chartSpecs: readonly GenerationSpec[] = [
     kind: "stock",
     slotPaths: ["style.align", "style.fontStyle"],
   }),
+  chartSpec({ id: "chart-of-pie", kind: "pieOfPie" }),
+  chartSpec({ id: "chart-bar-of-pie", kind: "barOfPie" }),
+  createNodeSpec({
+    id: "chart-details",
+    declaration: "chart",
+    capability: "chart",
+    slotPaths: ["displayBlanksAs", "legend.position"],
+    layoutContext: "canvas",
+    extraSlots: [
+      {
+        path: "axes.value.majorTickMark",
+        values: ["none", "in", "out", "cross"],
+      },
+      {
+        path: "axes.value.minorTickMark",
+        values: ["none", "in", "out", "cross"],
+      },
+      {
+        path: "axes.value.tickLabelPosition",
+        values: ["nextTo", "high", "low", "none"],
+      },
+      {
+        path: "groups[0].dataLabels.position",
+        values: ["center", "insideEnd", "outsideEnd"],
+      },
+      {
+        path: "groups[0].series[0].dataLabels.position",
+        values: ["center", "insideEnd", "outsideEnd"],
+      },
+      {
+        path: "groups[0].series[0].marker.symbol",
+        values: ["circle", "square", "diamond"],
+      },
+      { path: "legend.position", values: ["bottom", "left", "right", "top"] },
+    ],
+    baseProps: {
+      id: "chart",
+      legend: { position: "right" },
+      style: chartStyle,
+      axes: {
+        category: { kind: "category", position: "bottom" },
+        value: {
+          kind: "value",
+          position: "left",
+          majorTickMark: "out",
+          minorTickMark: "none",
+          tickLabelPosition: "nextTo",
+        },
+      },
+      groups: [
+        {
+          kind: "line",
+          axes: { category: "category", value: "value" },
+          data: { kind: "shared-categories", categories: ["A", "B", "C"] },
+          series: [
+            {
+              name: "Growth",
+              values: [12, 24, 18],
+              marker: { symbol: "circle" },
+              dataLabels: { position: "center" },
+            },
+          ],
+          dataLabels: { position: "center" },
+        },
+      ],
+    },
+    create: (props) => chart(props as never),
+    wrap: (target, index) => canvas(target, index, "chart-details"),
+  }),
 ];
 
 const textSpecs: readonly GenerationSpec[] = [
@@ -1407,7 +1271,6 @@ const textSpecs: readonly GenerationSpec[] = [
     id: "text",
     declaration: "text",
     capability: "text",
-    declarationRoot: declarationRoot("text"),
     slotPaths: [
       "style.align",
       "style.color",
@@ -1434,7 +1297,6 @@ const textSpecs: readonly GenerationSpec[] = [
     id: "paragraph",
     declaration: "paragraph",
     capability: "text",
-    declarationRoot: declarationRoot("paragraph"),
     slotPaths: [
       "style.align",
       "style.color",
@@ -1468,7 +1330,7 @@ const textSpecs: readonly GenerationSpec[] = [
       id,
       declaration: id,
       capability: "text",
-      declarationRoot: declarationRoot(id),
+
       slotPaths:
         id === "date-time"
           ? [
@@ -1501,7 +1363,6 @@ const textSpecs: readonly GenerationSpec[] = [
     id: "notes",
     declaration: "notes",
     capability: "notes",
-    declarationRoot: declarationRoot("notes"),
     slotPaths: [
       "style.align",
       "style.color",
@@ -1522,7 +1383,6 @@ const annotationSpecs: readonly GenerationSpec[] = [
     id: "comment",
     declaration: "comment",
     capability: "comment",
-    declarationRoot: declarationRoot("comment"),
     slotPaths: ["position.x"],
     explicitSlots: [
       { path: "author", values: ["Ada Lovelace", "Émile Zola"] },
@@ -1541,7 +1401,6 @@ const annotationSpecs: readonly GenerationSpec[] = [
     id: "group",
     declaration: "group",
     capability: "group",
-    declarationRoot: declarationRoot("group"),
     slotPaths: [
       "style.align",
       "style.color",
@@ -1590,7 +1449,6 @@ const pageSpecs: readonly GenerationSpec[] = [
     id: "slide",
     declaration: "slide",
     capability: "masters",
-    declarationRoot: declarationRoot("slide"),
     slotPaths: [
       "hidden",
       "showMasterShapes",
@@ -1606,7 +1464,6 @@ const pageSpecs: readonly GenerationSpec[] = [
     id: "slide-transition-fade",
     declaration: "slide",
     capability: "transition",
-    declarationRoot: declarationRoot("slide"),
     slotPaths: ["transition.duration"],
     explicitSlots: [{ path: "transition.kind", values: ["fade"] }],
     baseProps: { id: "slide", transition: transitions.fade({ duration: 500 }) },
@@ -1617,13 +1474,12 @@ const pageSpecs: readonly GenerationSpec[] = [
     id: "slide-transition-strips",
     declaration: "slide",
     capability: "transition",
-    declarationRoot: declarationRoot("slide"),
     slotPaths: ["transition.direction", "transition.duration"],
     explicitSlots: [
       { path: "transition.kind", values: ["strips"] },
       {
         path: "transition.direction",
-        values: ["leftUp", "rightUp", "leftDown", "rightDown"],
+        values: ["left", "right", "leftUp", "rightUp", "leftDown", "rightDown"],
       },
     ],
     baseProps: {
@@ -1637,7 +1493,6 @@ const pageSpecs: readonly GenerationSpec[] = [
     id: "slide-transition-push",
     declaration: "slide",
     capability: "transition",
-    declarationRoot: declarationRoot("slide"),
     slotPaths: ["transition.from", "transition.duration"],
     explicitSlots: [{ path: "transition.kind", values: ["push"] }],
     baseProps: {
@@ -1651,11 +1506,13 @@ const pageSpecs: readonly GenerationSpec[] = [
     id: "slide-transition-flip",
     declaration: "slide",
     capability: "transition",
-    declarationRoot: declarationRoot("slide"),
     slotPaths: ["transition.direction", "transition.duration"],
     explicitSlots: [
       { path: "transition.kind", values: ["flip"] },
-      { path: "transition.direction", values: ["left", "right"] },
+      {
+        path: "transition.direction",
+        values: ["left", "right", "leftUp", "rightUp", "leftDown", "rightDown"],
+      },
     ],
     baseProps: {
       id: "slide",
@@ -1671,7 +1528,6 @@ const pageSpecs: readonly GenerationSpec[] = [
     id: "slide-transition-morph",
     declaration: "slide",
     capability: "transition",
-    declarationRoot: declarationRoot("slide"),
     slotPaths: ["transition.by", "transition.duration"],
     explicitSlots: [{ path: "transition.kind", values: ["morph"] }],
     baseProps: {
@@ -1715,9 +1571,10 @@ function masterLayoutSpec(options: {
   readonly declaration: "slide-master" | "slide-layout";
 }): GenerationSpec {
   const isLayout = options.declaration === "slide-layout";
-  const slots = coverageSlotsForPaths(
-    declarationRoot(options.declaration),
-    isLayout
+  const target: CoverageTarget = {
+    specId: options.id,
+    declaration: options.declaration,
+    scope: isLayout
       ? [
           "type",
           "preserve",
@@ -1730,17 +1587,16 @@ function masterLayoutSpec(options: {
         ]
       : [
           "preserve",
-          "headerFooter.dateTime",
-          "headerFooter.footer",
-          "headerFooter.header",
-          "headerFooter.slideNumber",
+          "headerFooter",
           "colorMap.accent1",
           "colorMap.bg1",
           "style.align",
           "style.fontStyle",
           "background",
         ],
-  );
+    layoutContext: "canvas",
+  };
+  const slots = coverageSlotsForTarget(publicSurface, target);
   const propsFor = (
     assignments: ReadonlyMap<string, unknown>,
     index: number,
@@ -1782,7 +1638,7 @@ function masterLayoutSpec(options: {
     id: options.id,
     declaration: options.declaration,
     capability: "masters",
-    model: buildCoverageModel(slots),
+    target,
     slots,
     singleton: false,
     propsFor,
@@ -1841,10 +1697,484 @@ const masterSpecs: readonly GenerationSpec[] = [
   masterLayoutSpec({ id: "slide-layout", declaration: "slide-layout" }),
 ];
 
+function readValueAtPath(value: unknown, path: string): unknown {
+  let current = value;
+  for (const segment of parsePath(path)) {
+    if (typeof current !== "object" || current === null) return undefined;
+    if (/^\d+$/u.test(segment)) {
+      if (!Array.isArray(current)) return undefined;
+      current = current[Number(segment)];
+    } else {
+      current = (current as Readonly<Record<string, unknown>>)[segment];
+    }
+  }
+  return current;
+}
+
+function generatedLayout(id: string): ReturnType<typeof defineSlideLayout> {
+  return defineSlideLayout({
+    id,
+    name: `Generated Layout ${id}`,
+    type: "obj",
+    preserve: true,
+  });
+}
+
+type ThemeFillPart = "fillStyles" | "bgFillStyles";
+
+function themeFillSpec(options: {
+  readonly id: string;
+  readonly declaration: "slide-master" | "slide";
+  readonly part: ThemeFillPart;
+  readonly override: boolean;
+}): GenerationSpec {
+  const container = options.override ? "themeOverride" : "theme";
+  const fillPath = `${container}.formatScheme.${options.part}[0]`;
+  const target: CoverageTarget = {
+    specId: options.id,
+    declaration: options.declaration,
+    scope: [fillPath],
+    variantDiscriminator: { path: fillPath, value: "gradient" },
+    presencePaths: [`${fillPath}.linear`, `${fillPath}.path`],
+  };
+  const slots = coverageSlotsForTarget(publicSurface, target);
+  const baseTheme = (): Record<string, unknown> => ({
+    formatScheme: {
+      [options.part]: [
+        {
+          kind: "gradient",
+          stops: [
+            { position: 0, color: { color: "#2563EB" } },
+            { position: 1, color: { color: "#059669" } },
+          ],
+          linear: { angle: 45 },
+        },
+      ],
+    },
+  });
+  const propsFor = (
+    assignments: ReadonlyMap<string, unknown>,
+    index: number,
+  ): Record<string, unknown> => {
+    const base: Record<string, unknown> =
+      options.declaration === "slide-master"
+        ? {
+            id: `theme-master-${index}`,
+            name: `Generated Theme Master ${index}`,
+            preserve: true,
+            [container]: baseTheme(),
+          }
+        : { id: `theme-slide-${index}`, [container]: baseTheme() };
+    const props = applyAssignments(base, assignments);
+    const fill = readValueAtPath(props, fillPath) as
+      | Record<string, unknown>
+      | undefined;
+    if (fill !== undefined) {
+      if (typeof fill["linear"] === "boolean") {
+        if (fill["linear"]) fill["linear"] = { angle: 45 };
+        else delete fill["linear"];
+      }
+      if (typeof fill["path"] === "boolean") {
+        if (fill["path"]) fill["path"] = { shape: "rect" };
+        else delete fill["path"];
+      }
+    }
+    return props;
+  };
+  const spec: GenerationSpec = {
+    id: options.id,
+    declaration: options.declaration,
+    capability: "masters",
+    target,
+    slots,
+    singleton: false,
+    propsFor,
+    build(assignments, index) {
+      const props = propsFor(assignments, index);
+      if (options.declaration === "slide-master") {
+        const definition = generatedLayout(
+          `theme-layout-${options.id}-${index}`,
+        );
+        const master = slideMaster(props as never).append(
+          slideLayout(definition),
+        );
+        return {
+          props,
+          masters: [master],
+          slides: [
+            slide({
+              id: `theme-slide-${options.id}-${index}`,
+              layout: definition,
+            }),
+          ],
+          sections: [],
+          deckProps: defaultDeckProps,
+          summary: nodeSummary(options.declaration, props),
+        };
+      }
+      return {
+        props,
+        masters: [],
+        slides: [slide(props as never)],
+        sections: [],
+        deckProps: defaultDeckProps,
+        summary: nodeSummary(options.declaration, props),
+      };
+    },
+  };
+  return spec;
+}
+
+const themeSpecs: readonly GenerationSpec[] = [
+  themeFillSpec({
+    id: "theme-gradient-fill",
+    declaration: "slide-master",
+    part: "fillStyles",
+    override: false,
+  }),
+  themeFillSpec({
+    id: "theme-gradient-bg",
+    declaration: "slide-master",
+    part: "bgFillStyles",
+    override: false,
+  }),
+  themeFillSpec({
+    id: "theme-override-gradient-fill",
+    declaration: "slide",
+    part: "fillStyles",
+    override: true,
+  }),
+  themeFillSpec({
+    id: "theme-override-gradient-bg",
+    declaration: "slide",
+    part: "bgFillStyles",
+    override: true,
+  }),
+];
+
+type FooterSlot = "footer" | "dateTime" | "slideNumber";
+
+function footerSlotValue(slot: FooterSlot): Record<string, unknown> {
+  const style = {
+    position: "absolute",
+    left: 40,
+    top: 40,
+    width: 320,
+    height: 30,
+    fontStyle: "normal",
+    fontWeight: "normal",
+    textDecoration: "none",
+    textTransform: "none",
+    textWrap: "normal",
+    verticalAlign: "middle",
+  };
+  if (slot === "dateTime") {
+    return { visible: true, format: "datetime1", style };
+  }
+  if (slot === "footer") {
+    return { visible: true, text: "Generated footer", style };
+  }
+  return { visible: true, style };
+}
+
+function footerPlaceholderSpec(options: {
+  readonly id: string;
+  readonly declaration: "slide-master" | "slide-layout" | "slide";
+  readonly slot: FooterSlot;
+}): GenerationSpec {
+  const isSlide = options.declaration === "slide";
+  const path = isSlide ? options.slot : `footerPlaceholders.${options.slot}`;
+  const target: CoverageTarget = {
+    specId: options.id,
+    declaration: options.declaration,
+    scope: [
+      `${path}.visible`,
+      `${path}.size`,
+      `${path}.style.align`,
+      `${path}.style.fontStyle`,
+      `${path}.style.textDecoration`,
+      ...(options.slot === "dateTime" ? [`${path}.format`] : []),
+    ],
+    layoutContext: "canvas",
+  };
+  const slots = coverageSlotsForTarget(publicSurface, target);
+  const propsFor = (
+    assignments: ReadonlyMap<string, unknown>,
+    index: number,
+  ): Record<string, unknown> => {
+    const base: Record<string, unknown> = isSlide
+      ? {
+          id: `footer-slide-${index}`,
+          [options.slot]: footerSlotValue(options.slot),
+        }
+      : {
+          id: `footer-${options.id}-${index}`,
+          name: `Generated Footer Owner ${index}`,
+          preserve: true,
+          footerPlaceholders: {
+            [options.slot]: footerSlotValue(options.slot),
+          },
+        };
+    return applyAssignments(base, assignments);
+  };
+  const spec: GenerationSpec = {
+    id: options.id,
+    declaration: options.declaration,
+    capability: "footer-placeholder",
+    target,
+    slots,
+    singleton: false,
+    propsFor,
+    build(assignments, index) {
+      const props = propsFor(assignments, index);
+      if (options.declaration === "slide") {
+        return {
+          props,
+          masters: [],
+          slides: [slide(props as never)],
+          sections: [],
+          deckProps: defaultDeckProps,
+          summary: nodeSummary(options.declaration, props),
+        };
+      }
+      const baseLayout = {
+        id: `footer-layout-${options.id}-${index}`,
+        name: `Generated Layout ${options.id}`,
+        type: "obj" as const,
+        preserve: true,
+      };
+      const definition =
+        options.declaration === "slide-layout"
+          ? defineSlideLayout({ ...baseLayout, ...(props as object) })
+          : defineSlideLayout(baseLayout);
+      const master = slideMaster({
+        id: `footer-master-${options.id}-${index}`,
+        name: `Generated Footer Master ${index}`,
+        preserve: true,
+        ...(options.declaration === "slide-master" ? (props as object) : {}),
+      }).append(slideLayout(definition));
+      return {
+        props,
+        masters: [master],
+        slides: [
+          slide({
+            id: `footer-slide-${options.id}-${index}`,
+            layout: definition,
+          }),
+        ],
+        sections: [],
+        deckProps: defaultDeckProps,
+        summary: nodeSummary(options.declaration, props),
+      };
+    },
+  };
+  return spec;
+}
+
+const footerSpecs: readonly GenerationSpec[] = [
+  footerPlaceholderSpec({
+    id: "master-footer-placeholder",
+    declaration: "slide-master",
+    slot: "footer",
+  }),
+  footerPlaceholderSpec({
+    id: "master-date-time-placeholder",
+    declaration: "slide-master",
+    slot: "dateTime",
+  }),
+  footerPlaceholderSpec({
+    id: "layout-footer-placeholder",
+    declaration: "slide-layout",
+    slot: "footer",
+  }),
+  footerPlaceholderSpec({
+    id: "layout-slide-number-placeholder",
+    declaration: "slide-layout",
+    slot: "slideNumber",
+  }),
+  footerPlaceholderSpec({
+    id: "slide-footer-placeholder",
+    declaration: "slide",
+    slot: "footer",
+  }),
+  footerPlaceholderSpec({
+    id: "slide-date-time-placeholder",
+    declaration: "slide",
+    slot: "dateTime",
+  }),
+  footerPlaceholderSpec({
+    id: "slide-number-placeholder",
+    declaration: "slide",
+    slot: "slideNumber",
+  }),
+];
+
+const ownerMotionTarget: CoverageTarget = {
+  specId: "master-owner-motion",
+  declaration: "slide-master",
+  scope: ["motion"],
+};
+const ownerMotionSpec: GenerationSpec = (() => {
+  const target = ownerMotionTarget;
+  const slots = coverageSlotsForTarget(publicSurface, target);
+  const propsFor = (
+    assignments: ReadonlyMap<string, unknown>,
+    index: number,
+  ): Record<string, unknown> =>
+    applyAssignments(
+      {
+        id: `owner-motion-${index}`,
+        name: `Generated Owner Motion ${index}`,
+        preserve: true,
+        motion: {
+          steps: [
+            {
+              trigger: "click",
+              effects: [
+                { target: { spid: 2 }, effect: fade({ duration: 200 }) },
+              ],
+            },
+          ],
+        },
+      },
+      assignments,
+    );
+  return {
+    id: "master-owner-motion",
+    declaration: "slide-master",
+    capability: "motion",
+    target,
+    slots,
+    singleton: false,
+    propsFor,
+    build(assignments, index) {
+      const props = propsFor(assignments, index);
+      const definition = generatedLayout(`owner-motion-layout-${index}`);
+      const master = slideMaster(props as never).append(
+        shape({
+          id: "owner-motion-target",
+          style: {
+            position: "absolute",
+            left: 40,
+            top: 40,
+            width: 120,
+            height: 80,
+            background: "#2563EB",
+          },
+        }),
+        slideLayout(definition),
+      );
+      return {
+        props,
+        masters: [master],
+        slides: [
+          slide({
+            id: `owner-motion-slide-${index}`,
+            layout: definition,
+          }).append(
+            shape({
+              id: "owner-motion-shape",
+              style: {
+                position: "absolute",
+                left: 40,
+                top: 40,
+                width: 120,
+                height: 80,
+                background: "#2563EB",
+              },
+            }),
+          ),
+        ],
+        sections: [],
+        deckProps: defaultDeckProps,
+        summary: nodeSummary("slide-master", props),
+      };
+    },
+  };
+})();
+
+const motionEffectTarget: CoverageTarget = {
+  specId: "motion-effects",
+  declaration: "shape",
+  scope: [],
+};
+const motionEffectSpec: GenerationSpec = (() => {
+  const target = motionEffectTarget;
+  const slots: readonly CoverageSlot[] = [
+    {
+      path: "enter",
+      values: [fade({ duration: 200 }), fade({ duration: 800 })],
+    },
+    {
+      path: "emphasis",
+      values: [
+        spin({ duration: 300 }),
+        breathe({ period: 1000, from: "#2563EB", to: "#059669" }),
+      ],
+    },
+    {
+      path: "exit",
+      values: [fadeOut({ duration: 200 }), fadeOut({ duration: 800 })],
+    },
+  ];
+  const propsFor = (
+    assignments: ReadonlyMap<string, unknown>,
+    index: number,
+  ): Record<string, unknown> =>
+    applyAssignments(
+      {
+        id: `motion-effects-${index}`,
+        enter: fade({ duration: 200 }),
+        emphasis: spin({ duration: 300 }),
+        exit: fadeOut({ duration: 200 }),
+        style: {
+          position: "absolute",
+          left: 40,
+          top: 40,
+          width: 160,
+          height: 90,
+          background: "#2563EB",
+        },
+      },
+      assignments,
+    );
+  return {
+    id: "motion-effects",
+    declaration: "shape",
+    capability: "motion",
+    target,
+    slots,
+    singleton: false,
+    propsFor,
+    build(assignments, index) {
+      const props = propsFor(assignments, index);
+      return {
+        props,
+        masters: [],
+        slides: [
+          slide({ id: `motion-effects-slide-${index}` }).append(
+            shape(props as never),
+          ),
+        ],
+        sections: [],
+        deckProps: defaultDeckProps,
+        summary: nodeSummary("shape", props),
+      };
+    },
+  };
+})();
+
 const structureSpecs: readonly GenerationSpec[] = (() => {
-  const placeholderSlots = coverageSlotsForPaths(
-    declarationRoot("placeholder"),
-    ["style.background", "style.border.style", "style.opacity"],
+  const placeholderTarget: CoverageTarget = {
+    specId: "placeholder",
+    declaration: "placeholder",
+    scope: ["style"],
+    layoutContext: "canvas",
+  };
+  const placeholderSlots = coverageSlotsForTarget(
+    publicSurface,
+    placeholderTarget,
+    [{ path: "style.opacity", values: [0.5, 0.9] }],
   );
   const placeholderPropsFor = (
     assignments: ReadonlyMap<string, unknown>,
@@ -1872,7 +2202,7 @@ const structureSpecs: readonly GenerationSpec[] = (() => {
     id: "placeholder",
     declaration: "placeholder",
     capability: "placeholder",
-    model: buildCoverageModel(placeholderSlots),
+    target: placeholderTarget,
     slots: placeholderSlots,
     singleton: false,
     propsFor: placeholderPropsFor,
@@ -1887,7 +2217,20 @@ const structureSpecs: readonly GenerationSpec[] = (() => {
       const page = slide({
         id: `placeholder-slide-${index}`,
         layout: definition,
-      }).append(placeholder(props as never));
+      }).append(
+        placeholder(props as never),
+        shape({
+          id: `placeholder-behind-${index}`,
+          style: {
+            position: "absolute",
+            left: 64,
+            top: 72,
+            width: 512,
+            height: 240,
+            background: "#EFF6FF",
+          },
+        }),
+      );
       return {
         props,
         masters: [master],
@@ -1907,12 +2250,7 @@ const structureSpecs: readonly GenerationSpec[] = (() => {
     id: "section",
     declaration: "section",
     capability: "notes",
-    model: buildCoverageModel([
-      {
-        path: "name",
-        values: ["Opening", "Приложение"],
-      },
-    ]),
+    target: { specId: "section", declaration: "section", scope: [] },
     slots: [{ path: "name", values: ["Opening", "Приложение"] }],
     singleton: false,
     propsFor: (assignments) => sectionPropsFor(assignments),
@@ -1932,18 +2270,20 @@ const structureSpecs: readonly GenerationSpec[] = (() => {
     },
   };
 
-  const deckSlots = coverageSlotsForPaths(declarationRoot("deck"), [
-    "notesHeaderFooter.dateTime.format",
-    "notesHeaderFooter.pageNumber",
-    "handoutHeaderFooter.dateTime.format",
-    "handoutHeaderFooter.pageNumber",
-    "style.align",
-    "style.fontStyle",
-    "style.textDecoration",
-    "style.textTransform",
-    "style.textWrap",
-    "style.verticalAlign",
-  ]);
+  const deckTarget: CoverageTarget = {
+    specId: "deck",
+    declaration: "deck",
+    scope: [
+      "notesHeaderFooter.dateTime.format",
+      "notesHeaderFooter.pageNumber",
+      "handoutHeaderFooter.dateTime.format",
+      "handoutHeaderFooter.pageNumber",
+      "style.align",
+      "style.fontStyle",
+      "style.textDecoration",
+    ],
+  };
+  const deckSlots = coverageSlotsForTarget(publicSurface, deckTarget);
   const deckPropsFor = (
     assignments: ReadonlyMap<string, unknown>,
   ): Record<string, unknown> =>
@@ -1972,7 +2312,7 @@ const structureSpecs: readonly GenerationSpec[] = (() => {
     id: "deck",
     declaration: "deck",
     capability: "masters",
-    model: buildCoverageModel(deckSlots),
+    target: deckTarget,
     slots: deckSlots,
     singleton: true,
     propsFor: (assignments) => deckPropsFor(assignments),
@@ -2006,19 +2346,32 @@ const structureSpecs: readonly GenerationSpec[] = (() => {
     },
   };
 
-  const motionScopeSlots = coverageSlotsForPaths(
-    declarationRoot("motion-scope"),
-    ["mode", "delay", "each"],
+  const motionScopeTarget: CoverageTarget = {
+    specId: "motion-scope",
+    declaration: "motion-scope",
+    scope: ["mode"],
+    extraSlots: [
+      { path: "delay", values: [0, 120] },
+      { path: "each", values: [100, 250] },
+    ],
+  };
+  const motionScopeSlots = coverageSlotsForTarget(
+    publicSurface,
+    motionScopeTarget,
+    [
+      { path: "delay", values: [0, 120] },
+      { path: "each", values: [100, 250] },
+    ],
   );
   const motionScopePropsFor = (
     assignments: ReadonlyMap<string, unknown>,
   ): Record<string, unknown> =>
-    applyAssignments({ mode: "stagger", delay: 0, each: 100 }, assignments);
+    applyAssignments({ mode: "parallel", delay: 0 }, assignments);
   const motionScopeSpec: GenerationSpec = {
     id: "motion-scope",
     declaration: "motion-scope",
     capability: "motion",
-    model: buildCoverageModel(motionScopeSlots),
+    target: motionScopeTarget,
     slots: motionScopeSlots,
     singleton: false,
     propsFor: (assignments) => motionScopePropsFor(assignments),
@@ -2035,6 +2388,17 @@ const structureSpecs: readonly GenerationSpec[] = (() => {
             width: 160,
             height: 90,
             background: "#2563EB",
+          },
+        }),
+        shape({
+          id: `motion-shape-b-${index}`,
+          style: {
+            position: "absolute",
+            left: 220,
+            top: 40,
+            width: 160,
+            height: 90,
+            background: "#059669",
           },
         }),
       );
@@ -2056,7 +2420,6 @@ const structureSpecs: readonly GenerationSpec[] = (() => {
     id: "motion-step",
     declaration: "motion-step",
     capability: "motion",
-    declarationRoot: declarationRoot("motion-step"),
     slotPaths: ["n"],
     explicitSlots: [{ path: "n", values: [1, 3] }],
     baseProps: { n: 1 },
@@ -2117,6 +2480,10 @@ export function buildGenerationSpecs(): readonly GenerationSpec[] {
     ...annotationSpecs,
     ...pageSpecs,
     ...masterSpecs,
+    ...themeSpecs,
+    ...footerSpecs,
+    ownerMotionSpec,
+    motionEffectSpec,
     ...structureSpecs,
   ]);
 }
@@ -2162,169 +2529,195 @@ export type PerturbationProbeDefinition = {
  */
 export function buildPerturbationProbes(): readonly PerturbationProbeDefinition[] {
   const specs = new Map(buildGenerationSpecs().map((spec) => [spec.id, spec]));
+  const probes = new Map<string, PerturbationProbeDefinition>();
   const probe = (
     specId: string,
     path: string,
     candidates: readonly unknown[],
-  ): PerturbationProbeDefinition => {
+  ): void => {
     const spec = specs.get(specId);
     if (spec === undefined) {
       throw new Error(`Unknown perturbation spec ${JSON.stringify(specId)}.`);
     }
-    return {
-      id: `${specId}:${path}`,
+    if (candidates.length === 0) return;
+    const id = `${specId}:${path}`;
+    probes.set(id, {
+      id,
       declaration: spec.declaration,
       path,
       candidates,
       base: () => spec.build(new Map(), 0),
       perturb: (value) => spec.build(new Map([[path, value]]), 0),
-    };
+    });
   };
 
-  return Object.freeze([
-    // Container display modes and the cross-mode rejection matrix.
-    probe("box-block", "style.display", ["flex", "grid"]),
-    probe("box-block", "style.padding", [8]),
-    probe("box-block", "style.flexDirection", ["column"]),
-    probe("box-block", "style.gridTemplateColumns", ["120px 120px"]),
-    probe("box-block", "style.gap", [8]),
-    probe("box-flex", "style.flexDirection", ["column"]),
-    probe("box-flex", "style.justifyContent", ["center", "space-between"]),
-    probe("box-flex", "style.alignItems", ["center"]),
-    probe("box-flex", "style.gap", [12]),
-    probe("box-flex", "style.gridTemplateColumns", ["120px 120px"]),
-    probe("box-grid", "style.gridTemplateColumns", ["120px 1fr"]),
-    probe("box-grid", "style.gridTemplateRows", ["90px 90px"]),
-    probe("box-grid", "style.justifyItems", ["center"]),
-    probe("box-grid", "style.rowGap", [8]),
-    probe("box-grid", "style.flexDirection", ["column"]),
-    probe("shape-flex-child", "style.flexGrow", [1]),
-    probe("shape-flex-child", "style.flexBasis", [80]),
-    probe("shape-flex-child", "style.alignSelf", ["center"]),
-    probe("shape-grid-child", "style.gridColumn", [2]),
-    probe("shape-grid-child", "style.justifySelf", ["center"]),
-    probe("shape", "style.flexGrow", [1]),
+  // Every slot the generator derives from the public type tree gets a perturbation probe. A newly
+  // added public property therefore fails this oracle automatically if the solver or writer never
+  // consumes it, without another hand-maintained probe list.
+  for (const spec of specs.values()) {
+    const baseProps = spec.propsFor(new Map(), 0);
+    const presencePaths = new Set(spec.target.presencePaths ?? []);
+    for (const slot of spec.slots) {
+      if (presencePaths.has(slot.path)) continue;
+      const baseValue = readValueAtPath(baseProps, slot.path);
+      const distinct = slot.values.filter(
+        (value) => canonicalValueKey(value) !== canonicalValueKey(baseValue),
+      );
+      if (distinct.length === 0) continue;
+      const candidates =
+        distinct.length <= 2
+          ? distinct
+          : [distinct[0]!, distinct[distinct.length - 1]!];
+      probe(spec.id, slot.path, candidates);
+    }
+  }
 
-    // Canvas primitives.
-    probe("shape", "geometry", ["ellipse", "roundRect"]),
-    probe("shape", "style.opacity", [0.4]),
-    probe("shape", "style.background", ["#059669", "accent2"]),
-    probe("shape", "style.border.style", ["dashed"]),
-    probe("shape", "style.rotate", [15]),
-    probe("shape", "style.flipH", [true]),
-    probe("shape", "style.borderRadius", [12]),
-    probe("line", "routing", ["curved", "elbow"]),
-    probe("line", "from.port", ["left", "top"]),
-    probe("line", "to.port", ["bottom", "right"]),
-    probe("line", "stroke.style", ["dashed"]),
-    probe("line", "stroke.width", [3]),
-    probe("line", "stroke.color", ["#2563EB", "accent2"]),
-    probe("line", "stroke.startArrow", ["arrow"]),
-    probe("image", "fit", ["cover", "fill"]),
-    probe("image", "crop.left", [0.25]),
-    probe("image", "alt", ["替代文本"]),
-    probe("image", "style.opacity", [0.6]),
-    probe("video", "fit", ["cover"]),
-    probe("video", "loop", [true]),
-    probe("video", "muted", [true]),
-    probe("video", "autoPlay", [true]),
-    probe("video", "volume", [0.5]),
-    probe("audio", "autoPlay", [true]),
-    probe("audio", "loop", [true]),
-    probe("audio", "muted", [true]),
-    probe("audio", "hideDuringShow", [true]),
-    probe("audio", "volume", [0.5]),
+  // Explicit probes cover the cross-mode layout matrix and values that intentionally live outside
+  // a spec's t-way scope (for example block containers receiving flex or grid properties).
 
-    // Table structure.
-    probe("table", "style.align", ["center"]),
-    probe("table", "style.fontStyle", ["italic"]),
-    probe("table", "style.background", ["#EFF6FF"]),
-    probe("row", "style.align", ["center"]),
-    probe("row", "style.background", ["#EFF6FF"]),
-    probe("row", "style.border.style", ["dashed"]),
-    probe("cell", "style.align", ["center"]),
-    probe("cell", "style.verticalAlign", ["top", "bottom"]),
-    probe("cell", "style.background", ["#EFF6FF"]),
-    probe("cell", "style.border.style", ["dashed"]),
+  // Container display modes and the cross-mode rejection matrix.
+  probe("box-block", "style.display", ["flex", "grid"]);
+  probe("box-block", "style.padding", [8]);
+  probe("box-block", "style.flexDirection", ["column"]);
+  probe("box-block", "style.gridTemplateColumns", ["120px 120px"]);
+  probe("box-block", "style.gap", [8]);
+  probe("box-flex", "style.flexDirection", ["column"]);
+  probe("box-flex", "style.justifyContent", ["center", "space-between"]);
+  probe("box-flex", "style.alignItems", ["center"]);
+  probe("box-flex", "style.gap", [12]);
+  probe("box-flex", "style.gridTemplateColumns", ["120px 120px"]);
+  probe("box-grid", "style.gridTemplateColumns", ["120px 1fr"]);
+  probe("box-grid", "style.gridTemplateRows", ["90px 90px"]);
+  probe("box-grid", "style.justifyItems", ["center"]);
+  probe("box-grid", "style.rowGap", [8]);
+  probe("box-grid", "style.flexDirection", ["column"]);
+  probe("box-grid", "style.alignItems", ["center", "flex-start"]);
+  probe("shape-flex-child", "style.flexBasis", [80]);
+  probe("shape-flex-child", "style.alignSelf", ["center"]);
+  probe("shape-grid-child", "style.gridColumn", [2]);
+  probe("shape-grid-child", "style.justifySelf", ["center"]);
+  probe("shape", "style.flexGrow", [1]);
+  // Canvas primitives.
+  probe("shape", "geometry", ["ellipse", "roundRect"]);
+  probe("shape", "style.opacity", [0.4]);
+  probe("shape", "style.background", ["#059669", "accent2"]);
+  probe("shape", "style.border.style", ["dashed"]);
+  probe("shape", "style.rotate", [15]);
+  probe("shape", "style.flipH", [true]);
+  probe("shape", "style.borderRadius", [12]);
+  probe("line", "routing", ["curved", "elbow"]);
+  probe("line", "from.port", ["left", "top"]);
+  probe("line", "to.port", ["bottom", "right"]);
+  probe("line", "stroke.style", ["dashed"]);
+  probe("line", "stroke.width", [3]);
+  probe("line", "stroke.color", ["#2563EB", "accent2"]);
+  probe("line", "stroke.startArrow", ["arrow"]);
+  probe("image", "fit", ["cover", "fill"]);
+  probe("image", "crop.left", [0.25]);
+  probe("image", "alt", ["替代文本"]);
+  probe("image", "style.opacity", [0.6]);
+  probe("video", "fit", ["cover"]);
+  probe("video", "loop", [true]);
+  probe("video", "muted", [true]);
+  probe("video", "autoPlay", [true]);
+  probe("video", "volume", [0.5]);
+  probe("audio", "autoPlay", [true]);
+  probe("audio", "loop", [true]);
+  probe("audio", "muted", [true]);
+  probe("audio", "hideDuringShow", [true]);
+  probe("audio", "volume", [0.5]);
+  // Table structure.
+  probe("table", "style.align", ["center"]);
+  probe("table", "style.fontStyle", ["italic"]);
+  probe("table", "style.background", ["#EFF6FF"]);
+  probe("row", "style.align", ["center"]);
+  probe("row", "style.background", ["#EFF6FF"]);
+  probe("row", "style.border.style", ["dashed"]);
+  probe("cell", "style.align", ["center"]);
+  probe("cell", "style.verticalAlign", ["top", "bottom"]);
+  probe("cell", "style.background", ["#EFF6FF"]);
+  probe("cell", "style.border.style", ["dashed"]);
+  // Chart variants.
+  probe("chart-column-bar", "legend.position", ["bottom"]);
+  probe("chart-column-bar", "displayBlanksAs", ["span"]);
+  probe("chart-column-bar", "style.fontStyle", ["italic"]);
+  probe("chart-column-bar", "groups[0].kind", ["bar"]);
+  probe("chart-line-area", "groups[0].kind", ["area"]);
+  probe("chart-line-area", "legend.position", ["top"]);
+  probe("chart-pie-doughnut", "groups[0].kind", ["doughnut"]);
+  probe("chart-pie-doughnut", "legend.position", ["bottom"]);
+  probe("chart-scatter", "style.fontStyle", ["italic"]);
+  probe("chart-bubble", "style.fontStyle", ["italic"]);
+  probe("chart-radar", "style.fontStyle", ["italic"]);
+  probe("chart-stock", "style.fontStyle", ["italic"]);
+  // Rich text.
+  probe("text", "style.align", ["center"]);
+  probe("text", "style.color", ["#059669"]);
+  probe("text", "style.fontStyle", ["italic"]);
+  probe("text", "style.fontWeight", ["bold"]);
+  probe("text", "style.textDecoration", ["underline"]);
+  probe("text", "style.textTransform", ["uppercase"]);
+  probe("text", "style.textWrap", ["nowrap"]);
+  probe("text", "style.verticalAlign", ["bottom"]);
+  probe("paragraph", "style.align", ["center"]);
+  probe("paragraph", "style.color", ["#059669"]);
+  probe("paragraph", "style.fontStyle", ["italic"]);
+  probe("span", "style.color", ["#059669"]);
+  probe("span", "style.fontStyle", ["italic"]);
+  probe("span", "style.textDecoration", ["underline"]);
+  probe("sup", "style.color", ["#059669"]);
+  probe("sub", "style.color", ["#059669"]);
+  probe("slide-number", "style.color", ["#059669"]);
+  probe("date-time", "format", ["datetime5", "datetimeFigureOut"]);
+  probe("date-time", "style.color", ["#059669"]);
+  probe("notes", "style.align", ["center"]);
+  probe("notes", "style.fontStyle", ["italic"]);
+  // Annotations and grouping.
+  probe("comment", "author", ["Émile Zola"]);
+  probe("comment", "initials", ["EZ"]);
+  probe("comment", "position.x", [48]);
+  probe("group", "style.align", ["center"]);
+  probe("group", "style.color", ["#059669"]);
+  probe("group", "style.fontStyle", ["italic"]);
+  // Page, master, layout, placeholder, and deck declarations.
+  probe("slide", "hidden", [true]);
+  probe("slide", "showMasterShapes", [false]);
+  probe("slide", "background", ["#059669", "accent2"]);
+  probe("slide", "advanceAfter", [2500]);
+  probe("slide", "transition", [transitions.fade({ duration: 400 })]);
+  probe("slide-master", "preserve", [false]);
+  probe("slide-master", "headerFooter.footer", [true]);
+  probe("slide-master", "colorMap.accent1", ["accent2"]);
+  probe("slide-master", "style.fontStyle", ["italic"]);
+  probe("slide-master", "background", ["#059669"]);
+  probe("slide-master", "transition", [transitions.fade({ duration: 400 })]);
+  probe("slide-layout", "type", ["title"]);
+  probe("slide-layout", "preserve", [false]);
+  probe("slide-layout", "showMasterShapes", [false]);
+  probe("slide-layout", "colorMapOverride.accent1", ["accent2"]);
+  probe("slide-layout", "style.fontStyle", ["italic"]);
+  probe("slide-layout", "transition", [transitions.fade({ duration: 400 })]);
+  probe("placeholder", "style.background", ["#EFF6FF"]);
+  probe("placeholder", "style.opacity", [0.6]);
+  probe("placeholder", "style.border.style", ["dashed"]);
+  probe("deck", "width", [1024]);
+  probe("deck", "height", [540]);
+  probe("deck", "title", ["Perturbed deck"]);
+  probe("deck", "style.align", ["center"]);
+  probe("deck", "notesHeaderFooter.dateTime.format", ["datetime5"]);
+  probe("deck", "notesHeaderFooter.pageNumber", [false]);
+  probe("section", "name", ["Appendix"]);
+  probe("motion-scope", "delay", [50]);
+  probe("motion-scope", "each", [200]);
+  probe("motion-step", "n", [3]);
 
-    // Chart variants.
-    probe("chart-column-bar", "legend.position", ["bottom"]),
-    probe("chart-column-bar", "displayBlanksAs", ["span"]),
-    probe("chart-column-bar", "style.fontStyle", ["italic"]),
-    probe("chart-column-bar", "groups[0].kind", ["bar"]),
-    probe("chart-line-area", "groups[0].kind", ["area"]),
-    probe("chart-line-area", "legend.position", ["top"]),
-    probe("chart-pie-doughnut", "groups[0].kind", ["doughnut"]),
-    probe("chart-pie-doughnut", "legend.position", ["bottom"]),
-    probe("chart-scatter", "style.fontStyle", ["italic"]),
-    probe("chart-bubble", "style.fontStyle", ["italic"]),
-    probe("chart-radar", "style.fontStyle", ["italic"]),
-    probe("chart-stock", "style.fontStyle", ["italic"]),
+  return Object.freeze(
+    [...probes.values()].sort((left, right) => left.id.localeCompare(right.id)),
+  );
+}
 
-    // Rich text.
-    probe("text", "style.align", ["center"]),
-    probe("text", "style.color", ["#059669"]),
-    probe("text", "style.fontStyle", ["italic"]),
-    probe("text", "style.fontWeight", ["bold"]),
-    probe("text", "style.textDecoration", ["underline"]),
-    probe("text", "style.textTransform", ["uppercase"]),
-    probe("text", "style.textWrap", ["nowrap"]),
-    probe("text", "style.verticalAlign", ["bottom"]),
-    probe("paragraph", "style.align", ["center"]),
-    probe("paragraph", "style.color", ["#059669"]),
-    probe("paragraph", "style.fontStyle", ["italic"]),
-    probe("span", "style.color", ["#059669"]),
-    probe("span", "style.fontStyle", ["italic"]),
-    probe("span", "style.textDecoration", ["underline"]),
-    probe("sup", "style.color", ["#059669"]),
-    probe("sub", "style.color", ["#059669"]),
-    probe("slide-number", "style.color", ["#059669"]),
-    probe("date-time", "format", ["datetime5", "datetimeFigureOut"]),
-    probe("date-time", "style.color", ["#059669"]),
-    probe("notes", "style.align", ["center"]),
-    probe("notes", "style.fontStyle", ["italic"]),
-
-    // Annotations and grouping.
-    probe("comment", "author", ["Émile Zola"]),
-    probe("comment", "initials", ["EZ"]),
-    probe("comment", "position.x", [48]),
-    probe("group", "style.align", ["center"]),
-    probe("group", "style.color", ["#059669"]),
-    probe("group", "style.fontStyle", ["italic"]),
-
-    // Page, master, layout, placeholder, and deck declarations.
-    probe("slide", "hidden", [true]),
-    probe("slide", "showMasterShapes", [false]),
-    probe("slide", "background", ["#059669", "accent2"]),
-    probe("slide", "advanceAfter", [2500]),
-    probe("slide", "transition", [transitions.fade({ duration: 400 })]),
-    probe("slide-master", "preserve", [false]),
-    probe("slide-master", "headerFooter.footer", [true]),
-    probe("slide-master", "colorMap.accent1", ["accent2"]),
-    probe("slide-master", "style.fontStyle", ["italic"]),
-    probe("slide-master", "background", ["#059669"]),
-    probe("slide-master", "transition", [transitions.fade({ duration: 400 })]),
-    probe("slide-layout", "type", ["title"]),
-    probe("slide-layout", "preserve", [false]),
-    probe("slide-layout", "showMasterShapes", [false]),
-    probe("slide-layout", "colorMapOverride.accent1", ["accent2"]),
-    probe("slide-layout", "style.fontStyle", ["italic"]),
-    probe("slide-layout", "transition", [transitions.fade({ duration: 400 })]),
-    probe("placeholder", "style.background", ["#EFF6FF"]),
-    probe("placeholder", "style.opacity", [0.6]),
-    probe("placeholder", "style.border.style", ["dashed"]),
-    probe("deck", "width", [1024]),
-    probe("deck", "height", [540]),
-    probe("deck", "title", ["Perturbed deck"]),
-    probe("deck", "style.align", ["center"]),
-    probe("deck", "notesHeaderFooter.dateTime.format", ["datetime5"]),
-    probe("deck", "notesHeaderFooter.pageNumber", [false]),
-    probe("section", "name", ["Appendix"]),
-    probe("motion-scope", "mode", ["parallel", "stagger"]),
-    probe("motion-scope", "delay", [50]),
-    probe("motion-scope", "each", [200]),
-    probe("motion-step", "n", [3]),
-  ]);
+function canonicalValueKey(value: unknown): string {
+  return `${typeof value}:${JSON.stringify(value)}`;
 }
 
 // ---------------------------------------------------------------------------

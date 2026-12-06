@@ -9,8 +9,12 @@
  */
 import { BuildError, type CommonNode } from "@officedk/pptxdk";
 import type { DeckAuthorProps } from "@officedk/pptxdk/vanilla";
-import { deck } from "@officedk/pptxdk/vanilla";
 
+import {
+  composeCaseFragment,
+  describeError,
+  sameBytes,
+} from "./case-helpers.ts";
 import type { OracleStageBindings } from "./oracle-runner.ts";
 
 /** Structural clone of the generation layer's case fragment; keeps this module stage-agnostic. */
@@ -68,27 +72,6 @@ type Observation = {
   readonly projection: string;
 };
 
-function composeCaseFragment(fragment: PerturbationCase): CommonNode {
-  const document = deck(fragment.deckProps);
-  if (fragment.sections.length > 0) document.append(...fragment.sections);
-  if (fragment.masters.length > 0) document.append(...fragment.masters);
-  if (fragment.slides.length > 0) document.append(...fragment.slides);
-  return document;
-}
-
-function describeError(error: unknown): string {
-  if (error instanceof Error) return `${error.name}: ${error.message}`;
-  return String(error);
-}
-
-function sameBytes(left: Uint8Array, right: Uint8Array): boolean {
-  if (left.length !== right.length) return false;
-  for (let index = 0; index < left.length; index += 1) {
-    if (left[index] !== right[index]) return false;
-  }
-  return true;
-}
-
 async function observe(
   fragment: PerturbationCase,
   bindings: OracleStageBindings,
@@ -107,7 +90,8 @@ async function observe(
 
 /**
  * Runs every probe. Throws `SilentParameterSwallowingError` when a property path has no candidate
- * that rejects or changes the artifact.
+ * that rejects or changes the artifact, or when more than one non-default candidate is silently
+ * swallowed.
  */
 export async function runPerturbationOracle(
   probes: readonly PerturbationProbe[],
@@ -142,7 +126,10 @@ export async function runPerturbationOracle(
       );
     }
 
-    let proven = false;
+    let changed = 0;
+    let rejected = 0;
+    const swallowed: string[] = [];
+    let crashed = false;
     for (const candidate of probe.candidates) {
       checkedCandidates += 1;
       let observed: Observation | { readonly rejected: BuildError };
@@ -155,31 +142,49 @@ export async function runPerturbationOracle(
           path: probe.path,
           reason: `candidate ${JSON.stringify(candidate)} crashed with ${describeError(error)} instead of raising BuildError or producing a valid PPTX`,
         });
-        proven = true;
+        crashed = true;
         continue;
       }
       if ("rejected" in observed) {
-        proven = true;
+        rejected += 1;
         continue;
       }
       if (
         !sameBytes(baseline.bytes, observed.bytes) ||
         baseline.projection !== observed.projection
       ) {
-        proven = true;
+        changed += 1;
         continue;
       }
-      idempotentCandidates.push(`${probe.id}=${JSON.stringify(candidate)}`);
+      swallowed.push(JSON.stringify(candidate));
     }
+    if (crashed) continue;
 
-    if (!proven) {
-      failures.push({
-        probeId: probe.id,
-        declaration: probe.declaration,
-        path: probe.path,
-        reason: `neither threw BuildError nor altered Resolution or emitted PPTX across all non-default candidates ${JSON.stringify(probe.candidates)}`,
-      });
+    const candidates = JSON.stringify(probe.candidates);
+    if (swallowed.length === 0) {
+      if (changed === 0 && rejected === 0) {
+        failures.push({
+          probeId: probe.id,
+          declaration: probe.declaration,
+          path: probe.path,
+          reason: `neither threw BuildError nor altered Resolution or emitted PPTX across all non-default candidates ${candidates}`,
+        });
+      }
+      continue;
     }
+    if (swallowed.length === 1 && changed >= 1) {
+      idempotentCandidates.push(`${probe.id}=${swallowed[0]}`);
+      continue;
+    }
+    failures.push({
+      probeId: probe.id,
+      declaration: probe.declaration,
+      path: probe.path,
+      reason:
+        swallowed.length > 1
+          ? `${swallowed.length} non-default candidates ${swallowed.join(", ")} neither threw BuildError nor altered Resolution or emitted PPTX (all candidates ${candidates})`
+          : `candidate ${swallowed[0]} neither threw BuildError nor altered Resolution or emitted PPTX, and no other candidate on the same slot changed the artifact (all candidates ${candidates})`,
+    });
   }
 
   if (failures.length > 0) {

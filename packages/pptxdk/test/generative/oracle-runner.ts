@@ -3,8 +3,12 @@
  *
  * Every positive case goes through the total-function binary contract exactly once here:
  * `resolve -> emit -> validatePptx -> paint -> importPptx -> resolve -> emit -> validatePptx`.
- * Failures are bisected down to one case before they may enter the confirmed-rejection ledger, so
- * a single illegal declaration can never mask its valid neighbours.
+ *
+ * The first stage (`resolve` plus `emit`) is the only place where a typed `BuildError` counts as a
+ * mutually exclusive rejection. After a PPTX exists, every failure — including a `BuildError` from
+ * the import roundtrip — is a positive-contract violation and is reported as a test failure.
+ * Failures are bisected down to one case before either is reported, so a single illegal declaration
+ * can never mask its valid neighbours.
  */
 import {
   BuildError,
@@ -21,6 +25,8 @@ import { deck } from "@officedk/pptxdk/vanilla";
 import { validatePptx } from "@pptxdk/validation";
 
 import type { CaseFragment, GenerationSpec } from "./base-templates.ts";
+import { describeError, sameBytes } from "./case-helpers.ts";
+import type { VariedSlot } from "./coverage-certifier.ts";
 import { generateCoveringArrayPlan } from "./ipog.ts";
 
 export type VerifiedDeck = {
@@ -34,6 +40,8 @@ export type ConfirmedRejection = {
   readonly isolatedCaseCount: number;
   readonly diagnostics: readonly BuildDiagnostic[];
   readonly props: Readonly<Record<string, unknown>>;
+  /** The exact property values of the minimal isolated case that was rejected. */
+  readonly variedSlots: readonly VariedSlot[];
   readonly summary: string;
 };
 
@@ -58,17 +66,53 @@ export type OracleStageBindings = {
   observeStage(resolution: Resolution): Promise<string>;
 };
 
+/** Injectable stage adapters so counterexample tests can force one stage to fail. */
+export type OracleStages = {
+  resolve(document: CommonNode): Promise<Resolution>;
+  emit(resolution: Resolution, options?: EmitOptions): Promise<Uint8Array>;
+  importPptx(bytes: Uint8Array): ReturnType<typeof importPptx>;
+  validatePptx(bytes: Uint8Array): ReturnType<typeof validatePptx>;
+  paint(resolution: Resolution): ReturnType<typeof paint>;
+};
+
+export function createDefaultOracleStages(): OracleStages {
+  return {
+    resolve: (document) => resolve(document),
+    emit: async (resolution, options) => (await emit(resolution, options)).pptx,
+    importPptx: (bytes) => importPptx(bytes),
+    validatePptx: (bytes) => validatePptx(bytes),
+    paint: (resolution) => paint(resolution),
+  };
+}
+
+type InitialArtifact = {
+  readonly document: CommonNode;
+  readonly resolution: Resolution;
+  readonly pptx: Uint8Array;
+};
+
 type PreparedCase = {
   readonly index: number;
   readonly props: Readonly<Record<string, unknown>>;
+  readonly assignments: ReadonlyMap<string, unknown>;
   readonly summary: string;
+  /** Isolation cases carry the exact varied slots that produced them. */
+  readonly variedSlots?: readonly VariedSlot[];
   /** Rebuilds the declaration nodes for every composition attempt; nodes cannot be reattached. */
   buildFragment(): CaseFragment;
 };
 
+type RunMode = "plan" | "isolation";
+
 type RunContext = {
   readonly spec: GenerationSpec;
   readonly ledger: Ledger;
+  readonly stages: OracleStages;
+  readonly mode: RunMode;
+  /** Called once per case after the full positive contract succeeds on a single-case batch. */
+  readonly onCaseVerified?: (item: PreparedCase) => void;
+  /** Called once per case when an isolated `BuildError` confirms the case is rejected. */
+  readonly onCaseRejected?: (item: PreparedCase) => void;
 };
 
 class Ledger {
@@ -82,11 +126,6 @@ class Ledger {
   recordConfirmedRejection(entry: ConfirmedRejection): void {
     this.confirmedRejections.push(entry);
   }
-}
-
-function describeError(error: unknown): string {
-  if (error instanceof Error) return `${error.name}: ${error.message}`;
-  return String(error);
 }
 
 function diagnosticsText(diagnostics: readonly BuildDiagnostic[]): string {
@@ -133,10 +172,27 @@ function assertValidationClean(
   }
 }
 
+/**
+ * `paint` is allowed to report missing fonts because generated cases deliberately use theme
+ * defaults instead of embedding a test font on every node. Any other preview error means a
+ * renderable capability crashed inside `paint`, which is a positive-contract failure.
+ */
+function assertPaintClean(result: Awaited<ReturnType<typeof paint>>): void {
+  for (const page of result.pages) {
+    for (const error of page.errors) {
+      if (error.code === "preview-missing-font") continue;
+      throw new Error(
+        `paint reported ${error.code} at ${error.path}: ${error.message}`,
+      );
+    }
+  }
+}
+
 async function paintProjection(
   resolution: Resolution,
+  stages: OracleStages,
 ): Promise<{ readonly text: string; readonly errors: number }> {
-  const { pages } = await paint(resolution);
+  const { pages } = await stages.paint(resolution);
   const errors = pages.reduce((count, page) => count + page.errors.length, 0);
   return {
     text: JSON.stringify({
@@ -156,98 +212,145 @@ async function paintProjection(
   };
 }
 
-async function verifyPositiveArtifact(
+/**
+ * Stage 1: the only phase whose typed `BuildError` can become a confirmed rejection. It ends as
+ * soon as a PPTX exists.
+ */
+async function emitInitialArtifact(
+  stages: OracleStages,
   document: CommonNode,
-): Promise<Uint8Array> {
-  const resolution = await resolve(document);
-  const { pptx } = await emit(resolution);
-  const validation = await validatePptx(pptx);
-  assertValidationClean("Initial artifact", validation);
-  // `paint` must not throw. Missing-font preview diagnostics are allowed because the generated
-  // cases deliberately use theme defaults instead of embedding a test font on every node. The
-  // projection is only materialized for perturbation comparisons, not for every batch.
-  await paint(resolution);
-
-  const imported = await importPptx(new Uint8Array(pptx));
-  const roundtripResolution = await resolve(imported.document);
-  const roundtrip = await emit(roundtripResolution);
-  const roundtripValidation = await validatePptx(roundtrip.pptx);
-  assertValidationClean("Roundtrip artifact", roundtripValidation);
-  return pptx;
+): Promise<InitialArtifact> {
+  const resolution = await stages.resolve(document);
+  const pptx = await stages.emit(resolution);
+  return { document, resolution, pptx };
 }
 
-function formatCaseFailure(item: PreparedCase, error: unknown): Error {
+/**
+ * Stage 2: the positive contract after a PPTX exists. Every exception here — including a
+ * `BuildError` raised by `resolve(importPptx(...))` — is a fault, never a rejection.
+ */
+async function verifyPositiveArtifact(
+  stages: OracleStages,
+  artifact: InitialArtifact,
+): Promise<void> {
+  const validation = await stages.validatePptx(artifact.pptx);
+  assertValidationClean("Initial artifact", validation);
+  assertPaintClean(await stages.paint(artifact.resolution));
+
+  const imported = await stages.importPptx(new Uint8Array(artifact.pptx));
+  const roundtripResolution = await stages.resolve(imported.document);
+  const roundtrip = await stages.emit(roundtripResolution);
+  const roundtripValidation = await stages.validatePptx(roundtrip);
+  assertValidationClean("Roundtrip artifact", roundtripValidation);
+}
+
+function formatCaseFailure(
+  item: PreparedCase,
+  label: string,
+  error: unknown,
+): Error {
   return new Error(
-    `Generative case failed: ${item.summary}\n${describeError(error)}`,
+    `Generative case failed ${label}: ${item.summary}\n${describeError(error)}`,
+    { cause: error },
   );
 }
 
-async function executeBatchWithBisect(
+/**
+ * Stage-1 classification only. It never validates a PPTX, so a batch that mixes valid and invalid
+ * cases cannot force the expensive positive contract onto every valid leaf while it is being
+ * bisected. Returns the subset of cases whose isolated composition resolves and emits.
+ */
+async function classifyPhaseOne(
+  context: RunContext,
+  cases: readonly PreparedCase[],
+): Promise<readonly PreparedCase[]> {
+  if (cases.length === 0) return [];
+  try {
+    const document = composeBatchDeck(context.spec, cases);
+    await emitInitialArtifact(context.stages, document);
+    return cases;
+  } catch (error) {
+    if (error instanceof BuildError) {
+      if (cases.length === 1) {
+        if (context.mode === "isolation") {
+          context.ledger.recordConfirmedRejection({
+            specId: context.spec.id,
+            declaration: context.spec.declaration,
+            isolatedCaseCount: 1,
+            diagnostics: error.diagnostics,
+            props: cases[0]!.props,
+            variedSlots: cases[0]!.variedSlots ?? [],
+            summary: cases[0]!.summary,
+          });
+        }
+        context.onCaseRejected?.(cases[0]!);
+        return [];
+      }
+      const mid = Math.floor(cases.length / 2);
+      const left = await classifyPhaseOne(context, cases.slice(0, mid));
+      const right = await classifyPhaseOne(context, cases.slice(mid));
+      return [...left, ...right];
+    }
+    if (cases.length > 1) {
+      const mid = Math.floor(cases.length / 2);
+      const left = await classifyPhaseOne(context, cases.slice(0, mid));
+      const right = await classifyPhaseOne(context, cases.slice(mid));
+      return [...left, ...right];
+    }
+    throw formatCaseFailure(cases[0]!, "during composition", error);
+  }
+}
+
+/**
+ * Stage-2 verification for a group that already passed stage 1. A failure here is always a
+ * positive-contract fault; it is bisected to the smallest reproducer and thrown.
+ */
+async function verifyPassingBatch(
   context: RunContext,
   cases: readonly PreparedCase[],
 ): Promise<void> {
   if (cases.length === 0) return;
-
-  let document: CommonNode;
+  let artifact: InitialArtifact;
   try {
-    document = composeBatchDeck(context.spec, cases);
+    const document = composeBatchDeck(context.spec, cases);
+    artifact = await emitInitialArtifact(context.stages, document);
   } catch (error) {
-    if (!(error instanceof BuildError)) {
-      if (cases.length > 1) {
-        const mid = Math.floor(cases.length / 2);
-        await executeBatchWithBisect(context, cases.slice(0, mid));
-        await executeBatchWithBisect(context, cases.slice(mid));
-        return;
-      }
-      throw formatCaseFailure(cases[0]!, error);
-    }
-    if (cases.length === 1) {
-      context.ledger.recordConfirmedRejection({
-        specId: context.spec.id,
-        declaration: context.spec.declaration,
-        isolatedCaseCount: 1,
-        diagnostics: error.diagnostics,
-        props: cases[0]!.props,
-        summary: cases[0]!.summary,
-      });
+    if (cases.length > 1) {
+      const mid = Math.floor(cases.length / 2);
+      await verifyPassingBatch(context, cases.slice(0, mid));
+      await verifyPassingBatch(context, cases.slice(mid));
       return;
     }
-    const mid = Math.floor(cases.length / 2);
-    await executeBatchWithBisect(context, cases.slice(0, mid));
-    await executeBatchWithBisect(context, cases.slice(mid));
-    return;
-  }
-
-  try {
-    await verifyPositiveArtifact(document);
-  } catch (error) {
     if (error instanceof BuildError) {
-      if (cases.length === 1) {
+      if (context.mode === "isolation") {
         context.ledger.recordConfirmedRejection({
           specId: context.spec.id,
           declaration: context.spec.declaration,
           isolatedCaseCount: 1,
           diagnostics: error.diagnostics,
           props: cases[0]!.props,
+          variedSlots: cases[0]!.variedSlots ?? [],
           summary: cases[0]!.summary,
         });
-        return;
       }
-      const mid = Math.floor(cases.length / 2);
-      await executeBatchWithBisect(context, cases.slice(0, mid));
-      await executeBatchWithBisect(context, cases.slice(mid));
+      context.onCaseRejected?.(cases[0]!);
       return;
     }
+    throw formatCaseFailure(cases[0]!, "during composition", error);
+  }
+  try {
+    await verifyPositiveArtifact(context.stages, artifact);
+  } catch (error) {
     if (cases.length > 1) {
       const mid = Math.floor(cases.length / 2);
-      await executeBatchWithBisect(context, cases.slice(0, mid));
-      await executeBatchWithBisect(context, cases.slice(mid));
+      await verifyPassingBatch(context, cases.slice(0, mid));
+      await verifyPassingBatch(context, cases.slice(mid));
       return;
     }
-    throw formatCaseFailure(cases[0]!, error);
+    throw formatCaseFailure(cases[0]!, "the positive contract", error);
   }
-
-  context.ledger.recordVerifiedDeck(context.spec.id, document);
+  context.ledger.recordVerifiedDeck(context.spec.id, artifact.document);
+  for (const item of cases) context.onCaseVerified?.(item);
 }
 
 function batchSize(spec: GenerationSpec): number {
@@ -262,14 +365,151 @@ function batchSize(spec: GenerationSpec): number {
   return 1000;
 }
 
+function canonical(value: unknown): string {
+  return `${typeof value}:${JSON.stringify(value)}`;
+}
+
+function valueKey(path: string, value: unknown): string {
+  return `${path}\u0000${canonical(value)}`;
+}
+
+type ObservationIndex = ReadonlyMap<
+  string,
+  ReadonlyMap<string, ReadonlySet<number>>
+>;
+
+/** Indexes slot assignments of every verified case so isolated candidates can skip proven tuples. */
+function buildObservationIndex(
+  spec: GenerationSpec,
+  assignments: readonly ReadonlyMap<string, unknown>[],
+): ObservationIndex {
+  const index = new Map<string, Map<string, Set<number>>>();
+  for (let caseIndex = 0; caseIndex < assignments.length; caseIndex += 1) {
+    const values = assignments[caseIndex]!;
+    for (const slot of spec.slots) {
+      const value = values.get(slot.path);
+      if (value === undefined) continue;
+      let byValue = index.get(slot.path);
+      if (byValue === undefined) {
+        byValue = new Map();
+        index.set(slot.path, byValue);
+      }
+      const key = canonical(value);
+      let caseSet = byValue.get(key);
+      if (caseSet === undefined) {
+        caseSet = new Set();
+        byValue.set(key, caseSet);
+      }
+      caseSet.add(caseIndex);
+    }
+  }
+  return index;
+}
+
+function tupleObserved(
+  index: ObservationIndex,
+  entries: readonly VariedSlot[],
+): boolean {
+  let candidates: Set<number> | undefined;
+  for (const entry of entries) {
+    const byValue = index.get(entry.path);
+    const caseSet = byValue?.get(canonical(entry.value));
+    if (caseSet === undefined) return false;
+    if (candidates === undefined) {
+      candidates = new Set(caseSet);
+      continue;
+    }
+    const next = new Set<number>();
+    for (const value of candidates) {
+      if (caseSet.has(value)) next.add(value);
+    }
+    if (next.size === 0) return false;
+    candidates = next;
+  }
+  return candidates !== undefined && candidates.size > 0;
+}
+
+function chooseCombinations<T>(
+  values: readonly T[],
+  count: number,
+): readonly (readonly T[])[] {
+  if (count === 0) return [[]];
+  const result: T[][] = [];
+  const choose = (start: number, picked: T[]): void => {
+    if (picked.length === count) {
+      result.push([...picked]);
+      return;
+    }
+    for (let index = start; index < values.length; index += 1) {
+      picked.push(values[index]!);
+      choose(index + 1, picked);
+      picked.pop();
+    }
+  };
+  choose(0, []);
+  return result;
+}
+
+type Candidate = {
+  readonly entries: readonly VariedSlot[];
+  readonly key: string;
+};
+
+/**
+ * Every `t`-tuple that occurs inside a rejected IPOG row is retested on its own, with all other
+ * slots restored to the base template defaults. Only the resulting isolated rejections may enter
+ * the confirmed-rejection ledger; a single row can never paint its valid neighbours as rejected.
+ */
+function entryKey(entry: VariedSlot): string {
+  return valueKey(entry.path, entry.value);
+}
+
+function collectIsolatedCandidates(
+  spec: GenerationSpec,
+  rejectedCases: readonly PreparedCase[],
+  verifiedAssignments: readonly ReadonlyMap<string, unknown>[],
+  size: number,
+  coveredSingletons: ReadonlySet<string>,
+): readonly Candidate[] {
+  if (size === 0 || size > spec.slots.length) return [];
+  const observationIndex = buildObservationIndex(spec, verifiedAssignments);
+  const seen = new Set<string>();
+  const candidates: Candidate[] = [];
+  for (const item of rejectedCases) {
+    const entries: VariedSlot[] = [];
+    for (const slot of spec.slots) {
+      const value = item.assignments.get(slot.path);
+      if (value === undefined) continue;
+      entries.push({ path: slot.path, value });
+    }
+    for (const combination of chooseCombinations(entries, size)) {
+      if (combination.some((entry) => coveredSingletons.has(entryKey(entry)))) {
+        continue;
+      }
+      if (tupleObserved(observationIndex, combination)) continue;
+      const key = [...combination]
+        .sort((left, right) => left.path.localeCompare(right.path))
+        .map(entryKey)
+        .join("\u0000");
+      if (seen.has(key)) continue;
+      seen.add(key);
+      candidates.push({ entries: combination, key });
+    }
+  }
+  return candidates;
+}
+
 /**
  * Runs every generated case for the given specs and strength through the binary contract.
- * Cases that fail with a typed `BuildError` are recorded only after a single-case retry.
+ * Cases that fail with a typed `BuildError` during the first resolve/emit are recorded only after
+ * an isolated per-tuple retry.
  */
 export async function runGenerativeOracle(
   specs: readonly GenerationSpec[],
   strength: number,
+  options?: { readonly stages?: OracleStages },
 ): Promise<GenerativeOracleResult> {
+  const stages = options?.stages ?? createDefaultOracleStages();
   const ledger = new Ledger();
   const stats: SpecRunStats[] = [];
 
@@ -277,6 +517,10 @@ export async function runGenerativeOracle(
     const startedAt = performance.now();
     const plan = generateCoveringArrayPlan(spec.slots, strength);
     const prepared: PreparedCase[] = [];
+    const rejectedCases: PreparedCase[] = [];
+    const verifiedAssignments: ReadonlyMap<string, unknown>[] = [];
+    const rejectedIndexes = new Set<number>();
+
     for (let rowIndex = 0; rowIndex < plan.rows.length; rowIndex += 1) {
       const row = plan.rows[rowIndex]!;
       const assignments = new Map<string, unknown>();
@@ -284,49 +528,144 @@ export async function runGenerativeOracle(
         const parameter = plan.parameters[column]!;
         assignments.set(parameter.path, parameter.values[row[column]!]);
       }
-      let fragment: CaseFragment;
+      let props: Readonly<Record<string, unknown>>;
       try {
-        fragment = spec.build(assignments, rowIndex);
+        props = spec.propsFor(assignments, rowIndex);
+        spec.build(assignments, rowIndex);
       } catch (error) {
-        if (error instanceof BuildError) {
-          ledger.recordConfirmedRejection({
-            specId: spec.id,
-            declaration: spec.declaration,
-            isolatedCaseCount: 1,
-            diagnostics: error.diagnostics,
-            props: spec.propsFor(assignments, rowIndex),
-            summary: `${spec.id} constructor case ${rowIndex}`,
-          });
-          continue;
+        if (!(error instanceof BuildError)) {
+          throw new Error(
+            `Generative case constructor crashed: ${spec.id} case ${rowIndex}: ${describeError(error)}`,
+            { cause: error },
+          );
         }
-        throw new Error(
-          `Generative case constructor crashed: ${spec.id} case ${rowIndex}: ${describeError(error)}`,
-          { cause: error },
-        );
+        rejectedIndexes.add(rowIndex);
+        rejectedCases.push({
+          index: rowIndex,
+          props: {},
+          assignments,
+          summary: `${spec.id} case ${rowIndex}`,
+          buildFragment: () => spec.build(assignments, rowIndex),
+        });
+        continue;
       }
       prepared.push({
         index: rowIndex,
-        props: fragment.props,
-        summary: fragment.summary,
+        props,
+        assignments,
+        summary: `${spec.id} case ${rowIndex}`,
         buildFragment: () => spec.build(assignments, rowIndex),
       });
     }
 
+    const context: RunContext = {
+      spec,
+      ledger,
+      stages,
+      mode: "plan",
+      onCaseVerified: (item) => {
+        verifiedAssignments.push(item.assignments);
+      },
+      onCaseRejected: (item) => {
+        rejectedIndexes.add(item.index);
+        rejectedCases.push(item);
+      },
+    };
+
     const size = batchSize(spec);
+    const passing: PreparedCase[] = [];
     for (let offset = 0; offset < prepared.length; offset += size) {
-      await executeBatchWithBisect(
-        { spec, ledger },
-        prepared.slice(offset, offset + size),
+      passing.push(
+        ...(await classifyPhaseOne(
+          context,
+          prepared.slice(offset, offset + size),
+        )),
       );
     }
-    const rejected = ledger.confirmedRejections.filter(
-      (rejection) => rejection.specId === spec.id,
-    ).length;
+    for (let offset = 0; offset < passing.length; offset += size) {
+      await verifyPassingBatch(context, passing.slice(offset, offset + size));
+    }
+
+    // --- Isolated minimal retry for every rejected row --------------------------------------
+    // Single-property minima are audited first. A rejected singleton then covers every
+    // `t`-tuple that contains it, so the more expensive pairwise isolation below only tests the
+    // genuinely multi-property interactions and never re-confirms the same fault thousands of
+    // times (which also stays far below the schema validator's finite virtual-FD budget).
+    const rejectedSlotKeys = new Set<string>();
+    const runIsolation = async (
+      candidates: readonly Candidate[],
+    ): Promise<void> => {
+      const isolationCases: PreparedCase[] = [];
+      for (const candidate of candidates) {
+        const assignments = new Map<string, unknown>(
+          candidate.entries.map((entry) => [entry.path, entry.value]),
+        );
+        const index = plan.rows.length + isolationCases.length;
+        isolationCases.push({
+          index,
+          props: spec.propsFor(assignments, index),
+          assignments,
+          summary: `${spec.id} isolated t=${candidate.entries.length} ${candidate.entries
+            .map((entry) => `${entry.path}=${JSON.stringify(entry.value)}`)
+            .join(", ")}`,
+          variedSlots: candidate.entries,
+          buildFragment: () => spec.build(assignments, index),
+        });
+      }
+      const isolationContext: RunContext = {
+        spec,
+        ledger,
+        stages,
+        mode: "isolation",
+        onCaseRejected: (item) => {
+          for (const entry of item.variedSlots ?? []) {
+            rejectedSlotKeys.add(entryKey(entry));
+          }
+        },
+      };
+      const passingIsolation: PreparedCase[] = [];
+      for (let offset = 0; offset < isolationCases.length; offset += size) {
+        passingIsolation.push(
+          ...(await classifyPhaseOne(
+            isolationContext,
+            isolationCases.slice(offset, offset + size),
+          )),
+        );
+      }
+      for (let offset = 0; offset < passingIsolation.length; offset += size) {
+        await verifyPassingBatch(
+          isolationContext,
+          passingIsolation.slice(offset, offset + size),
+        );
+      }
+    };
+    if (rejectedCases.length > 0 && strength > 1) {
+      const singleCandidates = collectIsolatedCandidates(
+        spec,
+        rejectedCases,
+        verifiedAssignments,
+        1,
+        rejectedSlotKeys,
+      );
+      await runIsolation(singleCandidates);
+    }
+    const width = Math.min(strength, spec.slots.length);
+    if (rejectedCases.length > 0 && width > 0) {
+      const wideCandidates = collectIsolatedCandidates(
+        spec,
+        rejectedCases,
+        verifiedAssignments,
+        width,
+        rejectedSlotKeys,
+      );
+      await runIsolation(wideCandidates);
+    }
+
     stats.push({
       specId: spec.id,
       generated: plan.rows.length,
-      rejected,
-      verified: plan.rows.length - rejected,
+      rejected: rejectedIndexes.size,
+      verified: plan.rows.length - rejectedIndexes.size,
       elapsedMs: performance.now() - startedAt,
     });
   }
@@ -352,10 +691,12 @@ export type BoundaryOracleResult = {
   readonly verified: number;
 };
 
-/** Runs every boundary candidate; a typed BuildError is an acceptable rejection. */
+/** Runs every boundary candidate; a typed BuildError during stage 1 is an acceptable rejection. */
 export async function runBoundaryOracle(
   probes: readonly BoundaryProbe[],
+  options?: { readonly stages?: OracleStages },
 ): Promise<BoundaryOracleResult> {
+  const stages = options?.stages ?? createDefaultOracleStages();
   let checked = 0;
   let rejected = 0;
   let verified = 0;
@@ -391,16 +732,25 @@ export async function runBoundaryOracle(
           { cause: error },
         );
       }
+      let artifact: InitialArtifact;
       try {
-        await verifyPositiveArtifact(document);
-        verified += 1;
+        artifact = await emitInitialArtifact(stages, document);
       } catch (error) {
         if (error instanceof BuildError) {
           rejected += 1;
           continue;
         }
         throw new Error(
-          `Boundary probe ${probe.id} candidate ${JSON.stringify(candidate)} produced an invalid positive artifact: ${describeError(error)}`,
+          `Boundary probe ${probe.id} candidate ${JSON.stringify(candidate)} crashed during resolve/emit: ${describeError(error)}`,
+          { cause: error },
+        );
+      }
+      try {
+        await verifyPositiveArtifact(stages, artifact);
+        verified += 1;
+      } catch (error) {
+        throw new Error(
+          `Boundary probe ${probe.id} candidate ${JSON.stringify(candidate)} broke the positive contract: ${describeError(error)}`,
           { cause: error },
         );
       }
@@ -413,9 +763,12 @@ export async function runBoundaryOracle(
 export async function runPositiveDeck(
   document: CommonNode,
   label: string,
+  options?: { readonly stages?: OracleStages },
 ): Promise<void> {
+  const stages = options?.stages ?? createDefaultOracleStages();
   try {
-    await verifyPositiveArtifact(document);
+    const artifact = await emitInitialArtifact(stages, document);
+    await verifyPositiveArtifact(stages, artifact);
   } catch (error) {
     throw new Error(`Positive deck ${label} failed: ${describeError(error)}`, {
       cause: error,
@@ -424,23 +777,20 @@ export async function runPositiveDeck(
 }
 
 /** Builds the production stage bindings for the perturbation oracle. */
-export function createOracleStageBindings(): OracleStageBindings {
+export function createOracleStageBindings(
+  stages: OracleStages = createDefaultOracleStages(),
+): OracleStageBindings {
   return {
-    resolveStage: (document) => resolve(document),
-    emitStage: async (resolution, options) =>
-      (await emit(resolution, options)).pptx,
+    resolveStage: (document) => stages.resolve(document),
+    emitStage: (resolution, options) => stages.emit(resolution, options),
     observeStage: async (resolution) =>
-      (await paintProjection(resolution)).text,
+      (await paintProjection(resolution, stages)).text,
   };
 }
 
 /** Compares emitted packages without inspecting their business XML. */
 export function samePackage(left: Uint8Array, right: Uint8Array): boolean {
-  if (left.length !== right.length) return false;
-  for (let index = 0; index < left.length; index += 1) {
-    if (left[index] !== right[index]) return false;
-  }
-  return true;
+  return sameBytes(left, right);
 }
 
 /** Summary string for a confirmed rejection, used by diagnostics and the deep-sweep CLI. */

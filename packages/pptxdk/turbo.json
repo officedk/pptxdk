@@ -103,6 +103,7 @@
         "scripts/**",
         "test/acceptance/**",
         "test/schema-value-coverage/**",
+        "test/public-type-extractor/**",
         "fonts/**",
         "native/**",
         "test/assets/**",
@@ -185,7 +186,8 @@
         "fonts/**",
         "native/**",
         "package.json",
-        "tsconfig.node.json"
+        "tsconfig.node.json",
+        "test/helpers/**"
       ],
       "outputs": [],
       "cache": false,

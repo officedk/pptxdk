@@ -88,7 +88,10 @@ import { chartNestedVocabularyScenario } from "../acceptance/capabilities/shared
 import { buildMediaGeometryScenario } from "../acceptance/capabilities/shared/media-geometry-scenario.ts";
 import { motionVocabularyScenario } from "../acceptance/capabilities/shared/motion-vocabulary-scenario.ts";
 import { buildStyleVocabularyScenario } from "../acceptance/capabilities/shared/style-vocabulary-scenario.ts";
-import { textStylesVocabularyScenario } from "../acceptance/capabilities/shared/text-styles-vocabulary-scenario.ts";
+import {
+  deckDefaultStyleScenarios,
+  textStylesVocabularyScenario,
+} from "../acceptance/capabilities/shared/text-styles-vocabulary-scenario.ts";
 import { themeVocabularyScenario } from "../acceptance/capabilities/shared/theme-vocabulary-scenario.ts";
 import { slideBackgroundMechanismsScenario } from "../acceptance/capabilities/slide-background/test/mechanisms.ts";
 import {
@@ -237,6 +240,7 @@ export const authorValueScenarios: AuthorValueScenarioRegistry = {
     slideBackgroundPositiveScenario,
     slideBackgroundRejectionScenario,
     slideBackgroundMechanismsScenario,
+    buildStyleVocabularyScenario("slide-background"),
   ],
   table: [
     tablePositiveScenario,
@@ -249,6 +253,7 @@ export const authorValueScenarios: AuthorValueScenarioRegistry = {
   text: [
     textAuthorValueScenario,
     textStylesVocabularyScenario,
+    ...deckDefaultStyleScenarios,
     buildStyleVocabularyScenario("text"),
     textPositiveScenario,
     textRtlListsAndFillsScenario,
@@ -266,6 +271,7 @@ export const authorValueScenarios: AuthorValueScenarioRegistry = {
     transitionBaselineVariantsScenario,
     transitionValueVariantsScenario,
     transitionRoundtripScenario,
+    buildStyleVocabularyScenario("transition"),
   ],
   video: [
     videoMechanismVerifications.video.scenario,

@@ -159,6 +159,8 @@ export type LayoutSolver = {
       meta?: LayoutCommitMetadata,
     ) => void,
   ): void;
+  /** Releases all native layout nodes and config, safe to call multiple times or after an aborted pass. */
+  dispose(): void;
 };
 
 function failLayoutProtocol(

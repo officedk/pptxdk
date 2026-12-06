@@ -15,13 +15,12 @@ import {
   readRichTextBody,
 } from "#/capabilities/shared/rich-text-import.ts";
 import {
+  readBlipFill,
   readDrawingColor,
+  readGradientFill,
   readLineBorder,
 } from "#/capabilities/shared/visual.ts";
-import {
-  type ColorValue,
-  type NativePlaceholderRef,
-} from "#/kernel/capability.ts";
+import { type NativePlaceholderRef } from "#/kernel/capability.ts";
 import { pxToEmu } from "#/kernel/drawing-units.ts";
 import {
   A_NS,
@@ -32,6 +31,7 @@ import {
   readOoxmlBoxInsets,
   type ImportDiagnostic,
   type ImportLocation,
+  type PptxPackage,
   type ShapeTreeImportContext,
   type ShapeTreeImportHandler,
   type ShapeTreeImportOutcome,
@@ -160,6 +160,7 @@ function readCellBorderSide(
 
 function readCellProperties(
   tcPr: XmlElementCursor | undefined,
+  pkg: PptxPackage,
   cellLocation: ImportLocation & { readonly xpath: string },
   diagnostics: ImportDiagnostic[],
 ): Partial<TableCellStyle> {
@@ -252,10 +253,32 @@ function readCellProperties(
   }
 
   tcPr.ignoreEmptyChild(A_NS, "noFill");
-  let background: ColorValue | undefined;
+  let background: TableCellStyle["background"];
   const solidFill = tcPr.child(A_NS, "solidFill");
+  const gradFill =
+    solidFill === undefined ? tcPr.child(A_NS, "gradFill") : undefined;
+  const blipFill =
+    solidFill === undefined && gradFill === undefined
+      ? tcPr.child(A_NS, "blipFill")
+      : undefined;
   if (solidFill !== undefined) {
     background = readDrawingColor(solidFill, cellLocation, diagnostics);
+  } else if (gradFill !== undefined) {
+    background = readGradientFill(gradFill, cellLocation, diagnostics);
+  } else if (blipFill !== undefined) {
+    const parsedBlip = readBlipFill(blipFill, pkg, cellLocation, diagnostics);
+    if (parsedBlip !== undefined) {
+      background = {
+        image: parsedBlip.image,
+        ...(parsedBlip.opacity === undefined
+          ? {}
+          : { opacity: parsedBlip.opacity }),
+        ...(parsedBlip.fit === undefined ? {} : { fit: parsedBlip.fit }),
+        ...(parsedBlip.position === undefined
+          ? {}
+          : { position: parsedBlip.position }),
+      };
+    }
   }
 
   return {
@@ -277,6 +300,7 @@ function readCellProperties(
 
 function readAnchorCell(
   tcCursor: XmlElementCursor,
+  pkg: PptxPackage,
   colSpan: number,
   rowSpan: number,
   cellLocation: ImportLocation & {
@@ -287,7 +311,12 @@ function readAnchorCell(
 ): CellNode {
   const txBody = tcCursor.child(A_NS, "txBody");
   const tcPr = tcCursor.child(A_NS, "tcPr");
-  const cellPropsStyle = readCellProperties(tcPr, cellLocation, diagnostics);
+  const cellPropsStyle = readCellProperties(
+    tcPr,
+    pkg,
+    cellLocation,
+    diagnostics,
+  );
 
   const paragraphs =
     txBody === undefined
@@ -724,6 +753,7 @@ export function readTableGraphicFrame(
 
       const cellNode = readAnchorCell(
         rawCell.cursor,
+        context.package,
         colSpan,
         rowSpan,
         { ...tableLocation, slideIndex, xpath: rawCell.cursor.xpath },

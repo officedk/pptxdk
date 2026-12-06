@@ -664,7 +664,7 @@ export function peekSealedFontFaceResource(
   face: unknown,
 ): FontFaceResourceView | undefined {
   return typeof face === "object" && face !== null
-    ? sealedFaceResources.get(face as FontFace)
+    ? sealedFaceResources.get(face)
     : undefined;
 }
 

@@ -7,13 +7,31 @@
  * or the generator, so it can enumerate the theoretical tuple universe on its own.
  */
 import {
+  appear,
+  breathe,
+  collapse,
   defineSlideLayout,
+  disappear,
   fade,
+  fadeOut,
+  fillColor,
+  floatDown,
+  floatOut,
+  floatUp,
+  fly,
+  flyOut,
+  spin,
+  spinIn,
+  spinOut,
+  stretch,
   transitions,
+  wipe,
+  wipeOut,
+  zoom,
+  zoomOut,
   type CommonNode,
   type OfficialCapabilityName,
 } from "@officedk/pptxdk";
-import { breathe, fadeOut, spin } from "@officedk/pptxdk";
 import type { DeckAuthorProps } from "@officedk/pptxdk/vanilla";
 import {
   audio,
@@ -966,7 +984,7 @@ export function buildLinePortCounterexampleSpec(): GenerationSpec {
     capability: "line",
     slotPaths: ["from.port", "to.port"],
     baseProps: lineBaseProps,
-    create: (props) => line(props as never),
+    create: (props) => line(props),
     wrap: (target, index) => lineCaseSlide(target, index, "line-ports"),
   });
 }
@@ -993,7 +1011,7 @@ const mediaSpecs: readonly GenerationSpec[] = [
       routing: "straight",
       stroke: { color: "#0F172A", width: 1 },
     },
-    create: (props) => line(props as never),
+    create: (props) => line(props),
     wrap: (target, index) => [
       slide({ id: `line-slide-${index}` }).append(
         shape({
@@ -1198,6 +1216,51 @@ const chartSpecs: readonly GenerationSpec[] = [
   chartSpec({ id: "chart-of-pie", kind: "pieOfPie" }),
   chartSpec({ id: "chart-bar-of-pie", kind: "barOfPie" }),
   createNodeSpec({
+    id: "chart-data-table",
+    declaration: "chart",
+    capability: "chart",
+    slotPaths: [
+      "dataTable.showHorzBorder",
+      "dataTable.showVertBorder",
+      "dataTable.showOutline",
+      "dataTable.showKeys",
+    ],
+    layoutContext: "canvas",
+    baseProps: {
+      id: "chart",
+      legend: { position: "right" },
+      style: chartStyle,
+      dataTable: {
+        showHorzBorder: true,
+        showVertBorder: true,
+        showOutline: true,
+        showKeys: true,
+      },
+      groups: [chartGroups.column],
+    },
+    create: (props) => chart(props as never),
+    wrap: (target, index) => canvas(target, index, "chart-data-table"),
+  }),
+  createNodeSpec({
+    id: "chart-data-table-toggle",
+    declaration: "chart",
+    capability: "chart",
+    slotPaths: ["legend.position"],
+    layoutContext: "canvas",
+    extraSlots: [
+      { path: "dataTable", values: [false, true] },
+      { path: "groups[0].kind", values: ["column", "line", "area"] },
+    ],
+    baseProps: {
+      id: "chart",
+      legend: { position: "right" },
+      style: chartStyle,
+      groups: [chartGroups.column],
+    },
+    create: (props) => chart(props as never),
+    wrap: (target, index) => canvas(target, index, "chart-data-table-toggle"),
+  }),
+  createNodeSpec({
     id: "chart-details",
     declaration: "chart",
     capability: "chart",
@@ -1353,8 +1416,8 @@ const textSpecs: readonly GenerationSpec[] = [
         if (factory === "span") return span("probe", props as never);
         if (factory === "sup") return sup("probe", props as never);
         if (factory === "sub") return sub("probe", props as never);
-        if (factory === "slideNumber") return slideNumber(props as never);
-        return dateTime(props as never);
+        if (factory === "slideNumber") return slideNumber(props);
+        return dateTime(props);
       },
       wrap: (target, index) => [richTextSlide(target, index, id)],
     }),
@@ -1384,7 +1447,7 @@ const annotationSpecs: readonly GenerationSpec[] = [
     declaration: "comment",
     capability: "comment",
     slotPaths: ["position.x"],
-    explicitSlots: [
+    extraSlots: [
       { path: "author", values: ["Ada Lovelace", "Émile Zola"] },
       { path: "initials", values: ["AL", "EZ"] },
     ],
@@ -1464,8 +1527,9 @@ const pageSpecs: readonly GenerationSpec[] = [
     id: "slide-transition-fade",
     declaration: "slide",
     capability: "transition",
-    slotPaths: ["transition.duration"],
-    explicitSlots: [{ path: "transition.kind", values: ["fade"] }],
+    slotPaths: ["transition"],
+    variantDiscriminator: { path: "transition", value: "fade" },
+    extraSlots: [{ path: "transition.duration", values: [250, 750] }],
     baseProps: { id: "slide", transition: transitions.fade({ duration: 500 }) },
     create: (props) => slide(props as never),
     wrap: (target) => [target],
@@ -2093,40 +2157,100 @@ const ownerMotionSpec: GenerationSpec = (() => {
   };
 })();
 
+function entranceEffectForPreset(preset: string) {
+  switch (preset) {
+    case "appear":
+      return appear();
+    case "fade":
+      return fade({ duration: 200 });
+    case "floatDown":
+      return floatDown({ duration: 200 });
+    case "floatUp":
+      return floatUp({ duration: 200 });
+    case "fly":
+      return fly({ from: "left", duration: 200 });
+    case "spinIn":
+      return spinIn({ duration: 200 });
+    case "stretch":
+      return stretch({ duration: 200 });
+    case "wipe":
+      return wipe({ from: "bottom", duration: 200 });
+    case "zoom":
+      return zoom({ duration: 200 });
+    default:
+      throw new Error(`Unsupported entrance preset ${JSON.stringify(preset)}.`);
+  }
+}
+
+function emphasisEffectForPreset(preset: string) {
+  switch (preset) {
+    case "breathe":
+      return breathe({ period: 1000, from: "#2563EB", to: "#059669" });
+    case "fillColor":
+      return fillColor({ from: "#2563EB", to: "#059669", duration: 300 });
+    case "spin":
+      return spin({ duration: 300 });
+    default:
+      throw new Error(`Unsupported emphasis preset ${JSON.stringify(preset)}.`);
+  }
+}
+
+function exitEffectForPreset(preset: string) {
+  switch (preset) {
+    case "collapse":
+      return collapse({ duration: 200 });
+    case "disappear":
+      return disappear();
+    case "fadeOut":
+      return fadeOut({ duration: 200 });
+    case "floatOut":
+      return floatOut({ duration: 200 });
+    case "flyOut":
+      return flyOut({ from: "right", duration: 200 });
+    case "spinOut":
+      return spinOut({ duration: 200 });
+    case "wipeOut":
+      return wipeOut({ from: "top", duration: 200 });
+    case "zoomOut":
+      return zoomOut({ duration: 200 });
+    default:
+      throw new Error(`Unsupported exit preset ${JSON.stringify(preset)}.`);
+  }
+}
+
 const motionEffectTarget: CoverageTarget = {
   specId: "motion-effects",
   declaration: "shape",
-  scope: [],
+  scope: ["enter.preset", "emphasis.preset", "exit.preset"],
 };
 const motionEffectSpec: GenerationSpec = (() => {
   const target = motionEffectTarget;
-  const slots: readonly CoverageSlot[] = [
-    {
-      path: "enter",
-      values: [fade({ duration: 200 }), fade({ duration: 800 })],
-    },
-    {
-      path: "emphasis",
-      values: [
-        spin({ duration: 300 }),
-        breathe({ period: 1000, from: "#2563EB", to: "#059669" }),
-      ],
-    },
-    {
-      path: "exit",
-      values: [fadeOut({ duration: 200 }), fadeOut({ duration: 800 })],
-    },
-  ];
+  const slots = coverageSlotsForTarget(publicSurface, target);
   const propsFor = (
     assignments: ReadonlyMap<string, unknown>,
     index: number,
-  ): Record<string, unknown> =>
-    applyAssignments(
+  ): Record<string, unknown> => {
+    const rawEnter = assignments.get("enter.preset");
+    const rawEmphasis = assignments.get("emphasis.preset");
+    const rawExit = assignments.get("exit.preset");
+    const enterPreset = typeof rawEnter === "string" ? rawEnter : "fade";
+    const emphasisPreset =
+      typeof rawEmphasis === "string" ? rawEmphasis : "spin";
+    const exitPreset = typeof rawExit === "string" ? rawExit : "fadeOut";
+    const remaining = new Map(
+      [...assignments].filter(
+        ([path]) =>
+          path !== "enter.preset" &&
+          path !== "emphasis.preset" &&
+          path !== "exit.preset",
+      ),
+    );
+    return applyAssignments(
       {
         id: `motion-effects-${index}`,
-        enter: fade({ duration: 200 }),
-        emphasis: spin({ duration: 300 }),
-        exit: fadeOut({ duration: 200 }),
+        enter: entranceEffectForPreset(enterPreset),
+        emphasis: emphasisEffectForPreset(emphasisPreset),
+        exit: exitEffectForPreset(exitPreset),
         style: {
           position: "absolute",
           left: 40,
@@ -2136,8 +2260,9 @@ const motionEffectSpec: GenerationSpec = (() => {
           background: "#2563EB",
         },
       },
-      assignments,
+      remaining,
     );
+  };
   return {
     id: "motion-effects",
     declaration: "shape",
@@ -2242,6 +2367,12 @@ const structureSpecs: readonly GenerationSpec[] = (() => {
     },
   };
 
+  const sectionTarget: CoverageTarget = {
+    specId: "section",
+    declaration: "section",
+    scope: ["name"],
+    extraSlots: [{ path: "name", values: ["Opening", "Приложение"] }],
+  };
   const sectionPropsFor = (
     assignments: ReadonlyMap<string, unknown>,
   ): Record<string, unknown> =>
@@ -2250,8 +2381,8 @@ const structureSpecs: readonly GenerationSpec[] = (() => {
     id: "section",
     declaration: "section",
     capability: "notes",
-    target: { specId: "section", declaration: "section", scope: [] },
-    slots: [{ path: "name", values: ["Opening", "Приложение"] }],
+    target: sectionTarget,
+    slots: coverageSlotsForTarget(publicSurface, sectionTarget),
     singleton: false,
     propsFor: (assignments) => sectionPropsFor(assignments),
     build(assignments, index) {
@@ -2421,7 +2552,7 @@ const structureSpecs: readonly GenerationSpec[] = (() => {
     declaration: "motion-step",
     capability: "motion",
     slotPaths: ["n"],
-    explicitSlots: [{ path: "n", values: [1, 3] }],
+    extraSlots: [{ path: "n", values: [1, 3] }],
     baseProps: { n: 1 },
     create: (props, index) =>
       step(props as never).append(
@@ -2597,6 +2728,263 @@ export function buildPerturbationProbes(): readonly PerturbationProbeDefinition[
   probe("shape-grid-child", "style.gridColumn", [2]);
   probe("shape-grid-child", "style.justifySelf", ["center"]);
   probe("shape", "style.flexGrow", [1]);
+
+  // Footer override slots, master/layout placeholder slots, and bound native placeholders
+  // (including under flex and grid parents) must reject cross-mode layout properties.
+  probe("slide-footer-placeholder", "footer.style.display", [
+    "flex",
+    "grid",
+    "none",
+  ]);
+  probe("slide-footer-placeholder", "footer.style.flexDirection", ["row"]);
+  probe("slide-footer-placeholder", "footer.style.gridTemplateColumns", [
+    "1fr",
+  ]);
+  probe("slide-footer-placeholder", "footer.style.position", ["relative"]);
+  probe("slide-footer-placeholder", "footer.style.marginTop", [20]);
+  probe("slide-date-time-placeholder", "dateTime.style.display", [
+    "flex",
+    "grid",
+  ]);
+  probe("slide-number-placeholder", "slideNumber.style.display", [
+    "flex",
+    "grid",
+  ]);
+  probe(
+    "master-footer-placeholder",
+    "footerPlaceholders.footer.style.display",
+    ["flex", "grid"],
+  );
+  probe(
+    "master-footer-placeholder",
+    "footerPlaceholders.footer.style.flexDirection",
+    ["row"],
+  );
+  probe(
+    "master-footer-placeholder",
+    "footerPlaceholders.footer.style.alignSelf",
+    ["center"],
+  );
+  probe(
+    "master-footer-placeholder",
+    "footerPlaceholders.footer.style.position",
+    ["relative"],
+  );
+  probe(
+    "layout-footer-placeholder",
+    "footerPlaceholders.footer.style.display",
+    ["flex", "grid"],
+  );
+  probe(
+    "layout-footer-placeholder",
+    "footerPlaceholders.footer.style.justifyContent",
+    ["center"],
+  );
+  probe(
+    "layout-footer-placeholder",
+    "footerPlaceholders.footer.style.gridTemplateColumns",
+    ["1fr"],
+  );
+  probe(
+    "layout-footer-placeholder",
+    "footerPlaceholders.footer.style.position",
+    ["relative"],
+  );
+  probe("placeholder", "style.display", ["flex", "grid"]);
+  probe("placeholder", "style.flexGrow", [1]);
+  probe("placeholder", "style.gridColumn", [2]);
+  probe("placeholder", "style.alignSelf", ["center"]);
+  probe("placeholder", "style.margin", [8]);
+
+  const registerCustomProbe = (
+    definition: PerturbationProbeDefinition,
+  ): void => {
+    probes.set(definition.id, definition);
+  };
+
+  const masterSlotFragment = (
+    overrideStyle: Readonly<Record<string, unknown>>,
+  ): CaseFragment => {
+    const slotStyle = {
+      position: "absolute" as const,
+      left: 32,
+      top: 24,
+      width: 400,
+      height: 64,
+      ...overrideStyle,
+    };
+    const definition = generatedLayout("master-slot-probe-layout");
+    const master = slideMaster({
+      id: "master-slot-probe",
+      name: "Master Slot Probe",
+      preserve: true,
+      placeholders: {
+        title: {
+          type: "title",
+          style: slotStyle,
+        },
+      },
+    }).append(slideLayout(definition));
+    return {
+      props: { placeholders: { title: { style: slotStyle } } },
+      masters: [master],
+      slides: [slide({ id: "master-slot-probe-slide", layout: definition })],
+      sections: [],
+      deckProps: defaultDeckProps,
+      summary: `slide-master placeholders.title.style ${JSON.stringify(overrideStyle)}`,
+    };
+  };
+  for (const [key, candidates] of [
+    ["display", ["flex", "grid", "block"]],
+    ["flexDirection", ["row"]],
+    ["gridTemplateColumns", ["1fr"]],
+    ["position", ["relative"]],
+    ["margin", [8]],
+  ] as const) {
+    registerCustomProbe({
+      id: `slide-master-placeholder-slot:placeholders.title.style.${key}`,
+      declaration: "slide-master",
+      path: `placeholders.title.style.${key}`,
+      candidates,
+      base: () => masterSlotFragment({}),
+      perturb: (value) => masterSlotFragment({ [key]: value }),
+    });
+  }
+
+  const layoutSlotFragment = (
+    overrideStyle: Readonly<Record<string, unknown>>,
+  ): CaseFragment => {
+    const slotStyle = {
+      position: "absolute" as const,
+      left: 32,
+      top: 32,
+      width: 240,
+      height: 120,
+      ...overrideStyle,
+    };
+    const definition = defineSlideLayout({
+      id: "layout-slot-probe-layout",
+      name: "Layout Slot Probe",
+      type: "obj",
+      preserve: true,
+      placeholders: {
+        content: {
+          type: "obj",
+          idx: 1,
+          style: slotStyle as never,
+        },
+      },
+    });
+    const master = slideMaster({
+      id: "layout-slot-probe-master",
+      name: "Layout Slot Probe Master",
+      preserve: true,
+    }).append(slideLayout(definition));
+    return {
+      props: { placeholders: { content: { style: slotStyle } } },
+      masters: [master],
+      slides: [slide({ id: "layout-slot-probe-slide", layout: definition })],
+      sections: [],
+      deckProps: defaultDeckProps,
+      summary: `slide-layout placeholders.content.style ${JSON.stringify(overrideStyle)}`,
+    };
+  };
+  for (const [key, candidates] of [
+    ["display", ["flex", "grid", "block"]],
+    ["flexDirection", ["row"]],
+    ["gridTemplateColumns", ["1fr"]],
+    ["position", ["relative"]],
+    ["margin", [8]],
+  ] as const) {
+    registerCustomProbe({
+      id: `slide-layout-placeholder-slot:placeholders.content.style.${key}`,
+      declaration: "slide-layout",
+      path: `placeholders.content.style.${key}`,
+      candidates,
+      base: () => layoutSlotFragment({}),
+      perturb: (value) => layoutSlotFragment({ [key]: value }),
+    });
+  }
+
+  const boundPlaceholderContainerFragment = (
+    parentMode: "flex" | "grid",
+    overrideStyle: Readonly<Record<string, unknown>>,
+  ): CaseFragment => {
+    const definition = layoutDefinition(
+      `bound-placeholder-${parentMode}-layout`,
+    );
+    const master = slideMaster({
+      id: `bound-placeholder-${parentMode}-master`,
+      name: `Bound Placeholder ${parentMode} Master`,
+      preserve: true,
+    }).append(slideLayout(definition));
+    const parentStyle =
+      parentMode === "flex"
+        ? { display: "flex" as const, flexDirection: "row" as const }
+        : {
+            display: "grid" as const,
+            gridTemplateColumns: "1fr 1fr",
+          };
+    const placeholderStyle = {
+      position: "absolute" as const,
+      left: 64,
+      top: 72,
+      width: 512,
+      height: 240,
+      ...overrideStyle,
+    };
+    const page = slide({
+      id: `bound-placeholder-${parentMode}-slide`,
+      layout: definition,
+      style: parentStyle,
+    }).append(
+      placeholder({
+        id: `bound-placeholder-${parentMode}`,
+        placeholder: "content",
+        style: placeholderStyle,
+      }),
+    );
+    return {
+      props: { placeholder: "content", style: placeholderStyle },
+      masters: [master],
+      slides: [page],
+      sections: [],
+      deckProps: defaultDeckProps,
+      summary: `placeholder (${parentMode} parent) ${JSON.stringify(overrideStyle)}`,
+    };
+  };
+  for (const [parentMode, entries] of [
+    [
+      "flex",
+      [
+        ["flexGrow", [1]],
+        ["alignSelf", ["center"]],
+        ["display", ["flex"]],
+        ["marginTop", [20]],
+      ],
+    ],
+    [
+      "grid",
+      [
+        ["gridColumn", [2]],
+        ["justifySelf", ["center"]],
+        ["display", ["grid"]],
+        ["marginTop", [20]],
+      ],
+    ],
+  ] as const) {
+    for (const [key, candidates] of entries) {
+      registerCustomProbe({
+        id: `placeholder-${parentMode}-parent:style.${key}`,
+        declaration: "placeholder",
+        path: `style.${key}`,
+        candidates,
+        base: () => boundPlaceholderContainerFragment(parentMode, {}),
+        perturb: (value) =>
+          boundPlaceholderContainerFragment(parentMode, { [key]: value }),
+      });
+    }
+  }
   // Canvas primitives.
   probe("shape", "geometry", ["ellipse", "roundRect"]);
   probe("shape", "style.opacity", [0.4]);
@@ -2642,11 +3030,14 @@ export function buildPerturbationProbes(): readonly PerturbationProbeDefinition[
   probe("chart-column-bar", "displayBlanksAs", ["span"]);
   probe("chart-column-bar", "style.fontStyle", ["italic"]);
   probe("chart-column-bar", "groups[0].kind", ["bar"]);
+  probe("chart-column-bar", "dataTable", [false, true]);
   probe("chart-line-area", "groups[0].kind", ["area"]);
   probe("chart-line-area", "legend.position", ["top"]);
   probe("chart-pie-doughnut", "groups[0].kind", ["doughnut"]);
   probe("chart-pie-doughnut", "legend.position", ["bottom"]);
+  probe("chart-pie-doughnut", "dataTable", [true]);
   probe("chart-scatter", "style.fontStyle", ["italic"]);
+  probe("chart-scatter", "dataTable", [true]);
   probe("chart-bubble", "style.fontStyle", ["italic"]);
   probe("chart-radar", "style.fontStyle", ["italic"]);
   probe("chart-stock", "style.fontStyle", ["italic"]);

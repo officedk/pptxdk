@@ -4,9 +4,12 @@ import { describe, expect, it } from "vitest";
 
 import { extractPublicTypes } from "../public-type-extractor/extract-public-types.ts";
 import {
+  applyAssignments,
   buildLinePortCounterexampleSpec,
   buildPerturbationProbes,
   buildShapeFlipCounterexampleSpec,
+  coverageSlotsForTarget,
+  type GenerationSpec,
 } from "./base-templates.ts";
 import { composeCaseFragment } from "./case-helpers.ts";
 import {
@@ -179,6 +182,24 @@ describe("coverage certifier", () => {
     ).toThrow(InvalidRejectionCertificateError);
   });
 
+  it("rejects a registered target that derives zero discrete slots", () => {
+    expect(() =>
+      certifyCoverage({
+        surface,
+        targets: [
+          {
+            specId: "empty-target",
+            declaration: "shape",
+            scope: [],
+          },
+        ],
+        verifiedDecks: [],
+        confirmedRejections: [],
+        strength: 2,
+      }),
+    ).toThrow(CoverageCertificationError);
+  });
+
   it("rejects a rejection certificate that varies more than strength properties", () => {
     const spec = buildLinePortCounterexampleSpec();
     expect(() =>
@@ -282,6 +303,114 @@ describe("binary oracle stage separation", () => {
       "preview-unsupported-capability",
     );
     expect((error as Error).message).toContain("positive contract");
+  });
+
+  it("isolates minimal 2-way rejections under strength=3 without blaming a legal 3rd property", async () => {
+    const target = {
+      specId: "shape-stepwise-t3",
+      declaration: "shape",
+      scope: [
+        "style.flipH",
+        "style.flipV",
+        "style.fontStyle",
+        "style.fontWeight",
+      ],
+      layoutContext: "canvas" as const,
+    };
+    const slots = coverageSlotsForTarget(surface, target);
+    const propsFor = (
+      assignments: ReadonlyMap<string, unknown>,
+      index: number,
+    ): Record<string, unknown> =>
+      applyAssignments(
+        {
+          id: `stepwise-shape-${index}`,
+          style: {
+            position: "absolute",
+            left: 40,
+            top: 40,
+            width: 160,
+            height: 90,
+            background: "#2563EB",
+            flipH: false,
+            flipV: false,
+            fontStyle: "normal",
+            fontWeight: "normal",
+          },
+        },
+        assignments,
+      );
+    const spec: GenerationSpec = {
+      id: target.specId,
+      declaration: target.declaration,
+      capability: "shape",
+      target,
+      slots,
+      singleton: false,
+      propsFor,
+      build(assignments, index) {
+        const props = propsFor(assignments, index);
+        return {
+          props,
+          masters: [],
+          slides: [
+            slide({ id: `stepwise-slide-${index}` }).append(
+              shape(props as never),
+            ),
+          ],
+          sections: [],
+          deckProps: { width: 1280, height: 720 },
+          summary: `stepwise ${index}`,
+        };
+      },
+    };
+
+    const real = createDefaultOracleStages();
+    const hasMutuallyExclusivePair = (node: CommonNode): boolean => {
+      if (node.type === "shape") {
+        const style = node.props["style"] as
+          | { readonly flipH?: boolean; readonly flipV?: boolean }
+          | undefined;
+        if (style?.flipH === true && style?.flipV === true) return true;
+      }
+      return node.children.some(
+        (child) =>
+          child instanceof CommonNode && hasMutuallyExclusivePair(child),
+      );
+    };
+
+    const result = await runGenerativeOracle([spec], 3, {
+      stages: {
+        ...real,
+        resolve: async (document) => {
+          if (hasMutuallyExclusivePair(document)) {
+            throw new BuildError([syntheticDiagnostic()]);
+          }
+          return real.resolve(document);
+        },
+      },
+    });
+
+    // Only the minimal mutually exclusive pair (flipH=true, flipV=true) may enter R;
+    // legal 3rd/4th properties (fontStyle, fontWeight) must never be blamed in a 3-tuple.
+    expect(result.confirmedRejections).toHaveLength(1);
+    const rejection = result.confirmedRejections[0]!;
+    expect(rejection.variedSlots).toEqual([
+      { path: "style.flipH", value: true },
+      { path: "style.flipV", value: true },
+    ]);
+
+    const certificate = certifyCoverage({
+      surface,
+      targets: [spec.target],
+      verifiedDecks: result.verifiedDecks,
+      confirmedRejections: result.confirmedRejections,
+      strength: 3,
+    });
+    expect(certificate.theoretical).toBe(32);
+    expect(certificate.observed).toBe(28);
+    expect(certificate.rejected).toBe(4);
+    expect(certificate.specs[0]?.missing).toBe(0);
   });
 });
 

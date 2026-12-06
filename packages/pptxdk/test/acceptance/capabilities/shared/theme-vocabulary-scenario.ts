@@ -2,12 +2,14 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 import {
+  defaultColorMap,
   defineSlideLayout,
   defineTheme,
   font,
   linearGradient,
   radialGradient,
   type ThemeInput,
+  type ThemeOverride,
 } from "@officedk/pptxdk";
 import {
   deck,
@@ -51,7 +53,52 @@ const lineStyleVariants = [
   { cap: "flat" as const, compound: "thickThin" as const },
   { compound: "thinThick" as const },
   { compound: "tri" as const },
-];
+] as const;
+
+const completeFormatScheme: NonNullable<ThemeInput["formatScheme"]> = {
+  fillStyles: [
+    { kind: "none" },
+    { kind: "solid", color: { color: "#2563EB" } },
+    {
+      kind: "gradient",
+      stops: gradientStops,
+      linear: { angle: 90 },
+    },
+    {
+      kind: "gradient",
+      stops: gradientStops,
+      path: { shape: "circle" },
+    },
+  ],
+  bgFillStyles: [
+    { kind: "none" },
+    { kind: "solid", color: { color: "#F8FAFC" } },
+    {
+      kind: "gradient",
+      stops: gradientStops,
+      path: { shape: "circle" },
+    },
+    {
+      kind: "gradient",
+      stops: gradientStops,
+      path: { shape: "rect" },
+    },
+    {
+      kind: "gradient",
+      stops: gradientStops,
+      path: { shape: "shape" },
+    },
+    {
+      kind: "gradient",
+      stops: gradientStops,
+      linear: { angle: 45 },
+    },
+  ],
+  lineStyles: lineStyleVariants,
+  effectStyles: authorSchemeColors.map((color) => ({
+    shadow: { color, blur: 4, distance: 2, angle: 45 },
+  })),
+};
 
 const baseTheme: ThemeInput = {
   colors: {
@@ -62,84 +109,59 @@ const baseTheme: ThemeInput = {
     accent1: "#2563EB",
     accent2: "#059669",
   },
-  fonts: { major: vocabularyFont, minor: vocabularyFont },
-  formatScheme: {
-    fillStyles: [
-      { kind: "none" },
-      { kind: "solid", color: { color: "#2563EB" } },
-      {
-        kind: "gradient",
-        stops: gradientStops,
-        linear: { angle: 90 },
-      },
-      {
-        kind: "gradient",
-        stops: gradientStops,
-        path: { shape: "circle" },
-      },
-    ],
-    bgFillStyles: [
-      { kind: "none" },
-      {
-        kind: "gradient",
-        stops: gradientStops,
-        path: { shape: "rect" },
-      },
-      {
-        kind: "gradient",
-        stops: gradientStops,
-        path: { shape: "shape" },
-      },
-      {
-        kind: "gradient",
-        stops: gradientStops,
-        linear: { angle: 45 },
-      },
-    ],
-    lineStyles: lineStyleVariants,
-    effectStyles: authorSchemeColors.map((color) => ({
-      shadow: { color, blur: 4, distance: 2, angle: 45 },
-    })),
+  fonts: {
+    major: vocabularyFont,
+    minor: vocabularyFont,
+    majorEastAsian: vocabularyFont,
+    minorEastAsian: vocabularyFont,
   },
+  formatScheme: completeFormatScheme,
 };
 
 const theme = defineTheme(baseTheme);
 
-const layout = defineSlideLayout({
+const themeOverride: ThemeOverride = {
+  fonts: {
+    major: vocabularyFont,
+    minor: vocabularyFont,
+    majorEastAsian: vocabularyFont,
+    minorEastAsian: vocabularyFont,
+  },
+  formatScheme: completeFormatScheme,
+};
+
+const layoutMasterColorMap = defineSlideLayout({
   id: "theme-vocabulary-layout",
   name: "Theme Vocabulary Layout",
   type: "obj",
   preserve: true,
+  colorMapOverride: "master",
+  themeOverride,
 });
 
-const themeOverride = {
-  fonts: { major: vocabularyFont, minor: vocabularyFont },
-  formatScheme: {
-    effectStyles: authorSchemeColors.map((color) => ({
-      shadow: { color, blur: 4, distance: 2, angle: 45 },
-    })),
-    fillStyles: [
-      {
-        kind: "gradient" as const,
-        stops: gradientStops,
-        linear: { angle: 90 },
-      },
-      {
-        kind: "gradient" as const,
-        stops: gradientStops,
-        path: { shape: "rect" as const },
-      },
-    ],
-  },
-};
+const layoutCustomColorMap = defineSlideLayout({
+  id: "theme-vocabulary-layout-cmap",
+  name: "Theme Vocabulary Layout ColorMap",
+  type: "obj",
+  preserve: true,
+  colorMapOverride: { ...defaultColorMap, accent1: "dk1", accent2: "accent2" },
+});
 
 function document() {
   return deck({ width: 640, height: 360, theme }).append(
     slideMaster({
       id: "theme-vocabulary-master",
       name: "Theme Vocabulary Master",
-    }).append(slideLayout(layout)),
-    slide({ id: "theme-vocabulary-slide", layout }).append(
+      theme,
+    }).append(
+      slideLayout(layoutMasterColorMap),
+      slideLayout(layoutCustomColorMap),
+    ),
+    slide({
+      id: "theme-vocabulary-slide",
+      layout: layoutMasterColorMap,
+      colorMapOverride: "master",
+    }).append(
       shape({
         id: "theme-vocabulary-shape",
         geometry: "rect",
@@ -160,8 +182,13 @@ function document() {
     ),
     slide({
       id: "theme-override-slide",
-      layout,
+      layout: layoutCustomColorMap,
       themeOverride,
+      colorMapOverride: {
+        ...defaultColorMap,
+        accent1: "accent1",
+        accent2: "dk1",
+      },
     }).append(
       shape({
         id: "theme-override-shape",
@@ -185,12 +212,21 @@ function reactDocument() {
     { width: 640, height: 360, theme },
     createElement(
       SlideMaster,
-      { id: "theme-vocabulary-master", name: "Theme Vocabulary Master" },
-      createElement(SlideLayout, { layout }),
+      {
+        id: "theme-vocabulary-master",
+        name: "Theme Vocabulary Master",
+        theme,
+      },
+      createElement(SlideLayout, { layout: layoutMasterColorMap }),
+      createElement(SlideLayout, { layout: layoutCustomColorMap }),
     ),
     createElement(
       Slide,
-      { id: "theme-vocabulary-slide", layout },
+      {
+        id: "theme-vocabulary-slide",
+        layout: layoutMasterColorMap,
+        colorMapOverride: "master",
+      },
       createElement(Shape, {
         id: "theme-vocabulary-shape",
         geometry: "rect",
@@ -207,7 +243,16 @@ function reactDocument() {
     ),
     createElement(
       Slide,
-      { id: "theme-override-slide", layout, themeOverride },
+      {
+        id: "theme-override-slide",
+        layout: layoutCustomColorMap,
+        themeOverride,
+        colorMapOverride: {
+          ...defaultColorMap,
+          accent1: "accent1",
+          accent2: "dk1",
+        },
+      },
       createElement(Shape, {
         id: "theme-override-shape",
         geometry: "ellipse",
@@ -235,7 +280,13 @@ export const themeVocabularyScenario: CapabilityScenario = {
   ],
   jsx: reactDocument,
   document,
-  assert({ validation }) {
+  assert({ validation, preview }) {
     assert.equal(validation.errors.length, 0);
+    assert.equal(validation.masters?.length, 1);
+    assert.equal(validation.masters?.[0]?.layouts.length, 2);
+    assert.equal(validation.slides.length, 2);
+    for (const page of preview.pages) {
+      assert.deepEqual(page.errors, []);
+    }
   },
 };

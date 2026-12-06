@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 
-import { defineSlideLayout } from "@officedk/pptxdk";
-import { type LayoutPlaceholderSpec } from "@officedk/pptxdk";
+import {
+  defineSlideLayout,
+  defineTheme,
+  type LayoutPlaceholderSpec,
+  type MasterPlaceholderSpec,
+} from "@officedk/pptxdk";
 import {
   placeholder,
   deck,
@@ -22,9 +26,22 @@ import {
   SlideMaster,
 } from "../../../adapters.ts";
 import {
+  authorItalicFont,
+  authorSchemeColors,
   authorStyleVariants,
   placeholderDeclarationStyleVariants,
+  placeholderSlotStyleVariants,
 } from "../../author-value-variants.ts";
+
+const placeholderTheme = defineTheme({
+  name: "Author Value Placeholders",
+  fonts: {
+    major: authorItalicFont,
+    minor: authorItalicFont,
+    majorEastAsian: authorItalicFont,
+    minorEastAsian: authorItalicFont,
+  },
+});
 
 const customGeometry = {
   type: "custom" as const,
@@ -50,6 +67,51 @@ const customGeometry = {
     },
   ],
 };
+
+const listLevelStyleKeys = new Set([
+  "align",
+  "color",
+  "eastAsianFontFamily",
+  "fontFamily",
+  "fontSize",
+  "fontStyle",
+  "fontWeight",
+  "lang",
+  "letterSpacing",
+  "lineHeight",
+  "spacingAfter",
+  "textDecoration",
+  "textShadow",
+  "textStroke",
+  "textTransform",
+  "textWrap",
+  "verticalAlign",
+  "list",
+  "marginLeft",
+  "indent",
+]);
+
+const listLevelVariants = [
+  ...authorStyleVariants
+    .map((variant) =>
+      Object.fromEntries(
+        Object.entries(variant).filter(([key]) => listLevelStyleKeys.has(key)),
+      ),
+    )
+    .filter((variant) => Object.keys(variant).length > 0),
+  ...authorSchemeColors.map((color) => ({
+    textStroke: { style: "solid" as const, color, width: 1 },
+  })),
+  { eastAsianFontFamily: authorItalicFont },
+  { list: { type: "bullet" as const, character: "•" } },
+  {
+    list: {
+      type: "number" as const,
+      style: "arabicPeriod" as const,
+      startAt: 1,
+    },
+  },
+];
 
 function buildPlaceholderSpecs(): Readonly<
   Record<string, LayoutPlaceholderSpec>
@@ -82,32 +144,46 @@ function buildPlaceholderSpecs(): Readonly<
   specs["size-quarter"] = { type: "obj", idx: nextIndex(), size: "quarter" };
   specs["size-half"] = { type: "obj", idx: nextIndex(), size: "half" };
   specs["size-full"] = { type: "obj", idx: nextIndex(), size: "full" };
-  for (const [index, style] of authorStyleVariants.entries()) {
+  for (const [index, style] of placeholderSlotStyleVariants.entries()) {
     specs[`style-${index}`] = {
       type: "obj",
       idx: nextIndex(),
       style,
     };
   }
-  specs["list-bullet"] = {
-    type: "body",
+  specs["style-bottom-auto"] = {
+    type: "obj",
     idx: nextIndex(),
-    listStyles: {
-      1: {
-        list: { type: "bullet", character: "•" },
-        eastAsianFontFamily: "minor",
-      },
+    style: {
+      position: "absolute",
+      left: 10,
+      top: 10,
+      width: 20,
+      height: 20,
+      bottom: "auto",
     },
   };
-  specs["list-number"] = {
-    type: "body",
-    idx: nextIndex(),
-    listStyles: { 1: { list: { type: "number", style: "arabicPeriod" } } },
-  };
+  for (const [index, levelStyle] of listLevelVariants.entries()) {
+    specs[`list-level-${index}`] = {
+      type: "body",
+      idx: nextIndex(),
+      listStyles: { 1: levelStyle },
+    };
+  }
   return specs;
 }
 
 const coveragePlaceholders = buildPlaceholderSpecs();
+const masterCoveragePlaceholders: Readonly<
+  Record<string, MasterPlaceholderSpec>
+> = {
+  ...coveragePlaceholders,
+  "master-hdr": {
+    type: "hdr",
+    idx: 9000,
+    style: { position: "absolute", left: 10, top: 4, width: 80, height: 16 },
+  },
+};
 
 const coverageLayout = defineSlideLayout({
   id: "av-placeholder-coverage",
@@ -181,20 +257,24 @@ export const placeholderAuthorValueScenario: CapabilityScenario = {
   id: "placeholder-author-value-coverage",
   capability: "placeholder",
   description:
-    "Dense layout and bound placeholder coverage for geometry, role, size, style, list, and link values.",
+    "Dense master, layout, and bound placeholder coverage for geometry, role, size, style, list, and link values.",
   visualCheckpoints: [
     "The bound-placeholder slide renders unpopulated placeholder outlines without preview errors.",
   ],
   nativeCheckpoints: [
-    "Every geometry and placeholder role is authored through the regular SlideLayout and Placeholder declaration path.",
+    "Every geometry and placeholder role is authored through the regular SlideMaster, SlideLayout, and Placeholder declaration path.",
   ],
   jsx() {
     return createElement(
       Deck,
-      { width: 1280, height: 720 },
+      { width: 1280, height: 720, theme: placeholderTheme },
       createElement(
         SlideMaster,
-        { id: "av-placeholder-master", name: "Author Value Placeholders" },
+        {
+          id: "av-placeholder-master",
+          name: "Author Value Placeholders",
+          placeholders: masterCoveragePlaceholders,
+        },
         createElement(SlideLayout, { layout: coverageLayout }),
         createElement(SlideLayout, { layout: boundLayout }),
       ),
@@ -213,10 +293,11 @@ export const placeholderAuthorValueScenario: CapabilityScenario = {
     );
   },
   document() {
-    return deck({ width: 1280, height: 720 }).append(
+    return deck({ width: 1280, height: 720, theme: placeholderTheme }).append(
       slideMaster({
         id: "av-placeholder-master",
         name: "Author Value Placeholders",
+        placeholders: masterCoveragePlaceholders,
       }).append(slideLayout(coverageLayout), slideLayout(boundLayout)),
       slide({ id: "av-bound", layout: boundLayout }).append(
         ...boundPlaceholders.map(({ id, placeholder: role, style }) =>

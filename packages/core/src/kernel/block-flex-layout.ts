@@ -629,7 +629,9 @@ export function createBlockFlexLayoutSolver(options: {
   const config = Yoga.Config.create();
   config.setPointScaleFactor(0);
   const internalNodes = new WeakMap<LayoutSolverNode, BlockFlexNode>();
+  const orphanNodes = new Set<BlockFlexNode>();
   let rootNode: BlockFlexNode | undefined;
+  let disposed = false;
 
   const findCustomHandler = (
     display: LayoutStyle["display"],
@@ -1448,27 +1450,48 @@ export function createBlockFlexLayoutSolver(options: {
 
   const freeEscaped = (node: BlockFlexNode): void => {
     for (const child of node.escaped) {
-      child.yoga.freeRecursive();
       freeEscaped(child);
+      child.yoga.freeRecursive();
     }
     for (const child of node.children) freeEscaped(child);
+  };
+
+  const dispose = (): void => {
+    if (disposed) return;
+    disposed = true;
+    if (rootNode !== undefined) {
+      freeEscaped(rootNode);
+      rootNode.yoga.freeRecursive();
+      rootNode = undefined;
+    }
+    for (const orphan of orphanNodes) {
+      freeEscaped(orphan);
+      orphan.yoga.freeRecursive();
+    }
+    orphanNodes.clear();
+    config.free();
   };
 
   return {
     createRoot(spec) {
       const yoga = Yoga.Node.create(config);
       const customHandler = findCustomHandler(spec.style.display);
-      yoga.setWidth(dimensions.width);
-      yoga.setHeight(dimensions.height);
-      yoga.setPositionType(PositionType.Relative);
-      applyBlockFlexStyle(
-        yoga,
-        spec.style,
-        { display: "block" },
-        true,
-        true,
-        customHandler !== undefined,
-      );
+      try {
+        yoga.setWidth(dimensions.width);
+        yoga.setHeight(dimensions.height);
+        yoga.setPositionType(PositionType.Relative);
+        applyBlockFlexStyle(
+          yoga,
+          spec.style,
+          { display: "block" },
+          true,
+          true,
+          customHandler !== undefined,
+        );
+      } catch (error) {
+        yoga.free();
+        throw error;
+      }
       const childViews: LayoutSolverNode[] = [];
       const view: LayoutSolverNode = {
         path: spec.path,
@@ -1500,39 +1523,44 @@ export function createBlockFlexLayoutSolver(options: {
       const customHandler = spec.isContainer
         ? findCustomHandler(spec.style.display)
         : undefined;
-      applyBlockFlexStyle(
-        yoga,
-        spec.style,
-        parentInternal.style,
-        false,
-        spec.isContainer,
-        customHandler !== undefined,
-      );
-      if (!spec.isContainer && spec.padding !== undefined) {
-        yoga.setPadding(Edge.Top, spec.padding.top);
-        yoga.setPadding(Edge.Right, spec.padding.right);
-        yoga.setPadding(Edge.Bottom, spec.padding.bottom);
-        yoga.setPadding(Edge.Left, spec.padding.left);
-      }
-      const width = spec.style.width;
-      const height = spec.style.height;
-      if (width !== undefined) setLength(yoga, "width", width);
-      if (height !== undefined) setLength(yoga, "height", height);
-      if (
-        spec.preservesIntrinsicSize &&
-        parentInternal.style.display !== "flex" &&
-        parentInternal.customHandler === undefined &&
-        (width === undefined || width === "auto") &&
-        spec.style.alignSelf === undefined &&
-        !(
-          spec.style.position === "absolute" &&
-          (spec.style.left ?? spec.style.inset) !== undefined &&
-          (spec.style.left ?? spec.style.inset) !== "auto" &&
-          (spec.style.right ?? spec.style.inset) !== undefined &&
-          (spec.style.right ?? spec.style.inset) !== "auto"
-        )
-      ) {
-        yoga.setAlignSelf(Align.FlexStart);
+      try {
+        applyBlockFlexStyle(
+          yoga,
+          spec.style,
+          parentInternal.style,
+          false,
+          spec.isContainer,
+          customHandler !== undefined,
+        );
+        if (!spec.isContainer && spec.padding !== undefined) {
+          yoga.setPadding(Edge.Top, spec.padding.top);
+          yoga.setPadding(Edge.Right, spec.padding.right);
+          yoga.setPadding(Edge.Bottom, spec.padding.bottom);
+          yoga.setPadding(Edge.Left, spec.padding.left);
+        }
+        const width = spec.style.width;
+        const height = spec.style.height;
+        if (width !== undefined) setLength(yoga, "width", width);
+        if (height !== undefined) setLength(yoga, "height", height);
+        if (
+          spec.preservesIntrinsicSize &&
+          parentInternal.style.display !== "flex" &&
+          parentInternal.customHandler === undefined &&
+          (width === undefined || width === "auto") &&
+          spec.style.alignSelf === undefined &&
+          !(
+            spec.style.position === "absolute" &&
+            (spec.style.left ?? spec.style.inset) !== undefined &&
+            (spec.style.left ?? spec.style.inset) !== "auto" &&
+            (spec.style.right ?? spec.style.inset) !== undefined &&
+            (spec.style.right ?? spec.style.inset) !== "auto"
+          )
+        ) {
+          yoga.setAlignSelf(Align.FlexStart);
+        }
+      } catch (error) {
+        yoga.free();
+        throw error;
       }
       const childViews: LayoutSolverNode[] = [];
       const view: LayoutSolverNode = {
@@ -1567,6 +1595,7 @@ export function createBlockFlexLayoutSolver(options: {
         escaped: [],
       };
       internalNodes.set(view, node);
+      orphanNodes.add(node);
       if (spec.measure !== undefined) {
         const measure = spec.measure;
         const measureFunction: MeasureFunction = (
@@ -1608,10 +1637,12 @@ export function createBlockFlexLayoutSolver(options: {
       if (childInternal.style.position === "absolute") {
         const cb = containingBlock(parentInternal);
         if (cb !== parentInternal) {
+          orphanNodes.delete(childInternal);
           cb.escaped.push(childInternal);
           return;
         }
       }
+      orphanNodes.delete(childInternal);
       if (
         parentInternal.customHandler !== undefined &&
         childInternal.style.position !== "absolute"
@@ -1682,10 +1713,10 @@ export function createBlockFlexLayoutSolver(options: {
         }
         commit(root, { x: 0, y: 0 }, onCommit);
       } finally {
-        root.yoga.freeRecursive();
-        freeEscaped(root);
-        config.free();
+        dispose();
       }
     },
+
+    dispose,
   };
 }

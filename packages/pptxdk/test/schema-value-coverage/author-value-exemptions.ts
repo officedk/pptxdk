@@ -1,7 +1,7 @@
 import type { AuthorValueExemption } from "./author-value-coverage.ts";
 
 const staticSlotStyleReason =
-  "Placeholder slot styles are neither Flex/Grid containers nor Flex/Grid children, so resolve rejects every Flex/Grid container or item property with a typed invalid-style BuildError instead of silently ignoring it.";
+  "Fixed placeholder and footer slot styles resolve explicit canvas coordinates outside flow containers, so resolve rejects display modes, non-absolute position modes, and Flex/Grid container or item properties with a typed invalid-style BuildError instead of silently ignoring them.";
 
 const forbiddenSlotStyleValues = {
   alignContent: [
@@ -34,7 +34,7 @@ const forbiddenSlotStyleValues = {
     "start",
     "stretch",
   ],
-  display: ["flex", "grid"],
+  display: ["block", "flex", "grid", "none"],
   flexDirection: ["column", "column-reverse", "row", "row-reverse"],
   flexWrap: ["nowrap", "wrap"],
   justifyContent: [
@@ -57,6 +57,7 @@ const forbiddenSlotStyleValues = {
     "start",
     "stretch",
   ],
+  position: ["relative", "static"],
 } as const;
 
 const staticSlotStylePaths = [
@@ -80,6 +81,215 @@ const staticSlotStyleExemptions: readonly AuthorValueExemption[] =
       })),
     ),
   );
+
+const leafLayoutDeclarations = [
+  "shape",
+  "line",
+  "image",
+  "video",
+  "audio",
+  "table",
+  "chart",
+  "text",
+  "placeholder",
+] as const;
+
+const leafContainerOnlyStyleValues = {
+  alignContent: forbiddenSlotStyleValues.alignContent,
+  alignItems: forbiddenSlotStyleValues.alignItems,
+  display: ["flex", "grid"] as const,
+  flexDirection: forbiddenSlotStyleValues.flexDirection,
+  flexWrap: forbiddenSlotStyleValues.flexWrap,
+  justifyContent: forbiddenSlotStyleValues.justifyContent,
+  justifyItems: forbiddenSlotStyleValues.justifyItems,
+} as const;
+
+const leafContainerStyleExemptions: readonly AuthorValueExemption[] =
+  leafLayoutDeclarations.flatMap((declaration) =>
+    Object.entries(leafContainerOnlyStyleValues).flatMap(([key, values]) =>
+      values.map((value): AuthorValueExemption => ({
+        type: "unusable",
+        declaration,
+        path: `style.${key}`,
+        value,
+        reason:
+          "Leaf non-container declarations cannot create Flex or Grid formatting contexts; resolve rejects container-only style fields with invalid-layout-context.",
+      })),
+    ),
+  );
+
+const nonFlowItemDeclarations = [
+  "slide",
+  "slide-master",
+  "slide-layout",
+  "placeholder",
+] as const;
+
+const nonFlowItemStyleExemptions: readonly AuthorValueExemption[] =
+  nonFlowItemDeclarations.flatMap((declaration) =>
+    (
+      [
+        ["alignSelf", forbiddenSlotStyleValues.alignSelf],
+        ["justifySelf", forbiddenSlotStyleValues.justifySelf],
+      ] as const
+    ).flatMap(([key, values]) =>
+      values.map((value): AuthorValueExemption => ({
+        type: "unusable",
+        declaration,
+        path: `style.${key}`,
+        value,
+        reason:
+          "Root slide/master/layout containers and bound native placeholders do not participate as Flex or Grid items; resolve rejects item self-alignment with invalid-layout-context.",
+      })),
+    ),
+  );
+
+const motionByPathsFor = (
+  slot: "enter" | "emphasis" | "exit",
+): readonly string[] => [
+  `${slot}.by`,
+  `${slot}.effect.by`,
+  `${slot}.effect.effect.by`,
+  `${slot}[].by`,
+  `${slot}[].effect.by`,
+  `${slot}[].effect.effect.by`,
+];
+
+const allMotionByPaths = [
+  ...motionByPathsFor("enter"),
+  ...motionByPathsFor("emphasis"),
+  ...motionByPathsFor("exit"),
+] as const;
+
+const emphasisExitByPaths = [
+  ...motionByPathsFor("emphasis"),
+  ...motionByPathsFor("exit"),
+] as const;
+
+const textMotionGranularities = ["paragraph", "word", "letter"] as const;
+const chartMotionGranularities = [
+  "series",
+  "category",
+  "seriesElements",
+  "categoryElements",
+] as const;
+
+const emphasisPresetPaths = [
+  "emphasis.preset",
+  "emphasis.effect.preset",
+  "emphasis.effect.effect.preset",
+  "emphasis[].preset",
+  "emphasis[].effect.preset",
+  "emphasis[].effect.effect.preset",
+] as const;
+
+const emphasisCountPaths = [
+  "emphasis.count",
+  "emphasis.effect.count",
+  "emphasis[].count",
+  "emphasis[].effect.count",
+] as const;
+
+const declarationMotionExemptions: readonly AuthorValueExemption[] = [
+  ...(
+    ["shape", "line", "group", "image", "table", "text", "paragraph"] as const
+  ).flatMap((declaration) =>
+    allMotionByPaths.flatMap((path) =>
+      chartMotionGranularities.map((value): AuthorValueExemption => ({
+        type: "unusable",
+        capability: "motion",
+        declaration,
+        path,
+        value,
+        reason:
+          "Chart series and category animation granularities require a native Chart target; resolve rejects them on non-chart declarations with invalid-motion-granularity.",
+      })),
+    ),
+  ),
+  ...(
+    ["line", "group", "image", "table", "chart", "paragraph"] as const
+  ).flatMap((declaration) =>
+    allMotionByPaths.flatMap((path) =>
+      textMotionGranularities.map((value): AuthorValueExemption => ({
+        type: "unusable",
+        capability: "motion",
+        declaration,
+        path,
+        value,
+        reason:
+          "Paragraph, word, and letter animation granularities require a whole native text object; resolve rejects them on non-text and paragraph-range declarations with invalid-motion-granularity.",
+      })),
+    ),
+  ),
+  ...(["slide-master", "slide-layout"] as const).flatMap((declaration) =>
+    (
+      [
+        "motion.steps[].effects[].effect.by",
+        "motion.steps[].effects[].effect.effect.by",
+      ] as const
+    ).flatMap((path) =>
+      [...textMotionGranularities, ...chartMotionGranularities].map(
+        (value): AuthorValueExemption => ({
+          type: "unusable",
+          capability: "motion",
+          declaration,
+          path,
+          value,
+          reason:
+            "Master and layout owner motion targets whole placeholder or shape shells without text or chart sub-element build lists; resolve rejects sub-element granularities with invalid-motion-granularity.",
+        }),
+      ),
+    ),
+  ),
+  ...emphasisExitByPaths.flatMap((path) =>
+    [...textMotionGranularities, ...chartMotionGranularities].map(
+      (value): AuthorValueExemption => ({
+        type: "unusable",
+        capability: "motion",
+        declaration: "box",
+        path,
+        value,
+        reason:
+          "Box emphasis and exit target the container background shape without text or chart series; resolve rejects text and chart granularities with invalid-motion-granularity.",
+      }),
+    ),
+  ),
+  ...(
+    ["line", "group", "image", "table", "chart", "text", "paragraph"] as const
+  ).flatMap((declaration) => [
+    ...emphasisPresetPaths.flatMap((path) =>
+      (["breathe", "fillColor"] as const).map(
+        (value): AuthorValueExemption => ({
+          type: "unusable",
+          capability: "motion",
+          declaration,
+          path,
+          value,
+          reason:
+            "breathe() and fillColor() emphasis effects require a whole solid-filled Shape target; resolve rejects non-shape and paragraph-range targets.",
+        }),
+      ),
+    ),
+    ...emphasisCountPaths.map((path): AuthorValueExemption => ({
+      type: "unusable",
+      capability: "motion",
+      declaration,
+      path,
+      value: "forever",
+      reason:
+        "Unlimited repeat count ('forever') is only valid for breathe() cycles, which require a Shape target; resolve rejects forever repetition on non-shape targets.",
+    })),
+  ]),
+  ...emphasisPresetPaths.map((path): AuthorValueExemption => ({
+    type: "unusable",
+    capability: "motion",
+    declaration: "box",
+    path,
+    value: "fillColor",
+    reason:
+      "fillColor() requires a standalone solid-filled Shape target; resolve rejects fillColor on Box containers with invalid-fill-color-target.",
+  })),
+];
 
 const unionVariantExemptions: readonly AuthorValueExemption[] = (
   ["bottom", "left", "right", "top"] as const
@@ -298,4 +508,7 @@ export const authorValueExemptions: readonly AuthorValueExemption[] = [
   })),
   ...unionVariantExemptions,
   ...staticSlotStyleExemptions,
+  ...leafContainerStyleExemptions,
+  ...nonFlowItemStyleExemptions,
+  ...declarationMotionExemptions,
 ];

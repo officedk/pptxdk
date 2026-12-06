@@ -7,14 +7,9 @@ import type { VerificationExemption } from "./verification-files.ts";
  */
 export const testOutputExemptions: readonly VerificationExemption[] = [
   {
-    file: "packages/pptxdk/test/generative/stage-options.test.ts",
-    reason:
-      "Stage option surface gate: routes every extracted public Options type through its real public entry point; generated PPTX and PNG bytes are only checked for stage behavior, never inspected.",
-  },
-  {
     file: "packages/pptxdk/test/generative/oracle-runner.ts",
     reason:
-      "Generative property oracle runner: executes the total-function binary contract (emit, validatePptx, paint, and pure-file roundtrip) and byte-diff perturbation checks without inspecting business XML semantics.",
+      "Generative property oracle runner: executes the total-function binary contract (emit, validatePptx, paint, and pure-file roundtrip), byte-diff perturbation checks, and public option surface verification without inspecting business XML semantics.",
   },
   {
     file: "packages/pptxdk/scripts/check-external-corpus.ts",

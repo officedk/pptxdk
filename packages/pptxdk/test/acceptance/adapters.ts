@@ -99,9 +99,11 @@ export function runSdkNode(args: readonly string[]): SpawnSyncReturns<string> {
 }
 
 export const {
+  Audio,
   Box,
   Cell,
   Chart,
+  Comment,
   Deck,
   Group,
   Image,
@@ -123,6 +125,7 @@ export const {
   Sup,
   Table,
   Text,
+  Video,
   appendJSX,
   expandDocument,
   useMotionScope,

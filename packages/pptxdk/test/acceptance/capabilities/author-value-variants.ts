@@ -198,9 +198,29 @@ function omitStyleKeys(
   );
 }
 
-/** Footer slot styles exclude the visual style fields the footer schema does not accept. */
+function sanitizeStaticSlotStyle(
+  variant: AuthorStyleVariant,
+): AuthorStyleVariant {
+  return Object.fromEntries(
+    Object.entries(variant).filter(([key, value]) => {
+      if (key === "display") return false;
+      if (key === "position" && value !== "absolute") return false;
+      return true;
+    }),
+  );
+}
+
+/** Fixed master/layout placeholder slot styles exclude flow display and non-absolute positioning. */
+export const placeholderSlotStyleVariants: readonly AuthorStyleVariant[] =
+  authorStyleVariants
+    .map((variant) => sanitizeStaticSlotStyle(variant))
+    .filter((variant) => Object.keys(variant).length > 0);
+
+/** Footer slot styles exclude visual style fields and flow-only slot layout fields. */
 export const footerStyleVariants: readonly AuthorStyleVariant[] =
-  authorStyleVariants.map((variant) => omitStyleKeys(variant, visualStyleKeys));
+  placeholderSlotStyleVariants
+    .map((variant) => omitStyleKeys(variant, visualStyleKeys))
+    .filter((variant) => Object.keys(variant).length > 0);
 
 /** Placeholder declarations accept layout and visual styles but no text run styles. */
 export const placeholderDeclarationStyleVariants: readonly AuthorStyleVariant[] =

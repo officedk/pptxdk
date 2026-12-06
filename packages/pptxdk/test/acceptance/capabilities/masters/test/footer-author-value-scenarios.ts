@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 
-import { defineSlideLayout } from "@officedk/pptxdk";
-import { type SlideLayoutDefinition } from "@officedk/pptxdk";
+import {
+  defineSlideLayout,
+  defineTheme,
+  type SlideLayoutDefinition,
+} from "@officedk/pptxdk";
 import {
   deck,
   slide,
@@ -12,7 +15,20 @@ import { createElement } from "react";
 
 import type { CapabilityScenario } from "../../../acceptance-runner.ts";
 import { Deck, Slide, SlideLayout, SlideMaster } from "../../../adapters.ts";
-import { footerStyleVariants } from "../../author-value-variants.ts";
+import {
+  authorItalicFont,
+  footerStyleVariants,
+} from "../../author-value-variants.ts";
+
+const footerTheme = defineTheme({
+  name: "Author Value Footer",
+  fonts: {
+    major: authorItalicFont,
+    minor: authorItalicFont,
+    majorEastAsian: authorItalicFont,
+    minorEastAsian: authorItalicFont,
+  },
+});
 
 const dateTimeFormats = [
   "datetime1",
@@ -33,64 +49,82 @@ const dateTimeFormats = [
 
 const placeholderSizes = ["quarter", "half", "full"] as const;
 
-const styleLayouts: readonly SlideLayoutDefinition[] = footerStyleVariants.map(
+function slotFooterPlaceholders(
+  style: (typeof footerStyleVariants)[number],
+  index: number,
+) {
+  return {
+    dateTime: {
+      style,
+      visible: false,
+      format: dateTimeFormats[index % dateTimeFormats.length]!,
+      size: placeholderSizes[index % 3],
+    },
+    footer: {
+      style,
+      visible: false,
+      size: placeholderSizes[(index + 1) % 3],
+    },
+    slideNumber: {
+      style,
+      visible: false,
+      size: placeholderSizes[(index + 2) % 3],
+    },
+  } as const;
+}
+
+const masterStyles: readonly (typeof footerStyleVariants)[number][] = [
+  ...footerStyleVariants,
+  { bottom: "auto" },
+  { eastAsianFontFamily: authorItalicFont },
+];
+
+const styleLayouts: readonly SlideLayoutDefinition[] = masterStyles.map(
   (style, index) =>
     defineSlideLayout({
       id: `av-footer-style-${index}`,
       name: `Author Value Footer Style ${index}`,
       type: "blank",
       preserve: true,
-      footerPlaceholders: {
-        dateTime: {
-          style,
-          visible: false,
-          format: dateTimeFormats[index % dateTimeFormats.length]!,
-          size: placeholderSizes[index % 3],
-        },
-        footer: {
-          style,
-          visible: false,
-          size: placeholderSizes[(index + 1) % 3],
-        },
-        slideNumber: {
-          style,
-          visible: false,
-          size: placeholderSizes[(index + 2) % 3],
-        },
-      },
+      footerPlaceholders: slotFooterPlaceholders(style, index),
     }),
 );
 
 /**
- * Exercises the footer placeholder style vocabulary shared by master and layout metadata slots.
+ * Exercises the footer placeholder style vocabulary shared by master, layout, and slide slots.
  */
 export const footerStyleAuthorValueScenario: CapabilityScenario = {
   id: "footer-placeholder-author-value-styles",
   capability: "footer-placeholder",
   description:
-    "Layout footer slots covering the shared footer placeholder style vocabulary.",
+    "Master, layout, and slide footer slots covering the shared footer placeholder style vocabulary.",
   visualCheckpoints: [
-    "The footer coverage slide renders without preview errors.",
+    "The footer coverage slides render without preview errors.",
   ],
   nativeCheckpoints: [
-    "Footer style variants are authored through regular layout footerPlaceholders declarations.",
+    "Footer style variants are authored through regular master, layout, and slide footer declarations.",
   ],
   jsx() {
     return createElement(
       Deck,
-      { width: 640, height: 360 },
-      createElement(
-        SlideMaster,
-        { id: "av-footer-master", name: "Author Value Footer" },
-        ...styleLayouts.map((layout) =>
-          createElement(SlideLayout, { key: layout.id, layout }),
+      { width: 640, height: 360, theme: footerTheme },
+      ...masterStyles.map((style, index) =>
+        createElement(
+          SlideMaster,
+          {
+            key: `av-footer-master-${index}`,
+            id: `av-footer-master-${index}`,
+            name: `Author Value Footer ${index}`,
+            footerPlaceholders: slotFooterPlaceholders(style, index),
+          },
+          createElement(SlideLayout, { layout: styleLayouts[index]! }),
         ),
       ),
       createElement(Slide, {
         id: "av-footer-slide",
         layout: styleLayouts[0]!,
       }),
-      ...footerStyleVariants.map((style, index) =>
+      ...masterStyles.map((style, index) =>
         createElement(Slide, {
           key: `av-footer-style-slide-${index}`,
           id: `av-footer-style-slide-${index}`,
@@ -117,13 +151,16 @@ export const footerStyleAuthorValueScenario: CapabilityScenario = {
     );
   },
   document() {
-    return deck({ width: 640, height: 360 }).append(
-      slideMaster({
-        id: "av-footer-master",
-        name: "Author Value Footer",
-      }).append(...styleLayouts.map((layout) => slideLayout(layout))),
+    return deck({ width: 640, height: 360, theme: footerTheme }).append(
+      ...masterStyles.map((style, index) =>
+        slideMaster({
+          id: `av-footer-master-${index}`,
+          name: `Author Value Footer ${index}`,
+          footerPlaceholders: slotFooterPlaceholders(style, index),
+        }).append(slideLayout(styleLayouts[index])),
+      ),
       slide({ id: "av-footer-slide", layout: styleLayouts[0]! }),
-      ...footerStyleVariants.map((style, index) =>
+      ...masterStyles.map((style, index) =>
         slide({
           id: `av-footer-style-slide-${index}`,
           layout: styleLayouts[index]!,

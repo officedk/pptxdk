@@ -3100,6 +3100,7 @@ function buildOwnerMotionSteps(
   });
 
   let clickCounter = 0;
+  let nextOwnerEffectIndex = 0;
   return parsed.data.steps.map((step, stepIdx) => {
     const stepKey =
       step.trigger === "auto" ? "auto" : `click:${++clickCounter}`;
@@ -3143,6 +3144,19 @@ function buildOwnerMotionSteps(
         item.effect.type === "repeated-effect"
           ? { ...item.effect.effect, repeatCount: item.effect.count }
           : item.effect;
+      if (typeof rawEffect.by === "string") {
+        throw new CapabilityError(
+          "invalid-motion-granularity",
+          `${ownerPath} motion targets whole placeholder or shape objects and does not support by: ${JSON.stringify(rawEffect.by)}`,
+          ownerPath,
+          {
+            field:
+              item.effect.type === "repeated-effect"
+                ? `motion.steps[${stepIdx}].effects[${effectIdx}].effect.effect.by`
+                : `motion.steps[${stepIdx}].effects[${effectIdx}].effect.by`,
+          },
+        );
+      }
       const delayMs = Math.round(rawEffect.delay);
       const durationMs = Math.round(rawEffect.duration);
       const repeatCount = rawEffect.repeatCount;
@@ -3181,7 +3195,7 @@ function buildOwnerMotionSteps(
           : { endMs }),
         stepKey,
         order: stepIdx * 1000 + effectIdx,
-        effectIndex: effectIdx,
+        effectIndex: nextOwnerEffectIndex++,
         targetKind: "shape",
         targetTextBody: false,
         targetFilled: true,

@@ -6,7 +6,7 @@ import { createElement } from "react";
 
 import { presetGeometryTuple } from "../../../helpers/preset-geometries.ts";
 import type { CapabilityScenario } from "../../acceptance-runner.ts";
-import { Deck, Image, Slide } from "../../adapters.ts";
+import { Deck, Image, Slide, Video } from "../../adapters.ts";
 
 const png = Uint8Array.from(
   Buffer.from(
@@ -46,116 +46,134 @@ const customGeometry: Geometry = {
 function frame(index: number) {
   return {
     position: "absolute" as const,
-    left: 4 + (index % 20) * 50,
-    top: 4 + Math.floor(index / 20) * 24,
-    width: 40,
-    height: 18,
+    left: 4 + (index % 20) * 60,
+    top: 4 + Math.floor(index / 20) * 32,
+    width: 48,
+    height: 24,
   };
 }
 
-function document(): CommonNode {
-  return deck({ width: 1280, height: 720 }).append(
-    slide({ id: "media-geometry" }).append(
-      ...presetGeometryTuple.map((name, index) =>
-        image({
-          id: `image-geometry-${index}`,
-          src: png,
-          geometry: name,
-          style: frame(index),
-        }),
-      ),
-      image({
-        id: "image-geometry-preset-object",
-        src: png,
-        geometry: { type: "preset", name: "rect" },
-        style: frame(189),
-      }),
-      image({
-        id: "image-geometry-custom",
-        src: png,
-        geometry: customGeometry,
-        style: frame(190),
-      }),
-      ...presetGeometryTuple.map((name, index) =>
-        video({
-          id: `video-geometry-${index}`,
-          src: mp4,
-          geometry: name,
-          style: frame(index),
-        }),
-      ),
-      video({
-        id: "video-geometry-preset-object",
-        src: mp4,
-        geometry: { type: "preset", name: "rect" },
-        style: frame(189),
-      }),
-      video({
-        id: "video-geometry-custom",
-        src: mp4,
-        geometry: customGeometry,
-        style: frame(190),
-      }),
-      ...(["contain", "fill"] as const).map((fit, index) =>
-        video({
-          id: `video-fit-${fit}`,
-          src: mp4,
-          fit,
-          style: frame(195 + index),
-        }),
-      ),
-    ),
-  );
-}
+type MediaProbe = {
+  readonly id: string;
+  readonly geometry?: Geometry | undefined;
+  readonly fit?: "cover" | "contain" | "fill" | undefined;
+  readonly style: ReturnType<typeof frame>;
+};
 
-function reactDocument() {
-  return createElement(
-    Deck,
-    { width: 1280, height: 720 },
-    createElement(
-      Slide,
-      { id: "media-geometry" },
-      ...presetGeometryTuple.map((name, index) =>
-        createElement(Image, {
-          key: `image-${index}`,
-          id: `image-geometry-${index}`,
-          src: png,
-          geometry: name,
-          style: frame(index),
-        }),
-      ),
-      createElement(Image, {
-        id: "image-geometry-preset-object",
-        src: png,
-        geometry: { type: "preset", name: "rect" },
-        style: frame(189),
-      }),
-      createElement(Image, {
-        id: "image-geometry-custom",
-        src: png,
-        geometry: customGeometry,
-        style: frame(190),
-      }),
-    ),
-  );
+function buildProbes(capability: "image" | "video"): readonly MediaProbe[] {
+  const prefix = capability === "image" ? "image" : "video";
+  const probes: MediaProbe[] = [
+    ...presetGeometryTuple.map((name, index) => ({
+      id: `${prefix}-geometry-${index}`,
+      geometry: name,
+      style: frame(index),
+    })),
+    {
+      id: `${prefix}-geometry-preset-object`,
+      geometry: { type: "preset", name: "rect" },
+      style: frame(189),
+    },
+    {
+      id: `${prefix}-geometry-custom`,
+      geometry: customGeometry,
+      style: frame(190),
+    },
+  ];
+  if (capability === "video") {
+    for (const [index, fit] of (
+      ["contain", "fill", "cover"] as const
+    ).entries()) {
+      probes.push({
+        id: `video-fit-${fit}`,
+        fit,
+        style: frame(192 + index),
+      });
+    }
+  }
+  return probes;
 }
 
 export function buildMediaGeometryScenario(
   capability: "image" | "video",
 ): CapabilityScenario {
+  const probes = buildProbes(capability);
   return {
     id: `media-geometry-${capability}`,
     capability,
-    description:
-      "Every native preset geometry plus custom path commands on image and video objects.",
+    description: `Every native preset geometry plus custom path commands on ${capability} objects.`,
     visualCheckpoints: ["Geometry probes render without preview errors."],
     nativeCheckpoints: [
       "Every geometry remains a native preset or custom path.",
     ],
-    jsx: reactDocument,
-    document,
-    assert({ validation }) {
+    jsx() {
+      return createElement(
+        Deck,
+        { width: 1280, height: 720 },
+        createElement(
+          Slide,
+          { id: `media-geometry-${capability}` },
+          ...probes.map((probe) =>
+            capability === "image"
+              ? createElement(Image, {
+                  key: probe.id,
+                  id: probe.id,
+                  src: png,
+                  geometry: probe.geometry,
+                  style: probe.style,
+                })
+              : createElement(Video, {
+                  key: probe.id,
+                  id: probe.id,
+                  src: mp4,
+                  geometry: probe.geometry,
+                  fit: probe.fit,
+                  style: probe.style,
+                }),
+          ),
+        ),
+      );
+    },
+    document(): CommonNode {
+      return deck({ width: 1280, height: 720 }).append(
+        slide({ id: `media-geometry-${capability}` }).append(
+          ...probes.map((probe) =>
+            capability === "image"
+              ? image({
+                  id: probe.id,
+                  src: png,
+                  geometry: probe.geometry,
+                  style: probe.style,
+                })
+              : video({
+                  id: probe.id,
+                  src: mp4,
+                  geometry: probe.geometry,
+                  fit: probe.fit,
+                  style: probe.style,
+                }),
+          ),
+        ),
+      );
+    },
+    assert({ validation, preview }) {
       assert.equal(validation.errors.length, 0);
+      assert.equal(preview.pages.length, 1);
+      assert.deepEqual(preview.pages[0]?.errors, []);
+      const objects = validation.slides[0]?.objects ?? [];
+      assert.equal(objects.length, probes.length);
+      const expectedKind = capability === "image" ? "image" : "video";
+      assert.equal(
+        objects.every((obj) => obj.kind === expectedKind),
+        true,
+      );
+      assert.equal(
+        objects.some((obj) => obj.geometry === "custom"),
+        true,
+      );
+      assert.equal(
+        objects.some((obj) => obj.geometry === "star5"),
+        true,
+      );
     },
   };
 }

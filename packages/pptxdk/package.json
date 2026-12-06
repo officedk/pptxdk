@@ -74,7 +74,7 @@
     "test": "vitest run",
     "test:acceptance": "vitest run --config vitest.acceptance.config.ts",
     "test:schema-coverage": "vitest run --config vitest.schema-coverage.config.ts",
-    "export:acceptance-artifacts": "vitest run --config vitest.artifacts.config.ts",
+    "export:acceptance-artifacts": "node scripts/export-acceptance-artifacts.ts",
     "test:browser": "vitest run --config vitest.browser.config.ts",
     "browser:prepare": "playwright install chromium",
     "check:conditional": "node --conditions=source scripts/check-external-corpus.ts"

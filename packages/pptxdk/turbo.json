@@ -92,14 +92,13 @@
       "dependsOn": ["build", "^build"],
       "inputs": [
         "src/**",
+        "scripts/**",
         "test/acceptance/**",
         "test/schema-value-coverage/**",
         "fonts/**",
         "native/**",
         "test/assets/**",
         "package.json",
-        "vitest.artifacts.config.ts",
-        "vitest.config.ts",
         "tsconfig.node.json"
       ],
       "outputs": [],

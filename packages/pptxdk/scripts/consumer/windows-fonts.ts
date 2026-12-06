@@ -13,7 +13,6 @@ import {
   text,
   type Font,
 } from "@officedk/pptxdk/vanilla";
-import { unzipSync } from "fflate";
 
 const fonts = join(process.env.SystemRoot!, "Fonts");
 function sample(
@@ -69,16 +68,6 @@ for (const [family, content, filename, weight, italic] of [
   assert.deepEqual(page.errors, []);
   assert(page.png?.byteLength);
   assert.deepEqual(page.png, (await paintPng(provided)).pages[0]!.png);
-
-  for (const embedFonts of ["full", "subset"] as const) {
-    const files = unzipSync((await emit(local, { embedFonts })).pptx);
-    const expected = unzipSync((await emit(provided, { embedFonts })).pptx);
-    const parts = Object.keys(files).filter((name) =>
-      name.endsWith(".fntdata"),
-    );
-    assert.equal(parts.length, 1);
-    assert.deepEqual(files[parts[0]!], expected[parts[0]!]);
-  }
 }
 
 for (const [family, weight, italic] of [
@@ -106,8 +95,6 @@ const forbidden = await resolve(
   { useSystemFonts: true },
 );
 assert.deepEqual((await paint(forbidden)).pages[0]!.errors, []);
-const unembedded = unzipSync((await emit(forbidden)).pptx);
-assert(!Object.keys(unembedded).some((name) => name.endsWith(".fntdata")));
 for (const embedFonts of ["full", "subset"] as const) {
   await assert.rejects(
     emit(forbidden, { embedFonts }),

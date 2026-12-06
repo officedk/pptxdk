@@ -150,20 +150,43 @@ describe("Slice 3: Deck/Slide/Section schemas, resolve validation, and declarati
       },
     });
     assert.equal(layout.placeholders?.body?.size, "half");
-    // Desktop PowerPoint rejects `hdr` on slide layouts but accepts it on notes/handout
-    // masters and imports it there; the two schemas therefore narrow differently.
+    // Desktop PowerPoint rejects `hdr` on slide layouts and accepts only the 6 master
+    // placeholder roles (`title`, `body`, `dt`, `sldNum`, `ftr`, `hdr`) on slide masters.
     assert.equal(
       slideLayoutDataPropsSchema.safeParse({
         placeholders: { p: { type: "hdr" } },
       }).success,
       false,
     );
-    assert.equal(
-      slideMasterDataPropsSchema.safeParse({
-        placeholders: { p: { type: "hdr" } },
-      }).success,
-      true,
-    );
+    for (const role of ["title", "body", "dt", "sldNum", "ftr", "hdr"]) {
+      assert.equal(
+        slideMasterDataPropsSchema.safeParse({
+          placeholders: { p: { type: role } },
+        }).success,
+        true,
+        `slideMasterDataPropsSchema must accept ${role}`,
+      );
+    }
+    for (const role of [
+      "obj",
+      "ctrTitle",
+      "subTitle",
+      "content",
+      "pic",
+      "chart",
+      "tbl",
+      "clipArt",
+      "dgm",
+      "media",
+    ]) {
+      assert.equal(
+        slideMasterDataPropsSchema.safeParse({
+          placeholders: { p: { type: role } },
+        }).success,
+        false,
+        `slideMasterDataPropsSchema must reject ${role}`,
+      );
+    }
 
     const sectionProps: SectionProps = sectionPropsSchema.parse({
       name: "Introduction",

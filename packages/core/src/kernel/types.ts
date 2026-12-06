@@ -117,6 +117,7 @@ export type {
   LayoutContentPlaceholderRole,
   LayoutPlaceholderSpec,
   MasterPlaceholderMap,
+  MasterPlaceholderRole,
   MasterPlaceholderSpec,
   MasterTextStyles,
   NativePlaceholderRef,

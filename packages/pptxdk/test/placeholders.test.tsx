@@ -419,6 +419,18 @@ describe("typed text placeholders and style inheritance", () => {
         // @ts-expect-error -- placeholders cannot be supplied without layout
         placeholders: { title: "No layout" },
       });
+      void (
+        <SlideMaster
+          id="bad-master-role-jsx"
+          // @ts-expect-error -- non-master placeholder role must fail tsc
+          placeholders={{ bad: { type: "obj" } }}
+        />
+      );
+      slideMaster({
+        id: "bad-master-role-vanilla",
+        // @ts-expect-error -- non-master placeholder role must fail tsc
+        placeholders: { bad: { type: "ctrTitle" } },
+      });
       void sampleChartGroups;
     };
     void checkTypeErrors;

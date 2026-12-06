@@ -783,12 +783,6 @@ function serializeOwnerMotion(
   value: unknown,
   ctx: CodegenContext,
 ): CodegenExpr {
-  if (ctx.path.startsWith("deck/slide[")) {
-    ctx.fail(
-      "unsupported-slide-property",
-      "Slide does not support owner motion property",
-    );
-  }
   if (!isRecord(value)) {
     failAtSubPath(ctx, "OwnerMotion must be an object", ctx.path);
   }

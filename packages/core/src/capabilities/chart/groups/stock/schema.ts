@@ -83,7 +83,6 @@ const schema = z.union([ohlc, hlc]).superRefine((group, ctx) => {
 });
 export const stockDeclaration = {
   shape: ohlc.shape,
-  authorSchema: schema,
   parse: (value: unknown) =>
     (schema as z.ZodType<StockChartGroup>).safeParse(value),
 };

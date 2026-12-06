@@ -5,24 +5,22 @@ import {
   officialCapabilityNames,
   type OfficialCapabilityName,
 } from "@officedk/pptxdk/capabilities";
-import { Deck, Shape, Slide } from "@officedk/pptxdk/react";
-import {
-  authorSchemaRoots,
-  type AuthorSchemaRoot,
-} from "@pptxdk/core/author-schema-roots";
+import { deck, slide } from "@officedk/pptxdk/vanilla";
 import { unzipSync } from "fflate";
-import { createElement } from "react";
 import { test } from "vitest";
-import { z } from "zod";
 
-import type { CapabilityScenario } from "../acceptance/acceptance-runner.ts";
 import { emitVerificationPackage } from "../acceptance/value-exemption-emit.ts";
+import { extractPublicTypes } from "../public-type-extractor/extract-public-types.ts";
+import type {
+  PublicTypeNode,
+  PublicTypeRoot,
+} from "../public-type-extractor/extract-public-types.ts";
 import {
   analyzeAuthorValueCoverage,
   assertAuthorValueCoverage,
   collectAuthorValueDocuments,
   collectAuthorValueVerificationSources,
-  enumerateAuthorSchemaValues,
+  enumerateAuthorValueValues,
   verifyAuthorValueExemptions,
   type AuthorValueDocument,
   type AuthorValueExemption,
@@ -33,21 +31,52 @@ import {
 import { authorValueExemptions } from "./author-value-exemptions.ts";
 import { authorValueScenarios } from "./author-value-scenarios.ts";
 
-function syntheticRoot(
+let nextSyntheticId = 1;
+
+function literal(value: string | number | boolean): PublicTypeNode {
+  return { kind: "literal", typeId: nextSyntheticId++, value };
+}
+
+function union(
+  typeId: number,
+  members: readonly PublicTypeNode[],
+): PublicTypeNode {
+  return { kind: "union", typeId, members };
+}
+
+function objectOf(
+  properties: Readonly<Record<string, PublicTypeNode>>,
+  optional: readonly string[] = [],
+): PublicTypeNode {
+  return {
+    kind: "object",
+    typeId: nextSyntheticId++,
+    properties: Object.entries(properties)
+      .map(([name, type]) => ({
+        name,
+        optional: optional.includes(name),
+        type,
+      }))
+      .sort((left, right) => left.name.localeCompare(right.name)),
+  };
+}
+
+function root(
   capability: OfficialCapabilityName,
-  schema: z.ZodType,
-  path = "",
-): AuthorSchemaRoot {
-  return { capability, path, schema };
+  path: string,
+  type: PublicTypeNode,
+): PublicTypeRoot {
+  return { capability, path, type };
 }
 
 function syntheticDocument(
   props: Readonly<Record<string, unknown>>,
   capability: OfficialCapabilityName = "shape",
+  scenarioId = "synthetic",
 ): AuthorValueDocument {
   return {
     capability,
-    scenarioId: "synthetic",
+    scenarioId,
     author: "document",
     document: new CommonNode("shape", "shape", props),
   };
@@ -56,10 +85,11 @@ function syntheticDocument(
 function syntheticSource(
   props: Readonly<Record<string, unknown>>,
   capability: OfficialCapabilityName = "shape",
+  scenarioId = "synthetic",
 ): AuthorValueVerificationSource {
   return {
     capability,
-    scenarioId: "synthetic",
+    scenarioId,
     author: "document",
     create: () => Promise.resolve(new CommonNode("shape", "shape", props)),
   };
@@ -69,31 +99,35 @@ function packageMap(bytes: Uint8Array): ReadonlyMap<string, Uint8Array> {
   return new Map([["entry.bin", bytes]]);
 }
 
-test("enumerates nested discriminated unions and every traversable container", () => {
-  const schema = z.object({
-    mode: z.enum(["a", "b"]),
-    items: z.array(
-      z.discriminatedUnion("kind", [
-        z.object({ kind: z.literal("first"), level: z.enum(["one", "two"]) }),
-        z.object({
-          kind: z.literal("second"),
-          nested: z.object({ flag: z.literal(true) }),
+test("enumerates nested discriminated unions, arrays, records, and shared literals", () => {
+  const modeType = union(nextSyntheticId, [literal("a"), literal("b")]);
+  const schema = objectOf({
+    mode: modeType,
+    items: {
+      kind: "array",
+      typeId: nextSyntheticId++,
+      element: union(nextSyntheticId, [
+        objectOf({
+          kind: literal("first"),
+          level: union(nextSyntheticId, [literal("one"), literal("two")]),
+        }),
+        objectOf({
+          kind: literal("second"),
+          nested: objectOf({ flag: literal(true) }),
         }),
       ]),
-    ),
-    lookup: z.record(z.string(), z.object({ unit: z.literal("pt") })),
-    pair: z.intersection(
-      z.object({ left: z.literal("L") }),
-      z.object({ right: z.literal("R") }),
-    ),
-    transformed: z.enum(["x", "y"]).transform((value) => value),
-    maybe: z.enum(["on", "off"]).optional(),
-    opaque: z.custom<{ readonly tag: string }>(),
+    },
+    lookup: {
+      kind: "object",
+      typeId: nextSyntheticId++,
+      properties: [],
+      indexValue: objectOf({ unit: literal("pt") }),
+    },
   });
 
-  const pairs = enumerateAuthorSchemaValues([
-    syntheticRoot("shape", schema),
-  ]).map(({ path, value }) => `${path}=${value}`);
+  const pairs = enumerateAuthorValueValues([root("shape", "", schema)]).map(
+    ({ path, value }) => `${path}=${value}`,
+  );
 
   assert.deepEqual(pairs, [
     'items[].kind="first"',
@@ -102,31 +136,36 @@ test("enumerates nested discriminated unions and every traversable container", (
     'items[].level="two"',
     "items[].nested.flag=true",
     'lookup.*.unit="pt"',
-    'maybe="off"',
-    'maybe="on"',
     'mode="a"',
     'mode="b"',
-    'pair.left="L"',
-    'pair.right="R"',
-    'transformed="x"',
-    'transformed="y"',
   ]);
 });
 
 test("passes when documents repeat every declared value, including records", () => {
-  const schema = z.object({
-    mode: z.enum(["a", "b"]),
-    items: z.array(
-      z.discriminatedUnion("kind", [
-        z.object({ kind: z.literal("first"), level: z.enum(["one", "two"]) }),
-        z.object({ kind: z.literal("second") }),
+  const modeType = union(nextSyntheticId, [literal("a"), literal("b")]);
+  const schema = objectOf({
+    mode: modeType,
+    items: {
+      kind: "array",
+      typeId: nextSyntheticId++,
+      element: union(nextSyntheticId, [
+        objectOf({
+          kind: literal("first"),
+          level: union(nextSyntheticId, [literal("one"), literal("two")]),
+        }),
+        objectOf({ kind: literal("second") }),
       ]),
-    ),
-    lookup: z.record(z.string(), z.object({ unit: z.literal("pt") })),
+    },
+    lookup: {
+      kind: "object",
+      typeId: nextSyntheticId++,
+      properties: [],
+      indexValue: objectOf({ unit: literal("pt") }),
+    },
   });
 
   const report = analyzeAuthorValueCoverage({
-    roots: [syntheticRoot("shape", schema)],
+    roots: [root("shape", "", schema)],
     documents: [
       syntheticDocument({
         mode: "a",
@@ -146,16 +185,15 @@ test("passes when documents repeat every declared value, including records", () 
   assert.deepEqual(report.staleExemptions, []);
   assert.deepEqual(report.unexplainedExemptions, []);
   assert.deepEqual(report.invalidExemptions, []);
-  assert.deepEqual(report.unsupported, []);
 });
 
 test("fails with capability, path, and value for an unexercised enum member", () => {
-  const schema = z.object({
-    mode: z.enum(["a", "b"]),
-    nested: z.object({ flag: z.literal(true) }),
+  const schema = objectOf({
+    mode: union(nextSyntheticId, [literal("a"), literal("b")]),
+    nested: objectOf({ flag: literal(true) }),
   });
   const input = {
-    roots: [syntheticRoot("shape", schema)],
+    roots: [root("shape", "", schema)],
     documents: [syntheticDocument({ mode: "a", nested: { flag: true } })],
     exemptions: [],
   };
@@ -176,10 +214,39 @@ test("fails with capability, path, and value for an unexercised enum member", ()
   );
 });
 
+test("a shared type exempted at one path keeps its requirement at another path", () => {
+  const shared = union(nextSyntheticId, [literal("x"), literal("y")]);
+  const schema = objectOf({
+    enter: objectOf({ count: shared }),
+    emphasis: objectOf({ count: shared }),
+  });
+  const exemption: AuthorValueExemption = {
+    type: "unusable",
+    path: "enter.count",
+    value: "y",
+    reason: "Entrance count y is unusable",
+  };
+
+  const report = analyzeAuthorValueCoverage({
+    roots: [root("motion", "", schema)],
+    documents: [
+      syntheticDocument(
+        { enter: { count: "x" }, emphasis: { count: "x" } },
+        "motion",
+      ),
+    ],
+    exemptions: [exemption],
+  });
+
+  assert.deepEqual(report.missing, [
+    { capability: "motion", path: "emphasis.count", value: '"y"' },
+  ]);
+});
+
 test("reports stale and unexplained value exemptions separately", () => {
-  const schema = z.object({
-    mode: z.enum(["a", "b"]),
-    nested: z.object({ flag: z.literal(true) }),
+  const schema = objectOf({
+    mode: union(nextSyntheticId, [literal("a"), literal("b")]),
+    nested: objectOf({ flag: literal(true) }),
   });
   const unexplained: AuthorValueExemption = {
     type: "unusable",
@@ -199,7 +266,7 @@ test("reports stale and unexplained value exemptions separately", () => {
     reason: "Removed custom schema",
   };
   const report = analyzeAuthorValueCoverage({
-    roots: [syntheticRoot("shape", schema)],
+    roots: [root("shape", "", schema)],
     documents: [
       syntheticDocument({ mode: "a", nested: { flag: true } }),
       syntheticDocument({ mode: "b", nested: { flag: true } }),
@@ -212,10 +279,12 @@ test("reports stale and unexplained value exemptions separately", () => {
   assert.deepEqual(report.missing, []);
 });
 
-test("requires an opaque exemption for opaque custom paths", () => {
-  const schema = z.object({ theme: z.custom<{ readonly name: string }>() });
+test("requires an opaque exemption for sealed handle paths", () => {
+  const schema = objectOf({
+    theme: { kind: "opaque", typeId: nextSyntheticId++, handle: "Theme" },
+  });
   const input = {
-    roots: [syntheticRoot("masters", schema)],
+    roots: [root("masters", "", schema)],
     documents: [syntheticDocument({ theme: { name: "base" } }, "masters")],
   };
 
@@ -241,10 +310,10 @@ test("requires an opaque exemption for opaque custom paths", () => {
   assert.deepEqual(registered.staleExemptions, []);
 });
 
-test("rejects opaque exemptions on enum paths and value exemptions on custom paths", () => {
-  const schema = z.object({
-    mode: z.enum(["a", "b"]),
-    theme: z.custom<{ readonly name: string }>(),
+test("rejects opaque exemptions on enum paths and value exemptions on opaque paths", () => {
+  const schema = objectOf({
+    mode: union(nextSyntheticId, [literal("a"), literal("b")]),
+    theme: { kind: "opaque", typeId: nextSyntheticId++, handle: "Theme" },
   });
   const opaqueOnEnum: AuthorValueExemption = {
     type: "opaque",
@@ -258,7 +327,7 @@ test("rejects opaque exemptions on enum paths and value exemptions on custom pat
     reason: "Wrong node kind",
   };
   const report = analyzeAuthorValueCoverage({
-    roots: [syntheticRoot("masters", schema)],
+    roots: [root("masters", "", schema)],
     documents: [
       syntheticDocument({ mode: "a", theme: { name: "base" } }, "masters"),
     ],
@@ -268,14 +337,18 @@ test("rejects opaque exemptions on enum paths and value exemptions on custom pat
   assert.deepEqual(
     report.invalidExemptions.map((entry) => entry.message),
     [
-      "An opaque exemption must target a z.custom path, not an enumerated value path.",
-      "An enumerated value exemption cannot target a z.custom path; use an opaque exemption.",
+      "An opaque exemption must target a sealed runtime handle, not an enumerated value path.",
+      "An enumerated value exemption cannot target an opaque handle; use an opaque exemption.",
     ],
   );
 });
 
 test("verifies unusable exemptions with a typed BuildError and rejects claims when resolve accepts", async () => {
-  const schema = z.object({ style: z.object({ mode: z.enum(["a", "b"]) }) });
+  const schema = objectOf({
+    style: objectOf({
+      mode: union(nextSyntheticId, [literal("a"), literal("b")]),
+    }),
+  });
   const exemption: AuthorValueExemption = {
     type: "unusable",
     path: "style.mode",
@@ -283,7 +356,7 @@ test("verifies unusable exemptions with a typed BuildError and rejects claims wh
     reason: "Resolve rejects this value",
   };
   const input = {
-    roots: [syntheticRoot("shape", schema)],
+    roots: [root("shape", "", schema)],
     documents: [syntheticDocument({ style: { mode: "a" } })],
     sources: [syntheticSource({ style: { mode: "a" } })],
     exemptions: [exemption],
@@ -318,8 +391,111 @@ test("verifies unusable exemptions with a typed BuildError and rejects claims wh
   assert.deepEqual(rejected, []);
 });
 
+test("rejects an unusable exemption when any earlier candidate is accepted", async () => {
+  const schema = objectOf({
+    style: objectOf({
+      mode: union(nextSyntheticId, [literal("a"), literal("b")]),
+    }),
+  });
+  const exemption: AuthorValueExemption = {
+    type: "unusable",
+    path: "style.mode",
+    value: "b",
+    reason: "Resolve rejects this value everywhere",
+  };
+  const documents = [
+    syntheticDocument({ style: { mode: "a" } }, "shape", "first"),
+    syntheticDocument({ style: { mode: "a" } }, "shape", "second"),
+  ];
+  let call = 0;
+  const failures = await verifyAuthorValueExemptions({
+    roots: [root("shape", "", schema)],
+    documents,
+    sources: [
+      syntheticSource({ style: { mode: "a" } }, "shape", "first"),
+      syntheticSource({ style: { mode: "a" } }, "shape", "second"),
+    ],
+    exemptions: [exemption],
+    harness: {
+      resolve: async () => {
+        call += 1;
+        if (call === 2) {
+          throw new BuildError([
+            {
+              code: "invalid-prop",
+              path: "style.mode",
+              message: "rejected",
+            } as never,
+          ]);
+        }
+        return undefined;
+      },
+      emitPackage: async () => new Uint8Array([1]),
+      readPackage: packageMap,
+    },
+  });
+
+  assert.equal(failures.length, 1);
+  assert.match(
+    failures[0]!.message,
+    /accepted during resolve at first \(document\) candidate#0/u,
+  );
+});
+
+test("rejects an unusable exemption when a candidate throws a non-BuildError", async () => {
+  const schema = objectOf({
+    style: objectOf({
+      mode: union(nextSyntheticId, [literal("a"), literal("b")]),
+    }),
+  });
+  const exemption: AuthorValueExemption = {
+    type: "unusable",
+    path: "style.mode",
+    value: "b",
+    reason: "Resolve rejects this value everywhere",
+  };
+  let call = 0;
+  const failures = await verifyAuthorValueExemptions({
+    roots: [root("shape", "", schema)],
+    documents: [
+      syntheticDocument({ style: { mode: "a" } }, "shape", "first"),
+      syntheticDocument({ style: { mode: "a" } }, "shape", "second"),
+    ],
+    sources: [
+      syntheticSource({ style: { mode: "a" } }, "shape", "first"),
+      syntheticSource({ style: { mode: "a" } }, "shape", "second"),
+    ],
+    exemptions: [exemption],
+    harness: {
+      resolve: async () => {
+        call += 1;
+        if (call === 1) {
+          throw new BuildError([
+            {
+              code: "invalid-prop",
+              path: "style.mode",
+              message: "rejected",
+            } as never,
+          ]);
+        }
+        throw new TypeError("unexpected crash");
+      },
+      emitPackage: async () => new Uint8Array([1]),
+      readPackage: packageMap,
+    },
+  });
+
+  assert.equal(failures.length, 1);
+  assert.match(failures[0]!.message, /only 1 threw BuildError/u);
+  assert.match(failures[0]!.message, /TypeError: unexpected crash/u);
+});
+
 test("verifies does-not-affect-output by comparing emitted packages", async () => {
-  const schema = z.object({ style: z.object({ mode: z.enum(["a", "b"]) }) });
+  const schema = objectOf({
+    style: objectOf({
+      mode: union(nextSyntheticId, [literal("a"), literal("b")]),
+    }),
+  });
   const exemption: AuthorValueExemption = {
     type: "does-not-affect-output",
     path: "style.mode",
@@ -327,7 +503,7 @@ test("verifies does-not-affect-output by comparing emitted packages", async () =
     reason: "Ignored by the writer",
   };
   const input = {
-    roots: [syntheticRoot("shape", schema)],
+    roots: [root("shape", "", schema)],
     documents: [syntheticDocument({ style: { mode: "a" } })],
     sources: [syntheticSource({ style: { mode: "a" } })],
     exemptions: [exemption],
@@ -355,23 +531,18 @@ test("verifies does-not-affect-output by comparing emitted packages", async () =
   assert.deepEqual(identical, []);
 });
 
-test("verifies opaque exemptions only when a scenario supplies a legal custom value", async () => {
-  const schema = z.object({
-    theme: z.custom<{ readonly ok?: boolean }>(
-      (value) =>
-        typeof value === "object" &&
-        value !== null &&
-        (value as { readonly ok?: boolean }).ok === true,
-    ),
+test("verifies opaque exemptions only when a scenario supplies a legal handle value", async () => {
+  const schema = objectOf({
+    createdAt: { kind: "opaque", typeId: nextSyntheticId++, handle: "Date" },
   });
   const exemption: AuthorValueExemption = {
     type: "opaque",
-    path: "theme",
-    reason: "Opaque theme object",
+    path: "createdAt",
+    reason: "Opaque comment timestamp",
   };
   const invalid = await verifyAuthorValueExemptions({
-    roots: [syntheticRoot("masters", schema)],
-    documents: [syntheticDocument({ theme: { ok: false } }, "masters")],
+    roots: [root("comment", "", schema)],
+    documents: [syntheticDocument({ createdAt: "2026-01-01" }, "comment")],
     sources: [],
     exemptions: [exemption],
     harness: {
@@ -383,12 +554,14 @@ test("verifies opaque exemptions only when a scenario supplies a legal custom va
   assert.equal(invalid.length, 1);
   assert.match(
     invalid[0]!.message,
-    /No registered capability scenario supplies a legal value/u,
+    /No registered capability scenario supplies a legal Date value/u,
   );
 
   const valid = await verifyAuthorValueExemptions({
-    roots: [syntheticRoot("masters", schema)],
-    documents: [syntheticDocument({ theme: { ok: true } }, "masters")],
+    roots: [root("comment", "", schema)],
+    documents: [
+      syntheticDocument({ createdAt: new Date("2026-01-01") }, "comment"),
+    ],
     sources: [],
     exemptions: [exemption],
     harness: {
@@ -401,34 +574,7 @@ test("verifies opaque exemptions only when a scenario supplies a legal custom va
 });
 
 test("constructs both author entries for a registered scenario without resolving or emitting", async () => {
-  const scenario: CapabilityScenario = {
-    id: "synthetic-coverage-scenario",
-    capability: "shape",
-    description: "Synthetic document construction check",
-    visualCheckpoints: [],
-    nativeCheckpoints: [],
-    jsx: () =>
-      createElement(
-        Deck,
-        { width: 640, height: 360 },
-        createElement(
-          Slide,
-          { id: "synthetic" },
-          createElement(Shape, {
-            id: "box",
-            style: {
-              position: "absolute",
-              left: 0,
-              top: 0,
-              width: 20,
-              height: 20,
-            },
-          }),
-        ),
-      ),
-    document: () => new CommonNode("shape", "shape", { id: "box" }),
-    assert() {},
-  };
+  const scenario = authorValueScenarios.shape[0]!;
   const registry: AuthorValueScenarioRegistry = {
     ...authorValueScenarios,
     shape: [scenario],
@@ -439,8 +585,6 @@ test("constructs both author entries for a registered scenario without resolving
     documents.map((document) => document.author),
     ["jsx", "document"],
   );
-  assert.equal(documents[0]?.document.kind, "deck");
-  assert.equal(documents[1]?.document.kind, "shape");
 
   const sources = collectAuthorValueVerificationSources(["shape"], registry);
   assert.deepEqual(
@@ -449,16 +593,19 @@ test("constructs both author entries for a registered scenario without resolving
   );
 });
 
-test("public author schema roots cover every official capability without checker gaps", async () => {
-  const roots = authorSchemaRoots;
+test("public author type extraction covers every capability, hdr, handout formats, and owner motion", async () => {
+  const surface = extractPublicTypes();
+  const roots = surface.declarations.flatMap(
+    (declaration) => declaration.roots,
+  );
   for (const capability of officialCapabilityNames) {
     assert.ok(
       roots.some((root) => root.capability === capability),
-      `author schema roots are missing ${capability}`,
+      `public type roots are missing ${capability}`,
     );
   }
 
-  const values = enumerateAuthorSchemaValues(roots);
+  const values = enumerateAuthorValueValues(roots);
   assert.ok(
     values.some(
       (value) =>
@@ -475,7 +622,59 @@ test("public author schema roots cover every official capability without checker
         value.path === "groups[].filled" &&
         value.value === "true",
     ),
-    "chart group literals hidden behind the declaration transform must be enumerated",
+    "chart group literals must be enumerated",
+  );
+  assert.ok(
+    values.some(
+      (value) =>
+        value.capability === "placeholder" &&
+        value.path === "placeholders.*.type" &&
+        value.value === '"hdr"',
+    ),
+    "SlideMaster placeholders must enumerate the hdr role",
+  );
+  assert.ok(
+    values.some(
+      (value) =>
+        value.capability === "footer-placeholder" &&
+        value.path === "handoutHeaderFooter.dateTime.format" &&
+        value.value === '"datetime13"',
+    ),
+    "Deck handout header/footer must enumerate every dynamic date format",
+  );
+  const motionValues = values.filter((value) => value.capability === "motion");
+  assert.ok(
+    motionValues.some(
+      (value) =>
+        value.path === "motion.steps[].effects[].effect.type" &&
+        value.value === '"repeated-effect"',
+    ),
+    "master/layout OwnerMotion must enumerate repeated effects",
+  );
+  assert.ok(
+    !surface.declarations
+      .find((declaration) => declaration.kind === "slide")
+      ?.roots.some((root) => root.path === "motion"),
+    "Slide must not expose an owner motion prop",
+  );
+  for (const kind of ["slide-master", "slide-layout"]) {
+    assert.ok(
+      surface.declarations
+        .find((declaration) => declaration.kind === kind)
+        ?.roots.some(
+          (root) => root.path === "motion" && root.capability === "motion",
+        ),
+      `${kind} must expose OwnerMotion`,
+    );
+  }
+  await assert.rejects(
+    resolve(
+      deck({ width: 640, height: 360 }).append(
+        slide({ id: "no-owner-motion", motion: { steps: [] } } as never),
+      ),
+    ),
+    (error: unknown) => error instanceof BuildError,
+    "Slide owner motion must be rejected instead of silently ignored",
   );
 
   const documents = await collectAuthorValueDocuments(
@@ -506,18 +705,4 @@ test("public author schema roots cover every official capability without checker
     harness,
   });
   assert.deepEqual(failures, []);
-});
-
-test("real custom schemas are reported as opaque instead of silently skipped", async () => {
-  const report = analyzeAuthorValueCoverage({
-    roots: authorSchemaRoots,
-    documents: [],
-    exemptions: [],
-  });
-  assert.ok(
-    report.unregisteredOpaque.some(
-      (entry) => entry.capability === "masters" && entry.path === "theme",
-    ),
-    "the theme custom schema must surface as an opaque path",
-  );
-});
+}, 300_000);

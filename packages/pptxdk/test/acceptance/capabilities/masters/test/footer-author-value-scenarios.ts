@@ -14,6 +14,23 @@ import type { CapabilityScenario } from "../../../acceptance-runner.ts";
 import { Deck, Slide, SlideLayout, SlideMaster } from "../../../adapters.ts";
 import { footerStyleVariants } from "../../author-value-variants.ts";
 
+const dateTimeFormats = [
+  "datetime1",
+  "datetime2",
+  "datetime3",
+  "datetime4",
+  "datetime5",
+  "datetime6",
+  "datetime7",
+  "datetime8",
+  "datetime9",
+  "datetime10",
+  "datetime11",
+  "datetime12",
+  "datetime13",
+  "datetimeFigureOut",
+] as const;
+
 const styleLayouts: readonly SlideLayoutDefinition[] = footerStyleVariants.map(
   (style, index) =>
     defineSlideLayout({
@@ -24,6 +41,8 @@ const styleLayouts: readonly SlideLayoutDefinition[] = footerStyleVariants.map(
       footerPlaceholders: {
         dateTime: {
           style,
+          visible: false,
+          format: dateTimeFormats[index % dateTimeFormats.length]!,
           size: (["quarter", "half", "full"] as const)[index % 3],
         },
       },
@@ -59,6 +78,16 @@ export const footerStyleAuthorValueScenario: CapabilityScenario = {
         id: "av-footer-slide",
         layout: styleLayouts[0]!,
       }),
+      createElement(Slide, {
+        id: "av-footer-slot-objects",
+        layout: styleLayouts[0]!,
+        dateTime: { visible: false, style: { fontSize: 12, color: "#0F172A" } },
+        footer: { visible: false, style: { fontSize: 12, color: "#0F172A" } },
+        slideNumber: {
+          visible: false,
+          style: { fontSize: 12, color: "#0F172A" },
+        },
+      }),
     );
   },
   document() {
@@ -68,6 +97,16 @@ export const footerStyleAuthorValueScenario: CapabilityScenario = {
         name: "Author Value Footer",
       }).append(...styleLayouts.map((layout) => slideLayout(layout))),
       slide({ id: "av-footer-slide", layout: styleLayouts[0]! }),
+      slide({
+        id: "av-footer-slot-objects",
+        layout: styleLayouts[0]!,
+        dateTime: { visible: false, style: { fontSize: 12, color: "#0F172A" } },
+        footer: { visible: false, style: { fontSize: 12, color: "#0F172A" } },
+        slideNumber: {
+          visible: false,
+          style: { fontSize: 12, color: "#0F172A" },
+        },
+      }),
     );
   },
   assert({ validation, preview }) {
@@ -78,24 +117,8 @@ export const footerStyleAuthorValueScenario: CapabilityScenario = {
   },
 };
 
-const notesDateTimeFormats = [
-  "datetime1",
-  "datetime2",
-  "datetime4",
-  "datetime5",
-  "datetime6",
-  "datetime7",
-  "datetime8",
-  "datetime9",
-  "datetime10",
-  "datetime11",
-  "datetime12",
-  "datetime13",
-  "datetimeFigureOut",
-] as const;
-
 function notesFormatScenario(
-  format: (typeof notesDateTimeFormats)[number],
+  format: (typeof dateTimeFormats)[number],
 ): CapabilityScenario {
   return {
     id: `footer-placeholder-notes-format-${format}`,
@@ -112,6 +135,7 @@ function notesFormatScenario(
           width: 640,
           height: 360,
           notesHeaderFooter: { dateTime: { format } },
+          handoutHeaderFooter: { dateTime: { format } },
         },
         createElement(Slide, { id: `notes-${format}` }),
       );
@@ -121,6 +145,7 @@ function notesFormatScenario(
         width: 640,
         height: 360,
         notesHeaderFooter: { dateTime: { format } },
+        handoutHeaderFooter: { dateTime: { format } },
       }).append(slide({ id: `notes-${format}` }));
     },
     assert({ validation }) {
@@ -132,5 +157,5 @@ function notesFormatScenario(
 
 export const footerAuthorValueScenarios: readonly CapabilityScenario[] = [
   footerStyleAuthorValueScenario,
-  ...notesDateTimeFormats.map((format) => notesFormatScenario(format)),
+  ...dateTimeFormats.map((format) => notesFormatScenario(format)),
 ];

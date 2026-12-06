@@ -75,6 +75,8 @@ const refTheme = defineTheme({
   },
 });
 
+const refStyleIndexes = [1001, 1002, 1003] as const;
+
 const inheritMasterBgLayout = defineSlideLayout({
   id: "inherit-master-bg",
   name: "Inherit Master Background",
@@ -141,6 +143,13 @@ export const slideBackgroundMechanismsScenario: CapabilityScenario = {
         layout: inheritMasterBgLayout,
         background: { ref: 1003, color: "accent2" },
       }),
+      ...refStyleIndexes.map((ref) =>
+        createElement(Slide, {
+          id: `s${ref}-style-bg-ref`,
+          layout: inheritMasterBgLayout,
+          style: { background: { ref } },
+        }),
+      ),
     );
   },
   document() {
@@ -168,6 +177,13 @@ export const slideBackgroundMechanismsScenario: CapabilityScenario = {
         layout: inheritMasterBgLayout,
         background: { ref: 1003, color: "accent2" },
       }),
+      ...refStyleIndexes.map((ref) =>
+        slide({
+          id: `s${ref}-style-bg-ref`,
+          layout: inheritMasterBgLayout,
+          style: { background: { ref } },
+        }),
+      ),
     );
   },
   assert({ validation }) {

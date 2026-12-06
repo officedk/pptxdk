@@ -26,7 +26,6 @@ export const motionSlots = {
   containerSlots: {
     master: motion,
     layout: motion,
-    slide: motion,
   },
 } as const satisfies ContainerSlotDeclaration;
 

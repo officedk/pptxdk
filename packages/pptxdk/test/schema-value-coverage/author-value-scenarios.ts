@@ -62,6 +62,7 @@ import {
 } from "../acceptance/capabilities/masters/test/master-layout-mechanisms.ts";
 import { printHeaderFooterScenario } from "../acceptance/capabilities/masters/test/print-footer-mechanism.ts";
 import { masterSharedCanvasScenario } from "../acceptance/capabilities/masters/test/shared-canvas-mechanisms.ts";
+import { themeGradientScenario } from "../acceptance/capabilities/masters/test/theme-gradient-mechanisms.ts";
 import { nativeThemesRoundtripScenario } from "../acceptance/capabilities/masters/test/theme-mechanisms.ts";
 import { motionRoundtripScenario } from "../acceptance/capabilities/motion/test/mechanisms.ts";
 import {
@@ -184,6 +185,7 @@ export const authorValueScenarios: AuthorValueScenarioRegistry = {
     layoutInheritanceOverrideScenario,
     masterSharedCanvasScenario,
     nativeThemesRoundtripScenario,
+    themeGradientScenario,
   ],
   motion: [
     motionPositiveScenario,

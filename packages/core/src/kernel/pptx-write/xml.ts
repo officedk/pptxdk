@@ -273,7 +273,10 @@ function formatFillStyleXml(fill: FormatFillStyle): string {
             ? ""
             : `<a:fillToRect l="${Math.round(fill.path.fillToRect.l * 100_000)}" t="${Math.round(fill.path.fillToRect.t * 100_000)}" r="${Math.round(fill.path.fillToRect.r * 100_000)}" b="${Math.round(fill.path.fillToRect.b * 100_000)}"/>`
         }</a:path>`;
-  return `<a:gradFill${rotAttr}><a:gsLst>${stops}</a:gsLst>${linXml}${pathXml}</a:gradFill>`;
+  // EG_ShadeProperties is an xsd:choice, so a gradient may persist at most one shade form.
+  // Schema validation rejects mixed declarations; this guard also keeps recovered import data valid.
+  const shadeXml = linXml !== "" ? linXml : pathXml;
+  return `<a:gradFill${rotAttr}><a:gsLst>${stops}</a:gsLst>${shadeXml}</a:gradFill>`;
 }
 
 function formatLineStyleXml(line: FormatLineStyle): string {

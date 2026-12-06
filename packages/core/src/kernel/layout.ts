@@ -6,6 +6,7 @@ import {
   paddingStyleKeys,
   validateBlockFlexContainerContext,
   validateBlockFlexContainerProperties,
+  validateBlockFlexItemProperties,
   validateBlockFlexLayoutContextBounds,
 } from "#/kernel/block-flex-layout.ts";
 import {
@@ -474,6 +475,14 @@ export class LayoutPass {
       true,
       new Set(textStyleKeys),
     );
+    validateBlockFlexItemProperties(
+      rootStyle,
+      { display: "block" },
+      parentPath,
+    );
+    for (const mode of customContainerModes) {
+      mode.validateItemStyle(rootStyle, { display: "block" }, parentPath);
+    }
     const root = this.#solver.createRoot({
       path: parentPath,
       style: rootStyle,
@@ -596,6 +605,11 @@ export class LayoutPass {
           this.#themes.set(child, themeContext);
           continue;
         }
+        validateBlockFlexItemProperties(
+          contract.layoutStyle,
+          parent.style,
+          childPath,
+        );
         for (const mode of customContainerModes) {
           mode.validateItemStyle(contract.layoutStyle, parent.style, childPath);
         }

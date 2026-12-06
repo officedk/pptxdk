@@ -658,6 +658,22 @@ function readFormatFillStyle(
         ...(fillToRect === undefined ? {} : { fillToRect }),
       };
     }
+    if (linear !== undefined && pathSpec !== undefined) {
+      // EG_ShadeProperties is an xsd:choice; keep the linear shade and report the extra path
+      // choice so a rebuild never reproduces an invalid gradient.
+      diagnostics.push({
+        code: "invalid-xml-value",
+        category: "corrupt-input",
+        disposition: "recovered",
+        location: {
+          part: partPath,
+          xpath: pathCursor?.xpath ?? cursor.xpath,
+          ...(slideIndex === undefined ? {} : { slideIndex }),
+        },
+        attributeOrElement: "a:path",
+      });
+      pathSpec = undefined;
+    }
     cursor.ignoreEmptyChild(A_NS, "tileRect");
     return {
       kind: "gradient",

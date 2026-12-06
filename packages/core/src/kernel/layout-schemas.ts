@@ -254,24 +254,89 @@ export const paddingStyleSchema: z.ZodType<PaddingStyle> =
       : never
   >;
 
+/** Container properties that only apply to flex layout, including the spacing tracks shared with grid. */
+export const flexContainerStyleKeys = [
+  "flexDirection",
+  "flexWrap",
+  "justifyContent",
+  "alignItems",
+  "alignContent",
+  "gap",
+  "rowGap",
+  "columnGap",
+] as const;
+
+/** Flex container properties that Grid also honors. */
+export const flexGridSharedContainerStyleKeys = [
+  "alignItems",
+  "alignContent",
+  "gap",
+  "rowGap",
+  "columnGap",
+] as const;
+
+/** Container properties that only apply to Grid layout. */
+export const gridContainerStyleKeys = [
+  "gridTemplateColumns",
+  "gridTemplateRows",
+  "gridAutoRows",
+  "justifyItems",
+] as const;
+
+/** Item properties that only apply to children of flex containers. */
+export const flexItemStyleKeys = [
+  "flex",
+  "flexGrow",
+  "flexShrink",
+  "flexBasis",
+] as const;
+
+/** Item properties that only apply to children of grid containers. */
+export const gridItemStyleKeys = [
+  "gridColumn",
+  "gridRow",
+  "justifySelf",
+] as const;
+
+function displayModesLabel(modes: readonly string[]): string {
+  return modes.map((mode) => `"${mode}"`).join(" or ");
+}
+
 /**
- * Adds display-dependent spacing validation to a container's own strict style schema.
+ * Adds display-dependent property validation to a container's own strict style schema.
  *
- * Container styles stay flat object types so host components can spread them; the illegal
- * combination of block or hidden display with gap tracks is rejected here at runtime.
+ * Container styles stay flat object types so host components can spread them; properties that do
+ * not participate in the active display mode are rejected here instead of being silently ignored.
  */
 export function containerStyleSchema<Style extends LayoutStyle>(
   schema: z.ZodType<Style>,
 ): z.ZodType<Style> {
-  return schema.refine(
-    (style) =>
-      style.display === "flex" ||
-      style.display === "grid" ||
-      (style.gap === undefined &&
-        style.rowGap === undefined &&
-        style.columnGap === undefined),
-    "Container gaps require flex or grid layout",
-  );
+  return schema.superRefine((style, context) => {
+    const display = style.display ?? "block";
+    const record = style as Readonly<Record<string, unknown>>;
+    for (const key of flexContainerStyleKeys) {
+      if (record[key] === undefined) continue;
+      const shared = (
+        flexGridSharedContainerStyleKeys as readonly string[]
+      ).includes(key);
+      if (display === "flex" || (shared && display === "grid")) continue;
+      context.addIssue({
+        code: "custom",
+        path: [key],
+        message: `${key} is only applicable to display: ${displayModesLabel(
+          shared ? ["flex", "grid"] : ["flex"],
+        )} containers`,
+      });
+    }
+    for (const key of gridContainerStyleKeys) {
+      if (record[key] === undefined || display === "grid") continue;
+      context.addIssue({
+        code: "custom",
+        path: [key],
+        message: `${key} is only applicable to display: "grid" containers`,
+      });
+    }
+  });
 }
 
 export const layoutDisplaySchema = z.enum(["block", "flex", "grid", "none"]);

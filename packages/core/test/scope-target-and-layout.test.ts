@@ -696,7 +696,8 @@ describe("Core Grid definite-height auto row stretch and alignContent", () => {
         error instanceof BuildError &&
         error.diagnostics.some(
           (entry) =>
-            entry.code === "invalid-structure" &&
+            entry.code === "invalid-style" &&
+            entry.field === "style.alignContent" &&
             entry.path.includes("block-bad"),
         ),
     );

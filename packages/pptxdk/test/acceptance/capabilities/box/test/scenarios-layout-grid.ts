@@ -1180,7 +1180,7 @@ export const layoutGridPositiveScenario: CapabilityScenario = {
 export const layoutGridRejectionCases: readonly LayoutRejectionCase[] = [
   {
     id: "grid-template-columns-on-block-container",
-    expectedCode: "invalid-structure",
+    expectedCode: "invalid-style",
     expectedPathSubstring: "box[bad-grid-prop]",
     jsx() {
       return createElement(
@@ -1470,7 +1470,7 @@ export const layoutGridRejectionCases: readonly LayoutRejectionCase[] = [
   },
   {
     id: "align-content-on-block-container",
-    expectedCode: "invalid-structure",
+    expectedCode: "invalid-style",
     expectedPathSubstring: "box[bad-align-content-block]",
     jsx() {
       return createElement(

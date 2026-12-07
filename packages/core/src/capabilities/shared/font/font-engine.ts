@@ -19,6 +19,7 @@ import {
   type FontFace,
   type InspectedFontCandidate,
 } from "#/kernel/capability.ts";
+import { hasUnsupportedColorOrBitmapTables } from "#/kernel/font-seal.ts";
 import { packSfnt } from "#/kernel/sfnt.ts";
 
 import type {} from "./emscripten.d.ts";
@@ -165,20 +166,6 @@ export type ImportedEmbeddedFontInfo = {
   readonly style: FontFaceStyle | undefined;
 };
 
-const unsupportedColorFontTables = [
-  "CBDT",
-  "CBLC",
-  "COLR",
-  "CPAL",
-  "SVG ",
-  "sbix",
-  "EBDT",
-  "EBLC",
-  "EBSC",
-  "bdat",
-  "bloc",
-] as const;
-
 const parsedFontCache = new Map<string, ParsedFontBinary>();
 const measureFaceCache = new WeakMap<FontMeasureFace, ParsedFontBinary>();
 
@@ -260,6 +247,16 @@ function tryReadSfntDirectory(bytes: Uint8Array): SfntDirectory | undefined {
     return undefined;
   }
   return readSfntDirectory(bytes);
+}
+
+function hasMappedGlyph(font: fontkit.Font, codePoint: number): boolean {
+  if (!font.hasGlyphForCodePoint(codePoint)) return false;
+  // fontkit returns null from glyphForCodePoint when a bitmap-only font lacks glyf/CFF tables.
+  const glyph = font.glyphForCodePoint(codePoint) as
+    | { readonly id: number }
+    | null
+    | undefined;
+  return glyph == null || glyph.id !== 0;
 }
 
 function isItalicFontkit(font: fontkit.Font): boolean {
@@ -631,20 +628,30 @@ function parseFontBinaryUncached(
     Boolean(sfnt?.tables.has(tag)) ||
     (directoryTables !== undefined && tag in directoryTables) ||
     tag in opened;
+  const hasDirectoryTable = (tag: string): boolean =>
+    sfnt !== undefined
+      ? sfnt.tables.has(tag)
+      : directoryTables !== undefined
+        ? tag in directoryTables
+        : tag in opened;
 
   const hasFvar =
     hasTable("fvar") ||
     (opened.variationAxes !== undefined &&
       Object.keys(opened.variationAxes).length > 0);
-  const hasColorOrBitmapTable = unsupportedColorFontTables.some((tag) =>
-    hasTable(tag),
-  );
   const hasGlyf =
     (format === "TTF"
       ? Boolean(sfnt?.tables.has("glyf"))
-      : (format === "WOFF" || format === "WOFF2") && hasTable("glyf")) &&
-    !hasTable("CFF ") &&
-    !hasTable("CFF2");
+      : (format === "WOFF" || format === "WOFF2") &&
+        hasDirectoryTable("glyf")) &&
+    !hasDirectoryTable("CFF ") &&
+    !hasDirectoryTable("CFF2");
+  const hasVectorOutlines =
+    hasGlyf || hasDirectoryTable("CFF ") || hasDirectoryTable("CFF2");
+  const hasColorOrBitmapTable = hasUnsupportedColorOrBitmapTables(
+    hasTable,
+    hasVectorOutlines,
+  );
 
   const os2 = opened["OS/2"];
   const hasOs2 = os2 !== undefined;
@@ -1134,11 +1141,7 @@ export function declaredFontCoverage(
     fonts.push(parsed.font);
   }
   if (!fonts.length) return undefined;
-  return (cp) =>
-    fonts.some(
-      (font) =>
-        font.hasGlyphForCodePoint(cp) && font.glyphForCodePoint(cp).id !== 0,
-    );
+  return (cp) => fonts.some((font) => hasMappedGlyph(font, cp));
 }
 
 /** Materializes only the requested instance. All remaining axes use the font's default coordinates. */
@@ -1335,11 +1338,7 @@ export function findMissingFontGlyphs(
   for (const character of text) {
     if (!requiresVisibleGlyph(character)) continue;
     const codePoint = character.codePointAt(0);
-    if (
-      codePoint !== undefined &&
-      (!parsed.font.hasGlyphForCodePoint(codePoint) ||
-        parsed.font.glyphForCodePoint(codePoint).id === 0)
-    ) {
+    if (codePoint !== undefined && !hasMappedGlyph(parsed.font, codePoint)) {
       missing.add(character);
     }
   }
@@ -1382,7 +1381,24 @@ export function unkernedFontAdvances(
     if (cp === undefined) continue;
     let width = cache.get(cp);
     if (width === undefined) {
-      width = parsed.font.glyphForCodePoint(cp).advanceWidth;
+      const glyph = parsed.font.glyphForCodePoint(cp) as
+        | { readonly advanceWidth: number }
+        | null
+        | undefined;
+      if (glyph != null) {
+        width = glyph.advanceWidth;
+      } else {
+        const hbFont = ensureHarfBuzzFont(parsed);
+        width =
+          hbFont === undefined
+            ? 0
+            : withHbBuffer((buffer) => {
+                buffer.addText(ch);
+                buffer.guessSegmentProperties();
+                hb.shape(hbFont, buffer);
+                return buffer.getGlyphInfosAndPositions()[0]?.xAdvance ?? 0;
+              });
+      }
       cache.set(cp, width);
     }
     advances.push(width);
@@ -1757,8 +1773,7 @@ async function subsetTrueTypeAndVerify(
     return (
       codePoint !== undefined &&
       requiresVisibleGlyph(character) &&
-      (!parsed.font.hasGlyphForCodePoint(codePoint) ||
-        parsed.font.glyphForCodePoint(codePoint).id === 0)
+      !hasMappedGlyph(parsed.font, codePoint)
     );
   });
   if (missingCharacters.length > 0) {

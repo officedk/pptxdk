@@ -245,19 +245,45 @@ const sealedFonts = new WeakSet<object>();
 const sealedFaceResources = new WeakMap<FontFace, FontFaceResourceView>();
 
 const sansSerifPanoseStyles = new Set([11, 12, 13, 14, 15]);
-const unsupportedVariableTables = new Set([
+
+/** SFNT tables indicating a multi-color font (always unsupported for monochrome outline rendering and embedding). */
+export const colorFontTables = [
   "CBDT",
   "CBLC",
   "COLR",
   "CPAL",
   "SVG ",
   "sbix",
+] as const;
+
+/**
+ * SFNT tables carrying embedded monochrome bitmap strikes (for example Windows Calibri or SimSun).
+ * Only rejected when the font lacks monochrome vector outlines (`glyf`, `CFF `, or `CFF2`).
+ */
+export const monochromeBitmapFontTables = [
   "EBDT",
   "EBLC",
   "EBSC",
   "bdat",
   "bloc",
-]);
+] as const;
+
+/**
+ * Reports whether a font table set represents an unsupported multi-color font or a
+ * bitmap-only font with no monochrome vector outlines (`glyf`, `CFF `, or `CFF2`).
+ */
+export function hasUnsupportedColorOrBitmapTables(
+  hasTable: (tag: string) => boolean,
+  hasVectorOutlines: boolean,
+): boolean {
+  if (colorFontTables.some((tag) => hasTable(tag))) {
+    return true;
+  }
+  return (
+    !hasVectorOutlines &&
+    monochromeBitmapFontTables.some((tag) => hasTable(tag))
+  );
+}
 
 /** Computes DrawingML `pitchFamily` from 10-byte PANOSE and `post.isFixedPitch`. */
 export function computePitchFamilyFromPanose(
@@ -476,8 +502,10 @@ function inspectFontCandidateUncached(
     tables.has("glyf") &&
     !tables.has("CFF ") &&
     !tables.has("CFF2");
-  const hasColorOrBitmap = [...tables.keys()].some((tag) =>
-    unsupportedVariableTables.has(tag),
+  const hasVectorOutlines = hasGlyf || tables.has("CFF ") || tables.has("CFF2");
+  const hasColorOrBitmap = hasUnsupportedColorOrBitmapTables(
+    (tag) => tables.has(tag),
+    hasVectorOutlines,
   );
   if (!hasGlyf || hasColorOrBitmap || fvar.length < 16) {
     return { kind: "unsupported" };

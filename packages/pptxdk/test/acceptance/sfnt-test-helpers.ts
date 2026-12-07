@@ -245,6 +245,39 @@ export function patchSfntOs2AndPost(
   return packSfnt(sfntVersion, tables);
 }
 
+/**
+ * Adds, replaces, or removes SFNT tables on an existing font binary and recomputes SFNT checksums.
+ */
+export function modifySfntTables(
+  source: Uint8Array,
+  changes: {
+    readonly set?: Readonly<Record<string, Uint8Array>>;
+    readonly remove?: readonly string[];
+  },
+): Uint8Array {
+  const view = new DataView(
+    source.buffer,
+    source.byteOffset,
+    source.byteLength,
+  );
+  const sfntVersion = view.getUint32(0);
+  const numTables = view.getUint16(4);
+  const removed = new Set(changes.remove ?? []);
+  const tables = new Map<string, Uint8Array>();
+  for (let index = 0; index < numTables; index += 1) {
+    const recordOffset = 12 + index * 16;
+    const tag = asciiTag(source, recordOffset);
+    if (removed.has(tag)) continue;
+    const offset = view.getUint32(recordOffset + 8);
+    const length = view.getUint32(recordOffset + 12);
+    tables.set(tag, source.slice(offset, offset + length));
+  }
+  for (const [tag, data] of Object.entries(changes.set ?? {})) {
+    tables.set(tag, new Uint8Array(data));
+  }
+  return packSfnt(sfntVersion, tables);
+}
+
 function encodeCffInt(value: number): Uint8Array {
   if (value >= -107 && value <= 107) {
     return Uint8Array.of(value + 139);

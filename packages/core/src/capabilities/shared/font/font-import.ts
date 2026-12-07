@@ -29,6 +29,7 @@ import {
   type EmbeddedFontSlot,
   type ImportDiagnostic,
 } from "#/kernel/pptx-read/index.ts";
+import { packSfnt } from "#/kernel/sfnt.ts";
 
 import { fontFamilyKey, inspectImportedEmbeddedFont } from "./font-engine.ts";
 import { font } from "./font.ts";
@@ -90,6 +91,87 @@ function fallbackWeightForSlot(slot: EmbeddedFontSlot): number {
 
 function fallbackStyleForSlot(slot: EmbeddedFontSlot): "normal" | "italic" {
   return slot === "italic" || slot === "boldItalic" ? "italic" : "normal";
+}
+
+/**
+ * Retags SFNT `OS/2`, `head`, and `post` style metadata when an embedded font subset
+ * is reassigned to its OOXML slot's semantic `(weight, style)` to resolve a face collision.
+ */
+function retagSfntWeightAndStyle(
+  bytes: Uint8Array,
+  targetWeight: number,
+  targetStyle: "normal" | "italic",
+): Uint8Array {
+  if (bytes.byteLength < 12) return bytes;
+  const signature = String.fromCharCode(
+    bytes[0]!,
+    bytes[1]!,
+    bytes[2]!,
+    bytes[3]!,
+  );
+  if (
+    signature !== "\0\x01\0\0" &&
+    signature !== "true" &&
+    signature !== "OTTO"
+  ) {
+    return bytes;
+  }
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const numTables = view.getUint16(4);
+  if (12 + numTables * 16 > bytes.byteLength) return bytes;
+  const tables = new Map<string, Uint8Array>();
+  for (let index = 0; index < numTables; index += 1) {
+    const record = 12 + index * 16;
+    const tag = String.fromCharCode(
+      bytes[record]!,
+      bytes[record + 1]!,
+      bytes[record + 2]!,
+      bytes[record + 3]!,
+    );
+    const offset = view.getUint32(record + 8);
+    const length = view.getUint32(record + 12);
+    if (offset > bytes.byteLength || length > bytes.byteLength - offset) {
+      return bytes;
+    }
+    tables.set(tag, bytes.subarray(offset, offset + length));
+  }
+  const rawOs2 = tables.get("OS/2");
+  if (rawOs2 === undefined || rawOs2.byteLength < 64) return bytes;
+
+  const isBold = targetWeight >= 600;
+  const isItalic = targetStyle === "italic";
+  const nextOs2 = new Uint8Array(rawOs2);
+  const os2View = new DataView(nextOs2.buffer);
+  os2View.setUint16(4, targetWeight);
+  let fsSelection = os2View.getUint16(62);
+  fsSelection = isItalic
+    ? fsSelection | 0x0001
+    : fsSelection & ~(0x0001 | 0x0200);
+  fsSelection = isBold ? fsSelection | 0x0020 : fsSelection & ~0x0020;
+  fsSelection =
+    !isBold && !isItalic ? fsSelection | 0x0040 : fsSelection & ~0x0040;
+  os2View.setUint16(62, fsSelection);
+  tables.set("OS/2", nextOs2);
+
+  const rawHead = tables.get("head");
+  if (rawHead !== undefined && rawHead.byteLength >= 46) {
+    const nextHead = new Uint8Array(rawHead);
+    const headView = new DataView(nextHead.buffer);
+    let macStyle = headView.getUint16(44);
+    macStyle = isBold ? macStyle | 0x0001 : macStyle & ~0x0001;
+    macStyle = isItalic ? macStyle | 0x0002 : macStyle & ~0x0002;
+    headView.setUint16(44, macStyle);
+    tables.set("head", nextHead);
+  }
+
+  const rawPost = tables.get("post");
+  if (!isItalic && rawPost !== undefined && rawPost.byteLength >= 8) {
+    const nextPost = new Uint8Array(rawPost);
+    new DataView(nextPost.buffer).setInt32(4, 0);
+    tables.set("post", nextPost);
+  }
+
+  return packSfnt(signature, tables);
 }
 
 function isBoldWeight(weight: unknown): boolean | undefined {
@@ -1317,6 +1399,7 @@ export function readEmbeddedFontsIntoDeck(
   const slotWeightsByKey = new Map<string, EmbeddedSlotWeights>();
   for (const record of records) {
     const faces: FontFace[] = [];
+    const occupiedFaces = new Set<string>();
     const slotWeights: Partial<Record<EmbeddedFontSlot, number>> = {};
     let requiresSubstitute = false;
 
@@ -1362,15 +1445,41 @@ export function readEmbeddedFontsIntoDeck(
         requiresSubstitute = true;
       }
 
-      const weight = inspected.weight ?? fallbackWeightForSlot(slot.slot);
-      const style: "normal" | "italic" =
-        inspected.style ?? fallbackStyleForSlot(slot.slot);
+      const fallbackWeight = fallbackWeightForSlot(slot.slot);
+      const fallbackStyle = fallbackStyleForSlot(slot.slot);
+      let weight = inspected.weight ?? fallbackWeight;
+      let style: "normal" | "italic" = inspected.style ?? fallbackStyle;
+      let faceBytes: Uint8Array = new Uint8Array(unpacked.ttfBytes);
 
+      if (occupiedFaces.has(`${weight}:${style}`)) {
+        // Desktop editors without a true bold or boldItalic face can embed a distinct
+        // 400-weight glyph subset under the bold/boldItalic slot. Reassign that subset
+        // to the OOXML slot's semantic (weight, style) and mark the family substitute.
+        if (!occupiedFaces.has(`${fallbackWeight}:${fallbackStyle}`)) {
+          weight = fallbackWeight;
+          style = fallbackStyle;
+          requiresSubstitute = true;
+          faceBytes = retagSfntWeightAndStyle(faceBytes, weight, style);
+        } else {
+          diagnostics.push({
+            code: "unsupported-mechanism",
+            category: "unsupported",
+            disposition: "omitted",
+            location: { part: slot.partPath, xpath: slot.xpath },
+            namespaceUri: P_NS,
+            localName: slot.slot,
+            mechanismHint: `duplicate-embedded-font-face:${fallbackWeight}:${fallbackStyle}`,
+          });
+          continue;
+        }
+      }
+
+      occupiedFaces.add(`${weight}:${style}`);
       slotWeights[slot.slot] = weight;
       faces.push({
         weight,
         style,
-        data: new Uint8Array(unpacked.ttfBytes),
+        data: faceBytes,
       });
     }
 

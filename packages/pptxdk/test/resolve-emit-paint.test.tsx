@@ -48,6 +48,7 @@ import {
 import { createElement } from "react";
 import { describe, it } from "vitest";
 
+import { modifySfntTables } from "./acceptance/sfnt-test-helpers.ts";
 import { encodePng } from "./helpers/png.ts";
 
 const jostBookBytes = new Uint8Array(
@@ -1090,6 +1091,134 @@ describe("Preview SVG geometry and raster resource sanitization", () => {
       Object.keys(require.cache).some((id) => id.includes("resvg")),
       false,
       "Preview paint must not load @resvg/resvg-js",
+    );
+  });
+
+  it("allows glyf TrueType fonts carrying EBDT/EBLC monochrome bitmap tables in paint and embedFonts while rejecting color and bitmap-only fonts", async () => {
+    const ebdt = Uint8Array.of(0x00, 0x02, 0x00, 0x00);
+    const eblc = Uint8Array.of(0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00);
+    const cbdt = Uint8Array.of(0x00, 0x03, 0x00, 0x00);
+    const cblc = Uint8Array.of(0x00, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00);
+    const colr = Uint8Array.of(
+      0x00,
+      0x00,
+      0x00,
+      0x00,
+      0x00,
+      0x00,
+      0x00,
+      0x0e,
+      0x00,
+      0x00,
+      0x00,
+      0x0e,
+      0x00,
+      0x00,
+    );
+    const cpal = Uint8Array.of(
+      0x00,
+      0x00,
+      0x00,
+      0x01,
+      0x00,
+      0x01,
+      0x00,
+      0x01,
+      0x00,
+      0x00,
+      0x00,
+      0x0e,
+      0x00,
+      0x00,
+      0x00,
+      0x00,
+      0xff,
+      0xff,
+    );
+
+    const makeTextDeck = (faceBytes: Uint8Array) => {
+      const f = font("Jost*", [{ weight: 400, data: faceBytes }]);
+      return deck({ width: 320, height: 180 }).append(
+        slide({ id: "s1", background: "#FFFFFF" }).append(
+          text("Hello 123", {
+            id: "t1",
+            style: {
+              position: "absolute",
+              left: 20,
+              top: 20,
+              width: 240,
+              height: 40,
+              fontFamily: f,
+              fontSize: 20,
+              color: "#111827",
+            },
+          }),
+        ),
+      );
+    };
+
+    // 1. Standard TrueType outline font with embedded EBDT/EBLC monochrome bitmap strikes (e.g. Windows Calibri).
+    const hybridOutlineBitmapTtf = modifySfntTables(jostBookBytes, {
+      set: { EBDT: ebdt, EBLC: eblc },
+    });
+    const hybridRes = await resolve(makeTextDeck(hybridOutlineBitmapTtf));
+    const hybridPaint = await paint(hybridRes);
+    assert.deepEqual(hybridPaint.pages[0]?.errors, []);
+    assert.ok(hybridPaint.pages[0]?.svg?.includes("<path "));
+    const fullEmit = await emit(hybridRes, { embedFonts: "full" });
+    assert.ok(fullEmit.pptx.byteLength > 0);
+    const subsetEmit = await emit(hybridRes, { embedFonts: "subset" });
+    assert.ok(subsetEmit.pptx.byteLength > 0);
+
+    // 2. Color fonts (COLR+CPAL and CBDT+CBLC) must still be rejected in paint and embedFonts.
+    for (const colorTables of [
+      { COLR: colr, CPAL: cpal },
+      { CBDT: cbdt, CBLC: cblc },
+    ] as const) {
+      const colorTtf = modifySfntTables(jostBookBytes, { set: colorTables });
+      const colorRes = await resolve(makeTextDeck(colorTtf));
+      const colorPaint = await paint(colorRes);
+      assert.ok(
+        colorPaint.pages[0]?.errors.some(
+          (e) =>
+            e.code === "preview-unsupported-font" &&
+            e.reason === "color-or-bitmap-font",
+        ),
+      );
+      await assert.rejects(
+        async () => emit(colorRes, { embedFonts: "full" }),
+        (error: unknown) =>
+          error instanceof BuildError &&
+          error.diagnostics.some(
+            (d) =>
+              d.code === "font-unavailable" &&
+              d.reason === "unsupported-format",
+          ),
+      );
+    }
+
+    // 3. Pure monochrome bitmap font (EBDT/EBLC with no glyf/CFF vector outlines) must still be rejected.
+    const pureBitmapTtf = modifySfntTables(jostBookBytes, {
+      set: { EBDT: ebdt, EBLC: eblc },
+      remove: ["glyf", "loca"],
+    });
+    const pureBitmapRes = await resolve(makeTextDeck(pureBitmapTtf));
+    const pureBitmapPaint = await paint(pureBitmapRes);
+    assert.ok(
+      pureBitmapPaint.pages[0]?.errors.some(
+        (e) =>
+          e.code === "preview-unsupported-font" &&
+          e.reason === "color-or-bitmap-font",
+      ),
+    );
+    await assert.rejects(
+      async () => emit(pureBitmapRes, { embedFonts: "full" }),
+      (error: unknown) =>
+        error instanceof BuildError &&
+        error.diagnostics.some(
+          (d) =>
+            d.code === "font-unavailable" && d.reason === "unsupported-format",
+        ),
     );
   });
 });

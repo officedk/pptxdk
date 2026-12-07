@@ -7,6 +7,8 @@ import type { CapabilityScenario } from "../acceptance/acceptance-runner.ts";
 import { expandDocument } from "../acceptance/adapters.ts";
 import type {
   OpaqueHandleKind,
+  PublicModuleName,
+  PublicOptionSpec,
   PublicTypeNode,
   PublicTypeRoot,
 } from "../public-type-extractor/extract-public-types.ts";
@@ -85,9 +87,28 @@ export type AuthorValueVerificationSource = {
   create(): Promise<CommonNode>;
 };
 
+/**
+ * One public option-bag literal value that the public options oracle must exercise.
+ */
+export type AuthorOptionValuePair = {
+  readonly module: PublicModuleName;
+  readonly typeName: string;
+  readonly path: string;
+  readonly value: string;
+};
+
+/** One observed public option-bag invocation produced by the public options oracle. */
+export type AuthorOptionObservation = {
+  readonly module: PublicModuleName;
+  readonly typeName: string;
+  readonly values: Readonly<Record<string, unknown>>;
+};
+
 export type AuthorValueCoverageReport = {
-  /** Public type values that no registered scenario exercises and no exemption covers. */
+  /** Public type values that no registered document exercises and no exemption covers. */
   readonly missing: readonly AuthorValuePair[];
+  /** Public `*Options` literal values never observed by the public options oracle. */
+  readonly missingOptions: readonly AuthorOptionValuePair[];
   /** Opaque handle paths without an opaque exemption. */
   readonly unregisteredOpaque: readonly AuthorOpaquePath[];
   /** Exemption paths or path/value pairs that no longer exist in the public types. */
@@ -102,6 +123,8 @@ export type AuthorValueCoverageInput = {
   readonly roots: readonly PublicTypeRoot[];
   readonly documents: readonly AuthorValueDocument[];
   readonly exemptions: readonly AuthorValueExemption[];
+  readonly options?: readonly PublicOptionSpec[];
+  readonly optionObservations?: readonly AuthorOptionObservation[];
 };
 
 export type AuthorValueExemptionHarness = {
@@ -131,9 +154,12 @@ type OpaqueTarget = AuthorOpaquePath & {
 
 type ValueDomain = {
   readonly key: string;
+  /** Primary capability reported in diagnostics when this domain is missing a value. */
   readonly capability: OfficialCapabilityName;
-  /** Public declaration that mounts this root. */
-  readonly declaration: string;
+  /** Every capability that mounts this `(root, typeId)` vocabulary. */
+  readonly capabilities: ReadonlySet<OfficialCapabilityName>;
+  /** Public declarations (`node.type`) that mount this `(root, typeId)` vocabulary. */
+  readonly declarations: ReadonlySet<string>;
   /** Top-level property root that owns this vocabulary. Mount roots never share a domain. */
   readonly root: string;
   readonly typeId: number;
@@ -165,24 +191,52 @@ function formatPath(segments: readonly PathSegment[]): string {
   return formatted;
 }
 
-/** Parses paths such as `theme`, `style.background`, `groups[]`, or `axes.*.min`. */
+/**
+ * Parses paths such as `theme`, `style.background`, `groups[]`, `axes.*.min`, or
+ * `textStyles.bodyStyle["1"].list.style`.
+ */
 function parsePath(path: string): readonly PathSegment[] {
   if (path === "") return [];
   const segments: PathSegment[] = [];
-  for (const part of path.split(".")) {
-    if (part === "") continue;
-    if (part === "*") {
-      segments.push({ kind: "anyKey" });
-    } else if (part === "**") {
-      segments.push({ kind: "rest" });
-    } else if (part.endsWith("[]")) {
-      const key = part.slice(0, -2);
-      segments.push(key === "*" ? { kind: "anyKey" } : { kind: "key", key }, {
-        kind: "item",
-      });
-    } else {
-      segments.push({ kind: "key", key: part });
+  let index = 0;
+  while (index < path.length) {
+    if (path[index] === ".") {
+      index += 1;
+      continue;
     }
+    if (path.startsWith("[]", index)) {
+      segments.push({ kind: "item" });
+      index += 2;
+      continue;
+    }
+    if (path[index] === "[") {
+      const close = path.indexOf("]", index + 1);
+      if (close === -1) {
+        segments.push({ kind: "key", key: path.slice(index) });
+        break;
+      }
+      const inner = path.slice(index + 1, close);
+      const parsed =
+        inner.startsWith('"') && inner.endsWith('"')
+          ? (JSON.parse(inner) as string)
+          : inner;
+      segments.push({ kind: "key", key: parsed });
+      index = close + 1;
+      continue;
+    }
+    let end = index;
+    while (end < path.length && path[end] !== "." && path[end] !== "[") {
+      end += 1;
+    }
+    const token = path.slice(index, end);
+    if (token === "*") {
+      segments.push({ kind: "anyKey" });
+    } else if (token === "**") {
+      segments.push({ kind: "rest" });
+    } else if (token !== "") {
+      segments.push({ kind: "key", key: token });
+    }
+    index = end;
   }
   return segments;
 }
@@ -295,7 +349,7 @@ function walkPublicType(
       if (literalValues.length > 0) {
         addDomainValue(
           state,
-          `${state.capability}\u0000${state.declaration}\u0000${state.root}\u0000u:${node.typeId}`,
+          `${state.root}\u0000u:${node.typeId}`,
           node.typeId,
           path,
           literalValues,
@@ -310,7 +364,7 @@ function walkPublicType(
     case "literal": {
       addDomainValue(
         state,
-        `${state.capability}\u0000${state.declaration}\u0000${state.root}\u0000l:${node.typeId}:${formatPath(path)}`,
+        `${state.root}\u0000l:${node.typeId}:${formatPath(path)}`,
         node.typeId,
         path,
         [node.value],
@@ -376,7 +430,8 @@ function walkRoots(roots: readonly PublicTypeRoot[]): WalkedRoots {
         domains.set(key, {
           key,
           capability: root.capability,
-          declaration: root.declaration,
+          capabilities: new Set([root.capability]),
+          declarations: new Set([root.declaration]),
           root: root.path,
           typeId: domain.typeId,
           values: new Set(domain.values),
@@ -390,10 +445,15 @@ function walkRoots(roots: readonly PublicTypeRoot[]): WalkedRoots {
         });
         continue;
       }
+      const capabilities = new Set(existing.capabilities);
+      capabilities.add(root.capability);
+      const declarations = new Set(existing.declarations);
+      declarations.add(root.declaration);
       const merged = {
         key,
         capability: existing.capability,
-        declaration: existing.declaration,
+        capabilities,
+        declarations,
         root: existing.root,
         typeId: existing.typeId,
         values: new Set([...existing.values, ...domain.values]),
@@ -422,33 +482,38 @@ function walkRoots(roots: readonly PublicTypeRoot[]): WalkedRoots {
 
 /**
  * Merges a shared value vocabulary reached through a wrapper alias within one
- * top-level property root. `ThemeColor` inside a `SlideBackground` wrapper, for
- * example, does not need a second independent pass over the same scheme colors.
+ * top-level property root when mounted on a subset of the same declarations.
+ * `ThemeColor` inside a `SlideBackground` wrapper, for example, does not need
+ * a second independent pass over the same scheme colors.
  *
  * Domains never merge across top-level roots (`enter`, `emphasis`, `exit`,
- * `motion`, `notesHeaderFooter`, `placeholders`, ...). Each unexempted root must
- * be covered on its own, so one covered mount point can never mask a sibling.
+ * `motion`, `notesHeaderFooter`, `placeholders`, ...) and never fold a
+ * declaration-specific type into a disjoint declaration's domain.
  */
 function subsumeDomains(
   domains: readonly ValueDomain[],
 ): readonly ValueDomain[] {
   const byRoot = new Map<string, ValueDomain[]>();
   for (const domain of domains) {
-    const key = `${domain.capability}\u0000${domain.declaration}\u0000${domain.root}`;
-    const bucket = byRoot.get(key) ?? [];
-    byRoot.set(key, [...bucket, domain]);
+    const bucket = byRoot.get(domain.root) ?? [];
+    byRoot.set(domain.root, [...bucket, domain]);
   }
   const result: ValueDomain[] = [];
   for (const bucket of byRoot.values()) {
     const ordered = [...bucket].sort(
       (left, right) =>
         right.values.size - left.values.size ||
+        right.declarations.size - left.declarations.size ||
         left.key.localeCompare(right.key),
     );
     const kept: ValueDomain[] = [];
     for (const domain of ordered) {
-      const target = kept.find((candidate) =>
-        [...domain.values].every((value) => candidate.values.has(value)),
+      const target = kept.find(
+        (candidate) =>
+          [...domain.values].every((value) => candidate.values.has(value)) &&
+          [...domain.declarations].every((declaration) =>
+            candidate.declarations.has(declaration),
+          ),
       );
       if (target === undefined) {
         kept.push(domain);
@@ -464,8 +529,13 @@ function subsumeDomains(
       for (const [path, segments] of domain.segmentsByPath) {
         segmentsByPath.set(path, segments);
       }
+      const capabilities = new Set([
+        ...target.capabilities,
+        ...domain.capabilities,
+      ]);
       kept[kept.indexOf(target)] = {
         ...target,
+        capabilities,
         pathsByValue,
         segmentsByPath,
       };
@@ -502,17 +572,19 @@ export function enumerateAuthorValueValues(
 ): readonly AuthorValuePair[] {
   const pairs = new Map<string, AuthorValuePair>();
   for (const domain of walkRoots(roots).domains) {
-    for (const [value, paths] of domain.pathsByValue) {
-      for (const path of paths) {
-        const pair = {
-          capability: domain.capability,
-          path,
-          value,
-        };
-        pairs.set(
-          `${pair.capability}\u0000${pair.path}\u0000${pair.value}`,
-          pair,
-        );
+    for (const capability of domain.capabilities) {
+      for (const [value, paths] of domain.pathsByValue) {
+        for (const path of paths) {
+          const pair = {
+            capability,
+            path,
+            value,
+          };
+          pairs.set(
+            `${pair.capability}\u0000${pair.path}\u0000${pair.value}`,
+            pair,
+          );
+        }
       }
     }
   }
@@ -634,20 +706,18 @@ type DocumentValues = {
 };
 
 /**
- * Observations stay attributed to both the capability whose scenario authored them and the exact
- * public declaration (`node.type`) that mounted the prop. A document registered under `box` cannot
- * satisfy a `shape` domain, and within one capability a `slide-layout` node cannot satisfy a
- * `slide-master` or `slide` domain at a shared top-level root.
+ * Collects observed declaration values across the union of validated generative decks and semantic
+ * capability scenarios. Each observation keeps its exact mounting declaration (`node.type`) and
+ * property path so domains only match declarations that genuinely expose that root.
  */
 function collectDocumentValues(
   documents: readonly AuthorValueDocument[],
   options: { readonly includeNonCanonical?: boolean } = {},
-): ReadonlyMap<OfficialCapabilityName, DocumentValues> {
+): DocumentValues {
   const includeNonCanonical = options.includeNonCanonical ?? true;
   const accessorCache: AccessorCache = new WeakMap();
-  const valuesByCapability = new Map<OfficialCapabilityName, ActualTarget[]>();
+  const values: ActualTarget[] = [];
   for (const document of documents) {
-    const values = valuesByCapability.get(document.capability) ?? [];
     walkDocumentNodes(document.document, (node) => {
       collectActualTargets(
         node.type,
@@ -659,23 +729,98 @@ function collectDocumentValues(
         includeNonCanonical,
       );
     });
-    valuesByCapability.set(document.capability, values);
   }
-  const byCapability = new Map<OfficialCapabilityName, DocumentValues>();
-  for (const [capability, values] of valuesByCapability) {
-    const byValue = new Map<string, ActualTarget[]>();
-    for (const value of values) {
-      if (value.canonical === undefined) continue;
-      const bucket = byValue.get(value.canonical);
-      if (bucket === undefined) byValue.set(value.canonical, [value]);
-      else bucket.push(value);
+  const byValue = new Map<string, ActualTarget[]>();
+  for (const value of values) {
+    if (value.canonical === undefined) continue;
+    const bucket = byValue.get(value.canonical);
+    if (bucket === undefined) byValue.set(value.canonical, [value]);
+    else bucket.push(value);
+  }
+  return {
+    canonicalByValue: byValue,
+    all: values,
+  };
+}
+
+function compareOptionPairs(
+  left: AuthorOptionValuePair,
+  right: AuthorOptionValuePair,
+): number {
+  return (
+    left.module.localeCompare(right.module) ||
+    left.typeName.localeCompare(right.typeName) ||
+    left.path.localeCompare(right.path) ||
+    left.value.localeCompare(right.value)
+  );
+}
+
+function analyzeOptionCoverage(
+  options: readonly PublicOptionSpec[] | undefined,
+  observations: readonly AuthorOptionObservation[] | undefined,
+): readonly AuthorOptionValuePair[] {
+  if (options === undefined || options.length === 0) return [];
+  const accessorCache: AccessorCache = new WeakMap();
+  const observedByOption = new Map<string, Map<string, ActualTarget[]>>();
+  for (const observation of observations ?? []) {
+    const ownerKey = `${observation.module}:${observation.typeName}`;
+    const targets: ActualTarget[] = [];
+    collectActualTargets(
+      ownerKey,
+      observation.values,
+      [],
+      targets,
+      new Set(),
+      accessorCache,
+      false,
+    );
+    let byValue = observedByOption.get(ownerKey);
+    if (byValue === undefined) {
+      byValue = new Map();
+      observedByOption.set(ownerKey, byValue);
     }
-    byCapability.set(capability, {
-      canonicalByValue: byValue,
-      all: values,
-    });
+    for (const target of targets) {
+      if (target.canonical === undefined) continue;
+      const bucket = byValue.get(target.canonical);
+      if (bucket === undefined) byValue.set(target.canonical, [target]);
+      else bucket.push(target);
+    }
   }
-  return byCapability;
+
+  const missing: AuthorOptionValuePair[] = [];
+  for (const option of options) {
+    const ownerKey = `${option.module}:${option.typeName}`;
+    const state: WalkState = {
+      capability: "masters",
+      declaration: ownerKey,
+      root: ownerKey,
+      domains: new Map(),
+      opaque: new Map(),
+    };
+    walkPublicType(option.type, [], state);
+    const byValue = observedByOption.get(ownerKey);
+    for (const domain of state.domains.values()) {
+      for (const value of [...domain.values].sort()) {
+        const paths = [...(domain.pathsByValue.get(value) ?? [])].sort();
+        const candidates = byValue?.get(value) ?? [];
+        const covered = paths.some((path) => {
+          const segments = domain.segmentsByPath.get(path) ?? parsePath(path);
+          return candidates.some((candidate) =>
+            matchesPath(segments, candidate.segments),
+          );
+        });
+        if (!covered && paths[0] !== undefined) {
+          missing.push({
+            module: option.module,
+            typeName: option.typeName,
+            path: paths[0],
+            value,
+          });
+        }
+      }
+    }
+  }
+  return missing.sort(compareOptionPairs);
 }
 
 function matchesPath(
@@ -726,9 +871,10 @@ function valuePaths(domain: ValueDomain, value: string): readonly string[] {
 }
 
 /**
- * Compares public type values against the documents of registered capability
- * scenarios. Exemptions remove one specific value at one specific path; a
- * shared type never loses its coverage requirement at other mounted paths.
+ * Compares public type values (and optional public `*Options` bags) against the union of
+ * validated generative decks and semantic capability scenarios. Exemptions remove one specific
+ * value at one specific path; a shared type never loses its coverage requirement at other roots
+ * or unexempted mounting declarations.
  */
 export function analyzeAuthorValueCoverage(
   input: AuthorValueCoverageInput,
@@ -738,7 +884,7 @@ export function analyzeAuthorValueCoverage(
     includeNonCanonical: false,
   });
   const opaquePaths = new Set(walked.opaque.map((target) => target.path));
-  const exemptedValues = new Map<string, Set<string>>();
+  const exemptedDeclarationsByPath = new Map<string, Set<string>>();
   const exemptedOpaque: AuthorValueExemption[] = [];
   const staleExemptions: AuthorValueExemption[] = [];
   const unexplainedExemptions: AuthorValueExemption[] = [];
@@ -785,18 +931,25 @@ export function analyzeAuthorValueCoverage(
     for (const domain of walked.domains) {
       if (
         (exemption.capability !== undefined &&
-          domain.capability !== exemption.capability) ||
+          !domain.capabilities.has(exemption.capability)) ||
         (exemption.declaration !== undefined &&
-          domain.declaration !== exemption.declaration)
+          !domain.declarations.has(exemption.declaration))
       ) {
         continue;
       }
       if (!valuePaths(domain, value).includes(exemption.path)) continue;
       matched = true;
-      const key = `${domain.key}\u0000${value}`;
-      const paths = exemptedValues.get(key) ?? new Set<string>();
-      paths.add(exemption.path);
-      exemptedValues.set(key, paths);
+      const key = `${domain.key}\u0000${value}\u0000${exemption.path}`;
+      const declarations =
+        exemptedDeclarationsByPath.get(key) ?? new Set<string>();
+      if (exemption.declaration === undefined) {
+        for (const declaration of domain.declarations) {
+          declarations.add(declaration);
+        }
+      } else {
+        declarations.add(exemption.declaration);
+      }
+      exemptedDeclarationsByPath.set(key, declarations);
     }
     if (!matched) staleExemptions.push(exemption);
   }
@@ -804,17 +957,22 @@ export function analyzeAuthorValueCoverage(
   const missing: AuthorValuePair[] = [];
   for (const domain of walked.domains) {
     for (const value of [...domain.values].sort()) {
-      const remaining = valuePaths(domain, value).filter(
-        (path) => !exemptedValues.get(`${domain.key}\u0000${value}`)?.has(path),
-      );
+      const remaining = valuePaths(domain, value).filter((path) => {
+        const exemptedDeclarations = exemptedDeclarationsByPath.get(
+          `${domain.key}\u0000${value}\u0000${path}`,
+        );
+        if (exemptedDeclarations === undefined) return true;
+        return ![...domain.declarations].every((declaration) =>
+          exemptedDeclarations.has(declaration),
+        );
+      });
       if (remaining.length === 0) continue;
-      const candidates =
-        actual.get(domain.capability)?.canonicalByValue.get(value) ?? [];
+      const candidates = actual.canonicalByValue.get(value) ?? [];
       const covered = remaining.some((path) => {
         const segments = domain.segmentsByPath.get(path) ?? parsePath(path);
         return candidates.some(
           (candidate) =>
-            candidate.declaration === domain.declaration &&
+            domain.declarations.has(candidate.declaration) &&
             matchesPath(segments, candidate.segments),
         );
       });
@@ -827,6 +985,11 @@ export function analyzeAuthorValueCoverage(
       }
     }
   }
+
+  const missingOptions = analyzeOptionCoverage(
+    input.options,
+    input.optionObservations,
+  );
 
   const unregisteredOpaque: AuthorOpaquePath[] = walked.opaque
     .filter(
@@ -849,6 +1012,7 @@ export function analyzeAuthorValueCoverage(
 
   return {
     missing: dedupePairs(missing).sort(comparePairs),
+    missingOptions,
     unregisteredOpaque,
     staleExemptions: dedupeExemptions(staleExemptions).sort(compareExemptions),
     unexplainedExemptions: dedupeExemptions(unexplainedExemptions).sort(
@@ -866,9 +1030,9 @@ function valuePathExists(
   return domains.some(
     (domain) =>
       (scope.capability === undefined ||
-        domain.capability === scope.capability) &&
+        domain.capabilities.has(scope.capability)) &&
       (scope.declaration === undefined ||
-        domain.declaration === scope.declaration) &&
+        domain.declarations.has(scope.declaration)) &&
       domain.segmentsByPath.has(path),
   );
 }
@@ -950,6 +1114,7 @@ function dedupeInvalid(
 function hasCoverageFailures(report: AuthorValueCoverageReport): boolean {
   return (
     report.missing.length > 0 ||
+    report.missingOptions.length > 0 ||
     report.unregisteredOpaque.length > 0 ||
     report.staleExemptions.length > 0 ||
     report.unexplainedExemptions.length > 0 ||
@@ -961,7 +1126,12 @@ function formatCoverageFailures(report: AuthorValueCoverageReport): string {
   const lines: string[] = ["Author value coverage failed."];
   for (const entry of report.missing) {
     lines.push(
-      `- missing value: capability ${JSON.stringify(entry.capability)} path ${JSON.stringify(entry.path)} value ${entry.value} is never authored by a registered capability scenario`,
+      `- missing value: capability ${JSON.stringify(entry.capability)} path ${JSON.stringify(entry.path)} value ${entry.value} is never authored by a registered capability scenario or validated generative deck`,
+    );
+  }
+  for (const entry of report.missingOptions) {
+    lines.push(
+      `- missing option value: ${entry.module}:${entry.typeName} path ${JSON.stringify(entry.path)} value ${entry.value} is never observed by the public options oracle`,
     );
   }
   for (const entry of report.unregisteredOpaque) {
@@ -999,9 +1169,11 @@ export function assertAuthorValueCoverage(
   );
 }
 
+type ConcreteStep = string | number;
+
 type InjectionCandidate = {
   readonly node: CommonNode;
-  readonly parent: readonly PathSegment[];
+  readonly parentSteps: readonly ConcreteStep[];
   readonly key: string;
 };
 
@@ -1009,26 +1181,36 @@ function isRecordLike(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function locateParent(
+/**
+ * Resolves a concrete `(key | arrayIndex)[]` path to the first live parent object matching
+ * `segments`. Array and record wildcards search all elements/keys instead of stopping at index 0.
+ */
+function resolveParentPath(
   value: unknown,
   segments: readonly PathSegment[],
-): unknown {
-  let current = value;
-  for (const segment of segments) {
-    if (segment.kind === "key") {
-      if (!isRecordLike(current) || !(segment.key in current)) return undefined;
-      current = current[segment.key];
-    } else if (segment.kind === "item") {
-      if (!Array.isArray(current) || current.length === 0) return undefined;
-      current = current[0];
-    } else {
-      if (!isRecordLike(current)) return undefined;
-      const key = Object.keys(current)[0];
-      if (key === undefined) return undefined;
-      current = current[key];
-    }
+): readonly ConcreteStep[] | undefined {
+  if (segments.length === 0) return isRecordLike(value) ? [] : undefined;
+  const [segment, ...rest] = segments;
+  if (segment === undefined) return isRecordLike(value) ? [] : undefined;
+  if (segment.kind === "key") {
+    if (!isRecordLike(value) || !(segment.key in value)) return undefined;
+    const tail = resolveParentPath(value[segment.key], rest);
+    return tail === undefined ? undefined : [segment.key, ...tail];
   }
-  return current;
+  if (segment.kind === "item") {
+    if (!Array.isArray(value)) return undefined;
+    for (let index = 0; index < value.length; index += 1) {
+      const tail = resolveParentPath(value[index], rest);
+      if (tail !== undefined) return [index, ...tail];
+    }
+    return undefined;
+  }
+  if (!isRecordLike(value)) return undefined;
+  for (const key of Object.keys(value)) {
+    const tail = resolveParentPath(value[key], rest);
+    if (tail !== undefined) return [key, ...tail];
+  }
+  return undefined;
 }
 
 function findInjectionCandidates(
@@ -1040,75 +1222,66 @@ function findInjectionCandidates(
   if (key?.kind !== "key") return [];
   const candidates: InjectionCandidate[] = [];
   walkDocumentNodes(document, (node) => {
-    if (locateParent(node.props, parent) !== undefined) {
-      candidates.push({ node, parent, key: key.key });
+    const parentSteps = resolveParentPath(node.props, parent);
+    if (parentSteps !== undefined) {
+      candidates.push({ node, parentSteps, key: key.key });
     }
   });
   return candidates;
 }
 
-function injectAtPath(
+function injectAtConcretePath(
   value: unknown,
-  segments: readonly PathSegment[],
+  steps: readonly ConcreteStep[],
   key: string,
   injected: unknown,
 ): unknown {
-  if (segments.length === 0) {
+  if (steps.length === 0) {
     if (!isRecordLike(value)) return { [key]: injected };
     return { ...value, [key]: injected };
   }
-  const [segment, ...rest] = segments;
-  if (segment === undefined) return value;
-  if (segment.kind === "key") {
-    if (!isRecordLike(value)) {
-      throw new Error(`Cannot traverse ${JSON.stringify(segment.key)}.`);
-    }
-    return {
-      ...value,
-      [segment.key]: injectAtPath(value[segment.key], rest, key, injected),
-    };
-  }
-  if (segment.kind === "item") {
-    if (!Array.isArray(value) || value.length === 0) {
-      throw new Error("Cannot traverse an empty array.");
+  const [step, ...rest] = steps;
+  if (step === undefined) return value;
+  if (typeof step === "number") {
+    if (!Array.isArray(value) || step < 0 || step >= value.length) {
+      throw new Error(`Cannot traverse array index ${step}.`);
     }
     const copy = [...value];
-    copy[0] = injectAtPath(copy[0], rest, key, injected);
+    copy[step] = injectAtConcretePath(copy[step], rest, key, injected);
     return copy;
   }
-  if (!isRecordLike(value)) throw new Error("Cannot traverse a record.");
-  const recordKey = Object.keys(value)[0];
-  if (recordKey === undefined)
-    throw new Error("Cannot traverse an empty record.");
+  if (!isRecordLike(value)) {
+    throw new Error(`Cannot traverse ${JSON.stringify(step)}.`);
+  }
   return {
     ...value,
-    [recordKey]: injectAtPath(value[recordKey], rest, key, injected),
+    [step]: injectAtConcretePath(value[step], rest, key, injected),
   };
 }
 
 function injectValue(candidate: InjectionCandidate, value: unknown): void {
-  const first = candidate.parent[0];
+  const first = candidate.parentSteps[0];
   if (first === undefined) {
     candidate.node.set({ [candidate.key]: value });
     return;
   }
-  if (first.kind !== "key") {
+  if (typeof first !== "string") {
     throw new Error("Cannot inject a value without a root property.");
   }
-  const nextValue = injectAtPath(
-    candidate.node.props[first.key],
-    candidate.parent.slice(1),
+  const nextValue = injectAtConcretePath(
+    candidate.node.props[first],
+    candidate.parentSteps.slice(1),
     candidate.key,
     value,
   );
-  if (first.key === "style") {
+  if (first === "style") {
     candidate.node.style(nextValue as never);
     return;
   }
-  if (first.key === "children") {
+  if (first === "children") {
     throw new Error("Cannot inject a child node value.");
   }
-  candidate.node.set({ [first.key]: nextValue });
+  candidate.node.set({ [first]: nextValue });
 }
 
 /**
@@ -1120,11 +1293,11 @@ function injectValue(candidate: InjectionCandidate, value: unknown): void {
 function injectValueWithRestore(
   node: CommonNode,
   originalProps: Readonly<Record<string, unknown>>,
-  parent: readonly PathSegment[],
+  parentSteps: readonly ConcreteStep[],
   key: string,
   value: unknown,
 ): () => void {
-  const first = parent[0];
+  const first = parentSteps[0];
   if (first === undefined) {
     const previous = originalProps[key];
     node.set({ [key]: value });
@@ -1132,16 +1305,16 @@ function injectValueWithRestore(
       node.set({ [key]: previous });
     };
   }
-  if (first.kind !== "key") {
+  if (typeof first !== "string") {
     throw new Error("Cannot inject a value without a root property.");
   }
-  if (first.key === "children") {
+  if (first === "children") {
     throw new Error("Cannot inject a child node value.");
   }
-  if (first.key === "style") {
+  if (first === "style") {
     const originalStyle = originalProps["style"];
     const styleRecord = isRecordLike(originalStyle) ? originalStyle : {};
-    const rest = parent.slice(1);
+    const rest = parentSteps.slice(1);
     if (rest.length === 0) {
       const previous = styleRecord[key];
       node.style({ [key]: value });
@@ -1149,26 +1322,36 @@ function injectValueWithRestore(
         node.style({ [key]: previous });
       };
     }
-    const styleSegment = rest[0];
-    if (styleSegment?.kind === "key") {
-      const previous = styleRecord[styleSegment.key];
-      const nextNested = injectAtPath(previous, rest.slice(1), key, value);
-      node.style({ [styleSegment.key]: nextNested });
+    const styleKey = rest[0];
+    if (typeof styleKey === "string") {
+      const previous = styleRecord[styleKey];
+      const nextNested = injectAtConcretePath(
+        previous,
+        rest.slice(1),
+        key,
+        value,
+      );
+      node.style({ [styleKey]: nextNested });
       return () => {
-        node.style({ [styleSegment.key]: previous });
+        node.style({ [styleKey]: previous });
       };
     }
-    const nextStyle = injectAtPath(originalStyle, rest, key, value);
+    const nextStyle = injectAtConcretePath(originalStyle, rest, key, value);
     node.style(nextStyle as never);
     return () => {
       node.style(styleRecord);
     };
   }
-  const previous = originalProps[first.key];
-  const nextValue = injectAtPath(previous, parent.slice(1), key, value);
-  node.set({ [first.key]: nextValue });
+  const previous = originalProps[first];
+  const nextValue = injectAtConcretePath(
+    previous,
+    parentSteps.slice(1),
+    key,
+    value,
+  );
+  node.set({ [first]: nextValue });
   return () => {
-    node.set({ [first.key]: previous });
+    node.set({ [first]: previous });
   };
 }
 
@@ -1263,6 +1446,96 @@ function isMotionEffectPath(path: readonly PathSegment[]): boolean {
   return first?.kind === "key" && motionEffectRootKeys.has(first.key);
 }
 
+type ParentLayoutMode = "block" | "flex" | "grid";
+
+const requiredParentLayoutModes: readonly ParentLayoutMode[] = [
+  "block",
+  "flex",
+  "grid",
+];
+
+const layoutContainerTypes: ReadonlySet<string> = new Set([
+  "slide",
+  "box",
+  "group",
+]);
+
+const transparentMotionWrapperTypes: ReadonlySet<string> = new Set([
+  "motion-scope",
+  "motion-step",
+]);
+
+const containerModeSpecificStyleKeys = [
+  "display",
+  "flexDirection",
+  "flexWrap",
+  "justifyContent",
+  "alignItems",
+  "alignContent",
+  "justifyItems",
+  "gridTemplateColumns",
+  "gridTemplateRows",
+  "gridAutoRows",
+  "gap",
+  "rowGap",
+  "columnGap",
+] as const;
+
+function isStyleOrPositioningPath(path: readonly PathSegment[]): boolean {
+  return path.some(
+    (segment) => segment.kind === "key" && segment.key === "style",
+  );
+}
+
+function findLayoutParent(node: CommonNode): CommonNode | undefined {
+  let parent = node.parent;
+  while (
+    parent !== undefined &&
+    transparentMotionWrapperTypes.has(parent.type)
+  ) {
+    parent = parent.parent;
+  }
+  if (parent !== undefined && layoutContainerTypes.has(parent.type)) {
+    return parent;
+  }
+  return undefined;
+}
+
+function readContainerLayoutMode(container: CommonNode): ParentLayoutMode {
+  const style = container.props["style"];
+  if (isRecordLike(style)) {
+    if (style["display"] === "flex") return "flex";
+    if (style["display"] === "grid") return "grid";
+  }
+  return "block";
+}
+
+function switchContainerLayoutMode(
+  container: CommonNode,
+  mode: ParentLayoutMode,
+): () => void {
+  const originalStyle = container.props["style"];
+  const styleRecord = isRecordLike(originalStyle) ? originalStyle : {};
+  const patch: Record<string, unknown> = {};
+  for (const key of containerModeSpecificStyleKeys) {
+    patch[key] = undefined;
+  }
+  patch["display"] = mode;
+  if (mode === "grid") {
+    patch["gridTemplateColumns"] = "1fr";
+  }
+  container.style(patch);
+  return () => {
+    const restorePatch: Record<string, unknown> = {};
+    for (const key of containerModeSpecificStyleKeys) {
+      restorePatch[key] = Object.hasOwn(styleRecord, key)
+        ? styleRecord[key]
+        : undefined;
+    }
+    container.style(restorePatch);
+  };
+}
+
 type ScannedNode = {
   readonly node: CommonNode;
   props: Readonly<Record<string, unknown>> | undefined;
@@ -1282,8 +1555,11 @@ type UnusableExemptionState = {
   readonly exemption: Extract<AuthorValueExemption, { type: "unusable" }>;
   readonly parent: readonly PathSegment[];
   readonly leafKey: string;
+  readonly isStylePath: boolean;
   injectedCount: number;
   rejectedByBuildErrorCount: number;
+  hasLayoutParent: boolean;
+  readonly testedParentModes: Set<ParentLayoutMode>;
   readonly acceptedSites: string[];
   lastUnexpectedError: unknown;
 };
@@ -1293,6 +1569,8 @@ type UnusableCandidateGroup = {
   readonly parent: readonly PathSegment[];
   readonly declaration: string | undefined;
   readonly isMotionRoot: boolean;
+  readonly isStylePath: boolean;
+  readonly layoutParentSourceIndices: Set<number>;
   readonly items: UnusableExemptionState[];
 };
 
@@ -1356,18 +1634,22 @@ async function verifyUnusableExemptions(
     const parent = entry.path.slice(0, -1);
     const parentKey = formatPath(parent);
     const isMotionRoot = isMotionEffectPath(entry.path);
+    const isStylePath = isStyleOrPositioningPath(entry.path);
     const state: UnusableExemptionState = {
       index: entry.index,
       exemption: entry.exemption,
       parent,
       leafKey: leaf.key,
+      isStylePath,
       injectedCount: 0,
       rejectedByBuildErrorCount: 0,
+      hasLayoutParent: false,
+      testedParentModes: new Set(),
       acceptedSites: [],
       lastUnexpectedError: undefined,
     };
     states.push(state);
-    const groupKey = `${parentKey}\u0000${entry.exemption.declaration ?? "*"}\u0000${isMotionRoot ? "1" : "0"}`;
+    const groupKey = `${parentKey}\u0000${entry.exemption.declaration ?? "*"}\u0000${isMotionRoot ? "1" : "0"}\u0000${isStylePath ? "1" : "0"}`;
     let group = groupsByKey.get(groupKey);
     if (group === undefined) {
       group = {
@@ -1375,6 +1657,8 @@ async function verifyUnusableExemptions(
         parent,
         declaration: entry.exemption.declaration,
         isMotionRoot,
+        isStylePath,
+        layoutParentSourceIndices: new Set(),
         items: [],
       };
       groupsByKey.set(groupKey, group);
@@ -1383,7 +1667,12 @@ async function verifyUnusableExemptions(
   }
   const groups = [...groupsByKey.values()];
 
-  for (const unique of uniqueSources) {
+  for (
+    let sourceIndex = 0;
+    sourceIndex < uniqueSources.length;
+    sourceIndex += 1
+  ) {
+    const unique = uniqueSources[sourceIndex]!;
     const document = await createSourceDocument(unique.source);
     const scannedNodes: ScannedNode[] = [];
     const presentTypes = new Set<string>();
@@ -1396,6 +1685,7 @@ async function verifyUnusableExemptions(
       string,
       readonly {
         readonly entry: ScannedNode;
+        readonly parentSteps: readonly ConcreteStep[];
         readonly candidateIndex: number;
       }[]
     >();
@@ -1404,18 +1694,24 @@ async function verifyUnusableExemptions(
       parent: readonly PathSegment[],
     ): readonly {
       readonly entry: ScannedNode;
+      readonly parentSteps: readonly ConcreteStep[];
       readonly candidateIndex: number;
     }[] => {
       const cached = parentMatches.get(parentKey);
       if (cached !== undefined) return cached;
       const matched: {
         readonly entry: ScannedNode;
+        readonly parentSteps: readonly ConcreteStep[];
         readonly candidateIndex: number;
       }[] = [];
       let candidateIndex = 0;
       for (const entry of scannedNodes) {
-        if (locateParent(getScannedNodeProps(entry), parent) !== undefined) {
-          matched.push({ entry, candidateIndex });
+        const parentSteps = resolveParentPath(
+          getScannedNodeProps(entry),
+          parent,
+        );
+        if (parentSteps !== undefined) {
+          matched.push({ entry, parentSteps, candidateIndex });
           candidateIndex += 1;
         }
       }
@@ -1439,9 +1735,11 @@ async function verifyUnusableExemptions(
 
       const representatives: {
         readonly entry: ScannedNode;
+        readonly parentSteps: readonly ConcreteStep[];
         readonly candidateIndex: number;
+        readonly parentMode: ParentLayoutMode | undefined;
       }[] = [];
-      const candidateTypes = new Set<string>();
+      const seenKeys = new Set<string>();
       for (const candidate of matchesForParent(group.parentKey, group.parent)) {
         const nodeType = candidate.entry.node.type;
         if (group.declaration !== undefined && nodeType !== group.declaration) {
@@ -1455,15 +1753,31 @@ async function verifyUnusableExemptions(
         ) {
           continue;
         }
-        // Style/parameter validation is uniform per declaration kind. One representative per kind
-        // proves every candidate kind rejects without re-resolving hundreds of identical nodes.
-        if (candidateTypes.has(nodeType)) continue;
-        candidateTypes.add(nodeType);
-        representatives.push(candidate);
+        const layoutParent = group.isStylePath
+          ? findLayoutParent(candidate.entry.node)
+          : undefined;
+        const parentMode =
+          layoutParent === undefined
+            ? undefined
+            : readContainerLayoutMode(layoutParent);
+        if (layoutParent !== undefined) {
+          group.layoutParentSourceIndices.add(sourceIndex);
+        }
+        // Keep one representative per `(declaration, parentLayoutMode)` so block, flex, and grid
+        // parent containers are all verified independently rather than collapsing onto the first.
+        const dedupeKey = `${nodeType}\u0000${parentMode ?? "none"}`;
+        if (seenKeys.has(dedupeKey)) continue;
+        seenKeys.add(dedupeKey);
+        representatives.push({ ...candidate, parentMode });
       }
       if (representatives.length === 0) continue;
 
-      for (const { entry, candidateIndex } of representatives) {
+      for (const {
+        entry,
+        parentSteps,
+        candidateIndex,
+        parentMode,
+      } of representatives) {
         const restoreOrder = prioritizeTargetSlide(document, entry.node);
         try {
           for (const item of matchingItems) {
@@ -1472,7 +1786,7 @@ async function verifyUnusableExemptions(
               restore = injectValueWithRestore(
                 entry.node,
                 getScannedNodeProps(entry),
-                group.parent,
+                parentSteps,
                 item.leafKey,
                 item.exemption.value,
               );
@@ -1481,10 +1795,16 @@ async function verifyUnusableExemptions(
               continue;
             }
             item.injectedCount += 1;
+            if (parentMode !== undefined) {
+              item.hasLayoutParent = true;
+              item.testedParentModes.add(parentMode);
+            }
             try {
               await harness.resolve(document);
+              const modeSuffix =
+                parentMode === undefined ? "" : ` [parent=${parentMode}]`;
               item.acceptedSites.push(
-                `${unique.source.scenarioId} (${unique.source.author}) candidate#${candidateIndex}`,
+                `${unique.source.scenarioId} (${unique.source.author}) candidate#${candidateIndex}${modeSuffix}`,
               );
             } catch (error) {
               if (error instanceof BuildError) {
@@ -1503,11 +1823,172 @@ async function verifyUnusableExemptions(
     }
   }
 
+  // Active 3-layout-mode pass: for style/positioning exemptions on child nodes whose naturally
+  // authored documents did not cover all three parent container modes (`block`, `flex`, `grid`),
+  // switch an enclosing container to each missing mode, confirm the unmutated baseline resolves
+  // cleanly (preventing sibling false positives), and verify resolve rejects the injected value.
+  const styleGroupsNeedingModes = groups.filter(
+    (group) =>
+      group.isStylePath &&
+      group.items.some(
+        (item) =>
+          item.hasLayoutParent &&
+          item.testedParentModes.size < requiredParentLayoutModes.length,
+      ),
+  );
+  if (styleGroupsNeedingModes.length > 0) {
+    const candidateSourceIndices = new Set<number>();
+    for (const group of styleGroupsNeedingModes) {
+      for (const idx of group.layoutParentSourceIndices) {
+        candidateSourceIndices.add(idx);
+      }
+    }
+    for (const sourceIndex of candidateSourceIndices) {
+      const pendingGroups = styleGroupsNeedingModes.filter(
+        (group) =>
+          group.layoutParentSourceIndices.has(sourceIndex) &&
+          group.items.some(
+            (item) =>
+              item.hasLayoutParent &&
+              item.testedParentModes.size < requiredParentLayoutModes.length,
+          ),
+      );
+      if (pendingGroups.length === 0) continue;
+      const unique = uniqueSources[sourceIndex]!;
+      const document = await createSourceDocument(unique.source);
+      const scannedNodes: ScannedNode[] = [];
+      walkDocumentNodes(document, (node) => {
+        scannedNodes.push({ node, props: undefined });
+      });
+      const baselineValidity = new Map<string, boolean>();
+      const containerIds = new WeakMap<CommonNode, number>();
+      let nextContainerId = 1;
+      const getContainerId = (container: CommonNode): number => {
+        let id = containerIds.get(container);
+        if (id === undefined) {
+          id = nextContainerId++;
+          containerIds.set(container, id);
+        }
+        return id;
+      };
+
+      for (const group of pendingGroups) {
+        for (const mode of requiredParentLayoutModes) {
+          const itemsNeedingMode = group.items.filter(
+            (item) =>
+              item.hasLayoutParent &&
+              !item.testedParentModes.has(mode) &&
+              (item.exemption.capability === undefined ||
+                unique.capabilities.has(item.exemption.capability)),
+          );
+          if (itemsNeedingMode.length === 0) continue;
+
+          // Prefer flow candidates (without `position: "absolute"`) so item positioning rules
+          // are exercised under real parent flow semantics whenever possible.
+          const candidateMatches: {
+            readonly entry: ScannedNode;
+            readonly parentSteps: readonly ConcreteStep[];
+            readonly layoutParent: CommonNode;
+            readonly isAbsolute: boolean;
+          }[] = [];
+          for (const entry of scannedNodes) {
+            if (
+              group.declaration !== undefined &&
+              entry.node.type !== group.declaration
+            ) {
+              continue;
+            }
+            const layoutParent = findLayoutParent(entry.node);
+            if (layoutParent === undefined) continue;
+            const props = getScannedNodeProps(entry);
+            const parentSteps = resolveParentPath(props, group.parent);
+            if (parentSteps === undefined) continue;
+            const style = props["style"];
+            const isAbsolute =
+              isRecordLike(style) && style["position"] === "absolute";
+            candidateMatches.push({
+              entry,
+              parentSteps,
+              layoutParent,
+              isAbsolute,
+            });
+          }
+          candidateMatches.sort(
+            (left, right) => Number(left.isAbsolute) - Number(right.isAbsolute),
+          );
+
+          for (const candidate of candidateMatches) {
+            const restoreOrder = prioritizeTargetSlide(
+              document,
+              candidate.entry.node,
+            );
+            const restoreMode = switchContainerLayoutMode(
+              candidate.layoutParent,
+              mode,
+            );
+            try {
+              const baselineKey = `${getContainerId(candidate.layoutParent)}\u0000${mode}`;
+              let baselineOk = baselineValidity.get(baselineKey);
+              if (baselineOk === undefined) {
+                try {
+                  await harness.resolve(document);
+                  baselineOk = true;
+                } catch {
+                  baselineOk = false;
+                }
+                baselineValidity.set(baselineKey, baselineOk);
+              }
+              if (!baselineOk) continue;
+
+              const props = getScannedNodeProps(candidate.entry);
+              for (const item of itemsNeedingMode) {
+                let restore: (() => void) | undefined;
+                try {
+                  restore = injectValueWithRestore(
+                    candidate.entry.node,
+                    props,
+                    candidate.parentSteps,
+                    item.leafKey,
+                    item.exemption.value,
+                  );
+                } catch (error) {
+                  item.lastUnexpectedError = error;
+                  continue;
+                }
+                item.injectedCount += 1;
+                item.testedParentModes.add(mode);
+                try {
+                  await harness.resolve(document);
+                  item.acceptedSites.push(
+                    `${unique.source.scenarioId} (${unique.source.author}) [parent=${mode}]`,
+                  );
+                } catch (error) {
+                  if (error instanceof BuildError) {
+                    item.rejectedByBuildErrorCount += 1;
+                  } else {
+                    item.lastUnexpectedError = error;
+                  }
+                } finally {
+                  restore();
+                }
+              }
+              break;
+            } finally {
+              restoreMode();
+              restoreOrder();
+            }
+          }
+        }
+      }
+    }
+  }
+
   for (const state of states) {
     if (state.injectedCount === 0) {
-      // The path is not mounted by any registered scenario, so no candidate can accept the value.
-      // Treat the universal claim as vacuously true; if a future scenario mounts the slot, this
-      // exemption is re-tested against it and fails loudly when resolve accepts the value.
+      failures.set(state.index, {
+        exemption: state.exemption,
+        message: `No registered document provides a candidate injection site for ${JSON.stringify(state.exemption.path)}.`,
+      });
       continue;
     }
     if (state.acceptedSites.length > 0) {
@@ -1522,6 +2003,18 @@ async function verifyUnusableExemptions(
         exemption: state.exemption,
         message: `Expected every injected candidate (${state.injectedCount}) to fail with BuildError, but only ${state.rejectedByBuildErrorCount} threw BuildError${state.lastUnexpectedError === undefined ? "" : ` (last error: ${describeError(state.lastUnexpectedError)})`}.`,
       });
+      continue;
+    }
+    if (state.isStylePath && state.hasLayoutParent) {
+      const missingModes = requiredParentLayoutModes.filter(
+        (mode) => !state.testedParentModes.has(mode),
+      );
+      if (missingModes.length > 0) {
+        failures.set(state.index, {
+          exemption: state.exemption,
+          message: `Expected style/positioning exemption to be verified under all parent container layout modes (block, flex, grid), but missing candidate verification for: ${missingModes.join(", ")}.`,
+        });
+      }
     }
   }
 
@@ -1634,7 +2127,7 @@ function isOpaqueHandleCompatible(
 async function verifyOpaque(
   exemption: Extract<AuthorValueExemption, { type: "opaque" }>,
   walked: WalkedRoots,
-  observed: ReadonlyMap<OfficialCapabilityName, DocumentValues>,
+  observed: DocumentValues,
 ): Promise<AuthorValueExemptionFailure | undefined> {
   const pattern = parsePath(exemption.path);
   const targets = walked.opaque.filter(
@@ -1648,17 +2141,27 @@ async function verifyOpaque(
       message: `${JSON.stringify(exemption.path)} is not a public opaque handle path.`,
     };
   }
+  const byHandle = new Map<OpaqueHandleKind, OpaqueTarget[]>();
   for (const target of targets) {
-    const matched = (observed.get(target.capability)?.all ?? []).some(
+    const bucket = byHandle.get(target.handle) ?? [];
+    bucket.push(target);
+    byHandle.set(target.handle, bucket);
+  }
+  for (const [handle, group] of byHandle) {
+    const allowedDeclarations = new Set(
+      group.map((target) => target.declaration),
+    );
+    const matched = observed.all.some(
       (actual) =>
-        actual.declaration === target.declaration &&
+        allowedDeclarations.has(actual.declaration) &&
         matchesPath(pattern, actual.segments) &&
-        isOpaqueHandleCompatible(target.handle, actual.value),
+        isOpaqueHandleCompatible(handle, actual.value),
     );
     if (!matched) {
+      const sample = group[0]!;
       return {
         exemption,
-        message: `No ${target.capability} capability scenario supplies a legal ${target.handle} value for ${JSON.stringify(exemption.path)}.`,
+        message: `No ${sample.capability} capability scenario supplies a legal ${handle} value for ${JSON.stringify(exemption.path)}.`,
       };
     }
   }

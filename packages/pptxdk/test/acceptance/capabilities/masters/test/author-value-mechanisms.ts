@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-import { defineSlideLayout, font } from "@officedk/pptxdk";
+import { defineSlideLayout, defineTheme, font } from "@officedk/pptxdk";
 import { type SlideLayoutDefinition } from "@officedk/pptxdk";
 import {
   defaultColorMap,
@@ -104,17 +104,57 @@ const lineStyles: readonly FormatLineStyle[] = [
   { compound: "tri", fill: fillStyles[1] },
 ];
 
+const themeShadowColors = fillColors.filter(
+  (color): color is Exclude<(typeof fillColors)[number], "phClr"> =>
+    color !== "phClr",
+);
+
 const formatScheme: FormatScheme = {
   name: "Author Value Format Scheme",
   fillStyles,
+  bgFillStyles: fillStyles,
   lineStyles,
-  effectStyles: [
-    { shadow: { color: "bg1" } },
-    { shadow: { color: "bg2" } },
-    { shadow: { color: "tx1" } },
-    { shadow: { color: "tx2" } },
-  ],
+  effectStyles: themeShadowColors.map((color) => ({ shadow: { color } })),
 };
+
+const formatTheme = defineTheme({
+  name: "Author Value Format Theme",
+  formatScheme,
+});
+
+const masterTextStyles = {
+  bodyStyle: {
+    1: {
+      color: {
+        type: "linear-gradient" as const,
+        angle: 90,
+        stops: [
+          { position: 0, color: "#112233" },
+          { position: 1, color: "#2563EB" },
+        ],
+      },
+      textStroke: { style: "solid" as const, color: "#1E293B", width: 1 },
+      list: {
+        type: "number" as const,
+        style: "arabicPeriod" as const,
+        startAt: 1,
+      },
+    },
+    2: {
+      color: {
+        type: "radial-gradient" as const,
+        stops: [
+          { position: 0, color: "#0F766E" },
+          { position: 1, color: "#38BDF8" },
+        ],
+      },
+      textStroke: { style: "dashed" as const, color: "#0F766E", width: 1 },
+    },
+    3: {
+      textStroke: { style: "dotted" as const, color: "#334155", width: 1 },
+    },
+  },
+} as const;
 
 const layoutTypeDefs: readonly SlideLayoutDefinition[] =
   slideLayoutTypeValues.map((type) =>
@@ -227,7 +267,12 @@ export const mastersAuthorValueScenario: CapabilityScenario = {
       ),
       createElement(
         SlideMaster,
-        { id: "av-master-overrides", name: "Author Value Overrides" },
+        {
+          id: "av-master-overrides",
+          name: "Author Value Overrides",
+          theme: formatTheme,
+          textStyles: masterTextStyles,
+        },
         ...overrideLayoutDefs.map((layout) =>
           createElement(SlideLayout, { key: layout.id, layout }),
         ),
@@ -273,6 +318,8 @@ export const mastersAuthorValueScenario: CapabilityScenario = {
       slideMaster({
         id: "av-master-overrides",
         name: "Author Value Overrides",
+        theme: formatTheme,
+        textStyles: masterTextStyles,
       }).append(...overrideLayoutDefs.map((layout) => slideLayout(layout))),
       slide({ id: "av-slide", layout: overrideLayoutDefs[0]! }),
       slide({ id: "av-slide-format", layout: overrideLayoutDefs[2]! }),

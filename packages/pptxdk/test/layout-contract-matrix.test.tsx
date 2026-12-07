@@ -1164,4 +1164,50 @@ describe("Ticket 01: layout contract and min-content propagation", () => {
     assert.deepEqual(jsxPreview.pages[0]?.errors, []);
     assert.deepEqual(vanillaPreview.pages[0]?.errors, []);
   });
+
+  it("recursively rejects cross-mode container and item styles inside display: none subtrees", async () => {
+    for (const [doc, expectedField] of [
+      [
+        deck({ width: 320, height: 180 }).append(
+          slide({ id: "s1" }).append(
+            box({ id: "hidden-parent", style: { display: "none" } }).append(
+              box({ id: "child", style: { flexGrow: 1 } }),
+            ),
+          ),
+        ),
+        "style.flexGrow",
+      ],
+      [
+        deck({ width: 320, height: 180 }).append(
+          slide({ id: "s1" }).append(
+            box({ id: "hidden-parent", style: { display: "none" } }).append(
+              box({ id: "nested-flex", style: { display: "flex" } }).append(
+                box({ id: "grandchild", style: { gridColumn: 1 } }),
+              ),
+            ),
+          ),
+        ),
+        "style.gridColumn",
+      ],
+      [
+        deck({ width: 320, height: 180 }).append(
+          slide({ id: "s1", style: { display: "none" } }).append(
+            box({ id: "slide-hidden-child", style: { justifySelf: "center" } }),
+          ),
+        ),
+        "style.justifySelf",
+      ],
+    ] as const) {
+      await assert.rejects(
+        () => resolve(doc),
+        (error: unknown) =>
+          error instanceof BuildError &&
+          error.diagnostics.some(
+            (diagnostic) =>
+              diagnostic.code === "invalid-style" &&
+              diagnostic.field === expectedField,
+          ),
+      );
+    }
+  });
 });

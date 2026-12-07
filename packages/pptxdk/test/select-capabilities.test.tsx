@@ -218,6 +218,22 @@ describe("@officedk/pptxdk capability selection", () => {
         error.diagnostics[0]?.code === "invalid-options",
     );
 
+    const circular: unknown[] = [];
+    circular.push(circular);
+    for (const value of [1n, circular]) {
+      await assert.rejects(
+        () => selectCapabilities([value as never]),
+        (error: unknown) =>
+          error instanceof BuildError &&
+          error.diagnostics.some(
+            (diagnostic) =>
+              diagnostic.code === "invalid-options" &&
+              diagnostic.path === "build.capabilities[0]" &&
+              diagnostic.field === "capabilities",
+          ),
+      );
+    }
+
     const controller = new AbortController();
     const reason = new Error("trimmed build aborted");
     controller.abort(reason);

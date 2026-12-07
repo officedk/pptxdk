@@ -144,28 +144,6 @@ const nonFlowItemStyleExemptions: readonly AuthorValueExemption[] =
     ),
   );
 
-const motionByPathsFor = (
-  slot: "enter" | "emphasis" | "exit",
-): readonly string[] => [
-  `${slot}.by`,
-  `${slot}.effect.by`,
-  `${slot}.effect.effect.by`,
-  `${slot}[].by`,
-  `${slot}[].effect.by`,
-  `${slot}[].effect.effect.by`,
-];
-
-const allMotionByPaths = [
-  ...motionByPathsFor("enter"),
-  ...motionByPathsFor("emphasis"),
-  ...motionByPathsFor("exit"),
-] as const;
-
-const emphasisExitByPaths = [
-  ...motionByPathsFor("emphasis"),
-  ...motionByPathsFor("exit"),
-] as const;
-
 const textMotionGranularities = ["paragraph", "word", "letter"] as const;
 const chartMotionGranularities = [
   "series",
@@ -174,122 +152,28 @@ const chartMotionGranularities = [
   "categoryElements",
 ] as const;
 
-const emphasisPresetPaths = [
-  "emphasis.preset",
-  "emphasis.effect.preset",
-  "emphasis.effect.effect.preset",
-  "emphasis[].preset",
-  "emphasis[].effect.preset",
-  "emphasis[].effect.effect.preset",
-] as const;
-
-const emphasisCountPaths = [
-  "emphasis.count",
-  "emphasis.effect.count",
-  "emphasis[].count",
-  "emphasis[].effect.count",
-] as const;
-
-const declarationMotionExemptions: readonly AuthorValueExemption[] = [
-  ...(
-    ["shape", "line", "group", "image", "table", "text", "paragraph"] as const
-  ).flatMap((declaration) =>
-    allMotionByPaths.flatMap((path) =>
-      chartMotionGranularities.map((value): AuthorValueExemption => ({
-        type: "unusable",
-        capability: "motion",
-        declaration,
-        path,
-        value,
-        reason:
-          "Chart series and category animation granularities require a native Chart target; resolve rejects them on non-chart declarations with invalid-motion-granularity.",
-      })),
-    ),
-  ),
-  ...(
-    ["line", "group", "image", "table", "chart", "paragraph"] as const
-  ).flatMap((declaration) =>
-    allMotionByPaths.flatMap((path) =>
-      textMotionGranularities.map((value): AuthorValueExemption => ({
-        type: "unusable",
-        capability: "motion",
-        declaration,
-        path,
-        value,
-        reason:
-          "Paragraph, word, and letter animation granularities require a whole native text object; resolve rejects them on non-text and paragraph-range declarations with invalid-motion-granularity.",
-      })),
-    ),
-  ),
-  ...(["slide-master", "slide-layout"] as const).flatMap((declaration) =>
-    (
-      [
-        "motion.steps[].effects[].effect.by",
-        "motion.steps[].effects[].effect.effect.by",
-      ] as const
-    ).flatMap((path) =>
-      [...textMotionGranularities, ...chartMotionGranularities].map(
-        (value): AuthorValueExemption => ({
-          type: "unusable",
-          capability: "motion",
-          declaration,
-          path,
-          value,
-          reason:
-            "Master and layout owner motion targets whole placeholder or shape shells without text or chart sub-element build lists; resolve rejects sub-element granularities with invalid-motion-granularity.",
-        }),
-      ),
-    ),
-  ),
-  ...emphasisExitByPaths.flatMap((path) =>
+const ownerMotionGranularityExemptions: readonly AuthorValueExemption[] = (
+  ["slide-master", "slide-layout"] as const
+).flatMap((declaration) =>
+  (
+    [
+      "motion.steps[].effects[].effect.by",
+      "motion.steps[].effects[].effect.effect.by",
+    ] as const
+  ).flatMap((path) =>
     [...textMotionGranularities, ...chartMotionGranularities].map(
       (value): AuthorValueExemption => ({
         type: "unusable",
         capability: "motion",
-        declaration: "box",
+        declaration,
         path,
         value,
         reason:
-          "Box emphasis and exit target the container background shape without text or chart series; resolve rejects text and chart granularities with invalid-motion-granularity.",
+          "Master and layout owner motion targets whole placeholder or shape shells without text or chart sub-element build lists; resolve rejects sub-element granularities with invalid-motion-granularity.",
       }),
     ),
   ),
-  ...(
-    ["line", "group", "image", "table", "chart", "text", "paragraph"] as const
-  ).flatMap((declaration) => [
-    ...emphasisPresetPaths.flatMap((path) =>
-      (["breathe", "fillColor"] as const).map(
-        (value): AuthorValueExemption => ({
-          type: "unusable",
-          capability: "motion",
-          declaration,
-          path,
-          value,
-          reason:
-            "breathe() and fillColor() emphasis effects require a whole solid-filled Shape target; resolve rejects non-shape and paragraph-range targets.",
-        }),
-      ),
-    ),
-    ...emphasisCountPaths.map((path): AuthorValueExemption => ({
-      type: "unusable",
-      capability: "motion",
-      declaration,
-      path,
-      value: "forever",
-      reason:
-        "Unlimited repeat count ('forever') is only valid for breathe() cycles, which require a Shape target; resolve rejects forever repetition on non-shape targets.",
-    })),
-  ]),
-  ...emphasisPresetPaths.map((path): AuthorValueExemption => ({
-    type: "unusable",
-    capability: "motion",
-    declaration: "box",
-    path,
-    value: "fillColor",
-    reason:
-      "fillColor() requires a standalone solid-filled Shape target; resolve rejects fillColor on Box containers with invalid-fill-color-target.",
-  })),
-];
+);
 
 const unionVariantExemptions: readonly AuthorValueExemption[] = (
   ["bottom", "left", "right", "top"] as const
@@ -468,7 +352,6 @@ export const authorValueExemptions: readonly AuthorValueExemption[] = [
   ...[
     ["publishStart.point", "start"],
     ["publishStart.point", "end"],
-    ["publishStart.point", "named"],
     ["publishEnd.point", "start"],
     ["publishEnd.point", "end"],
   ].map(([path, value]): AuthorValueExemption => ({
@@ -477,16 +360,8 @@ export const authorValueExemptions: readonly AuthorValueExemption[] = [
     path: path!,
     value,
     reason:
-      "Raw publish moments cannot be authored directly; publish timing only accepts named moment handles created by a motion scope during resolve.",
+      "Raw start/end publish moments cannot be authored directly; publish timing only accepts named moment handles created by a motion scope during resolve.",
   })),
-  {
-    type: "unusable",
-    capability: "motion",
-    path: "publishStart.type",
-    value: "motion-moment",
-    reason:
-      "Raw publish moments cannot be authored directly; publish timing only accepts named moment handles created by a motion scope during resolve.",
-  },
   ...(
     [
       ["enter[].type", "repeated-effect"],
@@ -510,5 +385,5 @@ export const authorValueExemptions: readonly AuthorValueExemption[] = [
   ...staticSlotStyleExemptions,
   ...leafContainerStyleExemptions,
   ...nonFlowItemStyleExemptions,
-  ...declarationMotionExemptions,
+  ...ownerMotionGranularityExemptions,
 ];

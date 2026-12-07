@@ -4,9 +4,18 @@
   "tasks": {
     "build": {
       "dependsOn": ["^build"],
-      "inputs": [],
+      "inputs": [
+        "src/**",
+        "types/**",
+        "fonts/**",
+        "native/**",
+        "package.json",
+        "rolldown.config.ts",
+        "tsconfig.json",
+        "tsconfig.node.json",
+        "tsconfig.build.json"
+      ],
       "outputs": ["dist/**"],
-      "cache": false,
       "tags": ["work:preparation"]
     },
     "format:check": {
@@ -48,12 +57,14 @@
         "fonts/**",
         "native/**",
         "scripts/**",
+        "types/**",
         "package.json",
+        "README.md",
         "vitest.config.ts",
+        "tsconfig.json",
         "tsconfig.node.json"
       ],
       "outputs": [],
-      "cache": false,
       "tags": ["quality:heavy"]
     },
     "test:acceptance": {
@@ -68,11 +79,11 @@
         "package.json",
         "vitest.config.ts",
         "vitest.acceptance.config.ts",
+        "tsconfig.json",
         "tsconfig.node.json",
         "test/helpers/**"
       ],
       "outputs": [],
-      "cache": false,
       "tags": ["quality:heavy"]
     },
     "test:schema-coverage": {
@@ -82,6 +93,7 @@
         "test/acceptance/**",
         "test/schema-value-coverage/**",
         "test/public-type-extractor/**",
+        "test/generative/**",
         "dist/**",
         "fonts/**",
         "native/**",
@@ -89,11 +101,11 @@
         "package.json",
         "vitest.config.ts",
         "vitest.schema-coverage.config.ts",
+        "tsconfig.json",
         "tsconfig.node.json",
         "test/helpers/**"
       ],
       "outputs": [],
-      "cache": false,
       "tags": ["quality:heavy"]
     },
     "export:acceptance-artifacts": {
@@ -104,10 +116,12 @@
         "test/acceptance/**",
         "test/schema-value-coverage/**",
         "test/public-type-extractor/**",
+        "test/generative/**",
         "fonts/**",
         "native/**",
         "test/assets/**",
         "package.json",
+        "tsconfig.json",
         "tsconfig.node.json",
         "test/helpers/**",
         "dist/**"
@@ -118,7 +132,7 @@
       "tags": ["work:on-demand"]
     },
     "browser:prepare": {
-      "inputs": [],
+      "inputs": ["package.json"],
       "outputs": [],
       "passThroughEnv": ["PLAYWRIGHT_BROWSERS_PATH"],
       "cache": false,
@@ -130,8 +144,10 @@
         "src/**",
         "test/browser/**",
         "test/assets/**",
+        "scripts/static-http-server.ts",
         "package.json",
         "vitest.browser.config.ts",
+        "tsconfig.json",
         "tsconfig.browser.json",
         "tsconfig.browser-worker.json",
         "dist/**",
@@ -139,7 +155,6 @@
       ],
       "outputs": [],
       "passThroughEnv": ["PLAYWRIGHT_BROWSERS_PATH"],
-      "cache": false,
       "tags": ["quality:heavy"]
     },
     "check:conditional": {
@@ -167,11 +182,11 @@
         "package.json",
         "vitest.generative.config.ts",
         "vitest.config.ts",
+        "tsconfig.json",
         "tsconfig.node.json",
         "test/helpers/**"
       ],
       "outputs": [],
-      "cache": false,
       "tags": ["quality:heavy"]
     },
     "sweep:generative": {

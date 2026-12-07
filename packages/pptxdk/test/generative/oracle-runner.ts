@@ -10,6 +10,7 @@
  * Failures are bisected down to one case before either is reported, so a single illegal declaration
  * can never mask its valid neighbours.
  */
+import { readFileSync } from "node:fs";
 import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -2436,10 +2437,40 @@ export async function runPublicOptionsOracle(
       }
     };
 
+    const dualStyleOptionFont = font("Option Dual Style", [
+      {
+        weight: 400,
+        style: "normal",
+        data: readFileSync(
+          new URL("../assets/fonts/Jost-400-Book.ttf", import.meta.url),
+        ),
+      },
+      {
+        weight: 400,
+        style: "italic",
+        data: readFileSync(
+          new URL("../assets/fonts/Jost-400-Italic.ttf", import.meta.url),
+        ),
+      },
+    ]);
+
     for (const target of optionTargets) {
+      const optionSpec = surface.options.find(
+        (option) =>
+          option.module === target.module &&
+          option.typeName === target.typeName,
+      );
+      const optionKey = `${target.module}:${target.typeName}`;
+      if (
+        optionSpec?.type.kind === "object" &&
+        optionSpec.type.properties.some((property) => property.name === "fonts")
+      ) {
+        const fontBag = { fonts: [dualStyleOptionFont] };
+        await invokeOptionBag(optionKey, fontBag);
+        optionObservations.push({ specId: target.specId, values: fontBag });
+      }
       const slots = deriveOptionSlots(surface, target);
       if (slots.length === 0) continue;
-      const optionKey = `${target.module}:${target.typeName}`;
       const plan = generateCoveringArrayPlan(slots, strength);
       for (const row of plan.rows) {
         const bag: Record<string, unknown> = {};

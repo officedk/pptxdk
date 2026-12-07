@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import * as pptxdkMain from "@officedk/pptxdk";
 import {
   BuildError,
+  CapabilityError,
   authorIdSchema,
   backgroundValueSchema,
   borderValueSchema,
@@ -12,9 +13,11 @@ import {
   codegenDiagnosticSchema,
   createMorphScope,
   deckPropsSchema,
+  defaultTheme,
   defineTheme,
   font,
   isTheme,
+  isThemeFontSlot,
   layoutLengthSchema,
   layoutSpacingSchema,
   layoutStyleSchema,
@@ -30,6 +33,7 @@ import {
   themeInputSchema,
   themeOverrideSchema,
   themeSchema,
+  type HexColor,
 } from "@officedk/pptxdk";
 import {
   Box,
@@ -729,5 +733,38 @@ describe("core author Zod schemas & dual-entry parity", () => {
     const jsxMotion = jsxSlide.children[0];
     assert(jsxMotion !== undefined && "props" in jsxMotion);
     assert.equal(jsxMotion.props["scope"], jsxMotionHandle);
+  });
+
+  it("supports Theme.set() normalization, rejects unknown theme keys, and guards defaultTheme", () => {
+    assert.equal(isThemeFontSlot("major"), true);
+    assert.equal(isThemeFontSlot("body"), false);
+    assert.equal(isTheme(defaultTheme), true);
+    assert.equal(isTheme({ name: "Plain", colors: {}, fonts: {} }), false);
+
+    const brand = defineTheme({
+      name: "Brand A",
+      colors: { accent1: "#112233", accent2: "#abc" },
+      fonts: { major: "Aptos Display" },
+    });
+    assert.equal(brand.colors.accent2, "#AABBCC");
+
+    const same = brand.set({
+      name: "Brand A v2",
+      colors: { accent1: " #aa0000 " as HexColor },
+      fonts: { minor: "Jost*" },
+    });
+    assert.equal(same, brand);
+    assert.equal(brand.name, "Brand A v2");
+    assert.equal(brand.colors.accent1, "#AA0000");
+    assert.equal(brand.colors.accent2, "#AABBCC");
+    assert.equal(brand.fonts.major, "Aptos Display");
+    assert.equal(brand.fonts.minor, "Jost*");
+
+    assert.throws(
+      () => brand.set({ colors: { custom: "#112233" } } as never),
+      (error: unknown) =>
+        error instanceof CapabilityError && error.code === "invalid-theme",
+    );
+    assert.throws(() => defaultTheme.set({ name: "Mutated" }), TypeError);
   });
 });

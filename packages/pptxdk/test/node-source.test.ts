@@ -6,10 +6,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { BuildError } from "@officedk/pptxdk";
+import {
+  BuildError,
+  build as rootBuild,
+  preview as rootPreview,
+  resolve as rootResolve,
+} from "@officedk/pptxdk";
 import * as nodeEntry from "@officedk/pptxdk/node";
 import { preview } from "@officedk/pptxdk/preview";
 import { Deck, Shape, Slide } from "@officedk/pptxdk/react";
+import { deck, slide } from "@officedk/pptxdk/vanilla";
 import { createElement } from "react";
 import { describe, it } from "vitest";
 
@@ -1484,4 +1490,113 @@ process.stdout.write("ok");
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+});
+
+describe("inherited, non-enumerable, and calendar option validation across entrypoints", () => {
+  it("rejects inherited and non-enumerable invalid options before loading source", async () => {
+    const {
+      build: nodeBuild,
+      buildFromSource,
+      previewFromSource,
+      previewPng,
+      resolve: nodeResolve,
+      resolveFromSource,
+    } = nodeEntry;
+    for (const [field, options] of [
+      [
+        "referenceDate",
+        Object.defineProperty({}, "referenceDate", { value: "bad" }),
+      ],
+      ["useSystemFonts", Object.create({ useSystemFonts: "bad" })],
+      ["fonts", Object.create({ fonts: "bad" })],
+    ] as const) {
+      await assert.rejects(
+        resolveFromSource("missing.ts", options as never),
+        (error: unknown) =>
+          error instanceof BuildError &&
+          error.diagnostics.some(
+            (diagnostic) =>
+              diagnostic.code === "invalid-options" &&
+              diagnostic.path === `resolve.${field}` &&
+              diagnostic.field === field,
+          ),
+      );
+    }
+
+    const doc = deck({ width: 320, height: 180 }).append(slide({ id: "s1" }));
+    for (const invoke of [
+      (opts: never) => rootResolve(doc, opts),
+      (opts: never) => rootBuild(doc, opts),
+      (opts: never) => preview(doc, opts),
+      (opts: never) => rootPreview(doc, opts),
+      (opts: never) => nodeResolve(doc, opts),
+      (opts: never) => nodeBuild(doc, opts),
+      (opts: never) => previewPng(doc, opts),
+      (opts: never) => buildFromSource("/non-existent/deck.ts", opts),
+      (opts: never) => previewFromSource("/non-existent/deck.ts", opts),
+    ]) {
+      await assert.rejects(
+        () => invoke(Object.create({ extra: 1 }) as never),
+        (error: unknown) =>
+          error instanceof BuildError &&
+          error.diagnostics[0]?.code === "unknown-prop",
+      );
+    }
+
+    for (const runPreviewFn of [preview, rootPreview]) {
+      await assert.rejects(
+        () =>
+          runPreviewFn(doc, Object.defineProperty({}, "pages", { value: [0] })),
+        RangeError,
+      );
+      await assert.rejects(
+        () =>
+          runPreviewFn(
+            doc,
+            Object.defineProperty({}, "signal", { value: "bad" }),
+          ),
+        TypeError,
+      );
+      await assert.rejects(
+        () =>
+          runPreviewFn(
+            doc,
+            Object.defineProperty({}, "referenceDate", { value: "bad" }),
+          ),
+        (error: unknown) =>
+          error instanceof BuildError &&
+          error.diagnostics[0]?.code === "invalid-options" &&
+          error.diagnostics[0]?.path === "resolve.referenceDate",
+      );
+    }
+
+    const checkDateDiagnostic = (error: unknown): boolean =>
+      error instanceof BuildError &&
+      error.diagnostics.some(
+        (diagnostic) =>
+          diagnostic.code === "invalid-options" &&
+          diagnostic.field === "referenceDate",
+      );
+    const dummyEntry = new URL("./node-source.test.ts", import.meta.url);
+    for (const call of [
+      () => rootResolve(doc, { referenceDate: "2026-02-30" }),
+      () => rootBuild(doc, { referenceDate: "2026-02-30" }),
+      () => preview(doc, { referenceDate: "2026-02-30" }),
+      () =>
+        rootResolve(doc, {
+          capabilities: ["text"],
+          referenceDate: "2026-02-30",
+        }),
+      () =>
+        rootBuild(doc, {
+          capabilities: ["text"],
+          referenceDate: "2026-02-30",
+        }),
+      () => previewPng(doc, { referenceDate: "2026-02-30" }),
+      () => previewFromSource(dummyEntry, { referenceDate: "2026-02-30" }),
+      () => resolveFromSource(dummyEntry, { referenceDate: "2026-02-30" }),
+    ]) {
+      await assert.rejects(call, checkDateDiagnostic);
+    }
+  });
 });

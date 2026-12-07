@@ -130,6 +130,7 @@ const axisStyleCharts: readonly ChartProps[] = [
           align: "left",
           verticalAlign: "top",
           fontWeight: "bold",
+          eastAsianFontFamily: "major",
           textDecoration: "underline",
           textTransform: "uppercase",
           textShadow: "none",
@@ -157,6 +158,7 @@ const axisStyleCharts: readonly ChartProps[] = [
           align: "center",
           verticalAlign: "middle",
           fontWeight: "normal",
+          eastAsianFontFamily: "minor",
           textDecoration: "line-through",
           textTransform: "none",
           textStroke: { style: "dashed", color: "#0F766E", width: 1 },
@@ -531,25 +533,125 @@ const seriesLabelCharts: readonly ChartProps[] = [
           {
             name: "Base",
             values: [1, 2, 3],
-            dataLabels: { value: true, position: "insideBase" },
+            dataLabels: {
+              value: true,
+              position: "insideBase",
+              style: {
+                align: "left",
+                verticalAlign: "top",
+                fontWeight: "normal",
+                eastAsianFontFamily: "major",
+                textDecoration: "none",
+                textTransform: "none",
+                textStroke: { style: "solid", color: "#1E293B", width: 1 },
+              },
+            },
           },
           {
             name: "End",
             values: [2, 3, 4],
-            dataLabels: { value: true, position: "insideEnd" },
+            dataLabels: {
+              value: true,
+              position: "insideEnd",
+              style: {
+                align: "center",
+                verticalAlign: "middle",
+                eastAsianFontFamily: "minor",
+                textDecoration: "line-through",
+                textTransform: "uppercase",
+              },
+            },
           },
           {
             name: "Outside",
             values: [3, 4, 5],
-            dataLabels: { value: true, position: "outsideEnd" },
+            dataLabels: {
+              value: true,
+              position: "outsideEnd",
+              style: {
+                align: "right",
+                verticalAlign: "bottom",
+                eastAsianFontFamily: coverageFont,
+              },
+            },
           },
+          ...gridlineColors.slice(1).map((color) => ({
+            name: color,
+            values: [1, 2, 3],
+            dataLabels: {
+              value: true,
+              style: {
+                textShadow: { color, blur: 2, distance: 1, angle: 45 },
+              },
+            },
+          })),
         ],
       },
     ],
+    title: {
+      text: "Gradient Title",
+      fill: {
+        type: "linear-gradient",
+        angle: 90,
+        stops: [
+          { position: 0, color: "#EFF6FF" },
+          { position: 1, color: "#DBEAFE" },
+        ],
+      },
+    },
+    plotArea: {
+      fill: {
+        type: "radial-gradient",
+        stops: [
+          { position: 0, color: "#FFFFFF" },
+          { position: 1, color: "#F1F5F9" },
+        ],
+      },
+    },
+    dataTable: {
+      style: {
+        color: {
+          type: "linear-gradient",
+          angle: 45,
+          stops: [
+            { position: 0, color: "#1E293B" },
+            { position: 1, color: "#2563EB" },
+          ],
+        },
+      },
+    },
+    legend: {
+      position: "bottom",
+      entries: {
+        0: {
+          style: {
+            color: {
+              type: "linear-gradient",
+              angle: 45,
+              stops: [
+                { position: 0, color: "#0F172A" },
+                { position: 1, color: "#0284C7" },
+              ],
+            },
+          },
+        },
+      },
+    },
   }),
   vocabularyChart(
     "series-labels-line",
     {
+      dataTable: {
+        style: {
+          color: {
+            type: "radial-gradient",
+            stops: [
+              { position: 0, color: "#0F766E" },
+              { position: 1, color: "#1D4ED8" },
+            ],
+          },
+        },
+      },
       groups: [
         {
           kind: "line",
@@ -558,7 +660,11 @@ const seriesLabelCharts: readonly ChartProps[] = [
             {
               name: "Bottom",
               values: [1, 2, 3],
-              dataLabels: { value: true, position: "bottom" },
+              dataLabels: {
+                value: true,
+                position: "bottom",
+                style: { align: "justify" },
+              },
             },
             {
               name: "Left",
@@ -592,7 +698,11 @@ const seriesLabelCharts: readonly ChartProps[] = [
             {
               name: "Best fit",
               values: [1, 2, 3],
-              dataLabels: { value: true, position: "bestFit" },
+              dataLabels: {
+                value: true,
+                position: "bestFit",
+                leaderLines: { color: "accent1", dash: "dashDot" },
+              },
             },
           ],
         },

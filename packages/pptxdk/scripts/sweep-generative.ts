@@ -191,10 +191,17 @@ async function main(): Promise<void> {
     await runPositiveDeck(buildCompositeDeck(seed), `composite seed ${seed}`);
     replaySeed = undefined;
   }
+  const probeIds = new Set(perturbationProbes.map((probe) => probe.id));
+  const relevantDefaultSynonyms =
+    selected.size === 0
+      ? perturbationDefaultSynonyms
+      : perturbationDefaultSynonyms.filter((entry) =>
+          probeIds.has(entry.probeId),
+        );
   const perturbation = await runPerturbationOracle(
     perturbationProbes,
     createOracleStageBindings(),
-    { defaultSynonyms: perturbationDefaultSynonyms },
+    { defaultSynonyms: relevantDefaultSynonyms },
   );
 
   console.log(

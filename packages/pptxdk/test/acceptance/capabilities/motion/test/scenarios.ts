@@ -30,6 +30,7 @@ import {
 } from "@officedk/pptxdk";
 import {
   createMotionScopeHandle,
+  defineSlideLayout,
   font,
   type EmphasisEffect,
   type EntranceEffect,
@@ -70,7 +71,13 @@ import { Group } from "../../../adapters.ts";
 import { MotionScope, P, Step, useMotionScope } from "../../../adapters.ts";
 import { Shape } from "../../../adapters.ts";
 import { Text } from "../../../adapters.ts";
-import { Deck, expandDocument, Slide } from "../../../adapters.ts";
+import {
+  Deck,
+  expandDocument,
+  Slide,
+  SlideLayout,
+  SlideMaster,
+} from "../../../adapters.ts";
 import type { ResolvedMotion } from "./resolved-motion.ts";
 
 const jostFont = font("Jost*", [
@@ -868,6 +875,71 @@ function wholeTargetObjectStyle(
  * and whole-text entrance array that affects written output, so schema value coverage is satisfied
  * by real scenario pages instead of per-value regression cases.
  */
+const ownerMotionVariantLayout = defineSlideLayout({
+  id: "motion-variants-blank-layout",
+  name: "Motion Variants Blank Layout",
+  type: "blank",
+  preserve: true,
+});
+
+const ownerMotionVariantEffects: OwnerMotion = {
+  steps: [
+    {
+      trigger: "auto",
+      effects: [
+        { target: { placeholder: "ftr" }, effect: appear() },
+        { target: { placeholder: "ftr" }, effect: fade({ duration: 60 }) },
+        {
+          target: { placeholder: "ftr" },
+          effect: wipe({ from: "top", duration: 60 }),
+        },
+        {
+          target: { placeholder: "ftr" },
+          effect: fly({ from: "right", duration: 60 }),
+        },
+        {
+          target: { placeholder: "ftr" },
+          effect: fly({ from: "bottom", duration: 60 }),
+        },
+        {
+          target: { placeholder: "ftr" },
+          effect: fly({ from: "left", duration: 60 }),
+        },
+        { target: { placeholder: "ftr" }, effect: floatUp({ duration: 60 }) },
+        {
+          target: { placeholder: "ftr" },
+          effect: floatDown({ duration: 60 }),
+        },
+        { target: { placeholder: "ftr" }, effect: spinIn({ duration: 60 }) },
+        { target: { placeholder: "ftr" }, effect: stretch({ duration: 60 }) },
+        { target: { placeholder: "ftr" }, effect: zoom({ duration: 60 }) },
+        {
+          target: { placeholder: "ftr" },
+          effect: spin({ by: 90, duration: 60 }),
+        },
+        {
+          target: { placeholder: "ftr" },
+          effect: fillColor({ from: "#2563EB", to: "#0F766E", duration: 60 }),
+        },
+        { target: { placeholder: "ftr" }, effect: disappear() },
+        { target: { placeholder: "ftr" }, effect: fadeOut({ duration: 60 }) },
+        {
+          target: { placeholder: "ftr" },
+          effect: wipeOut({ from: "bottom", duration: 60 }),
+        },
+        {
+          target: { placeholder: "ftr" },
+          effect: flyOut({ from: "top", duration: 60 }),
+        },
+        { target: { placeholder: "ftr" }, effect: floatOut({ duration: 60 }) },
+        { target: { placeholder: "ftr" }, effect: spinOut({ duration: 60 }) },
+        { target: { placeholder: "ftr" }, effect: zoomOut({ duration: 60 }) },
+        { target: { placeholder: "ftr" }, effect: collapse({ duration: 60 }) },
+      ],
+    },
+  ],
+};
+
 export const motionVariantsScenario: CapabilityScenario = {
   id: "motion-granularity-scope-and-exit-variants",
   capability: "motion",
@@ -893,6 +965,29 @@ export const motionVariantsScenario: CapabilityScenario = {
         Deck,
         { width: 640, height: 360, style: { fontFamily: jostFont } },
         createElement(
+          SlideMaster,
+          {
+            id: "motion-variants-master",
+            name: "Motion Variants Master",
+            preserve: true,
+            placeholders: {
+              ftr: {
+                type: "ftr",
+                style: {
+                  position: "absolute",
+                  left: 590,
+                  top: 330,
+                  width: 30,
+                  height: 16,
+                  background: "#2563EB",
+                },
+              },
+            },
+            motion: ownerMotionVariantEffects,
+          },
+          createElement(SlideLayout, { layout: ownerMotionVariantLayout }),
+        ),
+        createElement(
           Slide,
           { id: "motion-granularities", background: "#FFFFFF" },
           createElement(
@@ -900,6 +995,8 @@ export const motionVariantsScenario: CapabilityScenario = {
             {
               id: "letter-text",
               enter: fade({ by: "letter", intervalMs: 20, duration: 120 }),
+              emphasis: spin({ by: "letter", intervalMs: 20, duration: 120 }),
+              exit: fadeOut({ by: "letter", intervalMs: 20, duration: 120 }),
               style: {
                 position: "absolute",
                 left: 20,
@@ -912,9 +1009,47 @@ export const motionVariantsScenario: CapabilityScenario = {
             },
             "Letters",
           ),
+          createElement(
+            Text,
+            {
+              id: "word-text",
+              emphasis: spin({ by: "word", intervalMs: 20, duration: 120 }),
+              exit: fadeOut({ by: "word", intervalMs: 20, duration: 120 }),
+              style: {
+                position: "absolute",
+                left: 220,
+                top: 20,
+                width: 180,
+                height: 40,
+                fontFamily: jostFont,
+                fontSize: 14,
+              },
+            },
+            "Two words",
+          ),
+          createElement(
+            Text,
+            {
+              id: "paragraph-text",
+              emphasis: spin({ by: "paragraph", duration: 120 }),
+              exit: fadeOut({ by: "paragraph", duration: 120 }),
+              style: {
+                position: "absolute",
+                left: 420,
+                top: 20,
+                width: 180,
+                height: 40,
+                fontFamily: jostFont,
+                fontSize: 14,
+              },
+            },
+            "Paragraph",
+          ),
           createElement(Chart, {
             id: "category-chart",
             enter: fade({ by: "category", duration: 120 }),
+            emphasis: spin({ by: "category", duration: 120 }),
+            exit: fadeOut({ by: "category", duration: 120 }),
             groups: variantChartGroups,
             style: {
               position: "absolute",
@@ -927,6 +1062,8 @@ export const motionVariantsScenario: CapabilityScenario = {
           createElement(Chart, {
             id: "series-elements-chart",
             enter: wipe({ by: "seriesElements", duration: 120 }),
+            emphasis: spin({ by: "seriesElements", duration: 120 }),
+            exit: fadeOut({ by: "seriesElements", duration: 120 }),
             groups: variantChartGroups,
             style: {
               position: "absolute",
@@ -939,6 +1076,8 @@ export const motionVariantsScenario: CapabilityScenario = {
           createElement(Chart, {
             id: "category-elements-chart",
             enter: zoom({ by: "categoryElements", duration: 120 }),
+            emphasis: spin({ by: "categoryElements", duration: 120 }),
+            exit: fadeOut({ by: "categoryElements", duration: 120 }),
             groups: variantChartGroups,
             style: {
               position: "absolute",
@@ -1140,6 +1279,32 @@ export const motionVariantsScenario: CapabilityScenario = {
               background: "#DB2777",
             },
           }),
+          createElement(Shape, {
+            id: "array-stepped-wrappers",
+            enter: [onStep(1, fade({ duration: 60 }))],
+            emphasis: [onStep(1, repeat(spin({ by: 45, duration: 200 }), 2))],
+            exit: [onStep(1, fadeOut({ duration: 60 }))],
+            style: {
+              position: "absolute",
+              left: 470,
+              top: 256,
+              width: 100,
+              height: 32,
+              background: "#0284C7",
+            },
+          }),
+          createElement(Shape, {
+            id: "stepped-repeated-emphasis",
+            emphasis: onStep(1, repeat(spin({ by: 45, duration: 200 }), 2)),
+            style: {
+              position: "absolute",
+              left: 470,
+              top: 296,
+              width: 100,
+              height: 32,
+              background: "#0D9488",
+            },
+          }),
           createElement(
             Text,
             {
@@ -1194,6 +1359,8 @@ export const motionVariantsScenario: CapabilityScenario = {
           createElement(Chart, {
             id: "collab-chart",
             enter: fade({ by: "series", duration: 120 }),
+            emphasis: spin({ by: "series", duration: 120 }),
+            exit: fadeOut({ by: "series", duration: 120 }),
             groups: variantChartGroups,
             style: {
               position: "absolute",
@@ -1258,10 +1425,31 @@ export const motionVariantsScenario: CapabilityScenario = {
       height: 360,
       style: { fontFamily: jostFont },
     }).append(
+      slideMaster({
+        id: "motion-variants-master",
+        name: "Motion Variants Master",
+        preserve: true,
+        placeholders: {
+          ftr: {
+            type: "ftr",
+            style: {
+              position: "absolute",
+              left: 590,
+              top: 330,
+              width: 30,
+              height: 16,
+              background: "#2563EB",
+            },
+          },
+        },
+        motion: ownerMotionVariantEffects,
+      }).append(slideLayout(ownerMotionVariantLayout)),
       slide({ id: "motion-granularities", background: "#FFFFFF" }).append(
         text("Letters", {
           id: "letter-text",
           enter: fade({ by: "letter", intervalMs: 20, duration: 120 }),
+          emphasis: spin({ by: "letter", intervalMs: 20, duration: 120 }),
+          exit: fadeOut({ by: "letter", intervalMs: 20, duration: 120 }),
           style: {
             position: "absolute",
             left: 20,
@@ -1272,9 +1460,39 @@ export const motionVariantsScenario: CapabilityScenario = {
             fontSize: 14,
           },
         }),
+        text("Two words", {
+          id: "word-text",
+          emphasis: spin({ by: "word", intervalMs: 20, duration: 120 }),
+          exit: fadeOut({ by: "word", intervalMs: 20, duration: 120 }),
+          style: {
+            position: "absolute",
+            left: 220,
+            top: 20,
+            width: 180,
+            height: 40,
+            fontFamily: jostFont,
+            fontSize: 14,
+          },
+        }),
+        text("Paragraph", {
+          id: "paragraph-text",
+          emphasis: spin({ by: "paragraph", duration: 120 }),
+          exit: fadeOut({ by: "paragraph", duration: 120 }),
+          style: {
+            position: "absolute",
+            left: 420,
+            top: 20,
+            width: 180,
+            height: 40,
+            fontFamily: jostFont,
+            fontSize: 14,
+          },
+        }),
         chart({
           id: "category-chart",
           enter: fade({ by: "category", duration: 120 }),
+          emphasis: spin({ by: "category", duration: 120 }),
+          exit: fadeOut({ by: "category", duration: 120 }),
           groups: variantChartGroups,
           style: {
             position: "absolute",
@@ -1287,6 +1505,8 @@ export const motionVariantsScenario: CapabilityScenario = {
         chart({
           id: "series-elements-chart",
           enter: wipe({ by: "seriesElements", duration: 120 }),
+          emphasis: spin({ by: "seriesElements", duration: 120 }),
+          exit: fadeOut({ by: "seriesElements", duration: 120 }),
           groups: variantChartGroups,
           style: {
             position: "absolute",
@@ -1299,6 +1519,8 @@ export const motionVariantsScenario: CapabilityScenario = {
         chart({
           id: "category-elements-chart",
           enter: zoom({ by: "categoryElements", duration: 120 }),
+          emphasis: spin({ by: "categoryElements", duration: 120 }),
+          exit: fadeOut({ by: "categoryElements", duration: 120 }),
           groups: variantChartGroups,
           style: {
             position: "absolute",
@@ -1485,6 +1707,32 @@ export const motionVariantsScenario: CapabilityScenario = {
             background: "#DB2777",
           },
         }),
+        shape({
+          id: "array-stepped-wrappers",
+          enter: [onStep(1, fade({ duration: 60 }))],
+          emphasis: [onStep(1, repeat(spin({ by: 45, duration: 200 }), 2))],
+          exit: [onStep(1, fadeOut({ duration: 60 }))],
+          style: {
+            position: "absolute",
+            left: 470,
+            top: 256,
+            width: 100,
+            height: 32,
+            background: "#0284C7",
+          },
+        }),
+        shape({
+          id: "stepped-repeated-emphasis",
+          emphasis: onStep(1, repeat(spin({ by: 45, duration: 200 }), 2)),
+          style: {
+            position: "absolute",
+            left: 470,
+            top: 296,
+            width: 100,
+            height: 32,
+            background: "#0D9488",
+          },
+        }),
         text(
           [paragraph("Whole object first"), paragraph("Whole object second")],
           {
@@ -1533,6 +1781,8 @@ export const motionVariantsScenario: CapabilityScenario = {
         chart({
           id: "collab-chart",
           enter: fade({ by: "series", duration: 120 }),
+          emphasis: spin({ by: "series", duration: 120 }),
+          exit: fadeOut({ by: "series", duration: 120 }),
           groups: variantChartGroups,
           style: {
             position: "absolute",

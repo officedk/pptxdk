@@ -97,11 +97,6 @@ export const testOutputExemptions: readonly VerificationExemption[] = [
       "Public resolve, emit, and paint contract: target validation, font embedding gates, and stage boundaries are observable only through the real stages; PPTX content is not inspected.",
   },
   {
-    file: "packages/pptxdk/test/stage-schemas.test.ts",
-    reason:
-      "Public stage option schemas: emit is called only to exercise option validation and typed rejection paths; PPTX content is not inspected.",
-  },
-  {
     file: "packages/pptxdk/test/typed-stage-errors.test.tsx",
     reason:
       "Public typed stage errors: emit failures, diagnostics, and entry parity require the real emit stage; PPTX content is not inspected.",

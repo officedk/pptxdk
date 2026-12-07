@@ -5,13 +5,22 @@ import {
   officialCapabilityNames,
   type OfficialCapabilityName,
 } from "@officedk/pptxdk/capabilities";
-import { deck, slide } from "@officedk/pptxdk/vanilla";
+import { deck, shape, slide } from "@officedk/pptxdk/vanilla";
 import { unzipSync } from "fflate";
 import { test } from "vitest";
 
 import { emitVerificationPackage } from "../acceptance/value-exemption-emit.ts";
+import {
+  buildGenerationSpecs,
+  buildOptionCoverageTargets,
+} from "../generative/base-templates.ts";
+import {
+  runGenerativeOracle,
+  runPublicOptionsOracle,
+} from "../generative/oracle-runner.ts";
 import { extractPublicTypes } from "../public-type-extractor/extract-public-types.ts";
 import type {
+  PublicOptionSpec,
   PublicTypeNode,
   PublicTypeRoot,
 } from "../public-type-extractor/extract-public-types.ts";
@@ -22,6 +31,7 @@ import {
   collectAuthorValueVerificationSources,
   enumerateAuthorValueValues,
   verifyAuthorValueExemptions,
+  type AuthorOptionObservation,
   type AuthorValueDocument,
   type AuthorValueExemption,
   type AuthorValueExemptionHarness,
@@ -310,15 +320,25 @@ test("shared types in different top-level roots never borrow coverage from a sib
   ]);
 });
 
-test("keeps observed values isolated to the capability that authored them", () => {
+test("keeps observed values isolated to declarations that actually mount the domain", () => {
   const schema = objectOf({
     mode: union(nextSyntheticId, [literal("a"), literal("b")]),
   });
   const report = analyzeAuthorValueCoverage({
-    roots: [root("shape", "", schema), root("box", "", schema)],
+    roots: [root("shape", "", schema, "shape")],
     documents: [
-      syntheticDocument({ mode: "a" }, "box", "box-values"),
-      syntheticDocument({ mode: "b" }, "box", "box-values"),
+      {
+        capability: "box",
+        scenarioId: "box-values",
+        author: "document",
+        document: new CommonNode("box", "box", { mode: "a" }),
+      },
+      {
+        capability: "box",
+        scenarioId: "box-values",
+        author: "document",
+        document: new CommonNode("box", "box", { mode: "b" }),
+      },
     ],
     exemptions: [],
   });
@@ -329,38 +349,45 @@ test("keeps observed values isolated to the capability that authored them", () =
   ]);
 });
 
-test("keeps observed values isolated to the declaration kind within one capability", () => {
-  const shared = union(nextSyntheticId, [literal("a"), literal("b")]);
+test("keeps distinct type definitions at the same root isolated across declarations", () => {
+  const masterRoles = union(nextSyntheticId++, [
+    literal("title"),
+    literal("hdr"),
+  ]);
+  const layoutRoles = union(nextSyntheticId++, [
+    literal("title"),
+    literal("obj"),
+  ]);
   const report = analyzeAuthorValueCoverage({
     roots: [
       root(
-        "masters",
-        "headerFooter",
-        objectOf({ mode: shared }),
+        "placeholder",
+        "placeholders",
+        objectOf({ role: masterRoles }),
         "slide-master",
       ),
       root(
-        "masters",
-        "headerFooter",
-        objectOf({ mode: shared }),
+        "placeholder",
+        "placeholders",
+        objectOf({ role: layoutRoles }),
         "slide-layout",
       ),
     ],
     documents: [
       {
-        capability: "masters",
+        capability: "placeholder",
         scenarioId: "master-only",
         author: "document",
         document: new CommonNode("slide-master", "slide-master", {
-          headerFooter: { mode: "a" },
+          placeholders: { role: "title" },
         }),
       },
       {
-        capability: "masters",
-        scenarioId: "master-only-b",
+        capability: "placeholder",
+        scenarioId: "master-only-hdr",
         author: "document",
         document: new CommonNode("slide-master", "slide-master", {
-          headerFooter: { mode: "b" },
+          placeholders: { role: "hdr" },
         }),
       },
     ],
@@ -368,9 +395,65 @@ test("keeps observed values isolated to the declaration kind within one capabili
   });
 
   assert.deepEqual(report.missing, [
-    { capability: "masters", path: "headerFooter.mode", value: '"a"' },
-    { capability: "masters", path: "headerFooter.mode", value: '"b"' },
+    { capability: "placeholder", path: "placeholders.role", value: '"obj"' },
+    { capability: "placeholder", path: "placeholders.role", value: '"title"' },
   ]);
+});
+
+test("checks discrete public option-bag literals against option observations", () => {
+  const options: readonly PublicOptionSpec[] = [
+    {
+      module: "root",
+      typeName: "EmitOptions",
+      type: objectOf({
+        embedFonts: union(nextSyntheticId++, [
+          literal("full"),
+          literal("subset"),
+        ]),
+      }),
+    },
+  ];
+  const missingReport = analyzeAuthorValueCoverage({
+    roots: [],
+    documents: [],
+    exemptions: [],
+    options,
+    optionObservations: [
+      {
+        module: "root",
+        typeName: "EmitOptions",
+        values: { embedFonts: "subset" },
+      },
+    ],
+  });
+  assert.deepEqual(missingReport.missingOptions, [
+    {
+      module: "root",
+      typeName: "EmitOptions",
+      path: "embedFonts",
+      value: '"full"',
+    },
+  ]);
+
+  const completeReport = analyzeAuthorValueCoverage({
+    roots: [],
+    documents: [],
+    exemptions: [],
+    options,
+    optionObservations: [
+      {
+        module: "root",
+        typeName: "EmitOptions",
+        values: { embedFonts: "subset" },
+      },
+      {
+        module: "root",
+        typeName: "EmitOptions",
+        values: { embedFonts: "full" },
+      },
+    ],
+  });
+  assert.deepEqual(completeReport.missingOptions, []);
 });
 
 test("reports stale and unexplained value exemptions separately", () => {
@@ -620,6 +703,237 @@ test("rejects an unusable exemption when a candidate throws a non-BuildError", a
   assert.match(failures[0]!.message, /TypeError: unexpected crash/u);
 });
 
+test("fails an unusable exemption immediately when zero candidate sites exist", async () => {
+  const schema = objectOf({
+    nested: objectOf({
+      mode: union(nextSyntheticId++, [literal("a"), literal("b")]),
+    }),
+  });
+  const exemption: AuthorValueExemption = {
+    type: "unusable",
+    path: "nested.mode",
+    value: "b",
+    reason: "Nested mode b is rejected",
+  };
+  const failures = await verifyAuthorValueExemptions({
+    roots: [root("shape", "", schema)],
+    documents: [syntheticDocument({})],
+    sources: [syntheticSource({})],
+    exemptions: [exemption],
+    harness: {
+      resolve: async () => {
+        throw new BuildError([
+          {
+            code: "invalid-prop",
+            path: "nested.mode",
+            message: "rejected",
+          } as never,
+        ]);
+      },
+      emitPackage: async () => new Uint8Array([1]),
+      readPackage: packageMap,
+    },
+  });
+
+  assert.equal(failures.length, 1);
+  assert.match(
+    failures[0]!.message,
+    /No registered document provides a candidate injection site/u,
+  );
+});
+
+test("verifies style unusable exemptions across all three parent container layout modes (block, flex, grid)", async () => {
+  const schema = objectOf({
+    style: objectOf({
+      alignSelf: union(nextSyntheticId++, [literal("auto"), literal("center")]),
+    }),
+  });
+  const exemption: AuthorValueExemption = {
+    type: "unusable",
+    declaration: "shape",
+    path: "style.alignSelf",
+    value: "center",
+    reason: "Must reject in block, flex, and grid parent containers",
+  };
+
+  const makeThreeModeDeck = () =>
+    deck({ width: 320, height: 180 }).append(
+      slide({ id: "s-block", style: { display: "block" } }).append(
+        shape({ id: "c-block", style: { width: 80, height: 40 } }),
+      ),
+      slide({ id: "s-flex", style: { display: "flex" } }).append(
+        shape({ id: "c-flex", style: { width: 80, height: 40 } }),
+      ),
+      slide({
+        id: "s-grid",
+        style: { display: "grid", gridTemplateColumns: "1fr" },
+      }).append(shape({ id: "c-grid", style: { width: 80, height: 40 } })),
+    );
+
+  const makeBlockOnlyDeck = () =>
+    deck({ width: 320, height: 180 }).append(
+      slide({ id: "s-only", style: { display: "block" } }).append(
+        shape({ id: "c-only", style: { width: 80, height: 40 } }),
+      ),
+    );
+
+  const findInjectedParentMode = (
+    document: CommonNode,
+  ): "block" | "flex" | "grid" | undefined => {
+    for (const slideNode of document.children) {
+      if (!(slideNode instanceof CommonNode) || slideNode.type !== "slide")
+        continue;
+      const slideStyle = slideNode.props["style"] as
+        | Readonly<Record<string, unknown>>
+        | undefined;
+      const display = slideStyle?.["display"];
+      const mode: "block" | "flex" | "grid" =
+        display === "flex" ? "flex" : display === "grid" ? "grid" : "block";
+      for (const child of slideNode.children) {
+        if (!(child instanceof CommonNode)) continue;
+        const childStyle = child.props["style"] as
+          | Readonly<Record<string, unknown>>
+          | undefined;
+        if (childStyle?.["alignSelf"] === "center") {
+          return mode;
+        }
+      }
+    }
+    return undefined;
+  };
+
+  const threeModeSource: AuthorValueVerificationSource = {
+    capability: "shape",
+    scenarioId: "three-parent-modes",
+    author: "document",
+    create: async () => makeThreeModeDeck(),
+  };
+
+  // (1) Accepting in ANY single parent layout mode (block, flex, or grid) must fail.
+  for (const acceptedMode of ["block", "flex", "grid"] as const) {
+    const failures = await verifyAuthorValueExemptions({
+      roots: [root("shape", "", schema)],
+      documents: [
+        {
+          capability: "shape",
+          scenarioId: "three-parent-modes",
+          author: "document",
+          document: makeThreeModeDeck(),
+        },
+      ],
+      sources: [threeModeSource],
+      exemptions: [exemption],
+      harness: {
+        resolve: async (document) => {
+          const mode = findInjectedParentMode(document);
+          if (mode === undefined || mode === acceptedMode) return undefined;
+          throw new BuildError([
+            {
+              code: "invalid-style",
+              path: "style.alignSelf",
+              message: `rejected in ${mode}`,
+            } as never,
+          ]);
+        },
+        emitPackage: async () => new Uint8Array([1]),
+        readPackage: packageMap,
+      },
+    });
+    assert.equal(
+      failures.length,
+      1,
+      `accepting in ${acceptedMode} parent mode must fail verification`,
+    );
+    assert.match(
+      failures[0]!.message,
+      new RegExp(`accepted during resolve.*\\[parent=${acceptedMode}\\]`, "u"),
+    );
+  }
+
+  // (2) Even when the registered document only authors a block parent, active 3-mode probing
+  // catches acceptance in flex or grid parent containers.
+  for (const acceptedMode of ["flex", "grid"] as const) {
+    const failures = await verifyAuthorValueExemptions({
+      roots: [root("shape", "", schema)],
+      documents: [
+        {
+          capability: "shape",
+          scenarioId: "block-only",
+          author: "document",
+          document: makeBlockOnlyDeck(),
+        },
+      ],
+      sources: [
+        {
+          capability: "shape",
+          scenarioId: "block-only",
+          author: "document",
+          create: async () => makeBlockOnlyDeck(),
+        },
+      ],
+      exemptions: [exemption],
+      harness: {
+        resolve: async (document) => {
+          const mode = findInjectedParentMode(document);
+          if (mode === undefined || mode === acceptedMode) return undefined;
+          throw new BuildError([
+            {
+              code: "invalid-style",
+              path: "style.alignSelf",
+              message: `rejected in ${mode}`,
+            } as never,
+          ]);
+        },
+        emitPackage: async () => new Uint8Array([1]),
+        readPackage: packageMap,
+      },
+    });
+    assert.equal(
+      failures.length,
+      1,
+      `active 3-mode probe must catch acceptance in ${acceptedMode} parent mode`,
+    );
+    assert.match(
+      failures[0]!.message,
+      new RegExp(`accepted during resolve.*\\[parent=${acceptedMode}\\]`, "u"),
+    );
+  }
+
+  // (3) Universal BuildError rejection across block, flex, and grid parent modes passes.
+  const observedModes = new Set<string>();
+  const passed = await verifyAuthorValueExemptions({
+    roots: [root("shape", "", schema)],
+    documents: [
+      {
+        capability: "shape",
+        scenarioId: "three-parent-modes",
+        author: "document",
+        document: makeThreeModeDeck(),
+      },
+    ],
+    sources: [threeModeSource],
+    exemptions: [exemption],
+    harness: {
+      resolve: async (document) => {
+        const mode = findInjectedParentMode(document);
+        if (mode === undefined) return undefined;
+        observedModes.add(mode);
+        throw new BuildError([
+          {
+            code: "invalid-style",
+            path: "style.alignSelf",
+            message: `rejected in ${mode}`,
+          } as never,
+        ]);
+      },
+      emitPackage: async () => new Uint8Array([1]),
+      readPackage: packageMap,
+    },
+  });
+  assert.deepEqual(passed, []);
+  assert.deepEqual([...observedModes].sort(), ["block", "flex", "grid"]);
+});
+
 test("verifies does-not-affect-output by comparing emitted packages", async () => {
   const schema = objectOf({
     style: objectOf({
@@ -807,20 +1121,70 @@ test("public author type extraction covers every capability, hdr, handout format
     "Slide owner motion must be rejected instead of silently ignored",
   );
 
-  const documents = await collectAuthorValueDocuments(
+  const scenarioDocuments = await collectAuthorValueDocuments(
     officialCapabilityNames,
     authorValueScenarios,
   );
+  const specs = buildGenerationSpecs();
+  const optionTargets = buildOptionCoverageTargets(surface);
+  const specCapabilityById = new Map(
+    specs.map((spec) => [spec.id, spec.capability]),
+  );
+  const optionTargetBySpecId = new Map(
+    optionTargets.map((target) => [target.specId, target]),
+  );
+  const [generativeResult, optionsResult] = [
+    await runGenerativeOracle(specs, 1),
+    await runPublicOptionsOracle(surface, { strength: 1, optionTargets }),
+  ];
+
+  const generativeDocuments: AuthorValueDocument[] =
+    generativeResult.verifiedDecks.map((verified, index) => ({
+      capability: specCapabilityById.get(verified.specId) ?? "masters",
+      scenarioId: `generative:${verified.specId}#${index}`,
+      author: "document",
+      document: verified.document,
+    }));
+  const documents: readonly AuthorValueDocument[] = [
+    ...scenarioDocuments,
+    ...generativeDocuments,
+  ];
+  const optionObservations: AuthorOptionObservation[] =
+    optionsResult.optionObservations.flatMap((observation) => {
+      const target = optionTargetBySpecId.get(observation.specId);
+      if (target === undefined) return [];
+      return [
+        {
+          module: target.module,
+          typeName: target.typeName,
+          values: observation.values,
+        },
+      ];
+    });
+
   assertAuthorValueCoverage({
     roots,
     documents,
     exemptions: authorValueExemptions,
+    options: surface.options,
+    optionObservations,
   });
 
-  const sources = collectAuthorValueVerificationSources(
+  const scenarioSources = collectAuthorValueVerificationSources(
     officialCapabilityNames,
     authorValueScenarios,
   );
+  const generativeSources: AuthorValueVerificationSource[] =
+    generativeResult.verifiedDecks.map((verified, index) => ({
+      capability: specCapabilityById.get(verified.specId) ?? "masters",
+      scenarioId: `generative:${verified.specId}#${index}`,
+      author: "document",
+      create: async () => verified.document,
+    }));
+  const sources: readonly AuthorValueVerificationSource[] = [
+    ...scenarioSources,
+    ...generativeSources,
+  ];
   const harness: AuthorValueExemptionHarness = {
     resolve: (document) => resolve(document),
     emitPackage: async (document) =>

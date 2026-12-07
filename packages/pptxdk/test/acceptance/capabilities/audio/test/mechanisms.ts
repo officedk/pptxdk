@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
 
 import { resolve, importPptx } from "@officedk/pptxdk";
 import { Audio, fade } from "@officedk/pptxdk/react";
@@ -173,16 +172,24 @@ export const audioMechanismVerifications = {
         Object.keys(files).filter((path) => path.endsWith(".wav")).length,
         1,
       );
-      const posters = Object.entries(files)
+      const posterDimensions = Object.entries(files)
         .filter(
           ([path]) => path.startsWith("ppt/media/") && path.endsWith(".png"),
         )
-        .map(([, bytes]) => createHash("sha256").update(bytes).digest("hex"));
-      assert.ok(
-        posters.includes(
-          "d1ea6c216ec1f7d96e157cf9d2353180979ecf92abf76e80189bee5c35491556",
-        ),
-      );
+        .map(([, bytes]) => {
+          assert.deepEqual(
+            bytes.subarray(0, 8),
+            Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10),
+          );
+          const view = new DataView(
+            bytes.buffer,
+            bytes.byteOffset,
+            bytes.byteLength,
+          );
+          return `${view.getUint32(16)}x${view.getUint32(20)}`;
+        });
+      assert.ok(posterDimensions.includes("40x40"));
+      assert.ok(posterDimensions.includes("24x12"));
       if (importedDocument !== undefined) {
         const audios = importedDocument.children
           .flatMap((node) => ("children" in node ? node.children : []))

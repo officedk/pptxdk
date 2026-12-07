@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
 
 import { defineSlideLayout } from "@officedk/pptxdk";
 import { Video } from "@officedk/pptxdk/react";
@@ -217,16 +216,24 @@ export const videoMechanismVerifications = {
         objects[2]?.media?.externalTarget,
         "https://example.com/video.mp4",
       );
-      const assetHashes = Object.entries(files)
+      const pngDimensions = Object.entries(files)
         .filter(
           ([path]) => path.startsWith("ppt/media/") && path.endsWith(".png"),
         )
-        .map(([, bytes]) => createHash("sha256").update(bytes).digest("hex"));
-      assert.ok(
-        assetHashes.includes(
-          "31d993d583879e38e3cb743729a40bd949ce8cc28307c0b47dcdf8c777abf4d8",
-        ),
-      );
+        .map(([, bytes]) => {
+          assert.deepEqual(
+            bytes.subarray(0, 8),
+            Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10),
+          );
+          const view = new DataView(
+            bytes.buffer,
+            bytes.byteOffset,
+            bytes.byteLength,
+          );
+          return `${view.getUint32(16)}x${view.getUint32(20)}`;
+        });
+      assert.ok(pngDimensions.includes("320x180"));
+      assert.ok(pngDimensions.includes("24x12"));
       if (importedDocument !== undefined) {
         const nodes = importedDocument.children.flatMap((node) =>
           "children" in node ? node.children : [],

@@ -89,8 +89,6 @@ const listLevelStyleKeys = new Set([
   "textShadow",
   "textStroke",
   "textTransform",
-  "textWrap",
-  "verticalAlign",
   "list",
   "marginLeft",
   "indent",

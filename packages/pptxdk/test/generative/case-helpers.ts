@@ -1,10 +1,15 @@
 /** Shared helpers for the generation-layer oracle, perturbation probes and counterexample tests. */
 import type { CommonNode } from "@officedk/pptxdk";
-import { deck, type DeckAuthorProps } from "@officedk/pptxdk/vanilla";
+import {
+  deck,
+  slideMaster,
+  type DeckAuthorProps,
+} from "@officedk/pptxdk/vanilla";
 
 export type ComposableCase = {
   readonly deckProps: DeckAuthorProps;
   readonly masters: readonly CommonNode[];
+  readonly sharedMasterLayouts?: readonly CommonNode[];
   readonly slides: readonly CommonNode[];
   readonly sections: readonly CommonNode[];
 };
@@ -14,6 +19,18 @@ export function composeCaseFragment(fragment: ComposableCase): CommonNode {
   const document = deck(fragment.deckProps);
   if (fragment.sections.length > 0) document.append(...fragment.sections);
   if (fragment.masters.length > 0) document.append(...fragment.masters);
+  if (
+    fragment.sharedMasterLayouts !== undefined &&
+    fragment.sharedMasterLayouts.length > 0
+  ) {
+    document.append(
+      slideMaster({
+        id: "fragment-shared-master",
+        name: "Fragment Shared Master",
+        preserve: true,
+      }).append(...fragment.sharedMasterLayouts),
+    );
+  }
   if (fragment.slides.length > 0) document.append(...fragment.slides);
   return document;
 }

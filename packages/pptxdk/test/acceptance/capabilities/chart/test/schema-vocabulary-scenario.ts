@@ -3,9 +3,11 @@ import { readFileSync } from "node:fs";
 
 import type { CommonNode } from "@officedk/pptxdk";
 import {
+  after,
   appear,
   breathe,
   collapse,
+  createMotionScopeHandle,
   disappear,
   fade,
   fadeOut,
@@ -31,12 +33,28 @@ import {
   type BoxAuthorProps,
   type ShapeAuthorProps,
 } from "@officedk/pptxdk/vanilla";
-import { box, chart, deck, shape, slide, text } from "@officedk/pptxdk/vanilla";
+import {
+  box,
+  chart,
+  deck,
+  motionScope,
+  shape,
+  slide,
+  text,
+} from "@officedk/pptxdk/vanilla";
 import { strFromU8, unzipSync } from "fflate";
 import { createElement } from "react";
 
 import type { CapabilityScenario } from "../../../acceptance-runner.ts";
-import { Box, Chart, Deck, Shape, Slide, Text } from "../../../adapters.ts";
+import {
+  Box,
+  Chart,
+  Deck,
+  MotionScope,
+  Shape,
+  Slide,
+  Text,
+} from "../../../adapters.ts";
 
 const jostRegular = readFileSync(
   new URL("../../../../assets/fonts/Jost-400-Book.ttf", import.meta.url),
@@ -400,6 +418,8 @@ const themeChart = vocabularyChart("theme-format-scheme", {
   },
 });
 
+const chartTimingScope = createMotionScopeHandle();
+
 const chartOptionCharts: readonly ChartProps[] = [
   vocabularyChart("group-labels-off", {
     groups: [{ kind: "column", data, series, dataLabels: false }],
@@ -482,30 +502,16 @@ const chartOptionCharts: readonly ChartProps[] = [
   ),
   ...(
     [
-      ["start", { type: "motion-moment", scope: "deck", point: "start" }],
-      ["end", { type: "motion-moment", scope: "deck", point: "end" }],
-      [
-        "named",
-        {
-          type: "motion-moment",
-          scope: "deck",
-          point: "named",
-          name: "cue",
-        },
-      ],
-      [
-        "offset",
-        {
-          type: "motion-offset",
-          moment: { type: "motion-moment", scope: "deck", point: "start" },
-          offsetMs: 100,
-        },
-      ],
+      ["start", chartTimingScope.start],
+      ["end", chartTimingScope.end],
+      ["named", chartTimingScope.cue("cue")],
+      ["offset", after(chartTimingScope.start, 100)],
     ] as readonly (readonly [string, StartAt])[]
   ).map(([label, startAt], index) =>
     vocabularyChart(
       `start-at-${label}`,
       {
+        enter: fade(),
         startAt,
         groups: [axisGroup("cat")],
         axes: { cat: { kind: "category" }, value: { kind: "value" } },
@@ -814,6 +820,14 @@ function pageCharts(pages: readonly (readonly ChartProps[])[]) {
     createElement(
       Slide,
       { id: `vocabulary-${index + 1}` },
+      ...(charts === chartOptionCharts
+        ? [
+            createElement(MotionScope, {
+              scope: chartTimingScope,
+              publishEnd: chartTimingScope.cue("cue"),
+            }),
+          ]
+        : []),
       ...charts.map((props) => createElement(Chart, props)),
     ),
   );
@@ -822,6 +836,13 @@ function pageCharts(pages: readonly (readonly ChartProps[])[]) {
 function pageChartsDocument(pages: readonly (readonly ChartProps[])[]) {
   return pages.map((charts, index) =>
     slide({ id: `vocabulary-${index + 1}` }).append(
+      ...(charts === chartOptionCharts
+        ? [
+            motionScope(chartTimingScope, {
+              publishEnd: chartTimingScope.cue("cue"),
+            }),
+          ]
+        : []),
       ...charts.map((props) => chart(props)),
     ),
   );

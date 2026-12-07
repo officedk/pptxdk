@@ -1481,6 +1481,26 @@ function motionPlan(
     }
   >();
   for (const scope of scopes.values()) {
+    if (
+      scope.declaration.implicit === true &&
+      (scope.declaration.startAt !== undefined ||
+        scope.declaration.publishStart !== undefined ||
+        scope.declaration.publishEnd !== undefined) &&
+      collectActiveSteps(scope.declaration.identity).size === 0
+    ) {
+      const field =
+        scope.declaration.startAt !== undefined
+          ? "startAt"
+          : scope.declaration.publishStart !== undefined
+            ? "publishStart"
+            : "publishEnd";
+      fail(
+        "invalid-motion",
+        `${field} requires at least one animation effect on the element or its descendants (or an explicit MotionScope)`,
+        scope.path,
+        field,
+      );
+    }
     const keys = scopeSteps(scope);
     if (
       (scope.declaration.publishStart !== undefined ||

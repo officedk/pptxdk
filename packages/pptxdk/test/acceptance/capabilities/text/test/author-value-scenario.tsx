@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 
 import {
+  after,
   appear,
   breathe,
   collapse,
+  createMotionScopeHandle,
   disappear,
   fade,
   fadeOut,
@@ -29,6 +31,7 @@ import {
   chart,
   dateTime,
   deck,
+  motionScope,
   paragraph,
   shape,
   slide,
@@ -42,6 +45,7 @@ import {
   Chart,
   DateTime,
   Deck,
+  MotionScope,
   P,
   Shape,
   Slide,
@@ -78,6 +82,8 @@ type MotionProps = Pick<
   TextAuthorProps,
   "enter" | "emphasis" | "exit" | "startAt"
 >;
+
+const anchorScope = createMotionScopeHandle();
 
 const motionVariants: readonly MotionProps[] = [
   ...["left", "right", "top", "bottom"].map((from) => ({
@@ -130,25 +136,20 @@ const motionVariants: readonly MotionProps[] = [
     emphasis: onStep(1, spin()),
   },
   {
-    startAt: { type: "motion-moment", scope: "deck", point: "start" },
+    enter: fade(),
+    startAt: anchorScope.start,
   },
   {
-    startAt: { type: "motion-moment", scope: "deck", point: "end" },
+    enter: fade(),
+    startAt: anchorScope.end,
   },
   {
-    startAt: {
-      type: "motion-moment",
-      scope: "deck",
-      point: "named",
-      name: "anchor",
-    },
+    enter: fade(),
+    startAt: anchorScope.cue("anchor"),
   },
   {
-    startAt: {
-      type: "motion-offset",
-      moment: { type: "motion-moment", scope: "deck", point: "start" },
-      offsetMs: 250,
-    },
+    enter: fade(),
+    startAt: after(anchorScope.start, 250),
   },
 ];
 
@@ -318,6 +319,10 @@ export const textAuthorValueScenario: CapabilityScenario = {
             ),
           ),
         ),
+        createElement(MotionScope, {
+          scope: anchorScope,
+          publishEnd: anchorScope.cue("anchor"),
+        }),
         ...motionVariants.map((motion, index) =>
           createElement(
             Text,
@@ -398,6 +403,7 @@ export const textAuthorValueScenario: CapabilityScenario = {
             },
           },
         ),
+        motionScope(anchorScope, { publishEnd: anchorScope.cue("anchor") }),
         ...motionVariants.map((motion, index) =>
           text(`m${index}`, {
             id: `av-motion-${index}`,

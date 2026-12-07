@@ -133,40 +133,41 @@ function cartesianRows(
   }
 }
 
-function coverageKeysForRow(
-  parameters: readonly CoveringParameter[],
+function coverageKeysForNewColumn(
   row: readonly number[],
-  lastColumn: number,
-  strength: number,
+  prefixCombinations: readonly (readonly number[])[],
+  nextColumn: number,
 ): readonly string[] {
-  const columns = Array.from({ length: lastColumn + 1 }, (_, index) => index);
+  const nextValue = row[nextColumn]!;
+  if (nextValue === unset) return [];
   const keys: string[] = [];
-  for (const subset of combinationKeys(columns, strength)) {
-    keys.push(
-      tupleKey(
-        subset,
-        subset.map((column) => row[column]!),
-      ),
-    );
+  for (const columns of prefixCombinations) {
+    let complete = true;
+    const values: number[] = [];
+    for (const column of columns) {
+      const value = row[column]!;
+      if (value === unset) {
+        complete = false;
+        break;
+      }
+      values.push(value);
+    }
+    if (!complete) continue;
+    keys.push(tupleKey([...columns, nextColumn], [...values, nextValue]));
   }
   return keys;
 }
 
 function buildUncovered(
   parameters: readonly CoveringParameter[],
+  prefixCombinations: readonly (readonly number[])[],
   nextColumn: number,
-  strength: number,
 ): Map<string, UncoveredTuple> {
   const uncovered = new Map<string, UncoveredTuple>();
-  const existing = Array.from({ length: nextColumn }, (_, index) => index);
-  const combinations = combinationKeys(existing, strength - 1);
-  for (const columns of combinations) {
+  const nextDomain = parameters[nextColumn]!.values.length;
+  for (const columns of prefixCombinations) {
     for (const values of valueCombinations(parameters, columns)) {
-      for (
-        let value = 0;
-        value < parameters[nextColumn]!.values.length;
-        value += 1
-      ) {
+      for (let value = 0; value < nextDomain; value += 1) {
         const tupleColumns = [...columns, nextColumn];
         const tupleValues = [...values, value];
         const key = tupleKey(tupleColumns, tupleValues);
@@ -195,18 +196,142 @@ function compatible(row: readonly number[], tuple: UncoveredTuple): boolean {
 function fillRow(
   row: number[],
   tuple: UncoveredTuple,
-  parameters: readonly CoveringParameter[],
-  strength: number,
+  prefixCombinations: readonly (readonly number[])[],
+  nextColumn: number,
 ): readonly string[] {
   for (let index = 0; index < tuple.columns.length; index += 1) {
     row[tuple.columns[index]!] = tuple.values[index]!;
   }
-  return coverageKeysForRow(
-    parameters,
-    row,
-    tuple.columns[tuple.columns.length - 1]!,
-    strength,
-  );
+  return coverageKeysForNewColumn(row, prefixCombinations, nextColumn);
+}
+
+/**
+ * Specialized pairwise (`strength === 2`) column extension using a dense `Uint8Array` bitset so
+ * large full-surface declaration matrices build in milliseconds while keeping exact IPOG order.
+ */
+function extendPairwiseColumn(
+  sorted: readonly CoveringParameter[],
+  rows: number[][],
+  nextColumn: number,
+): void {
+  const nextDomain = sorted[nextColumn]!.values.length;
+  const colOffsets = new Int32Array(nextColumn);
+  let totalPrefixValues = 0;
+  for (let col = 0; col < nextColumn; col += 1) {
+    colOffsets[col] = totalPrefixValues;
+    totalPrefixValues += sorted[col]!.values.length;
+  }
+  const uncovered = new Uint8Array(totalPrefixValues * nextDomain);
+  uncovered.fill(1);
+  let remaining = uncovered.length;
+
+  const frequencies = new Int32Array(nextDomain);
+  for (const row of rows) {
+    row.push(unset);
+    let bestValue = 0;
+    let bestCovered = -1;
+    if (remaining > 0) {
+      for (let value = 0; value < nextDomain; value += 1) {
+        let covered = 0;
+        for (let col = 0; col < nextColumn; col += 1) {
+          const idx = (colOffsets[col]! + row[col]!) * nextDomain + value;
+          covered += uncovered[idx]!;
+        }
+        if (
+          covered > bestCovered ||
+          (covered === bestCovered &&
+            frequencies[value]! < frequencies[bestValue]!)
+        ) {
+          bestCovered = covered;
+          bestValue = value;
+        }
+      }
+    } else {
+      for (let value = 1; value < nextDomain; value += 1) {
+        if (frequencies[value]! < frequencies[bestValue]!) bestValue = value;
+      }
+    }
+    row[nextColumn] = bestValue;
+    frequencies[bestValue] = frequencies[bestValue]! + 1;
+    if (remaining > 0) {
+      for (let col = 0; col < nextColumn; col += 1) {
+        const idx = (colOffsets[col]! + row[col]!) * nextDomain + bestValue;
+        if (uncovered[idx] === 1) {
+          uncovered[idx] = 0;
+          remaining -= 1;
+        }
+      }
+    }
+  }
+
+  if (remaining > 0) {
+    const pending: {
+      readonly key: string;
+      readonly col: number;
+      readonly colValue: number;
+      readonly nextValue: number;
+      readonly idx: number;
+    }[] = [];
+    for (let col = 0; col < nextColumn; col += 1) {
+      const colDomain = sorted[col]!.values.length;
+      const base = colOffsets[col]!;
+      for (let colValue = 0; colValue < colDomain; colValue += 1) {
+        const rowBase = (base + colValue) * nextDomain;
+        for (let nextValue = 0; nextValue < nextDomain; nextValue += 1) {
+          const idx = rowBase + nextValue;
+          if (uncovered[idx] === 1) {
+            pending.push({
+              key: `${col},${nextColumn}|${colValue},${nextValue}`,
+              col,
+              colValue,
+              nextValue,
+              idx,
+            });
+          }
+        }
+      }
+    }
+    pending.sort((left, right) => compareText(left.key, right.key));
+
+    const verticalStart = rows.length;
+    for (const tuple of pending) {
+      if (uncovered[tuple.idx] === 0) continue;
+      let target: number[] | undefined;
+      for (let index = verticalStart; index < rows.length; index += 1) {
+        const candidate = rows[index]!;
+        const cCell = candidate[tuple.col]!;
+        const nCell = candidate[nextColumn]!;
+        if (
+          (cCell === unset || cCell === tuple.colValue) &&
+          (nCell === unset || nCell === tuple.nextValue)
+        ) {
+          target = candidate;
+          break;
+        }
+      }
+      if (target === undefined) {
+        target = Array.from({ length: nextColumn + 1 }, () => unset);
+        rows.push(target);
+      }
+      target[tuple.col] = tuple.colValue;
+      target[nextColumn] = tuple.nextValue;
+      for (let col = 0; col < nextColumn; col += 1) {
+        const value = target[col]!;
+        if (value === unset) continue;
+        const idx = (colOffsets[col]! + value) * nextDomain + tuple.nextValue;
+        uncovered[idx] = 0;
+      }
+    }
+  }
+
+  for (let rowIndex = 0; rowIndex < rows.length; rowIndex += 1) {
+    const row = rows[rowIndex]!;
+    for (let column = 0; column <= nextColumn; column += 1) {
+      if (row[column] === unset) {
+        row[column] = rowIndex % sorted[column]!.values.length;
+      }
+    }
+  }
 }
 
 /**
@@ -228,8 +353,14 @@ export function generateCoveringArrayPlan<Value>(
 
   const rows = cartesianRows(sorted, strength);
   for (let nextColumn = strength; nextColumn < sorted.length; nextColumn += 1) {
+    if (strength === 2) {
+      extendPairwiseColumn(sorted, rows, nextColumn);
+      continue;
+    }
     for (const row of rows) row.push(unset);
-    let uncovered = buildUncovered(sorted, nextColumn, strength);
+    const existing = Array.from({ length: nextColumn }, (_, index) => index);
+    const prefixCombinations = combinationKeys(existing, strength - 1);
+    const uncovered = buildUncovered(sorted, prefixCombinations, nextColumn);
 
     // Horizontal growth: extend every existing row with the value that covers most pending tuples.
     // The per-column value frequencies are maintained incrementally instead of rescanning all rows
@@ -247,10 +378,7 @@ export function generateCoveringArrayPlan<Value>(
         value += 1
       ) {
         let covered = 0;
-        for (const columns of combinationKeys(
-          Array.from({ length: nextColumn }, (_, index) => index),
-          strength - 1,
-        )) {
+        for (const columns of prefixCombinations) {
           const values = columns.map((column) => row[column]!);
           if (
             uncovered.has(
@@ -273,7 +401,7 @@ export function generateCoveringArrayPlan<Value>(
       frequencies[bestValue] = (frequencies[bestValue] ?? 0) + 1;
       removeCovered(
         uncovered,
-        coverageKeysForRow(sorted, row, nextColumn, strength),
+        coverageKeysForNewColumn(row, prefixCombinations, nextColumn),
       );
     }
 
@@ -294,7 +422,10 @@ export function generateCoveringArrayPlan<Value>(
         target = Array.from({ length: nextColumn + 1 }, () => unset);
         rows.push(target);
       }
-      removeCovered(uncovered, fillRow(target, tuple, sorted, strength));
+      removeCovered(
+        uncovered,
+        fillRow(target, tuple, prefixCombinations, nextColumn),
+      );
     }
 
     for (let rowIndex = 0; rowIndex < rows.length; rowIndex += 1) {

@@ -1818,6 +1818,20 @@ export function resolveMotionContributions(
             local.publishStart !== undefined ||
             local.publishEnd !== undefined;
           let targetScopes = childFrame.scopes;
+          if (hasLocalTiming && entries.length === 0) {
+            const field =
+              local.startAt !== undefined
+                ? "startAt"
+                : local.publishStart !== undefined
+                  ? "publishStart"
+                  : "publishEnd";
+            throw new CapabilityError(
+              "invalid-motion",
+              `${field} requires at least one animation effect on the element (or an explicit MotionScope)`,
+              localContribution.path,
+              { field },
+            );
+          }
           if (hasLocalTiming && entries.length > 0) {
             const parent = childFrame.scopes.at(-1);
             const implicitScope: MotionScopeDeclaration = Object.freeze({

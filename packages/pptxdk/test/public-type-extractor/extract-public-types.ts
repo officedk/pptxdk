@@ -1607,10 +1607,27 @@ function verifyModuleExports(checker: Checker, entrySource: unknown): void {
   }
 }
 
+const publicTypeSurfaceCache = new Map<string, PublicTypeSurface>();
+
+/** Recursively freezes an extracted surface so callers can share one immutable instance. */
+function deepFreezeSurface<T>(value: T): T {
+  if (typeof value !== "object" || value === null || Object.isFrozen(value)) {
+    return value;
+  }
+  Object.freeze(value);
+  for (const child of Object.values(value)) deepFreezeSurface(child);
+  return value;
+}
+
 /**
  * Normalizes every public authoring declaration and stage option type from the
  * built `@officedk/pptxdk` declarations. Throws `UnsupportedPublicTypeError`
  * for any compiler construct that is not explicitly supported.
+ *
+ * Results are memoized per resolved package root and deeply frozen: every caller
+ * in one process shares the same immutable surface without restarting the
+ * compiler, and mutation attempts fail immediately instead of drifting between
+ * the generator, certifier, and value-coverage layers.
  */
 export function extractPublicTypes(options?: {
   readonly packageRoot?: string;
@@ -1618,6 +1635,8 @@ export function extractPublicTypes(options?: {
   const packageRoot = resolve(
     options?.packageRoot ?? fileURLToPath(new URL("../../", import.meta.url)),
   );
+  const cached = publicTypeSurfaceCache.get(packageRoot);
+  if (cached !== undefined) return cached;
   const opened = openCompilerSession({
     packageRoot,
     entrySource: surfaceSource(),
@@ -1710,7 +1729,12 @@ export function extractPublicTypes(options?: {
     }
 
     verifyModuleExports(checker, session.entrySource);
-    return { declarations, options };
+    const surface = deepFreezeSurface<PublicTypeSurface>({
+      declarations,
+      options,
+    });
+    publicTypeSurfaceCache.set(packageRoot, surface);
+    return surface;
   } finally {
     opened.close();
   }

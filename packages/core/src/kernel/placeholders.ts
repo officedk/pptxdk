@@ -205,7 +205,15 @@ export const paragraphIndentSchema = z
     "Indent exceeds the DrawingML paragraph indent range",
   );
 
-export type PlaceholderLevelStyle = TextStyle & {
+/**
+ * Paragraph and run properties valid on DrawingML `<a:lvl1pPr>`..`<a:lvl9pPr>` list levels.
+ * Text-body attributes (`verticalAlign`, `textWrap`) belong on `<a:bodyPr>` (`PlaceholderStyle`),
+ * never on paragraph-level style entries.
+ */
+export type PlaceholderLevelStyle = Omit<
+  TextStyle,
+  "verticalAlign" | "textWrap"
+> & {
   readonly list?: TextList | undefined;
   readonly marginLeft?: number | undefined;
   readonly indent?: number | undefined;
@@ -214,7 +222,21 @@ export type PlaceholderLevelStyle = TextStyle & {
 
 const rawPlaceholderLevelStyleSchema = z
   .strictObject({
-    ...textStyleShape,
+    fontFamily: textStyleShape.fontFamily,
+    eastAsianFontFamily: textStyleShape.eastAsianFontFamily,
+    fontSize: textStyleShape.fontSize,
+    fontWeight: textStyleShape.fontWeight,
+    fontStyle: textStyleShape.fontStyle,
+    color: textStyleShape.color,
+    lineHeight: textStyleShape.lineHeight,
+    align: textStyleShape.align,
+    spacingAfter: textStyleShape.spacingAfter,
+    letterSpacing: textStyleShape.letterSpacing,
+    textTransform: textStyleShape.textTransform,
+    textDecoration: textStyleShape.textDecoration,
+    textStroke: textStyleShape.textStroke,
+    textShadow: textStyleShape.textShadow,
+    lang: textStyleShape.lang,
     list: rawTextListSchema.optional(),
     marginLeft: paragraphMarginLeftSchema.optional(),
     indent: paragraphIndentSchema.optional(),

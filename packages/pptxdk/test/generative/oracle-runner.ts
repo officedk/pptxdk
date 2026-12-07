@@ -31,6 +31,7 @@ import {
   fillColor,
   font,
   importPptx,
+  motionSchedule,
   path,
   preview,
   resolve,
@@ -65,19 +66,35 @@ import {
   paragraph,
   shape,
   slide,
+  slideMaster,
+  span,
   text,
+  chart,
 } from "@officedk/pptxdk/vanilla";
 import { validatePptx } from "@pptxdk/validation";
 import React from "react";
 
 import type { PublicTypeSurface } from "../public-type-extractor/extract-public-types.ts";
 import type { CaseFragment, GenerationSpec } from "./base-templates.ts";
-import { describeError, sameBytes } from "./case-helpers.ts";
-import type { VariedSlot } from "./coverage-certifier.ts";
+import {
+  composeCaseFragment,
+  describeError,
+  sameBytes,
+} from "./case-helpers.ts";
+import {
+  deriveOptionSlots,
+  type LayoutContext,
+  type OptionCoverageTarget,
+  type OptionRejection,
+  type OptionValueObservation,
+  type VariedSlot,
+} from "./coverage-certifier.ts";
 import { generateCoveringArrayPlan } from "./ipog.ts";
 
 export type VerifiedDeck = {
   readonly specId: string;
+  /** Unique authoring ids of the target nodes certified by this batch document. */
+  readonly targetIds: readonly string[];
   readonly document: CommonNode;
 };
 
@@ -86,9 +103,11 @@ export type ConfirmedRejection = {
   readonly declaration: string;
   readonly isolatedCaseCount: number;
   readonly diagnostics: readonly BuildDiagnostic[];
-  readonly props: Readonly<Record<string, unknown>>;
   /** The exact property values of the minimal isolated case that was rejected. */
   readonly variedSlots: readonly VariedSlot[];
+  readonly layoutContext?: LayoutContext;
+  /** Spec baseline props without `variedSlots`, independently verified to pass `resolve`. */
+  readonly contextProps?: Readonly<Record<string, unknown>>;
   readonly summary: string;
 };
 
@@ -143,6 +162,8 @@ type PreparedCase = {
   readonly props: Readonly<Record<string, unknown>>;
   readonly assignments: ReadonlyMap<string, unknown>;
   readonly summary: string;
+  /** Authoring id of the target node; batch decks carry one unique id per case. */
+  readonly targetId?: string;
   /** Isolation cases carry the exact varied slots that produced them. */
   readonly variedSlots?: readonly VariedSlot[];
   /** Rebuilds the declaration nodes for every composition attempt; nodes cannot be reattached. */
@@ -156,6 +177,7 @@ type RunContext = {
   readonly ledger: Ledger;
   readonly stages: OracleStages;
   readonly mode: RunMode;
+  readonly baselineProps?: Readonly<Record<string, unknown>>;
   /** Called once per case after the full positive contract succeeds on a single-case batch. */
   readonly onCaseVerified?: (item: PreparedCase) => void;
   /** Called once per case when an isolated `BuildError` confirms the case is rejected. */
@@ -166,8 +188,12 @@ class Ledger {
   readonly verifiedDecks: VerifiedDeck[] = [];
   readonly confirmedRejections: ConfirmedRejection[] = [];
 
-  recordVerifiedDeck(specId: string, document: CommonNode): void {
-    this.verifiedDecks.push({ specId, document });
+  recordVerifiedDeck(
+    specId: string,
+    document: CommonNode,
+    targetIds: readonly string[],
+  ): void {
+    this.verifiedDecks.push({ specId, targetIds, document });
   }
 
   recordConfirmedRejection(entry: ConfirmedRejection): void {
@@ -184,6 +210,44 @@ function diagnosticsText(diagnostics: readonly BuildDiagnostic[]): string {
     .join("; ");
 }
 
+const slideScopedDeclarations = new Set([
+  "slide",
+  "notes",
+  "comment",
+  "motion-scope",
+  "motion-step",
+]);
+
+function isPlainSlideWrapper(slideNode: CommonNode): boolean {
+  if (slideNode.type !== "slide") return false;
+  const keys = Object.keys(slideNode.props);
+  return keys.length === 0 || (keys.length === 1 && keys[0] === "id");
+}
+
+function canPackSlideChildren(
+  spec: GenerationSpec,
+  fragments: readonly CaseFragment[],
+): boolean {
+  if (
+    fragments.length <= 1 ||
+    spec.singleton ||
+    spec.id === "motion-effects" ||
+    slideScopedDeclarations.has(spec.declaration)
+  ) {
+    return false;
+  }
+  return fragments.every(
+    (fragment) =>
+      fragment.masters.length === 0 &&
+      (fragment.sharedMasterLayouts?.length ?? 0) === 0 &&
+      fragment.sections.length === 0 &&
+      fragment.slides.length === 1 &&
+      isPlainSlideWrapper(fragment.slides[0]!),
+  );
+}
+
+const SLIDE_PACK_LIMIT = 50;
+
 function composeBatchDeck(
   spec: GenerationSpec,
   cases: readonly PreparedCase[],
@@ -193,14 +257,61 @@ function composeBatchDeck(
   const document = deck(
     spec.singleton ? first.deckProps : { width: 1280, height: 720 },
   );
+  if (canPackSlideChildren(spec, fragments)) {
+    for (
+      let offset = 0;
+      offset < fragments.length;
+      offset += SLIDE_PACK_LIMIT
+    ) {
+      const slice = fragments.slice(offset, offset + SLIDE_PACK_LIMIT);
+      const packedSlide = slide({
+        id: `${spec.id}-batch-slide-${offset}`,
+      });
+      for (const fragment of slice) {
+        const wrapper = fragment.slides[0]!;
+        for (const child of Array.from(wrapper.children)) {
+          if (child instanceof CommonNode) {
+            child.remove();
+            packedSlide.append(child);
+          }
+        }
+      }
+      document.append(packedSlide);
+    }
+    return document;
+  }
   for (const fragment of fragments) {
     if (fragment.sections.length > 0) document.append(...fragment.sections);
   }
+  const sharedLayouts: CommonNode[] = [];
   for (const fragment of fragments) {
     if (fragment.masters.length > 0) document.append(...fragment.masters);
+    if (
+      fragment.sharedMasterLayouts !== undefined &&
+      fragment.sharedMasterLayouts.length > 0
+    ) {
+      sharedLayouts.push(...fragment.sharedMasterLayouts);
+    }
   }
-  for (const fragment of fragments) {
-    if (fragment.slides.length > 0) document.append(...fragment.slides);
+  if (sharedLayouts.length > 0) {
+    document.append(
+      slideMaster({
+        id: `${spec.id}-shared-master`,
+        name: `Shared Master ${spec.id}`,
+        preserve: true,
+      }).append(...sharedLayouts),
+    );
+  }
+  const keepSingleBlankSlide =
+    fragments.length > 1 &&
+    (spec.id === "master-placeholders" || spec.id === "layout-placeholders");
+  if (keepSingleBlankSlide) {
+    const anchor = fragments.find((fragment) => fragment.slides.length > 0);
+    if (anchor !== undefined) document.append(anchor.slides[0]!);
+  } else {
+    for (const fragment of fragments) {
+      if (fragment.slides.length > 0) document.append(...fragment.slides);
+    }
   }
   return document;
 }
@@ -325,8 +436,13 @@ async function classifyPhaseOne(
             declaration: context.spec.declaration,
             isolatedCaseCount: 1,
             diagnostics: error.diagnostics,
-            props: cases[0]!.props,
             variedSlots: cases[0]!.variedSlots ?? [],
+            ...(context.spec.target.layoutContext === undefined
+              ? {}
+              : { layoutContext: context.spec.target.layoutContext }),
+            ...(context.baselineProps === undefined
+              ? {}
+              : { contextProps: context.baselineProps }),
             summary: cases[0]!.summary,
           });
         }
@@ -355,35 +471,45 @@ async function classifyPhaseOne(
 async function verifyPassingBatch(
   context: RunContext,
   cases: readonly PreparedCase[],
+  precomputedArtifact?: InitialArtifact,
 ): Promise<void> {
   if (cases.length === 0) return;
   let artifact: InitialArtifact;
-  try {
-    const document = composeBatchDeck(context.spec, cases);
-    artifact = await emitInitialArtifact(context.stages, document);
-  } catch (error) {
-    if (cases.length > 1) {
-      const mid = Math.floor(cases.length / 2);
-      await verifyPassingBatch(context, cases.slice(0, mid));
-      await verifyPassingBatch(context, cases.slice(mid));
-      return;
-    }
-    if (error instanceof BuildError) {
-      if (context.mode === "isolation") {
-        context.ledger.recordConfirmedRejection({
-          specId: context.spec.id,
-          declaration: context.spec.declaration,
-          isolatedCaseCount: 1,
-          diagnostics: error.diagnostics,
-          props: cases[0]!.props,
-          variedSlots: cases[0]!.variedSlots ?? [],
-          summary: cases[0]!.summary,
-        });
+  if (precomputedArtifact !== undefined) {
+    artifact = precomputedArtifact;
+  } else {
+    try {
+      const document = composeBatchDeck(context.spec, cases);
+      artifact = await emitInitialArtifact(context.stages, document);
+    } catch (error) {
+      if (cases.length > 1) {
+        const mid = Math.floor(cases.length / 2);
+        await verifyPassingBatch(context, cases.slice(0, mid));
+        await verifyPassingBatch(context, cases.slice(mid));
+        return;
       }
-      context.onCaseRejected?.(cases[0]!);
-      return;
+      if (error instanceof BuildError) {
+        if (context.mode === "isolation") {
+          context.ledger.recordConfirmedRejection({
+            specId: context.spec.id,
+            declaration: context.spec.declaration,
+            isolatedCaseCount: 1,
+            diagnostics: error.diagnostics,
+            variedSlots: cases[0]!.variedSlots ?? [],
+            ...(context.spec.target.layoutContext === undefined
+              ? {}
+              : { layoutContext: context.spec.target.layoutContext }),
+            ...(context.baselineProps === undefined
+              ? {}
+              : { contextProps: context.baselineProps }),
+            summary: cases[0]!.summary,
+          });
+        }
+        context.onCaseRejected?.(cases[0]!);
+        return;
+      }
+      throw formatCaseFailure(cases[0]!, "during composition", error);
     }
-    throw formatCaseFailure(cases[0]!, "during composition", error);
   }
   try {
     await verifyPositiveArtifact(context.stages, artifact);
@@ -396,18 +522,93 @@ async function verifyPassingBatch(
     }
     throw formatCaseFailure(cases[0]!, "the positive contract", error);
   }
-  context.ledger.recordVerifiedDeck(context.spec.id, artifact.document);
+  context.ledger.recordVerifiedDeck(
+    context.spec.id,
+    artifact.document,
+    cases.flatMap((item) =>
+      item.targetId === undefined ? [] : [item.targetId],
+    ),
+  );
   for (const item of cases) context.onCaseVerified?.(item);
+}
+
+/**
+ * Fast path for clean chunks: tries stage 1 once and immediately runs stage 2 on the resulting
+ * artifact instead of repeating `resolve` + `emit`. Only chunks containing a stage-1 `BuildError`
+ * fall back to bisection classification followed by positive-contract verification.
+ */
+async function executeBatchedCases(
+  context: RunContext,
+  cases: readonly PreparedCase[],
+  chunkSize: number,
+): Promise<void> {
+  const mixedPassing: PreparedCase[] = [];
+  for (let offset = 0; offset < cases.length; offset += chunkSize) {
+    const chunk = cases.slice(offset, offset + chunkSize);
+    if (chunk.length === 0) continue;
+    let artifact: InitialArtifact | undefined;
+    try {
+      artifact = await emitInitialArtifact(
+        context.stages,
+        composeBatchDeck(context.spec, chunk),
+      );
+    } catch (error) {
+      if (!(error instanceof BuildError)) {
+        if (chunk.length === 1) {
+          throw formatCaseFailure(chunk[0]!, "during composition", error);
+        }
+        const mid = Math.floor(chunk.length / 2);
+        mixedPassing.push(
+          ...(await classifyPhaseOne(context, chunk.slice(0, mid))),
+          ...(await classifyPhaseOne(context, chunk.slice(mid))),
+        );
+        continue;
+      }
+      if (chunk.length === 1) {
+        if (context.mode === "isolation") {
+          context.ledger.recordConfirmedRejection({
+            specId: context.spec.id,
+            declaration: context.spec.declaration,
+            isolatedCaseCount: 1,
+            diagnostics: error.diagnostics,
+            variedSlots: chunk[0]!.variedSlots ?? [],
+            ...(context.spec.target.layoutContext === undefined
+              ? {}
+              : { layoutContext: context.spec.target.layoutContext }),
+            ...(context.baselineProps === undefined
+              ? {}
+              : { contextProps: context.baselineProps }),
+            summary: chunk[0]!.summary,
+          });
+        }
+        context.onCaseRejected?.(chunk[0]!);
+        continue;
+      }
+      const mid = Math.floor(chunk.length / 2);
+      mixedPassing.push(
+        ...(await classifyPhaseOne(context, chunk.slice(0, mid))),
+        ...(await classifyPhaseOne(context, chunk.slice(mid))),
+      );
+      continue;
+    }
+    await verifyPassingBatch(context, chunk, artifact);
+  }
+  for (let offset = 0; offset < mixedPassing.length; offset += chunkSize) {
+    await verifyPassingBatch(
+      context,
+      mixedPassing.slice(offset, offset + chunkSize),
+    );
+  }
 }
 
 function batchSize(spec: GenerationSpec): number {
   if (spec.singleton) return 1;
+  if (spec.declaration === "slide-layout") return 500;
   if (
     spec.declaration === "slide-master" ||
-    spec.declaration === "slide-layout" ||
     spec.declaration === "placeholder"
   ) {
-    return 100;
+    return 250;
   }
   return 1000;
 }
@@ -574,12 +775,109 @@ export async function runGenerativeOracle(
 
   for (const spec of specs) {
     const startedAt = performance.now();
-    const plan = generateCoveringArrayPlan(spec.slots, strength);
-    const prepared: PreparedCase[] = [];
-    const rejectedCases: PreparedCase[] = [];
+    const baselineProps = spec.propsFor(new Map(), 0);
     const verifiedAssignments: ReadonlyMap<string, unknown>[] = [];
+    const confirmedRejectedSubsets: (readonly string[])[] = [];
+    const rejectedCases: PreparedCase[] = [];
     const rejectedIndexes = new Set<number>();
+    const size = batchSize(spec);
+    let totalGenerated = 0;
 
+    // Fast 1-way pre-screen for multi-slot specs: if any single slot value unconditionally fails
+    // `resolve` on the baseline (e.g. an always-invalid enum member), running IPOG over the
+    // surviving clean values first prevents those few invalid values from poisoning 80%+ of IPOG
+    // rows and forcing tens of thousands of isolated pair retries. Any cross-slot rescue among
+    // failing 1-way values (such as `mode: "stagger"` + `each: 100`) is detected immediately and
+    // routed through the full IPOG matrix.
+    const cleanSlots: { readonly path: string; readonly values: unknown[] }[] =
+      [];
+    const failingOneWay: {
+      readonly path: string;
+      readonly value: unknown;
+      readonly diagnostics: readonly BuildDiagnostic[];
+    }[] = [];
+    if (spec.slots.length > strength) {
+      for (const slot of spec.slots) {
+        const cleanValues: unknown[] = [];
+        for (const value of slot.values) {
+          const assignments = new Map<string, unknown>([[slot.path, value]]);
+          try {
+            const probeCase: PreparedCase = {
+              index: -1,
+              props: spec.propsFor(assignments, 0),
+              assignments,
+              summary: `${spec.id} screen ${slot.path}=${JSON.stringify(value)}`,
+              buildFragment: () => spec.build(assignments, 0),
+            };
+            await stages.resolve(composeBatchDeck(spec, [probeCase]));
+            cleanValues.push(value);
+          } catch (error) {
+            if (error instanceof BuildError) {
+              failingOneWay.push({
+                path: slot.path,
+                value,
+                diagnostics: error.diagnostics,
+              });
+            } else {
+              // Non-BuildError crashes will be surfaced cleanly by the main oracle run below.
+              cleanValues.push(value);
+            }
+          }
+        }
+        if (cleanValues.length > 0) {
+          cleanSlots.push({ path: slot.path, values: cleanValues });
+        }
+      }
+    }
+
+    // Check whether any pair of failing 1-way values from different slots rescues each other
+    // (e.g. `motion-scope` `mode: "stagger"` + `each: 100`).
+    let hasCrossSlotRescue = false;
+    if (failingOneWay.length >= 2) {
+      const byPath = new Map<string, unknown[]>();
+      for (const entry of failingOneWay) {
+        const bucket = byPath.get(entry.path) ?? [];
+        bucket.push(entry.value);
+        byPath.set(entry.path, bucket);
+      }
+      const paths = [...byPath.keys()];
+      if (paths.length >= 2) {
+        outer: for (let i = 0; i < paths.length; i += 1) {
+          for (let j = i + 1; j < paths.length; j += 1) {
+            for (const leftVal of byPath.get(paths[i]!)!) {
+              for (const rightVal of byPath.get(paths[j]!)!) {
+                const assignments = new Map<string, unknown>([
+                  [paths[i]!, leftVal],
+                  [paths[j]!, rightVal],
+                ]);
+                try {
+                  const probeCase: PreparedCase = {
+                    index: -1,
+                    props: spec.propsFor(assignments, 0),
+                    assignments,
+                    summary: `${spec.id} rescue`,
+                    buildFragment: () => spec.build(assignments, 0),
+                  };
+                  await stages.resolve(composeBatchDeck(spec, [probeCase]));
+                  hasCrossSlotRescue = true;
+                  break outer;
+                } catch {
+                  // Still rejected; continue checking other cross-slot pairs.
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+
+    const useScreenedPlan =
+      failingOneWay.length > 0 && !hasCrossSlotRescue && cleanSlots.length > 0;
+    const planSlots = useScreenedPlan ? cleanSlots : spec.slots;
+    const plan = generateCoveringArrayPlan(planSlots, strength);
+    totalGenerated = plan.rows.length;
+
+    const prepared: PreparedCase[] = [];
     for (let rowIndex = 0; rowIndex < plan.rows.length; rowIndex += 1) {
       const row = plan.rows[rowIndex]!;
       const assignments = new Map<string, unknown>();
@@ -588,9 +886,10 @@ export async function runGenerativeOracle(
         assignments.set(parameter.path, parameter.values[row[column]!]);
       }
       let props: Readonly<Record<string, unknown>>;
+      let targetId: string | undefined;
       try {
         props = spec.propsFor(assignments, rowIndex);
-        spec.build(assignments, rowIndex);
+        targetId = spec.build(assignments, rowIndex).targetId;
       } catch (error) {
         if (!(error instanceof BuildError)) {
           throw new Error(
@@ -613,6 +912,7 @@ export async function runGenerativeOracle(
         props,
         assignments,
         summary: `${spec.id} case ${rowIndex}`,
+        ...(targetId === undefined ? {} : { targetId }),
         buildFragment: () => spec.build(assignments, rowIndex),
       });
     }
@@ -622,6 +922,7 @@ export async function runGenerativeOracle(
       ledger,
       stages,
       mode: "plan",
+      baselineProps,
       onCaseVerified: (item) => {
         verifiedAssignments.push(item.assignments);
       },
@@ -631,26 +932,9 @@ export async function runGenerativeOracle(
       },
     };
 
-    const size = batchSize(spec);
-    const passing: PreparedCase[] = [];
-    for (let offset = 0; offset < prepared.length; offset += size) {
-      passing.push(
-        ...(await classifyPhaseOne(
-          context,
-          prepared.slice(offset, offset + size),
-        )),
-      );
-    }
-    for (let offset = 0; offset < passing.length; offset += size) {
-      await verifyPassingBatch(context, passing.slice(offset, offset + size));
-    }
+    await executeBatchedCases(context, prepared, size);
 
-    // --- Isolated minimal retry for every rejected row --------------------------------------
-    // Audit every subset size stepwise from `1` up to `width = min(strength, slots.length)`.
-    // Any confirmed rejection at order `k` prunes every higher-order tuple that contains it, so
-    // a minimal lower-order incompatibility (such as a rejected pair under `t = 3`) is never
-    // inflated into a non-minimal `t`-tuple that blames an innocent additional property.
-    const confirmedRejectedSubsets: (readonly string[])[] = [];
+    // --- Isolated minimal retry for every rejected row & screened 1-way rejection -----------
     let nextIsolationIndex = plan.rows.length;
     const runIsolation = async (
       candidates: readonly Candidate[],
@@ -675,8 +959,11 @@ export async function runGenerativeOracle(
               declaration: spec.declaration,
               isolatedCaseCount: 1,
               diagnostics: error.diagnostics,
-              props: {},
               variedSlots: candidate.entries,
+              ...(spec.target.layoutContext === undefined
+                ? {}
+                : { layoutContext: spec.target.layoutContext }),
+              contextProps: baselineProps,
               summary,
             });
             const keys = candidate.entries.map(entryKey).sort();
@@ -688,11 +975,13 @@ export async function runGenerativeOracle(
             { cause: error },
           );
         }
+        const targetId = spec.build(assignments, index).targetId;
         isolationCases.push({
           index,
           props,
           assignments,
           summary,
+          ...(targetId === undefined ? {} : { targetId }),
           variedSlots: candidate.entries,
           buildFragment: () => spec.build(assignments, index),
         });
@@ -702,6 +991,7 @@ export async function runGenerativeOracle(
         ledger,
         stages,
         mode: "isolation",
+        baselineProps,
         onCaseVerified: (item) => {
           verifiedAssignments.push(item.assignments);
         },
@@ -712,22 +1002,24 @@ export async function runGenerativeOracle(
           }
         },
       };
-      const passingIsolation: PreparedCase[] = [];
-      for (let offset = 0; offset < isolationCases.length; offset += size) {
-        passingIsolation.push(
-          ...(await classifyPhaseOne(
-            isolationContext,
-            isolationCases.slice(offset, offset + size),
-          )),
-        );
-      }
-      for (let offset = 0; offset < passingIsolation.length; offset += size) {
-        await verifyPassingBatch(
-          isolationContext,
-          passingIsolation.slice(offset, offset + size),
-        );
-      }
+      await executeBatchedCases(isolationContext, isolationCases, size);
     };
+
+    if (useScreenedPlan && failingOneWay.length > 0) {
+      totalGenerated += failingOneWay.length;
+      const screenedCandidates: Candidate[] = failingOneWay.map((entry) => ({
+        entries: [{ path: entry.path, value: entry.value }],
+        key: valueKey(entry.path, entry.value),
+      }));
+      const beforeRejections = ledger.confirmedRejections.length;
+      await runIsolation(screenedCandidates);
+      const newlyRejected =
+        ledger.confirmedRejections.length - beforeRejections;
+      for (let idx = 0; idx < newlyRejected; idx += 1) {
+        rejectedIndexes.add(plan.rows.length + idx);
+      }
+    }
+
     const width = Math.min(strength, spec.slots.length);
     if (rejectedCases.length > 0 && width > 0) {
       for (let currentSize = 1; currentSize <= width; currentSize += 1) {
@@ -746,9 +1038,9 @@ export async function runGenerativeOracle(
 
     stats.push({
       specId: spec.id,
-      generated: plan.rows.length,
+      generated: totalGenerated,
       rejected: rejectedIndexes.size,
-      verified: plan.rows.length - rejectedIndexes.size,
+      verified: totalGenerated - rejectedIndexes.size,
       elapsedMs: performance.now() - startedAt,
     });
   }
@@ -799,12 +1091,9 @@ export async function runBoundaryOracle(
           { cause: error },
         );
       }
-      let document: ReturnType<typeof deck>;
+      let document: CommonNode;
       try {
-        document = deck(fragment.deckProps);
-        if (fragment.sections.length > 0) document.append(...fragment.sections);
-        if (fragment.masters.length > 0) document.append(...fragment.masters);
-        if (fragment.slides.length > 0) document.append(...fragment.slides);
+        document = composeCaseFragment(fragment);
       } catch (error) {
         if (error instanceof BuildError) {
           rejected += 1;
@@ -859,6 +1148,36 @@ export async function runPositiveDeck(
   }
 }
 
+function resolvedMotionProjection(resolution: Resolution): string {
+  const slides = resolution.slides
+    .map((resolvedSlide, index) => {
+      const schedule = motionSchedule(resolvedSlide);
+      if (schedule === undefined) return undefined;
+      return {
+        slideIndex: index,
+        steps: schedule.steps.map((step) => ({
+          trigger: step.trigger,
+          number: step.number,
+          cues: step.cues.map((cue) => ({
+            name: cue.name,
+            point: cue.point,
+            at: cue.at,
+          })),
+          scopes: step.scopes.map((scope) => ({
+            mode: scope.mode,
+            delayMs: scope.delayMs,
+            eachMs: scope.eachMs,
+            start: scope.start,
+            end: scope.end,
+          })),
+          dependencies: step.dependencies.map((dep) => dep.kind),
+        })),
+      };
+    })
+    .filter((entry) => entry !== undefined);
+  return slides.length === 0 ? "" : `\nMOTION:${JSON.stringify(slides)}`;
+}
+
 /** Builds the production stage bindings for the perturbation oracle. */
 export function createOracleStageBindings(
   stages: OracleStages = createDefaultOracleStages(),
@@ -867,7 +1186,40 @@ export function createOracleStageBindings(
     resolveStage: (document) => stages.resolve(document),
     emitStage: (resolution, options) => stages.emit(resolution, options),
     observeStage: async (resolution) =>
-      (await paintProjection(resolution, stages)).text,
+      `${(await paintProjection(resolution, stages)).text}${resolvedMotionProjection(resolution)}`,
+  };
+}
+
+/**
+ * Provides the sanctioned PPTX-exit option verifier for `certifyCoverage` so the certifier can
+ * audit `EmitOptions` / `BuildOptions` rejection certificates without producing PPTX bytes itself.
+ */
+export function createEmitOptionVerifier(): (
+  optionKey: string,
+  optionBag: Readonly<Record<string, unknown>>,
+) => Promise<void> {
+  let baseResolution: Resolution | undefined;
+  return async (optionKey, optionBag) => {
+    const minimal = buildEmptyOptionsDeck();
+    switch (optionKey) {
+      case "root:EmitOptions":
+        baseResolution ??= await resolve(minimal);
+        await emit(baseResolution, optionBag as never);
+        return;
+      case "root:BuildOptions":
+        await build(minimal, optionBag as never);
+        return;
+      case "node:NodeBuildOptions":
+      case "node:BuildFromSourceOptions":
+        await nodeBuild(minimal, {
+          useSystemFonts: false,
+          target: targets.transitional,
+          ...optionBag,
+        } as never);
+        return;
+      default:
+        throw new Error(`Unsupported emit-option verifier key ${optionKey}.`);
+    }
   };
 }
 
@@ -884,7 +1236,70 @@ export function rejectionSummary(rejection: ConfirmedRejection): string {
 export type PublicOptionsOracleResult = {
   readonly checkedOptionTypes: number;
   readonly checkedAssertions: number;
+  readonly optionObservations: readonly OptionValueObservation[];
+  readonly confirmedOptionRejections: readonly OptionRejection[];
 };
+
+function buildEmptyOptionsDeck(): CommonNode {
+  return deck({ width: 1280, height: 720 }).append(
+    slide({ id: "options-empty-slide" }),
+  );
+}
+
+function setOptionPath(
+  target: Record<string, unknown>,
+  path: string,
+  value: unknown,
+): void {
+  const parts: { readonly key: string; readonly arrayIndex: boolean }[] = [];
+  let current = "";
+  for (let index = 0; index < path.length; index += 1) {
+    const ch = path[index]!;
+    if (ch === ".") {
+      if (current !== "") parts.push({ key: current, arrayIndex: false });
+      current = "";
+    } else if (ch === "[") {
+      if (current !== "") parts.push({ key: current, arrayIndex: false });
+      current = "";
+      const end = path.indexOf("]", index);
+      parts.push({ key: path.slice(index + 1, end), arrayIndex: true });
+      index = end;
+    } else {
+      current += ch;
+    }
+  }
+  if (current !== "") parts.push({ key: current, arrayIndex: false });
+
+  let cursor: Record<string, unknown> | unknown[] = target;
+  for (let index = 0; index < parts.length; index += 1) {
+    const part = parts[index]!;
+    const last = index === parts.length - 1;
+    if (part.arrayIndex) {
+      const pos = Number(part.key);
+      if (last) {
+        (cursor as unknown[])[pos] = value;
+        return;
+      }
+      let next = (cursor as unknown[])[pos];
+      if (typeof next !== "object" || next === null) {
+        next = parts[index + 1]?.arrayIndex ? [] : {};
+        (cursor as unknown[])[pos] = next;
+      }
+      cursor = next as Record<string, unknown> | unknown[];
+      continue;
+    }
+    if (last) {
+      (cursor as Record<string, unknown>)[part.key] = value;
+      return;
+    }
+    let next = (cursor as Record<string, unknown>)[part.key];
+    if (typeof next !== "object" || next === null) {
+      next = parts[index + 1]?.arrayIndex ? [] : {};
+      (cursor as Record<string, unknown>)[part.key] = next;
+    }
+    cursor = next as Record<string, unknown> | unknown[];
+  }
+}
 
 const packageRootDir = fileURLToPath(new URL("../../", import.meta.url));
 
@@ -1010,6 +1425,11 @@ async function createTempSourceEntry(): Promise<{
       "    </Slide>",
       "  </Deck>",
       ");",
+      "export const EmptyOptionsDeck = (",
+      "  <Deck width={320} height={180}>",
+      '    <Slide id="empty-src-slide" />',
+      "  </Deck>",
+      ");",
       "",
     ].join("\n"),
   );
@@ -1018,11 +1438,27 @@ async function createTempSourceEntry(): Promise<{
 
 /**
  * Routes every extracted public `*Options` type to its real public entry point inside this single
- * generation-layer output exit and strictly asserts observable option behavior and typed rejections.
+ * generation-layer output exit, exercises the full `t`-way covering array over every discrete
+ * option slot for post-run coverage certification, and strictly asserts observable option behavior
+ * and typed rejections.
  */
 export async function runPublicOptionsOracle(
   surface: PublicTypeSurface,
+  options?: {
+    readonly strength?: number;
+    readonly optionTargets?: readonly OptionCoverageTarget[];
+  },
 ): Promise<PublicOptionsOracleResult> {
+  const strength = options?.strength ?? 2;
+  const optionTargets =
+    options?.optionTargets ??
+    surface.options.map((option) => ({
+      specId: `option:${option.module}:${option.typeName}`,
+      module: option.module,
+      typeName: option.typeName,
+    }));
+  const optionObservations: OptionValueObservation[] = [];
+  const confirmedOptionRejections: OptionRejection[] = [];
   let checkedAssertions = 0;
   const assertCheck = (condition: boolean, message: string): void => {
     checkedAssertions += 1;
@@ -1842,9 +2278,215 @@ export async function runPublicOptionsOracle(
       await handlers[key]!();
     }
 
+    // Exercise the full `t`-way covering array for every public `*Options` bag with discrete slots
+    // against its real public entry point and record observations/rejections for certification.
+    const emptyResolution = await resolve(buildEmptyOptionsDeck());
+    const chartByValues = new Set([
+      "category",
+      "categoryElements",
+      "series",
+      "seriesElements",
+    ]);
+    const buildEffectTargetDeck = (
+      field: "enter" | "emphasis",
+      effectValue: unknown,
+      byValue: unknown,
+    ): CommonNode => {
+      const isChart = typeof byValue === "string" && chartByValues.has(byValue);
+      const targetNode = isChart
+        ? chart({
+            id: "opt-effect-chart",
+            [field]: effectValue,
+            style: {
+              position: "absolute",
+              left: 20,
+              top: 20,
+              width: 300,
+              height: 200,
+            },
+            groups: [
+              {
+                kind: "column",
+                data: { kind: "shared-categories", categories: ["A", "B"] },
+                series: [{ name: "S", values: [1, 2] }],
+              },
+            ],
+          } as never)
+        : text(undefined, {
+            id: "opt-effect-text",
+            [field]: effectValue,
+            style: {
+              position: "absolute",
+              left: 20,
+              top: 20,
+              width: 300,
+              height: 80,
+            },
+          }).append(
+            paragraph(undefined, { id: "opt-effect-p" }).append(
+              span("Option effect probe", { id: "opt-effect-span" }),
+            ),
+          );
+      return deck({ width: 1280, height: 720 }).append(
+        slide({ id: "opt-effect-slide" }).append(targetNode),
+      );
+    };
+
+    const invokeOptionBag = async (
+      optionKey: string,
+      bag: Readonly<Record<string, unknown>>,
+    ): Promise<void> => {
+      checkedAssertions += 1;
+      switch (optionKey) {
+        case "root:ResolveOptions":
+          await resolve(buildEmptyOptionsDeck(), bag as never);
+          return;
+        case "root:EmitOptions": {
+          const emitted = await emit(emptyResolution, bag as never);
+          if (emitted.pptx.byteLength === 0) {
+            throw new Error("EmitOptions t-way case produced empty PPTX");
+          }
+          return;
+        }
+        case "root:BuildOptions": {
+          const built = await build(buildEmptyOptionsDeck(), bag as never);
+          if (built.pptx.byteLength === 0) {
+            throw new Error("BuildOptions t-way case produced empty PPTX");
+          }
+          return;
+        }
+        case "root:PreviewOptions":
+          await preview(buildEmptyOptionsDeck(), bag as never);
+          return;
+        case "preview:PreviewOptions":
+          await previewEntry(buildEmptyOptionsDeck(), bag as never);
+          return;
+        case "root:CodegenOptions":
+          codegen(buildEmptyOptionsDeck(), bag as never);
+          return;
+        case "root:FontOptions":
+          font("Option Matrix Probe", [], bag as never);
+          return;
+        case "root:PathOptions":
+          path("M0 0 L10 0 L10 10 L0 10 Z", {
+            viewBox: [10, 10],
+            ...bag,
+          } as never);
+          return;
+        case "root:EffectOptions":
+          await resolve(
+            buildEffectTargetDeck("enter", fade(bag as never), bag["by"]),
+          );
+          return;
+        case "root:InstantEffectOptions":
+          await resolve(
+            buildEffectTargetDeck("enter", appear(bag as never), bag["by"]),
+          );
+          return;
+        case "root:SpinOptions":
+          await resolve(
+            buildEffectTargetDeck("emphasis", spin(bag as never), bag["by"]),
+          );
+          return;
+        case "node:NodeResolveOptions":
+          await nodeResolve(buildEmptyOptionsDeck(), bag as never);
+          return;
+        case "node:NodeBuildOptions": {
+          const built = await nodeBuild(buildEmptyOptionsDeck(), bag as never);
+          if (built.pptx.byteLength === 0) {
+            throw new Error("NodeBuildOptions t-way case produced empty PPTX");
+          }
+          return;
+        }
+        case "node:NodePreviewOptions":
+          await previewPng(buildEmptyOptionsDeck(), {
+            pages: [1],
+            dpi: 72,
+            ...bag,
+          } as never);
+          return;
+        case "node:ResolveFromSourceOptions":
+          await resolveFromSource(sourceWorkspace.entryPath, {
+            exportName: "EmptyOptionsDeck",
+            ...bag,
+          } as never);
+          return;
+        case "node:BuildFromSourceOptions": {
+          const built = await buildFromSource(sourceWorkspace.entryPath, {
+            exportName: "EmptyOptionsDeck",
+            ...bag,
+          } as never);
+          if (built.pptx.byteLength === 0) {
+            throw new Error(
+              "BuildFromSourceOptions t-way case produced empty PPTX",
+            );
+          }
+          return;
+        }
+        case "node:PreviewFromSourceOptions":
+          await previewFromSource(sourceWorkspace.entryPath, {
+            exportName: "EmptyOptionsDeck",
+            pages: [1],
+            dpi: 72,
+            ...bag,
+          } as never);
+          return;
+        default:
+          return;
+      }
+    };
+
+    for (const target of optionTargets) {
+      const slots = deriveOptionSlots(surface, target);
+      if (slots.length === 0) continue;
+      const optionKey = `${target.module}:${target.typeName}`;
+      const plan = generateCoveringArrayPlan(slots, strength);
+      for (const row of plan.rows) {
+        const bag: Record<string, unknown> = {};
+        const variedSlots: VariedSlot[] = [];
+        for (let column = 0; column < plan.parameters.length; column += 1) {
+          const parameter = plan.parameters[column]!;
+          const value = parameter.values[row[column]!];
+          setOptionPath(bag, parameter.path, value);
+          variedSlots.push({ path: parameter.path, value });
+        }
+        if (
+          typeof bag["target"] === "object" &&
+          bag["target"] !== null &&
+          !Array.isArray(bag["target"]) &&
+          (bag["target"] as Record<string, unknown>)["name"] === undefined
+        ) {
+          (bag["target"] as Record<string, unknown>)["name"] =
+            "generated-target";
+        }
+        try {
+          await invokeOptionBag(optionKey, bag);
+          optionObservations.push({ specId: target.specId, values: bag });
+        } catch (error) {
+          if (error instanceof BuildError) {
+            confirmedOptionRejections.push({
+              specId: target.specId,
+              module: target.module,
+              typeName: target.typeName,
+              isolatedCaseCount: 1,
+              diagnostics: error.diagnostics,
+              variedSlots: variedSlots.slice(0, strength),
+            });
+            continue;
+          }
+          throw new Error(
+            `Public option t-way case failed for ${optionKey} ${JSON.stringify(bag)}: ${describeError(error)}`,
+            { cause: error },
+          );
+        }
+      }
+    }
+
     return {
       checkedOptionTypes: surface.options.length,
       checkedAssertions,
+      optionObservations,
+      confirmedOptionRejections,
     };
   } finally {
     await rm(sourceWorkspace.root, { recursive: true, force: true });

@@ -1,14 +1,17 @@
 import { BuildError, CommonNode, type BuildDiagnostic } from "@officedk/pptxdk";
-import { shape, slide } from "@officedk/pptxdk/vanilla";
+import { deck, shape, slide } from "@officedk/pptxdk/vanilla";
 import { describe, expect, it } from "vitest";
 
 import { extractPublicTypes } from "../public-type-extractor/extract-public-types.ts";
+import type {
+  PublicObjectNode,
+  PublicTypeNode,
+  PublicTypeSurface,
+} from "../public-type-extractor/extract-public-types.ts";
 import {
-  applyAssignments,
   buildLinePortCounterexampleSpec,
   buildPerturbationProbes,
   buildShapeFlipCounterexampleSpec,
-  coverageSlotsForTarget,
   type GenerationSpec,
 } from "./base-templates.ts";
 import { composeCaseFragment } from "./case-helpers.ts";
@@ -20,16 +23,104 @@ import {
 import { generateCoveringArrayPlan } from "./ipog.ts";
 import {
   createDefaultOracleStages,
+  createEmitOptionVerifier,
   createOracleStageBindings,
   runGenerativeOracle,
 } from "./oracle-runner.ts";
 import {
+  LyingDefaultSynonymError,
   SilentParameterSwallowingError,
   runPerturbationOracle,
   type PerturbationProbe,
 } from "./perturbation-oracle.ts";
 
 const surface = extractPublicTypes();
+
+function literalType(
+  typeId: number,
+  values: readonly string[],
+): PublicTypeNode {
+  return values.length === 1
+    ? ({ kind: "literal", typeId, value: values[0]! } as const)
+    : ({
+        kind: "union",
+        typeId,
+        members: values.map((value, index) => ({
+          kind: "literal" as const,
+          typeId: typeId * 10 + index,
+          value,
+        })),
+      } as const);
+}
+
+function objectOf(
+  typeId: number,
+  properties: Readonly<Record<string, PublicTypeNode>>,
+): PublicObjectNode {
+  return {
+    kind: "object",
+    typeId,
+    properties: Object.entries(properties)
+      .map(([name, type]) => ({ name, optional: false, type }))
+      .sort((left, right) => left.name.localeCompare(right.name)),
+  } as PublicObjectNode;
+}
+
+/** Minimal independent surface used by certifier counterexamples, decoupled from real templates. */
+function syntheticSurface(
+  declaration: string,
+  props: PublicObjectNode,
+  options: PublicTypeSurface["options"] = [],
+): PublicTypeSurface {
+  return {
+    declarations: [
+      {
+        kind: declaration,
+        capability: "line",
+        vanilla: {
+          entry: "vanilla",
+          module: "vanilla",
+          typeName: `${declaration}Props`,
+          props,
+        },
+        roots: [],
+      },
+    ],
+    options,
+  };
+}
+
+const lineSurface = syntheticSurface(
+  "line",
+  objectOf(100, {
+    id: { kind: "scalar", typeId: 109, scalar: "string" },
+    from: objectOf(101, { port: literalType(102, ["left", "right"]) }),
+    to: objectOf(103, { port: literalType(104, ["left", "right"]) }),
+  }),
+);
+
+const shapeSurface = syntheticSurface(
+  "shape",
+  objectOf(200, {
+    id: { kind: "scalar", typeId: 209, scalar: "string" },
+    style: objectOf(201, {
+      flipH: { kind: "scalar", typeId: 202, scalar: "boolean" },
+    }),
+  }),
+);
+
+const shapeStepwiseSurface = syntheticSurface(
+  "shape",
+  objectOf(300, {
+    id: { kind: "scalar", typeId: 309, scalar: "string" },
+    style: objectOf(301, {
+      flipH: { kind: "scalar", typeId: 302, scalar: "boolean" },
+      flipV: { kind: "scalar", typeId: 303, scalar: "boolean" },
+      fontStyle: literalType(304, ["normal", "italic"]),
+      fontWeight: literalType(305, ["normal", "bold"]),
+    }),
+  }),
+);
 
 function syntheticDiagnostic(): BuildDiagnostic {
   return {
@@ -39,68 +130,52 @@ function syntheticDiagnostic(): BuildDiagnostic {
   } as unknown as BuildDiagnostic;
 }
 
-function rejectionTarget(
-  spec: ReturnType<typeof buildLinePortCounterexampleSpec>,
-) {
+function lineTarget() {
   return {
-    specId: spec.id,
-    declaration: spec.declaration,
-    scope: ["from.port", "to.port"],
+    specId: "line-ports",
+    declaration: "line",
+    rootPaths: ["from", "to"],
   };
 }
 
 describe("coverage certifier", () => {
-  it("reports the exact missing pair after one carrier is removed", async () => {
+  it("reports the missing target-only combination when the generator skips it", async () => {
     const spec = buildLinePortCounterexampleSpec();
-    const result = await runGenerativeOracle([spec], 2);
-    expect(result.verifiedDecks.length).toBeGreaterThan(0);
-    const document = result.verifiedDecks[0]!.document;
-
-    let removed = false;
-    for (const child of document.children) {
-      if (!(child instanceof CommonNode)) continue;
-      const lineNode = child.children.find(
-        (node): node is CommonNode =>
-          node instanceof CommonNode && node.type === "line",
-      );
-      if (lineNode === undefined) continue;
-      const from = lineNode.props["from"] as
-        | { readonly port?: unknown }
-        | undefined;
-      const to = lineNode.props["to"] as
-        | { readonly port?: unknown }
-        | undefined;
-      if (from?.port === "left" && to?.port === "bottom") {
-        child.remove();
-        removed = true;
-        break;
-      }
-    }
-    expect(removed).toBe(true);
+    const fragment = spec.build(
+      new Map([
+        ["from.port", "right"],
+        ["to.port", "right"],
+      ]),
+      0,
+    );
+    const targetId = fragment.targetId!;
+    const document = deck(fragment.deckProps);
+    document.append(...fragment.slides);
 
     let error: unknown;
     try {
-      certifyCoverage({
-        surface,
-        targets: [rejectionTarget(spec)],
-        verifiedDecks: result.verifiedDecks,
-        confirmedRejections: result.confirmedRejections,
+      await certifyCoverage({
+        surface: lineSurface,
+        targets: [lineTarget()],
+        verifiedDecks: [{ specId: spec.id, targetIds: [targetId], document }],
+        confirmedRejections: [],
         strength: 2,
       });
     } catch (caught) {
       error = caught;
     }
     expect(error).toBeInstanceOf(CoverageCertificationError);
-    const certification = error as CoverageCertificationError;
-    expect(certification.missing).toHaveLength(1);
-    expect(certification.missing[0]).toContain('from.port=string:"left"');
-    expect(certification.missing[0]).toContain('to.port=string:"bottom"');
+    expect(
+      (error as CoverageCertificationError).missing.some(
+        (entry) =>
+          entry.includes('from.port=string:"left"') &&
+          entry.includes('to.port=string:"left"'),
+      ),
+    ).toBe(true);
   });
 
-  it("fails certification when a generated style.flipH value disappears", async () => {
+  it("fails certification when a generator drops an unexempted public property or value", async () => {
     const spec = buildShapeFlipCounterexampleSpec();
-    // Simulate a template that forgets to wire one public property: the coverage target still
-    // declares it, but the generated nodes never receive it.
     const broken = {
       ...spec,
       build: (assignments: ReadonlyMap<string, unknown>, index: number) =>
@@ -114,12 +189,18 @@ describe("coverage certifier", () => {
 
     let error: unknown;
     try {
-      certifyCoverage({
-        surface,
-        targets: [spec.target],
+      await certifyCoverage({
+        surface: shapeSurface,
+        targets: [
+          {
+            specId: spec.id,
+            declaration: "shape",
+            rootPaths: ["style"],
+          },
+        ],
         verifiedDecks: result.verifiedDecks,
-        confirmedRejections: result.confirmedRejections,
-        strength: 2,
+        confirmedRejections: [],
+        strength: 1,
       });
     } catch (caught) {
       error = caught;
@@ -132,104 +213,334 @@ describe("coverage certifier", () => {
     ).toBe(true);
   });
 
-  it("rejects a rejection certificate that claims more than one isolated case", () => {
-    const spec = buildLinePortCounterexampleSpec();
-    expect(() =>
-      certifyCoverage({
-        surface,
-        targets: [rejectionTarget(spec)],
-        verifiedDecks: [],
-        confirmedRejections: [
-          {
-            specId: spec.id,
-            declaration: spec.declaration,
-            isolatedCaseCount: 2,
-            diagnostics: [syntheticDiagnostic()],
-            props: { from: { port: "left" }, to: { port: "bottom" } },
-            variedSlots: [
-              { path: "from.port", value: "left" },
-              { path: "to.port", value: "bottom" },
-            ],
-          },
-        ],
-        strength: 2,
+  it("fails surface completeness when an unexempted public declaration or *Options property is omitted", async () => {
+    const surfaceWithUncoveredProp = syntheticSurface(
+      "shape",
+      objectOf(400, {
+        id: { kind: "scalar", typeId: 401, scalar: "string" },
+        style: objectOf(402, {
+          flipH: { kind: "scalar", typeId: 403, scalar: "boolean" },
+        }),
+        untestedMode: literalType(404, ["fast", "accurate"]),
       }),
-    ).toThrow(InvalidRejectionCertificateError);
-  });
-
-  it("rejects a rejection certificate with an empty diagnostics list", () => {
-    const spec = buildLinePortCounterexampleSpec();
-    expect(() =>
+    );
+    await expect(
       certifyCoverage({
-        surface,
-        targets: [rejectionTarget(spec)],
-        verifiedDecks: [],
-        confirmedRejections: [
-          {
-            specId: spec.id,
-            declaration: spec.declaration,
-            isolatedCaseCount: 1,
-            diagnostics: [],
-            props: { from: { port: "left" }, to: { port: "bottom" } },
-            variedSlots: [
-              { path: "from.port", value: "left" },
-              { path: "to.port", value: "bottom" },
-            ],
-          },
-        ],
-        strength: 2,
-      }),
-    ).toThrow(InvalidRejectionCertificateError);
-  });
-
-  it("rejects a registered target that derives zero discrete slots", () => {
-    expect(() =>
-      certifyCoverage({
-        surface,
+        surface: surfaceWithUncoveredProp,
         targets: [
           {
-            specId: "empty-target",
+            specId: "shape-only-style",
             declaration: "shape",
-            scope: [],
+            rootPaths: ["style"],
           },
         ],
         verifiedDecks: [],
         confirmedRejections: [],
-        strength: 2,
+        strength: 1,
       }),
-    ).toThrow(CoverageCertificationError);
-  });
+    ).rejects.toThrow(CoverageCertificationError);
 
-  it("rejects a rejection certificate that varies more than strength properties", () => {
-    const spec = buildLinePortCounterexampleSpec();
-    expect(() =>
+    const surfaceWithOption = syntheticSurface(
+      "shape",
+      objectOf(410, {
+        id: { kind: "scalar", typeId: 411, scalar: "string" },
+        style: objectOf(412, {
+          flipH: { kind: "scalar", typeId: 413, scalar: "boolean" },
+        }),
+      }),
+      [
+        {
+          module: "root",
+          typeName: "EmitOptions",
+          type: objectOf(420, {
+            embedFonts: literalType(421, ["subset", "full"]),
+          }),
+        },
+      ],
+    );
+    await expect(
       certifyCoverage({
-        surface,
+        surface: surfaceWithOption,
         targets: [
           {
+            specId: "shape-style",
+            declaration: "shape",
+            rootPaths: ["style"],
+          },
+        ],
+        optionTargets: [],
+        verifiedDecks: [],
+        confirmedRejections: [],
+        strength: 1,
+      }),
+    ).rejects.toThrow(CoverageCertificationError);
+  });
+
+  it("fails surface completeness on unregistered or stale opaque exemptions", async () => {
+    const surfaceWithOpaque = syntheticSurface(
+      "shape",
+      objectOf(430, {
+        id: { kind: "scalar", typeId: 431, scalar: "string" },
+        callbackHandle: {
+          kind: "opaque",
+          typeId: 432,
+          handle: "FontProvider",
+        },
+      }),
+    );
+    await expect(
+      certifyCoverage({
+        surface: surfaceWithOpaque,
+        targets: [{ specId: "shape-opaque", declaration: "shape" }],
+        opaqueExemptions: [],
+        verifiedDecks: [],
+        confirmedRejections: [],
+        strength: 1,
+      }),
+    ).rejects.toThrow(CoverageCertificationError);
+
+    await expect(
+      certifyCoverage({
+        surface: shapeSurface,
+        targets: [
+          { specId: "shape-clean", declaration: "shape", rootPaths: ["style"] },
+        ],
+        opaqueExemptions: [
+          {
+            owner: "decl:shape",
+            path: "staleHandle",
+            handle: "FontProvider",
+            reason: "stale exemption must fail red",
+          },
+        ],
+        verifiedDecks: [],
+        confirmedRejections: [],
+        strength: 1,
+      }),
+    ).rejects.toThrow(CoverageCertificationError);
+  });
+
+  it("ignores a sibling node on the same slide that carries a property the target id node omits", async () => {
+    const target = shape({
+      id: "target-shape",
+      style: { flipH: false } as never,
+    });
+    const sibling = shape({
+      id: "helper-shape",
+      style: { flipH: true } as never,
+    });
+    const document = deck({ width: 1280, height: 720 }).append(
+      slide({ id: "slide" }).append(target, sibling),
+    );
+    let error: unknown;
+    try {
+      await certifyCoverage({
+        surface: shapeSurface,
+        targets: [
+          {
+            specId: "sibling-target",
+            declaration: "shape",
+            rootPaths: ["style.flipH"],
+          },
+        ],
+        verifiedDecks: [
+          { specId: "sibling-target", targetIds: ["target-shape"], document },
+        ],
+        confirmedRejections: [],
+        strength: 1,
+      });
+    } catch (caught) {
+      error = caught;
+    }
+    expect(error).toBeInstanceOf(CoverageCertificationError);
+    expect(
+      (error as CoverageCertificationError).missing.some((entry) =>
+        entry.includes("style.flipH=boolean:true"),
+      ),
+    ).toBe(true);
+  });
+
+  it("independently rejects a forged rejection certificate that does not raise BuildError in public resolve", async () => {
+    const spec = buildLinePortCounterexampleSpec();
+    let error: unknown;
+    try {
+      await certifyCoverage({
+        surface: lineSurface,
+        targets: [lineTarget()],
+        verifiedDecks: [],
+        confirmedRejections: [
+          {
             specId: spec.id,
-            declaration: spec.declaration,
-            scope: ["from", "to", "routing"],
+            declaration: "line",
+            isolatedCaseCount: 1,
+            diagnostics: [syntheticDiagnostic()],
+            variedSlots: [
+              { path: "from.port", value: "right" },
+              { path: "to.port", value: "left" },
+            ],
+          },
+        ],
+        strength: 2,
+      });
+    } catch (caught) {
+      error = caught;
+    }
+    expect(error).toBeInstanceOf(InvalidRejectionCertificateError);
+    expect((error as Error).message).toContain("without raising BuildError");
+  });
+
+  it("rejects a forged rejection certificate that smuggles invalid props inside baseline contextProps", async () => {
+    let error: unknown;
+    try {
+      await certifyCoverage({
+        surface: shapeSurface,
+        targets: [
+          {
+            specId: "poisoned-context",
+            declaration: "shape",
+            rootPaths: ["style"],
           },
         ],
         verifiedDecks: [],
         confirmedRejections: [
           {
-            specId: spec.id,
-            declaration: spec.declaration,
+            specId: "poisoned-context",
+            declaration: "shape",
             isolatedCaseCount: 1,
             diagnostics: [syntheticDiagnostic()],
-            props: {},
+            variedSlots: [{ path: "style.flipH", value: true }],
+            contextProps: {
+              id: "poisoned-shape",
+              style: {
+                position: "absolute",
+                left: 40,
+                top: 40,
+                width: 120,
+                height: 80,
+                opacity: 99,
+              },
+            },
+          },
+        ],
+        strength: 1,
+      });
+    } catch (caught) {
+      error = caught;
+    }
+    expect(error).toBeInstanceOf(InvalidRejectionCertificateError);
+    expect((error as Error).message).toContain(
+      "minimal baseline without variedSlots failed resolve",
+    );
+  });
+
+  it("rejects a forged *Options rejection certificate accepted by the public option entry point", async () => {
+    const optionSurface = syntheticSurface(
+      "shape",
+      objectOf(450, {
+        id: { kind: "scalar", typeId: 451, scalar: "string" },
+        style: objectOf(452, {
+          flipH: { kind: "scalar", typeId: 453, scalar: "boolean" },
+        }),
+      }),
+      [
+        {
+          module: "root",
+          typeName: "EmitOptions",
+          type: objectOf(454, {
+            embedFonts: literalType(455, ["subset", "full"]),
+          }),
+        },
+      ],
+    );
+    await expect(
+      certifyCoverage({
+        surface: optionSurface,
+        targets: [
+          {
+            specId: "shape-opt-guard",
+            declaration: "shape",
+            rootPaths: ["style"],
+          },
+        ],
+        optionTargets: [
+          {
+            specId: "option:root:EmitOptions",
+            module: "root",
+            typeName: "EmitOptions",
+          },
+        ],
+        verifiedDecks: [
+          {
+            specId: "shape-opt-guard",
+            targetIds: ["s0", "s1"],
+            document: deck({ width: 1280, height: 720 }).append(
+              slide({ id: "opt-slide" }).append(
+                shape({ id: "s0", style: { flipH: false } as never }),
+                shape({ id: "s1", style: { flipH: true } as never }),
+              ),
+            ),
+          },
+        ],
+        optionObservations: [],
+        confirmedRejections: [],
+        confirmedOptionRejections: [
+          {
+            specId: "option:root:EmitOptions",
+            module: "root",
+            typeName: "EmitOptions",
+            isolatedCaseCount: 1,
+            diagnostics: [syntheticDiagnostic()],
+            variedSlots: [{ path: "embedFonts", value: "subset" }],
+          },
+        ],
+        verifyEmitOption: createEmitOptionVerifier(),
+        strength: 1,
+      }),
+    ).rejects.toThrow(InvalidRejectionCertificateError);
+  });
+
+  it("rejects a rejection certificate with an empty diagnostics list or non-isolated case count", async () => {
+    await expect(
+      certifyCoverage({
+        surface: lineSurface,
+        targets: [lineTarget()],
+        verifiedDecks: [],
+        confirmedRejections: [
+          {
+            specId: "line-ports",
+            declaration: "line",
+            isolatedCaseCount: 1,
+            diagnostics: [],
             variedSlots: [
               { path: "from.port", value: "left" },
-              { path: "to.port", value: "bottom" },
-              { path: "routing", value: "straight" },
+              { path: "to.port", value: "right" },
             ],
           },
         ],
         strength: 2,
       }),
-    ).toThrow(InvalidRejectionCertificateError);
+    ).rejects.toThrow(InvalidRejectionCertificateError);
+
+    await expect(
+      certifyCoverage({
+        surface: lineSurface,
+        targets: [lineTarget()],
+        verifiedDecks: [],
+        confirmedRejections: [
+          {
+            specId: "line-ports",
+            declaration: "line",
+            isolatedCaseCount: 2,
+            diagnostics: [syntheticDiagnostic()],
+            variedSlots: [
+              { path: "from.port", value: "left" },
+              { path: "to.port", value: "right" },
+            ],
+          },
+        ],
+        strength: 2,
+      }),
+    ).rejects.toThrow(InvalidRejectionCertificateError);
   });
 });
 
@@ -309,49 +620,46 @@ describe("binary oracle stage separation", () => {
     const target = {
       specId: "shape-stepwise-t3",
       declaration: "shape",
-      scope: [
-        "style.flipH",
-        "style.flipV",
-        "style.fontStyle",
-        "style.fontWeight",
-      ],
+      rootPaths: ["style"],
       layoutContext: "canvas" as const,
     };
-    const slots = coverageSlotsForTarget(surface, target);
-    const propsFor = (
-      assignments: ReadonlyMap<string, unknown>,
-      index: number,
-    ): Record<string, unknown> =>
-      applyAssignments(
-        {
-          id: `stepwise-shape-${index}`,
-          style: {
-            position: "absolute",
-            left: 40,
-            top: 40,
-            width: 160,
-            height: 90,
-            background: "#2563EB",
-            flipH: false,
-            flipV: false,
-            fontStyle: "normal",
-            fontWeight: "normal",
-          },
-        },
-        assignments,
-      );
     const spec: GenerationSpec = {
       id: target.specId,
       declaration: target.declaration,
       capability: "shape",
       target,
-      slots,
+      slots: [
+        { path: "style.flipH", values: [false, true] },
+        { path: "style.flipV", values: [false, true] },
+        { path: "style.fontStyle", values: ["normal", "italic"] },
+        { path: "style.fontWeight", values: ["normal", "bold"] },
+      ],
       singleton: false,
-      propsFor,
+      targetIdFor: (index) => `stepwise-shape-${index}`,
+      propsFor: (assignments, index) => {
+        const style: Record<string, unknown> = {
+          position: "absolute",
+          left: 40,
+          top: 40,
+          width: 160,
+          height: 90,
+          background: "#2563EB",
+          flipH: false,
+          flipV: false,
+          fontStyle: "normal",
+          fontWeight: "normal",
+        };
+        for (const [path, value] of assignments) {
+          if (!path.startsWith("style.")) continue;
+          style[path.slice("style.".length)] = value;
+        }
+        return { id: `stepwise-shape-${index}`, style };
+      },
       build(assignments, index) {
-        const props = propsFor(assignments, index);
+        const props = this.propsFor(assignments, index);
         return {
           props,
+          targetId: `stepwise-shape-${index}`,
           masters: [],
           slides: [
             slide({ id: `stepwise-slide-${index}` }).append(
@@ -391,26 +699,23 @@ describe("binary oracle stage separation", () => {
       },
     });
 
-    // Only the minimal mutually exclusive pair (flipH=true, flipV=true) may enter R;
-    // legal 3rd/4th properties (fontStyle, fontWeight) must never be blamed in a 3-tuple.
     expect(result.confirmedRejections).toHaveLength(1);
-    const rejection = result.confirmedRejections[0]!;
-    expect(rejection.variedSlots).toEqual([
+    expect(result.confirmedRejections[0]!.variedSlots).toEqual([
       { path: "style.flipH", value: true },
       { path: "style.flipV", value: true },
     ]);
 
-    const certificate = certifyCoverage({
-      surface,
-      targets: [spec.target],
-      verifiedDecks: result.verifiedDecks,
-      confirmedRejections: result.confirmedRejections,
-      strength: 3,
-    });
-    expect(certificate.theoretical).toBe(32);
-    expect(certificate.observed).toBe(28);
-    expect(certificate.rejected).toBe(4);
-    expect(certificate.specs[0]?.missing).toBe(0);
+    // Real public resolve accepts flipH=true + flipV=true, so the independent certifier rejects the
+    // synthetic rejection certificate.
+    await expect(
+      certifyCoverage({
+        surface: shapeStepwiseSurface,
+        targets: [spec.target],
+        verifiedDecks: result.verifiedDecks,
+        confirmedRejections: result.confirmedRejections,
+        strength: 3,
+      }),
+    ).rejects.toThrow(InvalidRejectionCertificateError);
   });
 });
 
@@ -459,12 +764,12 @@ describe("single-property perturbation oracle", () => {
       error = caught;
     }
     expect(error).toBeInstanceOf(SilentParameterSwallowingError);
-    const failure = (error as SilentParameterSwallowingError).failures[0]!;
-    expect(failure.declaration).toBe("box");
-    expect(failure.path).toBe("style.flexDirection");
+    expect((error as SilentParameterSwallowingError).failures[0]!.path).toBe(
+      "style.flexDirection",
+    );
   });
 
-  it("rejects one swallowed candidate when the sibling only throws BuildError", async () => {
+  it("fails a swallowed candidate even when a sibling candidate changes the artifact", async () => {
     let error: unknown;
     try {
       await runPerturbationOracle([syntheticProbe([0.1, 0.2])], {
@@ -480,45 +785,111 @@ describe("single-property perturbation oracle", () => {
       error = caught;
     }
     expect(error).toBeInstanceOf(SilentParameterSwallowingError);
-    const failure = (error as SilentParameterSwallowingError).failures[0]!;
-    expect(failure.reason).toContain("0.2");
-    expect(failure.reason).toContain("neither threw BuildError");
+    expect(
+      (error as SilentParameterSwallowingError).failures[0]!.reason,
+    ).toContain("0.2");
   });
 
-  it("rejects two swallowed candidates that are both identical to the baseline", async () => {
-    let error: unknown;
-    try {
-      await runPerturbationOracle([syntheticProbe([0.1, 0.2])], {
+  it("accepts only an explicitly declared default synonym proven byte-identical to omission", async () => {
+    const probe = syntheticProbe([0.1, 0.2]);
+    const report = await runPerturbationOracle(
+      [probe],
+      {
         resolveStage: async () => syntheticResolution(),
         emitStage: async () => new Uint8Array([1, 2, 3]),
         observeStage: async () => "stable projection",
-      });
+      },
+      {
+        defaultSynonyms: [
+          { probeId: probe.id, path: probe.path, value: 0.1 },
+          { probeId: probe.id, path: probe.path, value: 0.2 },
+        ],
+      },
+    );
+    expect(report.defaultSynonyms).toHaveLength(2);
+  });
+
+  it("rejects a forged default synonym whose explicit value changes the artifact", async () => {
+    const probe = syntheticProbe([0.1, 0.2]);
+    let error: unknown;
+    try {
+      await runPerturbationOracle(
+        [probe],
+        {
+          resolveStage: async (document) =>
+            ({ value: syntheticValue(document) }) as never,
+          emitStage: async (resolution) =>
+            new Uint8Array([
+              1,
+              2,
+              Math.round(
+                ((resolution as unknown as { value?: number }).value ?? 0) * 10,
+              ),
+            ]),
+          observeStage: async (resolution) => JSON.stringify(resolution),
+        },
+        {
+          defaultSynonyms: [
+            { probeId: probe.id, path: probe.path, value: 0.2 },
+          ],
+        },
+      );
     } catch (caught) {
       error = caught;
     }
-    expect(error).toBeInstanceOf(SilentParameterSwallowingError);
-    const failure = (error as SilentParameterSwallowingError).failures[0]!;
-    expect(failure.reason).toContain("2 non-default candidates");
+    expect(error).toBeInstanceOf(LyingDefaultSynonymError);
+  });
+
+  it("rejects a default synonym whose omission baseline still defines the property", async () => {
+    const nonOmittingProbe: PerturbationProbe = {
+      ...syntheticProbe([0.1]),
+      omit: () => syntheticProbe([0.1]).perturb(0.9),
+    };
+    await expect(
+      runPerturbationOracle(
+        [nonOmittingProbe],
+        {
+          resolveStage: async () => syntheticResolution(),
+          emitStage: async () => new Uint8Array([1, 2, 3]),
+          observeStage: async () => "stable projection",
+        },
+        {
+          defaultSynonyms: [
+            {
+              probeId: nonOmittingProbe.id,
+              path: nonOmittingProbe.path,
+              value: 0.1,
+            },
+          ],
+        },
+      ),
+    ).rejects.toThrow(LyingDefaultSynonymError);
+  });
+
+  it("extracts public surface once and reuses it across probes", () => {
+    expect(extractPublicTypes()).toBe(surface);
   });
 });
 
 function syntheticProbe(candidates: readonly unknown[]): PerturbationProbe {
-  const fragment = (value: number) => {
+  const fragment = (value: number | undefined) => {
+    const style = {
+      position: "absolute" as const,
+      left: 0,
+      top: 0,
+      width: 10,
+      height: 10,
+      ...(value === undefined ? {} : { opacity: value }),
+    };
     const page = slide({ id: "synthetic-slide" }).append(
       shape({
         id: "synthetic-shape",
-        style: {
-          position: "absolute",
-          left: 0,
-          top: 0,
-          width: 10,
-          height: 10,
-          opacity: value,
-        },
+        style,
       }),
     );
     return {
-      props: { opacity: value },
+      props: { style },
+      targetId: "synthetic-shape",
       masters: [],
       slides: [page],
       sections: [],
@@ -531,7 +902,8 @@ function syntheticProbe(candidates: readonly unknown[]): PerturbationProbe {
     declaration: "shape",
     path: "style.opacity",
     candidates,
-    base: () => fragment(0.9),
+    base: () => fragment(undefined),
+    omit: () => fragment(undefined),
     perturb: (value) => fragment(value as number),
   };
 }

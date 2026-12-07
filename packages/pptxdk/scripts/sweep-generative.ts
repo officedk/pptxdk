@@ -11,15 +11,20 @@ import { officialCapabilityNames } from "@officedk/pptxdk/capabilities";
 import {
   buildBoundaryProbes,
   buildGenerationSpecs,
+  buildOptionCoverageTargets,
   buildPerturbationProbes,
+  opaquePropertyExemptions,
+  perturbationDefaultSynonyms,
 } from "../test/generative/base-templates.ts";
 import { buildCompositeDeck } from "../test/generative/composite-generator.ts";
 import { certifyCoverage } from "../test/generative/coverage-certifier.ts";
 import {
+  createEmitOptionVerifier,
   createOracleStageBindings,
   runBoundaryOracle,
   runGenerativeOracle,
   runPositiveDeck,
+  runPublicOptionsOracle,
 } from "../test/generative/oracle-runner.ts";
 import { runPerturbationOracle } from "../test/generative/perturbation-oracle.ts";
 import { extractPublicTypes } from "../test/public-type-extractor/extract-public-types.ts";
@@ -138,6 +143,7 @@ async function main(): Promise<void> {
       : [singleSeed];
 
   const started = performance.now();
+  const surface = extractPublicTypes();
   let oracle: Awaited<ReturnType<typeof runGenerativeOracle>>;
   try {
     oracle = await runGenerativeOracle(specs, strength);
@@ -145,11 +151,38 @@ async function main(): Promise<void> {
     noteOracleFailure(error, specs);
     throw error;
   }
-  const certificate = certifyCoverage({
-    surface: extractPublicTypes(),
+  const optionTargets =
+    selected.size === 0 ? buildOptionCoverageTargets(surface) : [];
+  const optionsOracle =
+    selected.size === 0
+      ? await runPublicOptionsOracle(surface, { strength, optionTargets })
+      : undefined;
+  const certificationSurface =
+    selected.size === 0
+      ? surface
+      : {
+          declarations: surface.declarations.filter((decl) =>
+            declarations.has(decl.kind),
+          ),
+          options: [],
+        };
+  const relevantOpaqueExemptions = opaquePropertyExemptions.filter((entry) => {
+    if (selected.size === 0) return true;
+    return (
+      entry.owner.startsWith("decl:") &&
+      declarations.has(entry.owner.slice("decl:".length))
+    );
+  });
+  const certificate = await certifyCoverage({
+    surface: certificationSurface,
     targets: specs.map((spec) => spec.target),
+    optionTargets,
+    opaqueExemptions: relevantOpaqueExemptions,
     verifiedDecks: oracle.verifiedDecks,
+    optionObservations: optionsOracle?.optionObservations ?? [],
     confirmedRejections: oracle.confirmedRejections,
+    confirmedOptionRejections: optionsOracle?.confirmedOptionRejections ?? [],
+    verifyEmitOption: createEmitOptionVerifier(),
     strength,
   });
   const boundary = await runBoundaryOracle(boundaryProbes);
@@ -161,6 +194,7 @@ async function main(): Promise<void> {
   const perturbation = await runPerturbationOracle(
     perturbationProbes,
     createOracleStageBindings(),
+    { defaultSynonyms: perturbationDefaultSynonyms },
   );
 
   console.log(

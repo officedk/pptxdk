@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { fileURLToPath } from "node:url";
 
 import { test } from "vitest";
 
@@ -215,4 +216,62 @@ test("recursive types terminate with a cycle node without swallowing sibling sha
   );
   assert.notEqual(primary.type.kind, "cycle");
   assert.notEqual(secondary.type.kind, "cycle");
+});
+
+function assertDeepFrozen(
+  value: unknown,
+  seen = new WeakSet<object>(),
+  path = "surface",
+): void {
+  if (typeof value !== "object" || value === null) return;
+  if (seen.has(value)) return;
+  seen.add(value);
+  assert.ok(Object.isFrozen(value), `${path} must be frozen`);
+  for (const [key, child] of Object.entries(value)) {
+    assertDeepFrozen(child, seen, `${path}.${key}`);
+  }
+}
+
+test("memoizes the extracted surface per package root and freezes it deeply", () => {
+  const first = extractPublicTypes();
+  const started = performance.now();
+  const second = extractPublicTypes();
+  const packageRoot = fileURLToPath(new URL("../../", import.meta.url));
+  const third = extractPublicTypes({ packageRoot });
+  const cacheHitMs = performance.now() - started;
+
+  assert.equal(
+    second,
+    first,
+    "repeated extraction must return the cached instance",
+  );
+  assert.equal(
+    third,
+    first,
+    "equivalent packageRoot parameter must hit the same memoized entry",
+  );
+  assert.ok(
+    cacheHitMs < 1_000,
+    `memoized extraction should not restart typescript-7, took ${Math.round(cacheHitMs)}ms`,
+  );
+  assertDeepFrozen(first);
+
+  const declaration = first.declarations[0]!;
+  assert.throws(() => {
+    (declaration as { kind: string }).kind = "mutated";
+  }, TypeError);
+  assert.throws(() => {
+    (first.declarations as unknown as unknown[]).push(declaration);
+  }, TypeError);
+  assert.throws(() => {
+    (
+      first.declarations[0]!.react!.props.properties as unknown as {
+        name: string;
+      }[]
+    )[0]!.name = "mutated";
+  }, TypeError);
+  assert.throws(() => {
+    (first.options as unknown as unknown[]).pop();
+  }, TypeError);
+  assert.equal(first.declarations[0]!.kind, declaration.kind);
 });

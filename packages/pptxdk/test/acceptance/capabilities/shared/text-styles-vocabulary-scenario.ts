@@ -51,8 +51,6 @@ const levelStyleKeys = new Set([
   "textShadow",
   "textStroke",
   "textTransform",
-  "textWrap",
-  "verticalAlign",
   "list",
   "marginLeft",
   "indent",

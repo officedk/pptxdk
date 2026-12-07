@@ -1,4 +1,5 @@
 import {
+  bytesSha256,
   CapabilityError,
   encodeRgbaPng,
   isImmutableBytes,
@@ -15,12 +16,19 @@ const rasterFormat = {
   "image/gif": "gif",
 } as const satisfies Record<PaintRasterResource["contentType"], string>;
 
+const MAX_DIGEST_CACHE_ENTRIES = 128;
+const MAX_DIGEST_CACHE_BYTES = 256 * 1024 * 1024;
+const JPEG_MAX_MEMORY_MB = 2048;
+const JPEG_MAX_RESOLUTION_MP = 100;
+
 type JpegDecoder = {
   readonly decode: (
     jpegData: Uint8Array,
     opts: {
       useTArray: true;
       tolerantDecoding?: boolean;
+      maxMemoryUsageInMB?: number;
+      maxResolutionInMP?: number;
     },
   ) => {
     readonly width: number;
@@ -41,7 +49,7 @@ export function loadImageDecoders(): Promise<RasterDecoders> {
   return loadingDecoders;
 }
 
-// Images reused across pages share their normalized PNG bytes.
+// Fast path when identical immutable Uint8Array instances are reused across pages.
 const normalizedPngByImmutableBytes = new WeakMap<
   Uint8Array,
   {
@@ -49,6 +57,40 @@ const normalizedPngByImmutableBytes = new WeakMap<
     readonly pngBytes: Uint8Array;
   }
 >();
+
+// Bounded LRU cache keyed by (contentType, sha256) so independent Uint8Array copies
+// of the same media part decode and re-encode only once without unbounded memory growth.
+const normalizedPngByDigest = new Map<string, Uint8Array>();
+let normalizedPngDigestCacheBytes = 0;
+
+function getDigestCachedPng(digestKey: string): Uint8Array | undefined {
+  const existing = normalizedPngByDigest.get(digestKey);
+  if (existing === undefined) return undefined;
+  normalizedPngByDigest.delete(digestKey);
+  normalizedPngByDigest.set(digestKey, existing);
+  return existing;
+}
+
+function setDigestCachedPng(digestKey: string, pngBytes: Uint8Array): void {
+  const entryBytes = pngBytes.byteLength;
+  if (entryBytes > MAX_DIGEST_CACHE_BYTES) return;
+  const previous = normalizedPngByDigest.get(digestKey);
+  if (previous !== undefined) {
+    normalizedPngDigestCacheBytes -= previous.byteLength;
+    normalizedPngByDigest.delete(digestKey);
+  }
+  while (
+    normalizedPngByDigest.size >= MAX_DIGEST_CACHE_ENTRIES ||
+    normalizedPngDigestCacheBytes + entryBytes > MAX_DIGEST_CACHE_BYTES
+  ) {
+    const oldest = normalizedPngByDigest.entries().next();
+    if (oldest.done) break;
+    normalizedPngByDigest.delete(oldest.value[0]);
+    normalizedPngDigestCacheBytes -= oldest.value[1].byteLength;
+  }
+  normalizedPngByDigest.set(digestKey, pngBytes);
+  normalizedPngDigestCacheBytes += entryBytes;
+}
 
 /**
  * Decodes PNG, JPEG, or static first-frame GIF bytes into normalized PNG bytes for SVG embedding.
@@ -65,6 +107,17 @@ export function decodeImageToPngBytes(
     if (cached?.contentType === image.contentType) {
       return cached.pngBytes;
     }
+  }
+  const digestKey = `${image.contentType}:${bytesSha256(image.bytes)}`;
+  const digestCached = getDigestCachedPng(digestKey);
+  if (digestCached !== undefined) {
+    if (immutableSource) {
+      normalizedPngByImmutableBytes.set(image.bytes, {
+        contentType: image.contentType,
+        pngBytes: digestCached,
+      });
+    }
+    return digestCached;
   }
   let decoded: {
     readonly width: number;
@@ -83,6 +136,8 @@ export function decodeImageToPngBytes(
         decoded = decoders.jpeg.decode(image.bytes, {
           useTArray: true,
           tolerantDecoding: false,
+          maxMemoryUsageInMB: JPEG_MAX_MEMORY_MB,
+          maxResolutionInMP: JPEG_MAX_RESOLUTION_MP,
         });
         break;
       case "gif":
@@ -109,8 +164,9 @@ export function decodeImageToPngBytes(
   }
 
   const pngBytes = encodeRgbaPng(decoded.width, decoded.height, decoded.data);
+  markImmutableBytes(pngBytes);
+  setDigestCachedPng(digestKey, pngBytes);
   if (immutableSource) {
-    markImmutableBytes(pngBytes);
     normalizedPngByImmutableBytes.set(image.bytes, {
       contentType: image.contentType,
       pngBytes,

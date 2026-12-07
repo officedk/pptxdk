@@ -1221,4 +1221,136 @@ describe("Preview SVG geometry and raster resource sanitization", () => {
         ),
     );
   });
+
+  it("paints high-resolution (>26 MP) valid JPEGs without hitting the default 512 MB decoder limit while still rejecting corrupt images", async () => {
+    const buildSolidBaselineJpeg = (
+      width: number,
+      height: number,
+    ): Uint8Array => {
+      const blocksX = Math.ceil(width / 8);
+      const blocksY = Math.ceil(height / 8);
+      const scanBytes = Math.ceil((blocksX * blocksY * 3 * 2) / 8);
+      const qTable = new Uint8Array(64).fill(1);
+      const dhtSingleZero = [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+      const segments: Uint8Array[] = [
+        Uint8Array.of(0xff, 0xd8),
+        Uint8Array.of(0xff, 0xdb, 0x00, 67, 0x00, ...qTable),
+        Uint8Array.of(
+          0xff,
+          0xc0,
+          0x00,
+          17,
+          8,
+          (height >> 8) & 0xff,
+          height & 0xff,
+          (width >> 8) & 0xff,
+          width & 0xff,
+          3,
+          1,
+          0x11,
+          0,
+          2,
+          0x11,
+          0,
+          3,
+          0x11,
+          0,
+        ),
+        Uint8Array.of(
+          0xff,
+          0xc4,
+          0x00,
+          3 + dhtSingleZero.length,
+          0x00,
+          ...dhtSingleZero,
+        ),
+        Uint8Array.of(
+          0xff,
+          0xc4,
+          0x00,
+          3 + dhtSingleZero.length,
+          0x10,
+          ...dhtSingleZero,
+        ),
+        Uint8Array.of(
+          0xff,
+          0xda,
+          0x00,
+          12,
+          3,
+          1,
+          0x00,
+          2,
+          0x00,
+          3,
+          0x00,
+          0,
+          63,
+          0,
+        ),
+        new Uint8Array(scanBytes),
+        Uint8Array.of(0xff, 0xd9),
+      ];
+      const total = segments.reduce((sum, seg) => sum + seg.length, 0);
+      const out = new Uint8Array(total);
+      let offset = 0;
+      for (const seg of segments) {
+        out.set(seg, offset);
+        offset += seg.length;
+      }
+      return out;
+    };
+
+    const largeJpeg = buildSolidBaselineJpeg(6400, 4400);
+    const doc = deck({ width: 320, height: 180 }).append(
+      slide({ id: "large-photo" }).append(
+        image({
+          id: "photo",
+          src: largeJpeg,
+          style: {
+            position: "absolute",
+            left: 10,
+            top: 10,
+            width: 300,
+            height: 160,
+          },
+        }),
+      ),
+    );
+    const painted = await paint(await resolve(doc));
+    assert.deepEqual(painted.pages[0]?.errors, []);
+    assert.ok(
+      painted.pages[0]?.svg?.includes("data:image/png;base64,"),
+      "Expected high-resolution JPEG to paint as an embedded PNG data URL",
+    );
+
+    // Corrupt JPEG payload with valid header markers (passes resolve dimension sniffing)
+    // but an invalid entropy stream must still report preview-corrupt-image during paint.
+    const smallJpeg = buildSolidBaselineJpeg(32, 32);
+    const corruptJpeg = new Uint8Array(smallJpeg);
+    // Replace entropy-coded scan bytes before EOI (FF D9) with an illegal unstuffed marker.
+    corruptJpeg[corruptJpeg.length - 6] = 0xff;
+    corruptJpeg[corruptJpeg.length - 5] = 0xfe;
+    const corruptDoc = deck({ width: 320, height: 180 }).append(
+      slide({ id: "bad-photo" }).append(
+        image({
+          id: "bad",
+          src: corruptJpeg,
+          style: {
+            position: "absolute",
+            left: 10,
+            top: 10,
+            width: 100,
+            height: 80,
+          },
+        }),
+      ),
+    );
+    const corruptPainted = await paint(await resolve(corruptDoc));
+    assert.ok(
+      corruptPainted.pages[0]?.errors.some(
+        (err) => err.code === "preview-corrupt-image",
+      ),
+    );
+  });
 });

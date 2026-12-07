@@ -2,6 +2,18 @@ import { zlibSync } from "fflate";
 
 const pngSignature = Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10);
 
+const crc32Table = (() => {
+  const table = new Uint32Array(256);
+  for (let i = 0; i < 256; i += 1) {
+    let crc = i;
+    for (let bit = 0; bit < 8; bit += 1) {
+      crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
+    }
+    table[i] = crc >>> 0;
+  }
+  return table;
+})();
+
 /** Encodes row-major straight RGBA bytes as a deterministic 8-bit PNG. */
 export function encodeRgbaPng(
   width: number,
@@ -37,7 +49,7 @@ export function encodeRgbaPng(
   const chunks = [
     pngSignature,
     chunk("IHDR", header),
-    chunk("IDAT", zlibSync(scanlines)),
+    chunk("IDAT", zlibSync(scanlines, { level: 1 })),
     chunk("IEND", new Uint8Array()),
   ];
   const png = new Uint8Array(
@@ -58,12 +70,10 @@ function chunk(type: string, data: Uint8Array): Uint8Array {
   for (let i = 0; i < 4; i += 1) bytes[i + 4] = type.charCodeAt(i);
   bytes.set(data, 8);
   let crc = 0xffffffff;
-  for (const byte of bytes.subarray(4, bytes.length - 4)) {
-    crc ^= byte;
-    for (let bit = 0; bit < 8; bit += 1) {
-      crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
-    }
+  const end = bytes.length - 4;
+  for (let i = 4; i < end; i += 1) {
+    crc = crc32Table[(crc ^ bytes[i]!) & 0xff]! ^ (crc >>> 8);
   }
-  view.setUint32(bytes.length - 4, crc ^ 0xffffffff);
+  view.setUint32(end, (crc ^ 0xffffffff) >>> 0);
   return bytes;
 }

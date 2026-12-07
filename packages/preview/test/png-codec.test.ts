@@ -642,4 +642,112 @@ describe("Pure Uint8Array PNG codec and raster normalization", () => {
       );
     });
   });
+
+  it("roundtrips deterministic fast-encoded RGBA PNG pixels losslessly", () => {
+    const width = 256;
+    const height = 128;
+    const pixels = new Uint8Array(width * height * 4);
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const offset = (y * width + x) * 4;
+        pixels[offset] = (x * 7 + y * 3) & 0xff;
+        pixels[offset + 1] = ((x * 5) ^ (y * 11)) & 0xff;
+        pixels[offset + 2] = (x + y * 13) & 0xff;
+        pixels[offset + 3] = (x + y) % 17 === 0 ? 128 : 255;
+      }
+    }
+
+    const first = encodeRgbaPng(width, height, pixels);
+    const second = encodeRgbaPng(width, height, pixels);
+    assert.deepEqual(first, second);
+
+    const decoded = decodePng(first);
+    assert.equal(decoded.width, width);
+    assert.equal(decoded.height, height);
+    assert.deepEqual(decoded.data, pixels);
+  });
+
+  it("caches normalized raster PNG bytes by content digest across independent Uint8Array copies and evicts oldest entries past capacity", async () => {
+    const realDecoders = await loadImageDecoders();
+    const baseJpeg = base64ToBytes(jpeg1x1Base64);
+    let decodeCalls = 0;
+    const spyDecoders = {
+      jpeg: {
+        decode(
+          data: Uint8Array,
+          opts: Parameters<typeof realDecoders.jpeg.decode>[1],
+        ) {
+          decodeCalls += 1;
+          return realDecoders.jpeg.decode(data, opts);
+        },
+      },
+    };
+
+    // Embed a unique JPEG COM segment right after SOI (FF D8) so each variant has a distinct SHA-256.
+    const withJpegComment = (tag: number): Uint8Array => {
+      const tagText = `cache-test-${tag}`;
+      const commentLen = 2 + tagText.length;
+      const out = new Uint8Array(baseJpeg.length + 2 + commentLen);
+      out.set(baseJpeg.subarray(0, 2), 0);
+      out[2] = 0xff;
+      out[3] = 0xfe;
+      out[4] = (commentLen >> 8) & 0xff;
+      out[5] = commentLen & 0xff;
+      for (let i = 0; i < tagText.length; i += 1) {
+        out[6 + i] = tagText.charCodeAt(i);
+      }
+      out.set(baseJpeg.subarray(2), 6 + tagText.length);
+      return out;
+    };
+
+    const repeatedJpeg = withJpegComment(0);
+    const firstNormalized = decodeImageToPngBytes(
+      { contentType: "image/jpeg", bytes: new Uint8Array(repeatedJpeg) },
+      spyDecoders,
+    );
+    for (let i = 0; i < 120; i += 1) {
+      const nextNormalized = decodeImageToPngBytes(
+        { contentType: "image/jpeg", bytes: new Uint8Array(repeatedJpeg) },
+        spyDecoders,
+      );
+      assert.deepEqual(nextNormalized, firstNormalized);
+    }
+    assert.equal(
+      decodeCalls,
+      1,
+      "Expected 121 independent byte copies of the same JPEG to decode only once",
+    );
+
+    // Fill beyond the 128-entry cache cap so the earliest entry is evicted.
+    for (let i = 1; i <= 129; i += 1) {
+      decodeImageToPngBytes(
+        { contentType: "image/jpeg", bytes: withJpegComment(i) },
+        spyDecoders,
+      );
+    }
+    const callsBeforeRecheck = decodeCalls;
+    decodeImageToPngBytes(
+      { contentType: "image/jpeg", bytes: new Uint8Array(repeatedJpeg) },
+      spyDecoders,
+    );
+    assert.equal(
+      decodeCalls,
+      callsBeforeRecheck + 1,
+      "Expected oldest entry to be evicted once cache entry limit is exceeded",
+    );
+
+    // Corrupt PNG, JPEG, and GIF payloads must still throw preview-corrupt-image.
+    for (const bad of [
+      { contentType: "image/png" as const, bytes: Uint8Array.of(9, 8, 7) },
+      { contentType: "image/jpeg" as const, bytes: Uint8Array.of(9, 8, 7) },
+      { contentType: "image/gif" as const, bytes: Uint8Array.of(9, 8, 7) },
+    ]) {
+      assert.throws(
+        () => decodeImageToPngBytes(bad, spyDecoders),
+        (err: unknown) =>
+          err instanceof CapabilityError &&
+          err.code === "preview-corrupt-image",
+      );
+    }
+  });
 });

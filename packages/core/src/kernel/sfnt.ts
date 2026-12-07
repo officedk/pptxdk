@@ -18,6 +18,49 @@ function sfntTableChecksum(bytes: Uint8Array): number {
   return sum >>> 0;
 }
 
+/** Parses an SFNT table directory into a signature and map of table slices, or returns `undefined` if malformed. */
+export function readSfntTables(bytes: Uint8Array):
+  | {
+      readonly signature: string;
+      readonly tables: Map<string, Uint8Array>;
+    }
+  | undefined {
+  if (bytes.byteLength < 12) return undefined;
+  const signature = String.fromCharCode(
+    bytes[0]!,
+    bytes[1]!,
+    bytes[2]!,
+    bytes[3]!,
+  );
+  if (
+    signature !== "\0\x01\0\0" &&
+    signature !== "true" &&
+    signature !== "OTTO"
+  ) {
+    return undefined;
+  }
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const numTables = view.getUint16(4);
+  if (12 + numTables * 16 > bytes.byteLength) return undefined;
+  const tables = new Map<string, Uint8Array>();
+  for (let index = 0; index < numTables; index += 1) {
+    const record = 12 + index * 16;
+    const tag = String.fromCharCode(
+      bytes[record]!,
+      bytes[record + 1]!,
+      bytes[record + 2]!,
+      bytes[record + 3]!,
+    );
+    const offset = view.getUint32(record + 8);
+    const length = view.getUint32(record + 12);
+    if (offset > bytes.byteLength || length > bytes.byteLength - offset) {
+      return undefined;
+    }
+    tables.set(tag, bytes.subarray(offset, offset + length));
+  }
+  return { signature, tables };
+}
+
 /** Builds a standalone SFNT with sorted, aligned tables and fresh checksums. */
 export function packSfnt(
   signature: string,

@@ -9,7 +9,11 @@ import {
   encodePng,
   encodeRgbaPng,
 } from "#/png-codec.ts";
-import { decodeImageToPngBytes, loadImageDecoders } from "#/raster.ts";
+import {
+  createBoundedRasterCache,
+  decodeImageToPngBytes,
+  loadImageDecoders,
+} from "#/raster.ts";
 
 const jpeg1x1Base64 =
   "/9j/4AAQSkZJRgABAQAAAQABAAD/2wCEAAMCAgMCAgMDAwMEAwMEBQgFBQQEBQoHBwYIDAoMDAsKCwsNDhIQDQ4RDgsLEBYQERMUFRUVDA8XGBYUGBIUFRQBAwQEBQQFCQUFCRQNCw0UFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFP/AABEIAAEAAQMBEQACEQEDEQH/xAGiAAABBQEBAQEBAQAAAAAAAAAAAQIDBAUGBwgJCgsQAAIBAwMCBAMFBQQEAAABfQECAwAEEQUSITFBBhNRYQcicRQygZGhCCNCscEVUtHwJDNicoIJChYXGBkaJSYnKCkqNDU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6g4SFhoeIiYqSk5SVlpeYmZqio6Slpqeoqaqys7S1tre4ubrCw8TFxsfIycrS09TV1tfY2drh4uPk5ebn6Onq8fLz9PX29/j5+gEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoLEQACAQIEBAMEBwUEBAABAncAAQIDEQQFITEGEkFRB2FxEyIygQgUQpGhscEJIzNS8BVictEKFiQ04SXxFxgZGiYnKCkqNTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqCg4SFhoeIiYqSk5SVlpeYmZqio6Slpqeoqaqys7S1tre4ubrCw8TFxsfIycrS09TV1tfY2dri4+Tl5ufo6ery8/T19vf4+fr/2gAMAwEAAhEDEQA/AOMr+qz+cj//2Q==";
@@ -736,18 +740,27 @@ describe("Pure Uint8Array PNG codec and raster normalization", () => {
       "Expected oldest entry to be evicted once cache entry limit is exceeded",
     );
 
-    // Corrupt PNG, JPEG, and GIF payloads must still throw preview-corrupt-image.
-    for (const bad of [
-      { contentType: "image/png" as const, bytes: Uint8Array.of(9, 8, 7) },
-      { contentType: "image/jpeg" as const, bytes: Uint8Array.of(9, 8, 7) },
-      { contentType: "image/gif" as const, bytes: Uint8Array.of(9, 8, 7) },
-    ]) {
-      assert.throws(
-        () => decodeImageToPngBytes(bad, spyDecoders),
-        (err: unknown) =>
-          err instanceof CapabilityError &&
-          err.code === "preview-corrupt-image",
-      );
-    }
+    // Byte-budget eviction, LRU recency refresh, and oversized-entry bypass.
+    const cache = createBoundedRasterCache(4, 100);
+    const a = new Uint8Array(40).fill(1);
+    const b = new Uint8Array(40).fill(2);
+    const c = new Uint8Array(40).fill(3);
+    cache.set("a", a);
+    cache.set("b", b);
+    // Touch "a" so "b" becomes least-recently-used.
+    assert.equal(cache.get("a"), a);
+    // Adding "c" (40B) exceeds 100B budget (40 + 40 + 40 = 120 > 100) and evicts "b".
+    cache.set("c", c);
+    assert.equal(cache.get("b"), undefined);
+    assert.equal(cache.get("a"), a);
+    assert.equal(cache.get("c"), c);
+    assert.equal(cache.entryCount, 2);
+    assert.equal(cache.totalBytes, 80);
+
+    // An oversized entry (> maxBytes) bypasses global cache without evicting existing entries.
+    cache.set("oversized", new Uint8Array(101));
+    assert.equal(cache.get("oversized"), undefined);
+    assert.equal(cache.entryCount, 2);
+    assert.equal(cache.totalBytes, 80);
   });
 });

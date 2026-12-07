@@ -7,6 +7,8 @@ import { fileURLToPath } from "node:url";
 
 import type { CodegenResult, CodegenRuntime } from "@officedk/pptxdk";
 
+import { createGeneratedSourceTsconfig } from "../../scripts/codegen-tsconfig.ts";
+
 const packageRoot = fileURLToPath(new URL("../../", import.meta.url));
 const tscBin = join(packageRoot, "node_modules/.bin/tsc");
 
@@ -58,35 +60,6 @@ async function linkConsumerNodeModules(
   }
 }
 
-function createConsumerTsconfig(runtime: CodegenRuntime): string {
-  const runtimeOptions =
-    runtime === "web"
-      ? {
-          lib: ["es2024", "dom"],
-          types: [] as string[],
-          module: "esnext",
-          moduleResolution: "bundler",
-        }
-      : {
-          module: "nodenext",
-          moduleResolution: "nodenext",
-          types: ["node"],
-        };
-  return JSON.stringify({
-    compilerOptions: {
-      target: "es2024",
-      ...runtimeOptions,
-      allowImportingTsExtensions: true,
-      jsx: "react-jsx",
-      jsxImportSource: "react",
-      strict: true,
-      noEmit: true,
-      skipLibCheck: false,
-    },
-    include: ["cases/**/*.ts", "cases/**/*.tsx"],
-  });
-}
-
 /**
  * Batch-checks generated `vanilla` (`deck.ts`) and `react` (`deck.tsx`) outputs in a single
  * isolated consumer directory against published SDK types with strict `tsc --noEmit`.
@@ -118,7 +91,7 @@ export async function verifyGeneratedSourcesTypecheck(
 
     await writeFile(
       join(dir, "tsconfig.json"),
-      createConsumerTsconfig(runtime),
+      createGeneratedSourceTsconfig(runtime),
     );
 
     const tscResult = spawnSync(

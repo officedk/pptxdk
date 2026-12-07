@@ -15,6 +15,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import type { CodegenResult, CodegenRuntime } from "@officedk/pptxdk";
 import { validatePptx, type ValidationResult } from "@pptxdk/validation";
 
+import { createGeneratedSourceTsconfig } from "../../scripts/codegen-tsconfig.ts";
 import { prepareConsumerNodeModules } from "./adapters.ts";
 
 const packageRoot = fileURLToPath(new URL("../../", import.meta.url));
@@ -75,38 +76,9 @@ async function typecheckBatchPartition(
     writtenDirs.push({ item, caseDir });
   }
 
-  const runtimeOptions =
-    runtime === "web"
-      ? {
-          lib: ["es2024", "dom"],
-          types: [] as string[],
-          module: "esnext",
-          moduleResolution: "bundler",
-        }
-      : {
-          module: "nodenext",
-          moduleResolution: "nodenext",
-          types: ["node"],
-        };
-
   await writeFile(
     join(partitionDir, "tsconfig.json"),
-    JSON.stringify({
-      compilerOptions: {
-        target: "es2024",
-        ...runtimeOptions,
-        allowImportingTsExtensions: true,
-        jsx: "react-jsx",
-        jsxImportSource: "react",
-        strict: true,
-        exactOptionalPropertyTypes: true,
-        noUncheckedIndexedAccess: true,
-        verbatimModuleSyntax: true,
-        noEmit: true,
-        skipLibCheck: false,
-      },
-      include: ["cases/**/*.ts", "cases/**/*.tsx"],
-    }),
+    createGeneratedSourceTsconfig(runtime),
   );
 
   const tscResult = spawnSync(

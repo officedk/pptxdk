@@ -40,6 +40,8 @@ import { validatePptx } from "@pptxdk/validation";
 import * as fontkit from "fontkit";
 import { z } from "zod";
 
+import { createGeneratedSourceTsconfig } from "./codegen-tsconfig.ts";
+
 const packageRoot = fileURLToPath(new URL("../", import.meta.url));
 const tscBin = join(packageRoot, "node_modules/.bin/tsc");
 const defaultTimeoutMs = 30_000;
@@ -569,9 +571,30 @@ async function loadTopLevelSubstituteFontPool(
   }
 
   for (const bucket of byFamilyBuckets.values()) {
+    const familyBaseFace =
+      bucket.get("400:normal") ?? bucket.values().next().value;
     for (const [slotWeight, slotStyle] of canonicalSubstituteSlots) {
       const slotKey = `${slotWeight}:${slotStyle}`;
       if (bucket.has(slotKey)) continue;
+      // Prefer retagging this family's own monochrome outline face so CJK or specialty
+      // families retain their full glyph coverage for synthesized bold/italic slots.
+      const ownSource =
+        (slotStyle === "italic"
+          ? bucket.get("400:italic")
+          : bucket.get("400:normal")) ?? familyBaseFace;
+      const ownBytes = ownSource?.data;
+      const retaggedOwn =
+        ownBytes === undefined
+          ? undefined
+          : retagSfntForSubstituteSlot(ownBytes, slotWeight, slotStyle);
+      if (retaggedOwn !== undefined) {
+        bucket.set(slotKey, {
+          weight: slotWeight,
+          style: slotStyle,
+          data: retaggedOwn,
+        });
+        continue;
+      }
       const fallbackFace = fallbackBySlot.get(slotKey);
       if (fallbackFace !== undefined) {
         bucket.set(slotKey, fallbackFace);
@@ -1074,21 +1097,7 @@ async function runBatchTscCheck(
   );
   await writeFile(
     join(codegenBatchRoot, "tsconfig.json"),
-    JSON.stringify({
-      compilerOptions: {
-        target: "es2024",
-        module: "nodenext",
-        moduleResolution: "nodenext",
-        allowImportingTsExtensions: true,
-        jsx: "react-jsx",
-        jsxImportSource: "react",
-        strict: true,
-        noEmit: true,
-        skipLibCheck: false,
-        types: ["node"],
-      },
-      include: ["cases/**/*.ts", "cases/**/*.tsx"],
-    }),
+    createGeneratedSourceTsconfig("node"),
   );
 
   const tscResult = spawnSync(

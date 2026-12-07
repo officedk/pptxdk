@@ -628,12 +628,14 @@ function parseFontBinaryUncached(
     Boolean(sfnt?.tables.has(tag)) ||
     (directoryTables !== undefined && tag in directoryTables) ||
     tag in opened;
-  const hasDirectoryTable = (tag: string): boolean =>
+  // Outline presence must inspect the font table directory rather than `tag in opened`,
+  // because fontkit prototype getters can match absent SFNT tables on bitmap-only fonts.
+  const hasOutlineDirectoryTable = (tag: string): boolean =>
     sfnt !== undefined
       ? sfnt.tables.has(tag)
       : directoryTables !== undefined
         ? tag in directoryTables
-        : tag in opened;
+        : false;
 
   const hasFvar =
     hasTable("fvar") ||
@@ -643,11 +645,13 @@ function parseFontBinaryUncached(
     (format === "TTF"
       ? Boolean(sfnt?.tables.has("glyf"))
       : (format === "WOFF" || format === "WOFF2") &&
-        hasDirectoryTable("glyf")) &&
-    !hasDirectoryTable("CFF ") &&
-    !hasDirectoryTable("CFF2");
+        hasOutlineDirectoryTable("glyf")) &&
+    !hasOutlineDirectoryTable("CFF ") &&
+    !hasOutlineDirectoryTable("CFF2");
   const hasVectorOutlines =
-    hasGlyf || hasDirectoryTable("CFF ") || hasDirectoryTable("CFF2");
+    hasGlyf ||
+    hasOutlineDirectoryTable("CFF ") ||
+    hasOutlineDirectoryTable("CFF2");
   const hasColorOrBitmapTable = hasUnsupportedColorOrBitmapTables(
     hasTable,
     hasVectorOutlines,

@@ -53,7 +53,7 @@ export function parseXmlPart(partPath: string, xmlText: string): XmlElement {
   return doc.documentElement;
 }
 
-function attrKey(namespaceUri: string, localName: string): string {
+function qnameKey(namespaceUri: string, localName: string): string {
   return `${namespaceUri}\u0000${localName}`;
 }
 
@@ -102,7 +102,7 @@ function buildChildXpathIndex(
   for (const sibling of siblings) {
     const ns = sibling.namespaceURI ?? "";
     const local = sibling.localName ?? sibling.tagName;
-    const key = attrKey(ns, local);
+    const key = qnameKey(ns, local);
     const position = (totalByKey.get(key) ?? 0) + 1;
     totalByKey.set(key, position);
     if (position === 1) {
@@ -120,7 +120,7 @@ function formatIndexedChildXpath(
 ): string {
   const ns = target.namespaceURI ?? "";
   const local = target.localName ?? target.tagName;
-  const key = attrKey(ns, local);
+  const key = qnameKey(ns, local);
   const total = index.totalByKey.get(key) ?? 0;
   const position = index.positionByElement.get(target) ?? 0;
   const qname = index.qnameByKey.get(key) ?? canonicalQName(ns, local);
@@ -197,12 +197,7 @@ export class XmlElementCursor {
   }
 
   #childXpathIndex(): ChildXpathIndex {
-    let index = this.#registry.siblingIndexes.get(this.element);
-    if (index === undefined) {
-      index = buildChildXpathIndex(this.#elementChildren());
-      this.#registry.siblingIndexes.set(this.element, index);
-    }
-    return index;
+    return this.#siblingIndexFor(this.element);
   }
 
   #siblingIndexFor(parent: XmlElement): ChildXpathIndex {
@@ -239,7 +234,7 @@ export class XmlElementCursor {
       const attrNs = attribute.namespaceURI ?? "";
       const attrLocal = attribute.localName ?? attribute.name;
       if (attrNs === namespaceUri && attrLocal === localName) {
-        this.#consumedAttrs.add(attrKey(attrNs, attrLocal));
+        this.#consumedAttrs.add(qnameKey(attrNs, attrLocal));
         return attribute.value;
       }
     }
@@ -403,7 +398,7 @@ export class XmlElementCursor {
         ) {
           continue;
         }
-        if (!cursor.#consumedAttrs.has(attrKey(attrNs, attrLocal))) {
+        if (!cursor.#consumedAttrs.has(qnameKey(attrNs, attrLocal))) {
           items.push({
             kind: "attribute",
             location: {

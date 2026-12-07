@@ -18,7 +18,14 @@ import {
   REL_OFFICE_DOCUMENT,
   REL_SLIDE,
 } from "#/import/index.ts";
+import { footerPlaceholderStyleSchema } from "#/kernel/author-schemas.ts";
 import { bytesSha256, markImmutableBytes } from "#/kernel/font-seal.ts";
+import {
+  placeholderForbiddenStyleKeys,
+  placeholderStyleSchema,
+  sanitizePlaceholderSlotStyle,
+  validatePlaceholderSlotStyle,
+} from "#/kernel/placeholders.ts";
 import {
   openPptxPackage,
   relsPathFor,
@@ -434,6 +441,60 @@ describe("Pure Web primitives across kernel, import, audio, and font internals",
       assert.throws(
         () => assertXml10Characters(String.fromCharCode(disallowed)),
         /not allowed in XML 1\.0/u,
+      );
+    }
+  });
+
+  it("strips every forbidden flow and non-absolute position key via the shared placeholder slot sanitizer so validatePlaceholderSlotStyle always accepts sanitized output", () => {
+    const polluted: Record<string, unknown> = {
+      position: "relative",
+      left: 12,
+      color: "#111827",
+      fontSize: 12,
+    };
+    for (const key of placeholderForbiddenStyleKeys) {
+      polluted[key] =
+        key === "display"
+          ? "flex"
+          : key === "flexDirection"
+            ? "row"
+            : key === "flexWrap"
+              ? "wrap"
+              : key === "justifyContent" ||
+                  key === "alignItems" ||
+                  key === "alignContent" ||
+                  key === "alignSelf" ||
+                  key === "justifyItems" ||
+                  key === "justifySelf"
+                ? "center"
+                : key === "gridTemplateColumns" ||
+                    key === "gridTemplateRows" ||
+                    key === "gridAutoRows"
+                  ? "1fr"
+                  : key === "gridColumn" || key === "gridRow"
+                    ? "1 / 2"
+                    : 8;
+    }
+
+    for (const schema of [
+      placeholderStyleSchema,
+      footerPlaceholderStyleSchema,
+    ] as const) {
+      const sanitized = sanitizePlaceholderSlotStyle(polluted, schema);
+      assert.ok(sanitized !== undefined);
+      assert.equal(sanitized["position"], undefined);
+      for (const key of placeholderForbiddenStyleKeys) {
+        assert.equal(
+          sanitized[key],
+          undefined,
+          `Expected forbidden placeholder slot key "${key}" to be stripped`,
+        );
+      }
+      assert.equal(sanitized["left"], 12);
+      assert.equal(sanitized["color"], "#111827");
+      assert.equal(sanitized["fontSize"], 12);
+      assert.doesNotThrow(() =>
+        validatePlaceholderSlotStyle(sanitized, "deck/slide-master[m1]"),
       );
     }
   });

@@ -58,39 +58,63 @@ const normalizedPngByImmutableBytes = new WeakMap<
   }
 >();
 
+export type BoundedRasterCache = {
+  get(key: string): Uint8Array | undefined;
+  set(key: string, bytes: Uint8Array): void;
+  readonly entryCount: number;
+  readonly totalBytes: number;
+};
+
+/**
+ * Creates a bounded LRU cache keyed by content digest with both entry-count and
+ * cumulative byte-size eviction limits. Entries larger than `maxBytes` bypass caching.
+ */
+export function createBoundedRasterCache(
+  maxEntries: number,
+  maxBytes: number,
+): BoundedRasterCache {
+  const entries = new Map<string, Uint8Array>();
+  let totalBytes = 0;
+  return {
+    get(key: string): Uint8Array | undefined {
+      const existing = entries.get(key);
+      if (existing === undefined) return undefined;
+      entries.delete(key);
+      entries.set(key, existing);
+      return existing;
+    },
+    set(key: string, bytes: Uint8Array): void {
+      const entryBytes = bytes.byteLength;
+      if (entryBytes > maxBytes) return;
+      const previous = entries.get(key);
+      if (previous !== undefined) {
+        totalBytes -= previous.byteLength;
+        entries.delete(key);
+      }
+      while (entries.size >= maxEntries || totalBytes + entryBytes > maxBytes) {
+        const oldest = entries.entries().next();
+        if (oldest.done) break;
+        entries.delete(oldest.value[0]);
+        totalBytes -= oldest.value[1].byteLength;
+      }
+      entries.set(key, bytes);
+      totalBytes += entryBytes;
+    },
+    get entryCount(): number {
+      return entries.size;
+    },
+    get totalBytes(): number {
+      return totalBytes;
+    },
+  };
+}
+
 // Bounded LRU cache keyed by (contentType, sha256) so independent Uint8Array copies
 // of the same media part decode and re-encode only once without unbounded memory growth.
-const normalizedPngByDigest = new Map<string, Uint8Array>();
-let normalizedPngDigestCacheBytes = 0;
-
-function getDigestCachedPng(digestKey: string): Uint8Array | undefined {
-  const existing = normalizedPngByDigest.get(digestKey);
-  if (existing === undefined) return undefined;
-  normalizedPngByDigest.delete(digestKey);
-  normalizedPngByDigest.set(digestKey, existing);
-  return existing;
-}
-
-function setDigestCachedPng(digestKey: string, pngBytes: Uint8Array): void {
-  const entryBytes = pngBytes.byteLength;
-  if (entryBytes > MAX_DIGEST_CACHE_BYTES) return;
-  const previous = normalizedPngByDigest.get(digestKey);
-  if (previous !== undefined) {
-    normalizedPngDigestCacheBytes -= previous.byteLength;
-    normalizedPngByDigest.delete(digestKey);
-  }
-  while (
-    normalizedPngByDigest.size >= MAX_DIGEST_CACHE_ENTRIES ||
-    normalizedPngDigestCacheBytes + entryBytes > MAX_DIGEST_CACHE_BYTES
-  ) {
-    const oldest = normalizedPngByDigest.entries().next();
-    if (oldest.done) break;
-    normalizedPngByDigest.delete(oldest.value[0]);
-    normalizedPngDigestCacheBytes -= oldest.value[1].byteLength;
-  }
-  normalizedPngByDigest.set(digestKey, pngBytes);
-  normalizedPngDigestCacheBytes += entryBytes;
-}
+const normalizedPngByDigest = createBoundedRasterCache(
+  MAX_DIGEST_CACHE_ENTRIES,
+  MAX_DIGEST_CACHE_BYTES,
+);
 
 /**
  * Decodes PNG, JPEG, or static first-frame GIF bytes into normalized PNG bytes for SVG embedding.
@@ -109,7 +133,7 @@ export function decodeImageToPngBytes(
     }
   }
   const digestKey = `${image.contentType}:${bytesSha256(image.bytes)}`;
-  const digestCached = getDigestCachedPng(digestKey);
+  const digestCached = normalizedPngByDigest.get(digestKey);
   if (digestCached !== undefined) {
     if (immutableSource) {
       normalizedPngByImmutableBytes.set(image.bytes, {
@@ -165,7 +189,7 @@ export function decodeImageToPngBytes(
 
   const pngBytes = encodeRgbaPng(decoded.width, decoded.height, decoded.data);
   markImmutableBytes(pngBytes);
-  setDigestCachedPng(digestKey, pngBytes);
+  normalizedPngByDigest.set(digestKey, pngBytes);
   if (immutableSource) {
     normalizedPngByImmutableBytes.set(image.bytes, {
       contentType: image.contentType,

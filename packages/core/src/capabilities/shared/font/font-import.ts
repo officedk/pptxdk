@@ -29,7 +29,7 @@ import {
   type EmbeddedFontSlot,
   type ImportDiagnostic,
 } from "#/kernel/pptx-read/index.ts";
-import { packSfnt } from "#/kernel/sfnt.ts";
+import { packSfnt, readSfntTables } from "#/kernel/sfnt.ts";
 
 import { fontFamilyKey, inspectImportedEmbeddedFont } from "./font-engine.ts";
 import { font } from "./font.ts";
@@ -102,39 +102,9 @@ function retagSfntWeightAndStyle(
   targetWeight: number,
   targetStyle: "normal" | "italic",
 ): Uint8Array {
-  if (bytes.byteLength < 12) return bytes;
-  const signature = String.fromCharCode(
-    bytes[0]!,
-    bytes[1]!,
-    bytes[2]!,
-    bytes[3]!,
-  );
-  if (
-    signature !== "\0\x01\0\0" &&
-    signature !== "true" &&
-    signature !== "OTTO"
-  ) {
-    return bytes;
-  }
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const numTables = view.getUint16(4);
-  if (12 + numTables * 16 > bytes.byteLength) return bytes;
-  const tables = new Map<string, Uint8Array>();
-  for (let index = 0; index < numTables; index += 1) {
-    const record = 12 + index * 16;
-    const tag = String.fromCharCode(
-      bytes[record]!,
-      bytes[record + 1]!,
-      bytes[record + 2]!,
-      bytes[record + 3]!,
-    );
-    const offset = view.getUint32(record + 8);
-    const length = view.getUint32(record + 12);
-    if (offset > bytes.byteLength || length > bytes.byteLength - offset) {
-      return bytes;
-    }
-    tables.set(tag, bytes.subarray(offset, offset + length));
-  }
+  const parsed = readSfntTables(bytes);
+  if (parsed === undefined) return bytes;
+  const { signature, tables } = parsed;
   const rawOs2 = tables.get("OS/2");
   if (rawOs2 === undefined || rawOs2.byteLength < 64) return bytes;
 

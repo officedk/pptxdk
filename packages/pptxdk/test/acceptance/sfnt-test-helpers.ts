@@ -93,11 +93,10 @@ const variableFontTables = new Set([
   "MVAR",
 ]);
 
-/**
- * Strips OpenType variable-font axis and variation delta tables so static default-instance
- * TrueType fixtures can be exercised without triggering variable-font rejection.
- */
-export function stripVariableFontTables(source: Uint8Array): Uint8Array {
+function readSfntTableMap(source: Uint8Array): {
+  readonly sfntVersion: number;
+  readonly tables: Map<string, Uint8Array>;
+} {
   const view = new DataView(
     source.buffer,
     source.byteOffset,
@@ -109,10 +108,21 @@ export function stripVariableFontTables(source: Uint8Array): Uint8Array {
   for (let index = 0; index < numTables; index += 1) {
     const recordOffset = 12 + index * 16;
     const tag = asciiTag(source, recordOffset);
-    if (variableFontTables.has(tag)) continue;
     const offset = view.getUint32(recordOffset + 8);
     const length = view.getUint32(recordOffset + 12);
     tables.set(tag, source.slice(offset, offset + length));
+  }
+  return { sfntVersion, tables };
+}
+
+/**
+ * Strips OpenType variable-font axis and variation delta tables so static default-instance
+ * TrueType fixtures can be exercised without triggering variable-font rejection.
+ */
+export function stripVariableFontTables(source: Uint8Array): Uint8Array {
+  const { sfntVersion, tables } = readSfntTableMap(source);
+  for (const tag of variableFontTables) {
+    tables.delete(tag);
   }
   return packSfnt(sfntVersion, tables);
 }
@@ -132,21 +142,7 @@ export function replaceSfntNameTable(
   source: Uint8Array,
   records: readonly SfntNameRecordInput[],
 ): Uint8Array {
-  const view = new DataView(
-    source.buffer,
-    source.byteOffset,
-    source.byteLength,
-  );
-  const sfntVersion = view.getUint32(0);
-  const numTables = view.getUint16(4);
-  const tables = new Map<string, Uint8Array>();
-  for (let index = 0; index < numTables; index += 1) {
-    const recordOffset = 12 + index * 16;
-    const tag = asciiTag(source, recordOffset);
-    const offset = view.getUint32(recordOffset + 8);
-    const length = view.getUint32(recordOffset + 12);
-    tables.set(tag, source.slice(offset, offset + length));
-  }
+  const { sfntVersion, tables } = readSfntTableMap(source);
 
   const sortedRecords = [...records]
     .map((entry) => ({
@@ -203,44 +199,33 @@ export function patchSfntOs2AndPost(
     readonly italicAngle?: number;
   },
 ): Uint8Array {
-  const view = new DataView(
-    source.buffer,
-    source.byteOffset,
-    source.byteLength,
-  );
-  const sfntVersion = view.getUint32(0);
-  const numTables = view.getUint16(4);
-  const tables = new Map<string, Uint8Array>();
-  for (let index = 0; index < numTables; index += 1) {
-    const recordOffset = 12 + index * 16;
-    const tag = asciiTag(source, recordOffset);
-    const offset = view.getUint32(recordOffset + 8);
-    const length = view.getUint32(recordOffset + 12);
-    const tableBytes = source.slice(offset, offset + length);
-    const tableView = new DataView(tableBytes.buffer);
-    if (tag === "OS/2") {
-      if (patch.weightClass !== undefined) {
-        tableView.setUint16(4, patch.weightClass);
-      }
-      let fsSelection = tableView.getUint16(62);
-      if (patch.italic !== undefined) {
-        fsSelection = patch.italic
-          ? fsSelection | 0x0001
-          : fsSelection & ~0x0001;
-      }
-      if (patch.bold !== undefined) {
-        fsSelection = patch.bold ? fsSelection | 0x0020 : fsSelection & ~0x0020;
-      }
-      if (patch.oblique !== undefined) {
-        fsSelection = patch.oblique
-          ? fsSelection | 0x0200
-          : fsSelection & ~0x0200;
-      }
-      tableView.setUint16(62, fsSelection);
-    } else if (tag === "post" && patch.italicAngle !== undefined) {
-      tableView.setInt32(4, Math.round(patch.italicAngle * 65536));
+  const { sfntVersion, tables } = readSfntTableMap(source);
+  const os2 = tables.get("OS/2");
+  if (os2 !== undefined) {
+    const tableView = new DataView(os2.buffer, os2.byteOffset, os2.byteLength);
+    if (patch.weightClass !== undefined) {
+      tableView.setUint16(4, patch.weightClass);
     }
-    tables.set(tag, tableBytes);
+    let fsSelection = tableView.getUint16(62);
+    if (patch.italic !== undefined) {
+      fsSelection = patch.italic ? fsSelection | 0x0001 : fsSelection & ~0x0001;
+    }
+    if (patch.bold !== undefined) {
+      fsSelection = patch.bold ? fsSelection | 0x0020 : fsSelection & ~0x0020;
+    }
+    if (patch.oblique !== undefined) {
+      fsSelection = patch.oblique
+        ? fsSelection | 0x0200
+        : fsSelection & ~0x0200;
+    }
+    tableView.setUint16(62, fsSelection);
+  }
+  const post = tables.get("post");
+  if (post !== undefined && patch.italicAngle !== undefined) {
+    new DataView(post.buffer, post.byteOffset, post.byteLength).setInt32(
+      4,
+      Math.round(patch.italicAngle * 65536),
+    );
   }
   return packSfnt(sfntVersion, tables);
 }
@@ -255,22 +240,9 @@ export function modifySfntTables(
     readonly remove?: readonly string[];
   },
 ): Uint8Array {
-  const view = new DataView(
-    source.buffer,
-    source.byteOffset,
-    source.byteLength,
-  );
-  const sfntVersion = view.getUint32(0);
-  const numTables = view.getUint16(4);
-  const removed = new Set(changes.remove ?? []);
-  const tables = new Map<string, Uint8Array>();
-  for (let index = 0; index < numTables; index += 1) {
-    const recordOffset = 12 + index * 16;
-    const tag = asciiTag(source, recordOffset);
-    if (removed.has(tag)) continue;
-    const offset = view.getUint32(recordOffset + 8);
-    const length = view.getUint32(recordOffset + 12);
-    tables.set(tag, source.slice(offset, offset + length));
+  const { sfntVersion, tables } = readSfntTableMap(source);
+  for (const tag of changes.remove ?? []) {
+    tables.delete(tag);
   }
   for (const [tag, data] of Object.entries(changes.set ?? {})) {
     tables.set(tag, new Uint8Array(data));

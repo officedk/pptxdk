@@ -1203,24 +1203,20 @@ function readFooterPlaceholderImport(
             };
       containerNode.set({ slideNumber: value });
     } else {
-      const mergedSlideStyle =
-        slot === "dateTime" && box !== undefined
-          ? {
-              ...sanitizedStyle,
-              position: "absolute" as const,
-              left: box.x,
-              top: box.y,
-              width: box.width,
-              height: box.height,
-            }
-          : sanitizedStyle;
       const slideStyle =
-        mergedSlideStyle === undefined
-          ? undefined
-          : sanitizePlaceholderSlotStyle(
-              mergedSlideStyle,
+        slot === "dateTime" && box !== undefined
+          ? sanitizePlaceholderSlotStyle(
+              {
+                ...sanitizedStyle,
+                position: "absolute" as const,
+                left: box.x,
+                top: box.y,
+                width: box.width,
+                height: box.height,
+              },
               footerPlaceholderStyleSchema,
-            );
+            )
+          : sanitizedStyle;
       const value: SlideDateTimeValue =
         format === undefined &&
         slideStyle === undefined &&

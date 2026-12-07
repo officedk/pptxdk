@@ -1,17 +1,19 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-import { describe, it } from "vitest";
-
-import { documentCapabilities } from "#/document/all.ts";
+import {
+  BuildError,
+  defineTheme,
+  font,
+  fromFontCollection,
+  resolve,
+} from "@officedk/pptxdk";
 import {
   box,
   cell,
   chart,
   deck,
   defineSlideLayout,
-  font,
-  fromFontCollection,
   notes,
   paragraph,
   row,
@@ -22,32 +24,24 @@ import {
   span,
   table,
   text,
-} from "#/document/document.ts";
-import { createResolver } from "#/document/stages.ts";
-import { BuildError, defineTheme } from "#/kernel/index.ts";
+} from "@officedk/pptxdk/vanilla";
+import { describe, it } from "vitest";
 
 import {
   buildTestTtc,
   patchSfntOs2AndPost,
   replaceSfntNameTable,
-} from "../../../../test/sfnt-test-helpers.ts";
+} from "./acceptance/sfnt-test-helpers.ts";
 
 const jostBookBytes = new Uint8Array(
-  readFileSync(
-    new URL("../../../../test/assets/fonts/Jost-400-Book.ttf", import.meta.url),
-  ),
+  readFileSync(new URL("./assets/fonts/Jost-400-Book.ttf", import.meta.url)),
 );
 const jostBoldBytes = new Uint8Array(
-  readFileSync(
-    new URL("../../../../test/assets/fonts/Jost-700-Bold.ttf", import.meta.url),
-  ),
+  readFileSync(new URL("./assets/fonts/Jost-700-Bold.ttf", import.meta.url)),
 );
 const notoScWoff2Bytes = new Uint8Array(
   readFileSync(
-    new URL(
-      "../../../../test/assets/fonts/NotoSansSC-Regular.woff2",
-      import.meta.url,
-    ),
+    new URL("./assets/fonts/NotoSansSC-Regular.woff2", import.meta.url),
   ),
 );
 
@@ -214,7 +208,7 @@ function createSyntheticCjkTtf(
   return out;
 }
 
-const resolveText = createResolver(documentCapabilities);
+const resolveText = resolve;
 
 describe("Orthogonal dual-script font resolution, segmentation, and emission", () => {
   it("segments mixed Latin/CJK/Kana/Hangul/fullwidth runs across theme slots and orthogonal Span overrides without false missing-glyph errors", async () => {

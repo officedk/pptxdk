@@ -37,11 +37,6 @@ export const testOutputExemptions: readonly VerificationExemption[] = [
       "CLI behavior: proves the scenario command line through the real CLI writer without inspecting PPTX content.",
   },
   {
-    file: "packages/pptxdk/test/cli/codegen-error.test.ts",
-    reason:
-      "CLI error mapping: constructs input for codegen failure paths and does not inspect the produced package.",
-  },
-  {
     file: "packages/pptxdk/test/browser/chromium-scenarios.ts",
     reason:
       "Chromium gate: browser host behavior, worker limits, fonts, and cancellation require real build and emit calls; shipped bytes are not inspected.",

@@ -32,22 +32,30 @@ const testSeamCategorySet: ReadonlySet<string> = new Set(
 );
 
 /**
- * Test files include every tracked file under a `test` directory, every `.test.ts(x)` file, the
- * packaged-consumer acceptance scripts, the README snippet check, and the on-demand acceptance
- * artifact exporter.
+ * Test files include every tracked file under a `test` directory, every `.test.ts(x)` file, and
+ * every maintenance script under any workspace package or example package. Matching the whole
+ * `scripts/` tree keeps new scripts inside the public-seam and output-exit checks without a manual
+ * per-file allowlist.
  */
 export function isVerificationFile(file: string): boolean {
   const normalized = file.split(path.sep).join("/");
+  const segments = normalized.split("/");
   return (
-    normalized.split("/").includes("test") ||
+    segments.includes("test") ||
     /\.test\.tsx?$/u.test(normalized) ||
-    normalized.startsWith("packages/pptxdk/scripts/consumer/") ||
-    normalized === "packages/pptxdk/scripts/check-consumer.ts" ||
-    normalized === "packages/pptxdk/scripts/check-external-corpus.ts" ||
-    normalized === "packages/pptxdk/scripts/check-readme.ts" ||
-    normalized === "packages/pptxdk/scripts/export-acceptance-artifacts.ts" ||
-    normalized === "packages/pptxdk/scripts/static-http-server.ts" ||
-    normalized === "packages/pptxdk/scripts/sweep-generative.ts"
+    isWorkspaceScript(segments, normalized)
+  );
+}
+
+function isWorkspaceScript(
+  segments: readonly string[],
+  normalized: string,
+): boolean {
+  return (
+    (segments[0] === "packages" || segments[0] === "examples") &&
+    segments[2] === "scripts" &&
+    segments.length > 3 &&
+    normalized.endsWith(".ts")
   );
 }
 

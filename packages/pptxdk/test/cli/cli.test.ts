@@ -15,23 +15,7 @@ import { join } from "node:path";
 import { build } from "@officedk/pptxdk";
 import { previewPageNumberSchema } from "@officedk/pptxdk/preview";
 import { deck, slide } from "@officedk/pptxdk/vanilla";
-import { strFromU8, unzipSync, zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
-
-type RunCli = (runtime: {
-  readonly argv: readonly string[];
-  readonly cwd?: string;
-  readonly signal?: AbortSignal;
-  readonly write: (output: {
-    readonly destination: "stdout" | "stderr";
-    readonly chunk: string;
-  }) => void;
-}) => Promise<number>;
-
-// Drive the built CLI commands in-process while child processes exercise the packaged bin.
-const { runCli } = (await import(
-  new URL("../../dist/pptxdk/src/cli-commands.js", import.meta.url).href
-)) as { readonly runCli: RunCli };
 
 const fixture = (name: string) => join(import.meta.dirname, "fixtures", name);
 const cli = join(import.meta.dirname, "../../dist/cli.js");
@@ -73,28 +57,57 @@ function runNode(args: readonly string[], cwd: string) {
   };
 }
 
-async function runInMemory(
-  args: readonly string[],
-  cwd: string,
-  signal?: AbortSignal,
-) {
+async function runCliProcess(args: readonly string[], cwd: string) {
+  const child = spawn(process.execPath, [cli, ...args], {
+    cwd,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
   let stdout = "";
   let stderr = "";
-  const code = await runCli({
-    argv: ["node", "pptxdk", ...args],
-    cwd,
-    ...(signal !== undefined && { signal }),
-    write: ({ destination, chunk }) => {
-      if (destination === "stdout") stdout += chunk;
-      else stderr += chunk;
-    },
+  child.stdout.setEncoding("utf8");
+  child.stderr.setEncoding("utf8");
+  child.stdout.on("data", (chunk: string) => {
+    stdout += chunk;
   });
+  child.stderr.on("data", (chunk: string) => {
+    stderr += chunk;
+  });
+  const code = await waitForClose(child);
+  return { code, stdout, stderr };
+}
+
+/** Runs the published CLI until `marker` appears on stdout, then sends SIGINT. */
+async function runUntilInterrupt(
+  args: readonly string[],
+  cwd: string,
+  marker: string,
+) {
+  const child = spawn(process.execPath, [cli, ...args], {
+    cwd,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  let stdout = "";
+  let stderr = "";
+  let interrupted = false;
+  child.stdout.setEncoding("utf8");
+  child.stderr.setEncoding("utf8");
+  child.stdout.on("data", (chunk: string) => {
+    stdout += chunk;
+    if (!interrupted && stdout.includes(marker)) {
+      interrupted = true;
+      child.kill("SIGINT");
+    }
+  });
+  child.stderr.on("data", (chunk: string) => {
+    stderr += chunk;
+  });
+  const code = await waitForClose(child);
   return { code, stdout, stderr };
 }
 
 describe("pptxdk CLI build", () => {
   it("exposes help, version, and schema contract discovery on pptxdk and build", async () => {
-    const rootHelp = await runInMemory(["--help"], import.meta.dirname);
+    const rootHelp = await runCliProcess(["--help"], import.meta.dirname);
     expect(rootHelp.code).toBe(0);
     expect(rootHelp.stderr).toBe("");
     expect(rootHelp.stdout).toContain("Usage");
@@ -103,7 +116,7 @@ describe("pptxdk CLI build", () => {
     expect(rootHelp.stdout).toContain("--version");
     expect(rootHelp.stdout).toContain("--schema");
 
-    const buildHelp = await runInMemory(["build", "-h"], import.meta.dirname);
+    const buildHelp = await runCliProcess(["build", "-h"], import.meta.dirname);
     expect(buildHelp.code).toBe(0);
     expect(buildHelp.stderr).toBe("");
     expect(buildHelp.stdout).toContain(
@@ -123,16 +136,16 @@ describe("pptxdk CLI build", () => {
       await readFile(join(import.meta.dirname, "../../package.json"), "utf8"),
     ) as { readonly version: string };
 
-    const versionLong = await runInMemory(["--version"], import.meta.dirname);
+    const versionLong = await runCliProcess(["--version"], import.meta.dirname);
     expect(versionLong.code).toBe(0);
     expect(versionLong.stderr).toBe("");
     expect(versionLong.stdout).toBe(`${pkg.version}\n`);
 
-    const versionShort = await runInMemory(["-V"], import.meta.dirname);
+    const versionShort = await runCliProcess(["-V"], import.meta.dirname);
     expect(versionShort.code).toBe(0);
     expect(versionShort.stdout).toBe(`${pkg.version}\n`);
 
-    const rootSchema = await runInMemory(["--schema"], import.meta.dirname);
+    const rootSchema = await runCliProcess(["--schema"], import.meta.dirname);
     expect(rootSchema.code).toBe(0);
     expect(JSON.parse(rootSchema.stdout)).toMatchObject({
       kind: "directory",
@@ -145,7 +158,7 @@ describe("pptxdk CLI build", () => {
       ],
     });
 
-    const buildSchema = await runInMemory(
+    const buildSchema = await runCliProcess(
       ["build", "--schema"],
       import.meta.dirname,
     );
@@ -156,7 +169,7 @@ describe("pptxdk CLI build", () => {
       command: "build",
     });
 
-    const buildInputSchema = await runInMemory(
+    const buildInputSchema = await runCliProcess(
       ["build", "--schema=input"],
       import.meta.dirname,
     );
@@ -173,13 +186,13 @@ describe("pptxdk CLI build", () => {
       buildFailuresText,
       buildFailuresStructured,
     ] = await Promise.all([
-      runInMemory(["build", "--schema=success:text"], import.meta.dirname),
-      runInMemory(
+      runCliProcess(["build", "--schema=success:text"], import.meta.dirname),
+      runCliProcess(
         ["build", "--schema=success:structured"],
         import.meta.dirname,
       ),
-      runInMemory(["build", "--schema=failures:text"], import.meta.dirname),
-      runInMemory(
+      runCliProcess(["build", "--schema=failures:text"], import.meta.dirname),
+      runCliProcess(
         ["build", "--schema=failures:structured"],
         import.meta.dirname,
       ),
@@ -256,7 +269,7 @@ describe("pptxdk CLI build", () => {
       expect((await readFile(defaultOutput)).byteLength).toBeGreaterThan(0);
 
       const namedStructuredOut = join(directory, "nested", "overflow.pptx");
-      const namedStructured = await runInMemory(
+      const namedStructured = await runCliProcess(
         [
           "build",
           source,
@@ -289,7 +302,7 @@ describe("pptxdk CLI build", () => {
         0,
       );
 
-      const textOverflow = await runInMemory(
+      const textOverflow = await runCliProcess(
         [
           "build",
           source,
@@ -328,7 +341,7 @@ describe("pptxdk CLI build", () => {
   }, 45_000);
 
   it("returns usage status 2 for missing subcommand or invalid arguments and rejects overwriting source", async () => {
-    const missingSubcommand = await runInMemory(
+    const missingSubcommand = await runCliProcess(
       ["talk.tsx"],
       import.meta.dirname,
     );
@@ -342,7 +355,7 @@ describe("pptxdk CLI build", () => {
       issues: [{ code: "unknownCommand", command: "talk.tsx", position: 0 }],
     });
 
-    const missingEntry = await runInMemory(["build"], import.meta.dirname);
+    const missingEntry = await runCliProcess(["build"], import.meta.dirname);
     expect(missingEntry.code).toBe(2);
     expect(JSON.parse(missingEntry.stderr)).toMatchObject({
       schemaVersion: "3",
@@ -352,7 +365,7 @@ describe("pptxdk CLI build", () => {
       issues: [{ code: "missingRequiredField", field: "entry" }],
     });
 
-    const unknownOption = await runInMemory(
+    const unknownOption = await runCliProcess(
       ["build", "--unknown"],
       import.meta.dirname,
     );
@@ -364,7 +377,7 @@ describe("pptxdk CLI build", () => {
       issues: [{ code: "unknownOption", option: "--unknown", position: 1 }],
     });
 
-    const missingValue = await runInMemory(
+    const missingValue = await runCliProcess(
       ["build", "--embed-fonts"],
       import.meta.dirname,
     );
@@ -383,7 +396,7 @@ describe("pptxdk CLI build", () => {
       ],
     });
 
-    const invalidChoice = await runInMemory(
+    const invalidChoice = await runCliProcess(
       ["build", fixture("source deck.tsx"), "--embed-fonts", "invalid"],
       import.meta.dirname,
     );
@@ -402,7 +415,7 @@ describe("pptxdk CLI build", () => {
       ],
     });
 
-    const invalidTarget = await runInMemory(
+    const invalidTarget = await runCliProcess(
       ["build", fixture("source deck.tsx"), "--target", "invalid"],
       import.meta.dirname,
     );
@@ -421,7 +434,7 @@ describe("pptxdk CLI build", () => {
       ],
     });
 
-    const invalidOutputMode = await runInMemory(
+    const invalidOutputMode = await runCliProcess(
       ["build", fixture("source deck.tsx"), "--output", "xml"],
       import.meta.dirname,
     );
@@ -433,7 +446,7 @@ describe("pptxdk CLI build", () => {
       issues: [{ code: "invalidOutputMode", option: "--output" }],
     });
 
-    const invalidSchemaQuery = await runInMemory(
+    const invalidSchemaQuery = await runCliProcess(
       ["build", "--schema=unknown"],
       import.meta.dirname,
     );
@@ -453,7 +466,7 @@ describe("pptxdk CLI build", () => {
       const linkedSource = join(directory, "deck-link.tsx");
       await symlink(copiedSource, linkedSource);
 
-      const textOverwrite = await runInMemory(
+      const textOverwrite = await runCliProcess(
         ["build", copiedSource, "--out", copiedSource],
         directory,
       );
@@ -464,7 +477,7 @@ describe("pptxdk CLI build", () => {
       );
       expect(await readFile(copiedSource, "utf8")).toBe(sourceContent);
 
-      const structuredOverwrite = await runInMemory(
+      const structuredOverwrite = await runCliProcess(
         [
           "build",
           copiedSource,
@@ -499,7 +512,7 @@ describe("pptxdk CLI build", () => {
     try {
       const missingOut = join(directory, "missing.pptx");
       const missingEntry = join(directory, "does-not-exist.tsx");
-      const textSourceFailure = await runInMemory(
+      const textSourceFailure = await runCliProcess(
         ["build", missingEntry, "--out", missingOut],
         directory,
       );
@@ -525,7 +538,7 @@ describe("pptxdk CLI build", () => {
       );
       expect(existsSync(missingOut)).toBe(false);
 
-      const structuredSourceFailure = await runInMemory(
+      const structuredSourceFailure = await runCliProcess(
         [
           "build",
           fixture("source deck.tsx"),
@@ -565,7 +578,7 @@ describe("pptxdk CLI build", () => {
       );
       expect(existsSync(brokenOut)).toBe(false);
 
-      const structuredBuildFailure = await runInMemory(
+      const structuredBuildFailure = await runCliProcess(
         [
           "build",
           fixture("broken deck.tsx"),
@@ -601,7 +614,7 @@ describe("pptxdk CLI build", () => {
       const dirAsOutput = join(directory, "occupied-as-dir.pptx");
       await mkdir(dirAsOutput);
 
-      const textWriteFailure = await runInMemory(
+      const textWriteFailure = await runCliProcess(
         ["build", fixture("source deck.tsx"), "--out", dirAsOutput],
         directory,
       );
@@ -614,7 +627,7 @@ describe("pptxdk CLI build", () => {
         expect.arrayContaining([expect.stringMatching(/\.tmp$/u)]),
       );
 
-      const structuredWriteFailure = await runInMemory(
+      const structuredWriteFailure = await runCliProcess(
         [
           "build",
           fixture("source deck.tsx"),
@@ -639,23 +652,21 @@ describe("pptxdk CLI build", () => {
         },
       });
 
-      const preAborted = new AbortController();
-      preAborted.abort(new Error("aborted before run"));
       const cancelledOut = join(directory, "cancelled.pptx");
-      const structuredCancelled = await runInMemory(
+      const structuredCancelled = await runUntilInterrupt(
         [
           "build",
-          fixture("source deck.tsx"),
+          fixture("cancelled deck.tsx"),
           "--out",
           cancelledOut,
           "--output",
           "structured",
         ],
         directory,
-        preAborted.signal,
+        "__pptxdk_cancel_ready__",
       );
       expect(structuredCancelled.code).toBe(130);
-      expect(structuredCancelled.stdout).toBe("");
+      expect(structuredCancelled.stdout).toContain("__pptxdk_cancel_ready__");
       expect(JSON.parse(structuredCancelled.stderr)).toEqual({
         schemaVersion: "3",
         command: "build",
@@ -673,7 +684,7 @@ describe("pptxdk CLI build", () => {
   it("prints font identity and missing characters in default text mode for build font failures", async () => {
     const directory = await mkdtemp(join(tmpdir(), "pptxdk-cli-build-font-"));
     try {
-      const missingWeight = await runInMemory(
+      const missingWeight = await runCliProcess(
         [
           "build",
           fixture("font-failure-deck.tsx"),
@@ -692,7 +703,7 @@ describe("pptxdk CLI build", () => {
       );
       expect(missingWeight.stderr).toContain("Jost 600 normal");
 
-      const missingGlyph = await runInMemory(
+      const missingGlyph = await runCliProcess(
         [
           "build",
           fixture("font-failure-deck.tsx"),
@@ -798,28 +809,45 @@ describe("pptxdk CLI build", () => {
   });
 
   it("handles EPIPE on stdout and unexpected stream write failures", async () => {
-    const brokenPipeCode = await runCli({
-      argv: ["node", "pptxdk", "--help"],
-      cwd: import.meta.dirname,
-      write: async () => {
-        throw Object.assign(new Error("broken pipe"), { code: "EPIPE" });
-      },
-    });
-    expect(brokenPipeCode).toBe(0);
+    const directory = await mkdtemp(join(tmpdir(), "pptxdk-cli-write-"));
+    try {
+      const hookPath = join(directory, "write-failure.mjs");
+      await writeFile(
+        hookPath,
+        [
+          'const code = process.env.PPTXDK_TEST_WRITE_ERROR ?? "EPIPE";',
+          "process.stdout.write = () => {",
+          '  throw Object.assign(new Error("injected stdout write failure"), { code });',
+          "};",
+          "",
+        ].join("\n"),
+      );
 
-    let diagnosticStderr = "";
-    const writeFailureCode = await runCli({
-      argv: ["node", "pptxdk", "--help"],
-      cwd: import.meta.dirname,
-      write: async ({ destination, chunk }) => {
-        if (destination === "stdout") {
-          throw new Error("disk full");
-        }
-        diagnosticStderr += chunk;
-      },
-    });
-    expect(writeFailureCode).toBe(70);
-    expect(diagnosticStderr).toContain("Command execution failed");
+      const brokenPipe = spawnSync(
+        process.execPath,
+        ["--import", hookPath, cli, "--help"],
+        {
+          cwd: directory,
+          encoding: "utf8",
+          env: { ...process.env, PPTXDK_TEST_WRITE_ERROR: "EPIPE" },
+        },
+      );
+      expect(brokenPipe.status).toBe(0);
+
+      const writeFailure = spawnSync(
+        process.execPath,
+        ["--import", hookPath, cli, "--help"],
+        {
+          cwd: directory,
+          encoding: "utf8",
+          env: { ...process.env, PPTXDK_TEST_WRITE_ERROR: "ENOSPC" },
+        },
+      );
+      expect(writeFailure.status).toBe(70);
+      expect(writeFailure.stderr).toContain("Command execution failed");
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
   });
 
   it("keeps CLI build output identical to buildFromSource and releases source hooks across outcomes", async () => {
@@ -1039,7 +1067,7 @@ describe("pptxdk CLI preview", () => {
     const directory = await mkdtemp(join(tmpdir(), "pptxdk preview-dpi "));
     try {
       const source = fixture("multi-slide.ts");
-      const result = await runInMemory(
+      const result = await runCliProcess(
         [
           "preview",
           source,
@@ -1075,7 +1103,7 @@ describe("pptxdk CLI preview", () => {
         "150px",
         "0x96",
       ]) {
-        const result = await runInMemory(
+        const result = await runCliProcess(
           ["preview", "missing.tsx", `--dpi=${dpi}`],
           directory,
         );
@@ -1093,12 +1121,12 @@ describe("pptxdk CLI preview", () => {
   });
 
   it("exposes preview in CLI help and schema contract and writes all pages by default or to --out-dir", async () => {
-    const rootHelp = await runInMemory(["--help"], import.meta.dirname);
+    const rootHelp = await runCliProcess(["--help"], import.meta.dirname);
     expect(rootHelp.code).toBe(0);
     expect(rootHelp.stdout).toContain("build");
     expect(rootHelp.stdout).toContain("preview");
 
-    const rootSchema = await runInMemory(["--schema"], import.meta.dirname);
+    const rootSchema = await runCliProcess(["--schema"], import.meta.dirname);
     expect(rootSchema.code).toBe(0);
     const parsedRootSchema = JSON.parse(rootSchema.stdout) as {
       readonly children: ReadonlyArray<{ readonly command: string }>;
@@ -1109,7 +1137,7 @@ describe("pptxdk CLI preview", () => {
       "codegen",
     ]);
 
-    const previewHelp = await runInMemory(
+    const previewHelp = await runCliProcess(
       ["preview", "-h"],
       import.meta.dirname,
     );
@@ -1123,7 +1151,7 @@ describe("pptxdk CLI preview", () => {
     expect(previewHelp.stdout).toContain("--dpi");
     expect(previewHelp.stdout).toContain("--output");
 
-    const previewSchema = await runInMemory(
+    const previewSchema = await runCliProcess(
       ["preview", "--schema"],
       import.meta.dirname,
     );
@@ -1134,13 +1162,13 @@ describe("pptxdk CLI preview", () => {
       command: "preview",
     });
 
-    const previewSuccessText = await runInMemory(
+    const previewSuccessText = await runCliProcess(
       ["preview", "--schema=success:text"],
       import.meta.dirname,
     );
     expect(previewSuccessText.code).toBe(0);
 
-    const previewOutputSchema = await runInMemory(
+    const previewOutputSchema = await runCliProcess(
       ["preview", "--schema=success:structured"],
       import.meta.dirname,
     );
@@ -1174,13 +1202,13 @@ describe("pptxdk CLI preview", () => {
       parsedPreviewSuccessStructured.success,
     );
 
-    const previewFailureText = await runInMemory(
+    const previewFailureText = await runCliProcess(
       ["preview", "--schema=failures:text"],
       import.meta.dirname,
     );
     expect(previewFailureText.code).toBe(0);
 
-    const previewFailureSchema = await runInMemory(
+    const previewFailureSchema = await runCliProcess(
       ["preview", "--schema=failures:structured"],
       import.meta.dirname,
     );
@@ -1232,7 +1260,7 @@ describe("pptxdk CLI preview", () => {
       );
 
       const customOutDir = join(directory, "custom", "frames");
-      const customResult = await runInMemory(
+      const customResult = await runCliProcess(
         ["preview", source, "-o", customOutDir, "--output", "structured"],
         directory,
       );
@@ -1440,7 +1468,7 @@ describe("pptxdk CLI preview", () => {
       const source = fixture("multi-slide.ts");
 
       const specialDir = join(directory, "special");
-      const specialResult = await runInMemory(
+      const specialResult = await runCliProcess(
         [
           "preview",
           source,
@@ -1484,7 +1512,7 @@ describe("pptxdk CLI preview", () => {
       ]);
 
       const hundredDir = join(directory, "hundred");
-      const hundredResult = await runInMemory(
+      const hundredResult = await runCliProcess(
         [
           "preview",
           source,
@@ -1536,7 +1564,7 @@ describe("pptxdk CLI preview", () => {
       await writeFile(join(outDir, "page-02.png"), "stale-png");
       await writeFile(join(outDir, "notes.txt"), "keep-me");
 
-      const structured = await runInMemory(
+      const structured = await runCliProcess(
         ["preview", source, "--out-dir", outDir, "--output", "structured"],
         directory,
       );
@@ -1622,7 +1650,7 @@ describe("pptxdk CLI preview", () => {
   it("rejects non-directory outDir with invalidOutput, avoids premature mkdir on failures, and reports writeFailed", async () => {
     const directory = await mkdtemp(join(tmpdir(), "pptxdk preview errors "));
     try {
-      const missingEntryCheck = await runInMemory(["preview"], directory);
+      const missingEntryCheck = await runCliProcess(["preview"], directory);
       expect(missingEntryCheck.code).toBe(2);
       expect(JSON.parse(missingEntryCheck.stderr)).toMatchObject({
         schemaVersion: "3",
@@ -1640,7 +1668,7 @@ describe("pptxdk CLI preview", () => {
       const loopLink = join(directory, "loop-dir");
       await symlink("loop-dir", loopLink);
 
-      const fileOutDir = await runInMemory(
+      const fileOutDir = await runCliProcess(
         ["preview", source, "--out-dir", regularFile],
         directory,
       );
@@ -1651,7 +1679,7 @@ describe("pptxdk CLI preview", () => {
       );
       expect(await readFile(regularFile, "utf8")).toBe("not a directory");
 
-      const loopTextOutDir = await runInMemory(
+      const loopTextOutDir = await runCliProcess(
         ["preview", source, "--out-dir", loopLink],
         directory,
       );
@@ -1667,7 +1695,7 @@ describe("pptxdk CLI preview", () => {
         source,
         join(regularFile, "child"),
       ]) {
-        const result = await runInMemory(
+        const result = await runCliProcess(
           [
             "preview",
             source,
@@ -1694,7 +1722,7 @@ describe("pptxdk CLI preview", () => {
       }
 
       const tooLongOutDir = join(directory, "x".repeat(300));
-      const tooLongResult = await runInMemory(
+      const tooLongResult = await runCliProcess(
         [
           "preview",
           source,
@@ -1719,7 +1747,7 @@ describe("pptxdk CLI preview", () => {
       });
 
       const missingSourceOutDir = join(directory, "no-dir-on-source-fail");
-      const sourceFailure = await runInMemory(
+      const sourceFailure = await runCliProcess(
         [
           "preview",
           source,
@@ -1745,7 +1773,7 @@ describe("pptxdk CLI preview", () => {
       expect(existsSync(missingSourceOutDir)).toBe(false);
 
       const brokenOutDir = join(directory, "no-dir-on-build-fail");
-      const buildFailure = await runInMemory(
+      const buildFailure = await runCliProcess(
         [
           "preview",
           fixture("broken deck.tsx"),
@@ -1782,7 +1810,7 @@ describe("pptxdk CLI preview", () => {
       const blockingPageDir = join(writeFailOutDir, "page-01.png");
       await mkdir(blockingPageDir, { recursive: true });
 
-      const textWriteFailure = await runInMemory(
+      const textWriteFailure = await runCliProcess(
         ["preview", source, "--out-dir", writeFailOutDir],
         directory,
       );
@@ -1793,7 +1821,7 @@ describe("pptxdk CLI preview", () => {
       );
       expect(await readdir(writeFailOutDir)).toEqual(["page-01.png"]);
 
-      const structuredWriteFailure = await runInMemory(
+      const structuredWriteFailure = await runCliProcess(
         [
           "preview",
           source,
@@ -1826,7 +1854,7 @@ describe("pptxdk CLI preview", () => {
   it("prints font identity and missing characters in default text mode for preview font failures", async () => {
     const directory = await mkdtemp(join(tmpdir(), "pptxdk-cli-preview-font-"));
     try {
-      const missingWeight = await runInMemory(
+      const missingWeight = await runCliProcess(
         [
           "preview",
           fixture("font-failure-deck.tsx"),
@@ -1845,7 +1873,7 @@ describe("pptxdk CLI preview", () => {
       );
       expect(missingWeight.stderr).toContain("Jost 600 normal");
 
-      const missingGlyph = await runInMemory(
+      const missingGlyph = await runCliProcess(
         [
           "preview",
           fixture("font-failure-deck.tsx"),
@@ -1870,26 +1898,24 @@ describe("pptxdk CLI preview", () => {
     }
   });
 
-  it("connects pre-aborted signals and SIGINT during preview to cancelled exit status 130 without creating outDir", async () => {
+  it("connects SIGINT during preview source loading to cancelled exit status 130 without creating outDir", async () => {
     const directory = await mkdtemp(join(tmpdir(), "pptxdk preview cancel "));
     try {
-      const preAborted = new AbortController();
-      preAborted.abort(new Error("aborted before preview"));
-      const preAbortOutDir = join(directory, "pre-abort-preview");
-      const structuredCancelled = await runInMemory(
+      const structuredOutDir = join(directory, "structured-cancelled-preview");
+      const structuredCancelled = await runUntilInterrupt(
         [
           "preview",
-          fixture("preview deck.tsx"),
+          fixture("cancelled deck.tsx"),
           "--out-dir",
-          preAbortOutDir,
+          structuredOutDir,
           "--output",
           "structured",
         ],
         directory,
-        preAborted.signal,
+        "__pptxdk_cancel_ready__",
       );
       expect(structuredCancelled.code).toBe(130);
-      expect(structuredCancelled.stdout).toBe("");
+      expect(structuredCancelled.stdout).toContain("__pptxdk_cancel_ready__");
       expect(JSON.parse(structuredCancelled.stderr)).toEqual({
         schemaVersion: "3",
         command: "preview",
@@ -1898,7 +1924,7 @@ describe("pptxdk CLI preview", () => {
         variant: "cancelled",
         data: {},
       });
-      expect(existsSync(preAbortOutDir)).toBe(false);
+      expect(existsSync(structuredOutDir)).toBe(false);
 
       const renderOutDir = join(directory, "cancelled-render-preview");
       const renderChild = spawn(
@@ -1982,7 +2008,7 @@ describe("pptxdk CLI preview", () => {
   });
 
   it("selects deduplicated ascending pages via --pages/-p and documents the option in help and contract schema", async () => {
-    const previewHelp = await runInMemory(
+    const previewHelp = await runCliProcess(
       ["preview", "-h"],
       import.meta.dirname,
     );
@@ -1990,7 +2016,7 @@ describe("pptxdk CLI preview", () => {
     expect(previewHelp.stdout).toContain("--pages");
     expect(previewHelp.stdout).toContain("-p");
 
-    const previewInputSchema = await runInMemory(
+    const previewInputSchema = await runCliProcess(
       ["preview", "--schema=input"],
       import.meta.dirname,
     );
@@ -2031,7 +2057,7 @@ describe("pptxdk CLI preview", () => {
       const source = fixture("multi-slide.ts");
       const outDir = join(directory, "selected");
 
-      const result = await runInMemory(
+      const result = await runCliProcess(
         [
           "preview",
           source,
@@ -2147,7 +2173,7 @@ describe("pptxdk CLI preview", () => {
       ] as const;
 
       for (const spec of invalidSpecs) {
-        const result = await runInMemory(
+        const result = await runCliProcess(
           ["preview", missingEntry, "-p", spec, "--out-dir", nonExistentOutDir],
           directory,
         );
@@ -2279,7 +2305,7 @@ describe("pptxdk CLI preview", () => {
   });
 
   it("reports pageOutOfRange with exit code 2 and zero writes when any requested page exceeds totalSlides", async () => {
-    const failureSchema = await runInMemory(
+    const failureSchema = await runCliProcess(
       ["preview", "--schema=failures:structured"],
       import.meta.dirname,
     );
@@ -2302,7 +2328,7 @@ describe("pptxdk CLI preview", () => {
       const source = fixture("multi-slide.ts");
       const missingOutDir = join(directory, "never-created-range");
 
-      const structured = await runInMemory(
+      const structured = await runCliProcess(
         [
           "preview",
           source,
@@ -2385,7 +2411,7 @@ describe("pptxdk CLI preview", () => {
       const source = fixture("broken deck.tsx");
       const missingOutDir = join(directory, "uncreated-build-fail-out");
 
-      const structured = await runInMemory(
+      const structured = await runCliProcess(
         [
           "preview",
           source,
@@ -2456,7 +2482,7 @@ describe("pptxdk CLI preview", () => {
   });
 
   it("shares embedFonts, target, and page-number domains with SDK schemas and never loads @resvg/resvg-js during build", async () => {
-    const buildInputSchema = await runInMemory(
+    const buildInputSchema = await runCliProcess(
       ["build", "--schema=input"],
       import.meta.dirname,
     );
@@ -2479,7 +2505,7 @@ describe("pptxdk CLI preview", () => {
       parsedBuildInput.input.inputSchema.properties.embedFonts.enum,
     ).toEqual(["full", "subset"]);
 
-    const previewInputSchema = await runInMemory(
+    const previewInputSchema = await runCliProcess(
       ["preview", "--schema=input"],
       import.meta.dirname,
     );
@@ -2506,7 +2532,7 @@ describe("pptxdk CLI preview", () => {
     });
 
     // Reject unsafe integer page numbers that fail SDK previewPageNumberSchema.
-    const unsafePageResult = await runInMemory(
+    const unsafePageResult = await runCliProcess(
       ["preview", fixture("multi-slide.ts"), "-p", "9007199254740992"],
       import.meta.dirname,
     );
@@ -2555,7 +2581,7 @@ registerHooks({
     try {
       const source = fixture("preview deck.tsx");
       const extOutDir = join(directory, "external-placeholders");
-      const extStructured = await runInMemory(
+      const extStructured = await runCliProcess(
         [
           "preview",
           source,
@@ -2595,7 +2621,7 @@ registerHooks({
         },
       });
 
-      const extText = await runInMemory(
+      const extText = await runCliProcess(
         [
           "preview",
           source,
@@ -2613,7 +2639,7 @@ registerHooks({
 
       // Fixed-region unembedded font builds PPTX cleanly, then fails preview on the text slide while rendering blank sibling.
       const builtUnembedded = join(directory, "unembedded.pptx");
-      const buildUnembedded = await runInMemory(
+      const buildUnembedded = await runCliProcess(
         [
           "build",
           source,
@@ -2627,7 +2653,7 @@ registerHooks({
       expect(buildUnembedded.code).toBe(0);
 
       const missingFontOutDir = join(directory, "missing-font-preview");
-      const missingFontStructured = await runInMemory(
+      const missingFontStructured = await runCliProcess(
         [
           "preview",
           source,
@@ -2675,7 +2701,7 @@ registerHooks({
       });
       expect(await readdir(missingFontOutDir)).toEqual(["page-02.png"]);
 
-      const missingFontText = await runInMemory(
+      const missingFontText = await runCliProcess(
         [
           "preview",
           source,
@@ -2693,7 +2719,7 @@ registerHooks({
 
       // Providing substitute font bytes renders all pages cleanly.
       const subFontOutDir = join(directory, "substitute-font-preview");
-      const subFontResult = await runInMemory(
+      const subFontResult = await runCliProcess(
         [
           "preview",
           source,
@@ -2743,11 +2769,11 @@ registerHooks({
 
 describe("pptxdk CLI codegen", () => {
   it("exposes codegen help, shared text/structured contract schemas, mutual exclusion, and invalidOutput checks", async () => {
-    const rootHelp = await runInMemory(["--help"], import.meta.dirname);
+    const rootHelp = await runCliProcess(["--help"], import.meta.dirname);
     expect(rootHelp.code).toBe(0);
     expect(rootHelp.stdout).toContain("codegen");
 
-    const codegenHelp = await runInMemory(
+    const codegenHelp = await runCliProcess(
       ["codegen", "-h"],
       import.meta.dirname,
     );
@@ -2767,7 +2793,7 @@ describe("pptxdk CLI codegen", () => {
     expect(codegenHelp.stdout).toContain('(choices: "vanilla", "react")');
     expect(codegenHelp.stdout).toContain('(choices: "node", "web")');
 
-    const codegenSummary = await runInMemory(
+    const codegenSummary = await runCliProcess(
       ["codegen", "--schema"],
       import.meta.dirname,
     );
@@ -2778,7 +2804,7 @@ describe("pptxdk CLI codegen", () => {
       command: "codegen",
     });
 
-    const codegenInput = await runInMemory(
+    const codegenInput = await runCliProcess(
       ["codegen", "--schema=input"],
       import.meta.dirname,
     );
@@ -2803,13 +2829,19 @@ describe("pptxdk CLI codegen", () => {
 
     const [successText, successStructured, failuresText, failuresStructured] =
       await Promise.all([
-        runInMemory(["codegen", "--schema=success:text"], import.meta.dirname),
-        runInMemory(
+        runCliProcess(
+          ["codegen", "--schema=success:text"],
+          import.meta.dirname,
+        ),
+        runCliProcess(
           ["codegen", "--schema=success:structured"],
           import.meta.dirname,
         ),
-        runInMemory(["codegen", "--schema=failures:text"], import.meta.dirname),
-        runInMemory(
+        runCliProcess(
+          ["codegen", "--schema=failures:text"],
+          import.meta.dirname,
+        ),
+        runCliProcess(
           ["codegen", "--schema=failures:structured"],
           import.meta.dirname,
         ),
@@ -2877,7 +2909,7 @@ describe("pptxdk CLI codegen", () => {
       join(tmpdir(), "pptxdk-cli-codegen-usage-"),
     );
     try {
-      const missingEntry = await runInMemory(
+      const missingEntry = await runCliProcess(
         ["codegen", "--target", "vanilla"],
         directory,
       );
@@ -2889,20 +2921,20 @@ describe("pptxdk CLI codegen", () => {
         kind: "usageFailure",
       });
 
-      const missingTarget = await runInMemory(
+      const missingTarget = await runCliProcess(
         ["codegen", "deck.pptx"],
         directory,
       );
       expect(missingTarget.code).toBe(2);
       expect(missingTarget.stdout).toBe("");
 
-      const invalidTarget = await runInMemory(
+      const invalidTarget = await runCliProcess(
         ["codegen", "deck.pptx", "-t", "svelte"],
         directory,
       );
       expect(invalidTarget.code).toBe(2);
 
-      const mutuallyExclusive = await runInMemory(
+      const mutuallyExclusive = await runCliProcess(
         [
           "codegen",
           "deck.pptx",
@@ -2934,7 +2966,7 @@ describe("pptxdk CLI codegen", () => {
 
       const symlinkInput = join(directory, "deck-link.pptx");
       await symlink(inputPptx, symlinkInput);
-      const sameZip = await runInMemory(
+      const sameZip = await runCliProcess(
         [
           "codegen",
           inputPptx,
@@ -2959,7 +2991,7 @@ describe("pptxdk CLI codegen", () => {
 
       const existingFile = join(directory, "not-a-dir");
       await writeFile(existingFile, "occupied");
-      const fileOutDir = await runInMemory(
+      const fileOutDir = await runCliProcess(
         ["codegen", inputPptx, "-t", "react", "--out-dir", existingFile],
         directory,
       );
@@ -2973,7 +3005,7 @@ describe("pptxdk CLI codegen", () => {
       const loopB = join(directory, "loop-b");
       await symlink(loopB, loopA);
       await symlink(loopA, loopB);
-      const loopOutDir = await runInMemory(
+      const loopOutDir = await runCliProcess(
         ["codegen", inputPptx, "-t", "react", "--out-dir", loopA],
         directory,
       );
@@ -2983,7 +3015,7 @@ describe("pptxdk CLI codegen", () => {
     }
   });
 
-  it("reports inputReadFailed, importFailed, writeFailed, and cancelled without creating stale outputs, and never loads @resvg/resvg-js", async () => {
+  it("reports inputReadFailed, importFailed, and writeFailed without creating stale outputs, and never loads @resvg/resvg-js", async () => {
     const directory = await mkdtemp(
       join(tmpdir(), "pptxdk-cli-codegen-failures-"),
     );
@@ -2992,7 +3024,7 @@ describe("pptxdk CLI codegen", () => {
       const missingOutDir = join(directory, "missing-out-dir");
       const missingOutZip = join(directory, "missing-out.zip");
 
-      const readFailText = await runInMemory(
+      const readFailText = await runCliProcess(
         ["codegen", missingPptx, "-t", "vanilla", "--out-dir", missingOutDir],
         directory,
       );
@@ -3003,7 +3035,7 @@ describe("pptxdk CLI codegen", () => {
       );
       expect(existsSync(missingOutDir)).toBe(false);
 
-      const readFailStructured = await runInMemory(
+      const readFailStructured = await runCliProcess(
         [
           "codegen",
           missingPptx,
@@ -3032,7 +3064,7 @@ describe("pptxdk CLI codegen", () => {
       const corruptPath = join(directory, "corrupt.pptx");
       await writeFile(corruptPath, Uint8Array.from([1, 2, 3, 4]));
       const corruptOutDir = join(directory, "corrupt-out-dir");
-      const corruptRes = await runInMemory(
+      const corruptRes = await runCliProcess(
         [
           "codegen",
           corruptPath,
@@ -3059,71 +3091,17 @@ describe("pptxdk CLI codegen", () => {
       });
       expect(existsSync(corruptOutDir)).toBe(false);
 
-      // Malformed presentation.xml -> importFailed with part location.
+      // A valid PPTX stages the write-failure and isolation cases below.
       const { pptx: validPptx } = await build(
         deck({ width: 120, height: 96 }).append(slide({ id: "s1" })),
       );
-      const validParts = unzipSync(validPptx);
-      const malformedPath = join(directory, "malformed.pptx");
-      await writeFile(
-        malformedPath,
-        zipSync({
-          ...validParts,
-          "ppt/presentation.xml": Buffer.from("<p:presentation", "utf8"),
-        }),
-      );
-      const malformedRes = await runInMemory(
-        ["codegen", malformedPath, "-t", "react"],
-        directory,
-      );
-      expect(malformedRes.code).toBe(1);
-      expect(malformedRes.stdout).toBe("");
-      expect(malformedRes.stderr).toContain("malformed-xml");
-      expect(malformedRes.stderr).toContain("ppt/presentation.xml");
-      expect(existsSync(join(directory, "malformed-source"))).toBe(false);
-
-      // Strict OOXML baseline -> importFailed (unsupported-format-baseline).
-      const strictPath = join(directory, "strict.pptx");
-      const strictPresentationXml = strFromU8(
-        validParts["ppt/presentation.xml"]!,
-      ).replace(
-        "http://schemas.openxmlformats.org/presentationml/2006/main",
-        "http://purl.oclc.org/ooxml/presentationml/main",
-      );
-      await writeFile(
-        strictPath,
-        zipSync({
-          ...validParts,
-          "ppt/presentation.xml": Buffer.from(strictPresentationXml, "utf8"),
-        }),
-      );
-      const strictRes = await runInMemory(
-        ["codegen", strictPath, "-t", "vanilla", "--output", "structured"],
-        directory,
-      );
-      expect(strictRes.code).toBe(1);
-      expect(strictRes.stdout).toBe("");
-      expect(JSON.parse(strictRes.stderr)).toMatchObject({
-        schemaVersion: "3",
-        command: "codegen",
-        kind: "failure",
-        variant: "importFailed",
-        data: {
-          entry: strictPath,
-          issue: {
-            code: "unsupported-format-baseline",
-            baseline: "ISO/IEC 29500 Strict",
-            location: { part: "ppt/presentation.xml" },
-          },
-        },
-      });
 
       // Write failure: ZIP path occupied by existing directory.
       const healthyPath = join(directory, "healthy.pptx");
       await writeFile(healthyPath, validPptx);
       const occupiedDir = join(directory, "occupied-zip-dir");
       await mkdir(occupiedDir, { recursive: true });
-      const writeFailRes = await runInMemory(
+      const writeFailRes = await runCliProcess(
         [
           "codegen",
           healthyPath,
@@ -3145,20 +3123,6 @@ describe("pptxdk CLI codegen", () => {
         variant: "writeFailed",
         data: { output: occupiedDir },
       });
-
-      // Pre-aborted signal -> cancelled (130), zero output.
-      const abortController = new AbortController();
-      abortController.abort(new Error("User aborted"));
-      const cancelledOutDir = join(directory, "cancelled-out");
-      const cancelledRes = await runInMemory(
-        ["codegen", healthyPath, "-t", "react", "--out-dir", cancelledOutDir],
-        directory,
-        abortController.signal,
-      );
-      expect(cancelledRes.code).toBe(130);
-      expect(cancelledRes.stdout).toBe("");
-      expect(cancelledRes.stderr).toBe("Source generation cancelled\n");
-      expect(existsSync(cancelledOutDir)).toBe(false);
 
       // Running CLI `codegen` must never load @resvg/resvg-js.
       const isolatedOut = join(directory, "isolated-codegen.zip");

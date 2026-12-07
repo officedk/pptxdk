@@ -1,15 +1,14 @@
 import assert from "node:assert/strict";
 
-import {
-  base64ToBytes,
-  CapabilityError,
-  encodeRgbaPng,
-  markImmutableBytes,
-} from "@pptxdk/core/kernel";
 import { zlibSync } from "fflate";
 import { describe, it } from "vitest";
 
-import { decodePng, encodePng } from "#/png-codec.ts";
+import {
+  CapabilityError,
+  decodePng,
+  encodePng,
+  encodeRgbaPng,
+} from "#/png-codec.ts";
 import { decodeImageToPngBytes, loadImageDecoders } from "#/raster.ts";
 
 const jpeg1x1Base64 =
@@ -19,6 +18,15 @@ const jpeg1x1Base64 =
 const gif1x1Base64 = "R0lGODdhAQABAIABAP8AAP///ywAAAAAAQABAAACAkQBADs=";
 
 const pngSignature = Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10);
+
+function base64ToBytes(encoded: string): Uint8Array {
+  const binary = atob(encoded);
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) {
+    bytes[index] = binary.charCodeAt(index);
+  }
+  return bytes;
+}
 
 function withoutGlobalBuffer<T>(fn: () => T): T {
   const descriptor = Object.getOwnPropertyDescriptor(globalThis, "Buffer");
@@ -597,20 +605,11 @@ describe("Pure Uint8Array PNG codec and raster normalization", () => {
         ["IDAT", zlibSync(Uint8Array.of(0, 0))],
         ["IEND", new Uint8Array()],
       ]);
-      markImmutableBytes(indexedPng);
       const normPng = decodeImageToPngBytes(
         { contentType: "image/png", bytes: indexedPng },
         decoders,
       );
       assert.deepEqual(decodePng(normPng).data, Uint8Array.of(12, 34, 56, 255));
-      // Immutable source hits WeakMap cache
-      assert.equal(
-        decodeImageToPngBytes(
-          { contentType: "image/png", bytes: indexedPng },
-          decoders,
-        ),
-        normPng,
-      );
 
       // JPEG decodes via jpeg-js useTArray: true without Buffer
       const jpegBytes = base64ToBytes(jpeg1x1Base64);

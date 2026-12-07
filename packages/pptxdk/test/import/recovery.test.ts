@@ -213,4 +213,20 @@ describe("Import recovery, resources, and mc:AlternateContent", () => {
       );
     }
   });
+
+  it("yields to the macrotask queue between slides so AbortSignal cancellation is observed", async () => {
+    const slideXml = `<p:sld xmlns:a="${A_NS}" xmlns:r="${R_NS}" xmlns:p="${P_NS}"><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/></p:spTree></p:cSld></p:sld>`;
+    const pptx = buildTestPptx({
+      "_rels/.rels": `<Relationships xmlns="${OPC_REL_NS}"><Relationship Id="rId1" Type="${REL_OFFICE_DOCUMENT}" Target="ppt/presentation.xml"/></Relationships>`,
+      "ppt/presentation.xml": `<p:presentation xmlns:a="${A_NS}" xmlns:r="${R_NS}" xmlns:p="${P_NS}"><p:sldIdLst><p:sldId id="256" r:id="rId1"/><p:sldId id="257" r:id="rId2"/></p:sldIdLst></p:presentation>`,
+      "ppt/_rels/presentation.xml.rels": `<Relationships xmlns="${OPC_REL_NS}"><Relationship Id="rId1" Type="${REL_SLIDE}" Target="slides/slide1.xml"/><Relationship Id="rId2" Type="${REL_SLIDE}" Target="slides/slide2.xml"/></Relationships>`,
+      "ppt/slides/slide1.xml": slideXml,
+      "ppt/slides/slide2.xml": slideXml,
+    });
+    const controller = new AbortController();
+    const reason = new Error("aborted between imported slides");
+    const pending = importPptx(pptx, { signal: controller.signal });
+    setImmediate(() => controller.abort(reason));
+    await assert.rejects(pending, (error: unknown) => error === reason);
+  });
 });

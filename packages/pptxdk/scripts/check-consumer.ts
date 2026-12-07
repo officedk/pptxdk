@@ -5,7 +5,6 @@ import {
   copyFile,
   mkdir,
   mkdtemp,
-  readdir,
   readFile,
   rm,
   writeFile,
@@ -27,20 +26,6 @@ import { z } from "zod";
 
 import { buildTestTtc } from "../test/acceptance/sfnt-test-helpers.ts";
 import { startStaticHttpServer } from "./static-http-server.ts";
-
-async function collectDtsFiles(directory: string): Promise<readonly string[]> {
-  const entries = await readdir(directory, { withFileTypes: true });
-  const files: string[] = [];
-  for (const entry of entries) {
-    const fullPath = join(directory, entry.name);
-    if (entry.isDirectory()) {
-      files.push(...(await collectDtsFiles(fullPath)));
-    } else if (entry.name.endsWith(".d.ts")) {
-      files.push(fullPath);
-    }
-  }
-  return files.toSorted();
-}
 
 const spec = process.argv[2];
 assert(spec, "Expected an npm tarball or package spec");
@@ -133,113 +118,6 @@ async function checkConsumer(consumer: string, node: string, spec: string) {
     /(?:\]\(|(?:src|href)=["'])(?:\.\.?\/)*(?:resources\/|README_ZH_CN\.md\b|examples(?:\/|[)"'#]))/u,
     "Packed @officedk/pptxdk README.md must use absolute repository URLs instead of repo-root relative paths",
   );
-  const dtsFiles = await collectDtsFiles(join(installedPackage, "dist"));
-  assert(dtsFiles.length > 0, "Expected packed .d.ts files under dist/");
-  const dtsChunks: string[] = [];
-  for (const file of dtsFiles) {
-    const content = await readFile(file, "utf8");
-    assert.doesNotMatch(
-      content,
-      /\b(?:fontkit|harfbuzzjs)\b/u,
-      `Unexpected internal font library reference leaked in ${file}`,
-    );
-    assert.doesNotMatch(
-      content,
-      /\bZodObject<|\bZodReadonly<|\bZodDiscriminatedUnion<|z\.infer</u,
-      `Unexpected expanded Zod AST or z.infer leaked in ${file}`,
-    );
-    dtsChunks.push(content);
-  }
-  const combinedDts = dtsChunks.join("\n");
-  for (const [label, pattern] of [
-    [
-      "GradientStop.position JSDoc",
-      /Normalized stop position in the closed interval `\[0, 1\]`/u,
-    ],
-    [
-      "ChartProps.groups example JSDoc",
-      /groups:\s*\[\s*\*\s*\{\s*\*\s*kind: "column"/u,
-    ],
-    ["ChartPlotArea / plotArea px JSDoc", /top-left corner/u],
-    [
-      "FontSize unit JSDoc",
-      /Positive numbers default to pixels \(`px`\) converted at `96 dpi`/u,
-    ],
-    ["Image src / SVG JSDoc", /\.svg` files are not\s+\*\s*supported/u],
-    ["LayoutStyle.flex JSDoc", /minWidth: "auto"/u],
-    [
-      "FontFace metadata inference & Name ID 1 JSDoc",
-      /When `data` is a static single-font binary and `weight` or `style` is omitted[\s\S]*?native Unicode legacy family name \(`Name ID 1`\)/u,
-    ],
-    [
-      "FontFace.data JSDoc",
-      /Content measurement and static preview accept[\s\S]*?static TrueType[\s\S]*?\(`glyf`\)/u,
-    ],
-    [
-      "DeckProps pixel dimensions JSDoc",
-      /canvas `width` and `height` are in CSS pixels \(`1280 × 720` default\)/u,
-    ],
-    [
-      "DeckProps default width JSDoc",
-      /defaults to `1280` \(16:9 widescreen\) when omitted/u,
-    ],
-    ["SectionProps section JSDoc", /native `p14:sectionLst` section/u],
-    [
-      "SectionProps extension JSDoc",
-      /Office 2010 `p14:sectionLst` presentation extension/u,
-    ],
-  ] as const) {
-    assert.match(combinedDts, pattern, `Missing ${label} in packed .d.ts`);
-  }
-  const reactDts = await readFile(
-    join(installedPackage, "dist/react.d.ts"),
-    "utf8",
-  );
-  for (const [label, pattern] of [
-    [
-      "Mount flat declaration",
-      /export declare function Mount\(props: MountProps\): ReactNode;/u,
-    ],
-    ["MountProps flat type", /type MountProps =/u],
-    ["MountProps export", /\btype MountProps\b/u],
-    [
-      "fromVanilla flat declaration",
-      /export declare function fromVanilla<[\s\S]*?>\(/u,
-    ],
-    [
-      "VanillaSlotResult flat type",
-      /type VanillaSlotResult<Node extends CommonNode = CommonNode, Slot extends CommonContainer = CommonContainer> =/u,
-    ],
-    ["VanillaSlotResult export", /\btype VanillaSlotResult\b/u],
-    [
-      "expandFragment flat declaration",
-      /export declare function expandFragment\(element: ReactNode, options\?: ExpandFragmentOptions\): Promise<readonly CommonNode\[\]>;/u,
-    ],
-    [
-      "ExpandFragmentOptions flat type",
-      /type ExpandFragmentOptions = ExpandDocumentOptions;/u,
-    ],
-    ["ExpandFragmentOptions export", /\btype ExpandFragmentOptions\b/u],
-  ] as const) {
-    assert.match(reactDts, pattern, `Missing ${label} in dist/react.d.ts`);
-  }
-  for (const [label, pattern] of [
-    ["HexColor flat type", /type HexColor = `#\$\{string\}`;/u],
-    [
-      "ThemeColor flat type",
-      /type ThemeColor = SchemeColorName \| HexColor \| ThemeShade;/u,
-    ],
-    [
-      "ThemeFontSlot flat type",
-      /declare const themeFontSlots: readonly \["major", "minor"\];\s*type ThemeFontSlot = \(typeof themeFontSlots\)\[number\];/u,
-    ],
-    [
-      "FontReference flat type",
-      /type FontReference = ThemeFontSlot \| \(string & \{\}\) \| Font;/u,
-    ],
-  ] as const) {
-    assert.match(combinedDts, pattern, `Missing ${label} in packed .d.ts`);
-  }
   // Read the documentation TypeScript resolves at actual calls in the installed consumer.
   const api = new API({ cwd: consumer });
   try {

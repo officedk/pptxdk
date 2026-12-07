@@ -1,14 +1,32 @@
 import assert from "node:assert/strict";
-import { execFileSync, execSync } from "node:child_process";
+import { execFileSync, execSync, spawn } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { text } from "node:stream/consumers";
-import { pathToFileURL } from "node:url";
 
 import { z } from "zod";
 
 import { startStaticHttpServer } from "./static-http-server.ts";
+
+/** Runs a child while keeping the parent event loop free for the temporary font server. */
+function runAsyncProcess(
+  command: string,
+  args: readonly string[],
+  options: { readonly cwd: string },
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, [...args], {
+      cwd: options.cwd,
+      stdio: "inherit",
+    });
+    child.once("error", reject);
+    child.once("close", (code) => {
+      if (code === 0) resolve();
+      else reject(new Error(`${command} exited with code ${String(code)}`));
+    });
+  });
+}
 
 const tarball = process.argv[2];
 assert(tarball, "Expected a candidate SDK tarball");
@@ -98,38 +116,45 @@ try {
   const fontServer = await startStaticHttpServer(
     join(consumer, "node_modules/@officedk/pptxdk/fonts"),
   );
-  // Keep the README snippet free of test-harness exports; append exports only to the temp execution copy.
-  const webRunEntry = join(webApi, "run-export.ts");
-  await writeFile(
-    webRunEntry,
-    `${crossRuntimeScript}\nexport { files, pptx, svg };\n`,
-  );
-  const originalFetch = globalThis.fetch;
-  globalThis.fetch = (input, init) => {
-    if (typeof input === "string" && input.startsWith("/fonts/")) {
-      return originalFetch(
-        `${fontServer.url}${input.slice("/fonts".length)}`,
-        init,
-      );
-    }
-    return originalFetch(input, init);
-  };
   try {
-    const webResult = (await import(pathToFileURL(webRunEntry).href)) as {
-      readonly pptx: Uint8Array;
-      readonly svg: string;
-      readonly files: Readonly<Record<string, string | Uint8Array>>;
-    };
-    assert(webResult.pptx.byteLength > 0, "Expected non-empty web PPTX");
-    assert(webResult.svg.trim().length > 0, "Expected non-empty web SVG");
-    const generated = webResult.files["deck.tsx"];
+    // The Web snippet fetches `/fonts/...`; run it in its own process with only the fetch
+    // destination rewritten, exactly like the adjacent Node snippet above.
+    const fetchShim = [
+      "const originalFetch = globalThis.fetch;",
+      "globalThis.fetch = (input, init) => {",
+      '  if (typeof input === "string" && input.startsWith("/fonts/")) {',
+      `    return originalFetch(${JSON.stringify(fontServer.url)} + input.slice("/fonts".length), init);`,
+      "  }",
+      "  return originalFetch(input, init);",
+      "};",
+    ].join("\n");
+    const runEntry = join(webApi, "run-web.ts");
+    await writeFile(
+      runEntry,
+      [
+        fetchShim,
+        crossRuntimeScript,
+        'import { writeFile } from "node:fs/promises";',
+        'await writeFile("briefing.pptx", pptx);',
+        'await writeFile("preview.svg", svg);',
+        'await writeFile("generated-deck.tsx", files["deck.tsx"]);',
+      ].join("\n"),
+    );
+    await runAsyncProcess(process.execPath, [runEntry], { cwd: webApi });
+
+    const webPptx = await readFile(join(webApi, "briefing.pptx"));
+    assert(webPptx.byteLength > 0, "Expected non-empty web PPTX");
+    const webSvg = await readFile(join(webApi, "preview.svg"), "utf8");
+    assert(webSvg.trim().length > 0, "Expected non-empty web SVG");
+    const generated = await readFile(
+      join(webApi, "generated-deck.tsx"),
+      "utf8",
+    );
     assert(
-      typeof generated === "string" && generated.trim().length > 0,
+      generated.trim().length > 0,
       "Expected non-empty generated deck source",
     );
-    await writeFile(join(webApi, "briefing.pptx"), webResult.pptx);
   } finally {
-    globalThis.fetch = originalFetch;
     await fontServer.close();
   }
 

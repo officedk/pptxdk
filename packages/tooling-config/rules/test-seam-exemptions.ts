@@ -31,16 +31,6 @@ export const testSeamExemptions: readonly TestSeamExemption[] = [
       "PNG codec behavior is internal pure logic; the preview capability seam only exposes rendered output.",
   },
   {
-    file: "packages/core/src/capabilities/shared/test/text-dual-script.test.ts",
-    category: "algorithmic-kernel",
-    reason: algorithmicKernel,
-  },
-  {
-    file: "packages/core/test/harfbuzz-prewarm-resolve.test.ts",
-    category: "algorithmic-kernel",
-    reason: algorithmicKernel,
-  },
-  {
     file: "packages/core/test/harfbuzz-subset-wasm.test.ts",
     category: "algorithmic-kernel",
     reason: algorithmicKernel,

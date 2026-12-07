@@ -1,7 +1,7 @@
 import { CapabilityError, encodeRgbaPng } from "@pptxdk/core/kernel";
 import { unzlibSync } from "fflate";
 
-export { encodeRgbaPng };
+export { CapabilityError, encodeRgbaPng };
 
 export type DecodedPng = {
   readonly width: number;

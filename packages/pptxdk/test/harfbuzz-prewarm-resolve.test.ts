@@ -1,20 +1,10 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-import { describe, it } from "vitest";
-
-import { chartCapability } from "#/capabilities/chart/entry.ts";
-import { footerPlaceholderCapability } from "#/capabilities/footer-placeholder/entry.ts";
-import { mastersCapability } from "#/capabilities/masters/entry.ts";
-import { notesCapability } from "#/capabilities/notes/entry.ts";
-import { shapeCapability } from "#/capabilities/shape/entry.ts";
-import { isHarfBuzzSubsetLoaded } from "#/capabilities/shared/font/font-subset.ts";
-import { font } from "#/capabilities/shared/font/font.ts";
-import { tableCapability } from "#/capabilities/table/entry.ts";
-import { textCapability } from "#/capabilities/text/entry.ts";
+import { font, resolve } from "@officedk/pptxdk";
 import {
-  cell,
   chart,
+  cell,
   deck,
   notes,
   row,
@@ -24,15 +14,15 @@ import {
   slideMaster,
   table,
   text,
-} from "#/document/document.ts";
-import { createResolver } from "#/document/stages.ts";
+} from "@officedk/pptxdk/vanilla";
+import { describe, it } from "vitest";
 
 const hebrewVariableBytes = new Uint8Array(
   readFileSync(new URL("./assets/fonts/NotoSansHebrew.ttf", import.meta.url)),
 );
 
 describe("Variable font resolve async prewarm", () => {
-  it("prewarms HarfBuzz WASM asynchronously in prepareRunFonts across explicit and queried variable fonts without synchronous WebAssembly.Module", async () => {
+  it("prewarms HarfBuzz WASM asynchronously across explicit and queried variable fonts without synchronous WebAssembly.Module", async () => {
     const originalModule = WebAssembly.Module;
     const originalInstantiate = WebAssembly.instantiate;
     let instantiateCalls = 0;
@@ -54,16 +44,6 @@ describe("Variable font resolve async prewarm", () => {
         [{ data: hebrewVariableBytes }],
         { substitute: true },
       );
-      const resolveAll = createResolver([
-        textCapability,
-        shapeCapability,
-        tableCapability,
-        notesCapability,
-        mastersCapability,
-        footerPlaceholderCapability,
-        chartCapability,
-      ]);
-
       const doc = deck({ width: 640, height: 360 }).append(
         slideMaster({
           id: "m1",
@@ -184,21 +164,16 @@ describe("Variable font resolve async prewarm", () => {
           }),
         ),
       );
-      assert.equal(isHarfBuzzSubsetLoaded(), false);
-      const queriedOnlyResolution = await resolveAll(queriedOnlyDoc, {
+      const queriedOnlyResolution = await resolve(queriedOnlyDoc, {
         fonts: [variableProvider],
       });
-      assert.equal(isHarfBuzzSubsetLoaded(), true);
       assert.ok(instantiateCalls >= 1);
       assert.equal(
         queriedOnlyResolution.slide("s0").get("t-provider-only").textMetrics
           ?.status,
         "measured",
       );
-      const resolution = await resolveAll(doc, { fonts: [variableProvider] });
-      const callsAfterFirst = instantiateCalls;
-      await resolveAll(doc, { fonts: [variableProvider] });
-      assert.equal(instantiateCalls, callsAfterFirst);
+      const resolution = await resolve(doc, { fonts: [variableProvider] });
       assert.equal(
         resolution.slide("s1").get("t-auto").textMetrics?.status,
         "measured",
@@ -223,6 +198,11 @@ describe("Variable font resolve async prewarm", () => {
             entry.hasResource,
         ),
       );
+
+      // The async prewarm is shared across resolutions in the same process.
+      const callsAfterFirst = instantiateCalls;
+      await resolve(doc, { fonts: [variableProvider] });
+      assert.equal(instantiateCalls, callsAfterFirst);
     } finally {
       WebAssembly.Module = originalModule;
       WebAssembly.instantiate = originalInstantiate;

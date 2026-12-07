@@ -806,10 +806,32 @@ const seamFixture = {
     'import { kernelValue } from "@pptxdk/core/kernel";',
     "export const value = kernelValue;",
   ].join("\n"),
-  "packages/pptxdk/scripts/unmanaged.ts": "export const unmanaged = 1;",
+  "packages/pptxdk/scripts/public-script.ts": [
+    'import { publicValue } from "@officedk/pptxdk";',
+    "export const scriptValue = publicValue;",
+  ].join("\n"),
+  "packages/pptxdk/scripts/computed-script.ts": [
+    "export async function load(name: string) { return import(name); }",
+  ].join("\n"),
+  "packages/core/scripts/private-script.ts": [
+    'import { mapped } from "#/internal.ts";',
+    "export const scriptValue = mapped;",
+  ].join("\n"),
+  "examples/aether-link/scripts/private-script.ts": [
+    'import { core } from "@pptxdk/core";',
+    "export const scriptValue = core;",
+  ].join("\n"),
+  "packages/pptxdk/src/unmanaged.ts": "export const unmanaged = 1;",
   "packages/pptxdk/test/scripts-import.test.ts": [
-    'import { unmanaged } from "../scripts/unmanaged";',
-    "export const value = unmanaged;",
+    'import { unmanaged } from "../src/unmanaged";',
+    'import { scriptValue } from "../scripts/public-script";',
+    "export const value = [unmanaged, scriptValue];",
+  ].join("\n"),
+  "packages/pptxdk/test/literal-dynamic.test.ts": [
+    'export async function load() { return import("@officedk/pptxdk/vanilla"); }',
+  ].join("\n"),
+  "packages/pptxdk/test/computed-dynamic.test.ts": [
+    "export async function load(name: string) { return import(name); }",
   ].join("\n"),
   "packages/core/test/internal-import.test.ts": [
     'import { mapped } from "#/internal.ts";',
@@ -824,6 +846,7 @@ const seamFixture = {
   "packages/tooling-config/test/architecture-rules.test.ts": [
     'import { createTestSeamRule } from "../rules/test-seam";',
     'import config from "../verule";',
+    "export async function load(name: string) { return import(name); }",
     "export { createTestSeamRule, config };",
   ].join("\n"),
   "examples/aether-link/test/aether-link.test.tsx": [
@@ -858,12 +881,16 @@ it("restricts test imports to public exports, rejects every private workspace pa
   assert.deepEqual(
     report.diagnostics.map((d) => [d.at.file, d.at.line]),
     [
+      ["examples/aether-link/scripts/private-script.ts", 1],
       ["examples/aether-link/test/aether-link.test.tsx", 3],
       ["examples/aether-link/test/aether-link.test.tsx", 4],
+      ["packages/core/scripts/private-script.ts", 1],
       ["packages/core/test/internal-import.test.ts", 1],
       ["packages/core/test/internal-import.test.ts", 2],
       ["packages/pptxdk/scripts/check-consumer.ts", 1],
+      ["packages/pptxdk/scripts/computed-script.ts", 1],
       ["packages/pptxdk/test/cli/runner.test.ts", 1],
+      ["packages/pptxdk/test/computed-dynamic.test.ts", 1],
       ["packages/pptxdk/test/public-imports.test.ts", 9],
       ["packages/pptxdk/test/public-imports.test.ts", 10],
       ["packages/pptxdk/test/public-imports.test.ts", 11],
@@ -874,6 +901,7 @@ it("restricts test imports to public exports, rejects every private workspace pa
       ["packages/pptxdk/test/public-imports.test.ts", 16],
       ["packages/pptxdk/test/public-imports.test.ts", 17],
       ["packages/pptxdk/test/public-imports.test.ts", 18],
+      ["packages/pptxdk/test/public-imports.test.ts", 20],
       ["packages/pptxdk/test/scripts-import.test.ts", 1],
       ["packages/tooling-config/test/unexempted.test.ts", 1],
       ["packages/tooling-config/test/unexempted.test.ts", 2],
@@ -901,6 +929,126 @@ it("restricts test imports to public exports, rejects every private workspace pa
         g.kind === "dynamic-module-specifier" &&
         g.at?.file === "packages/pptxdk/test/public-imports.test.ts",
     ),
+  );
+  assert.ok(
+    report.diagnostics.some(
+      (d) =>
+        d.at.file === "packages/pptxdk/test/computed-dynamic.test.ts" &&
+        d.message.includes("not a string literal"),
+    ),
+  );
+  assert.ok(
+    !report.diagnostics.some(
+      (d) => d.at.file === "packages/pptxdk/test/literal-dynamic.test.ts",
+    ),
+  );
+});
+
+it("reports non-literal dynamic imports in verification files while allowing literal public dynamic imports and justified exemptions", async () => {
+  const report = await checkFixture(
+    "test-seam",
+    {
+      "packages/pptxdk/package.json": JSON.stringify({
+        name: "@officedk/pptxdk",
+        exports: {
+          ".": { source: "./src/index.ts" },
+          "./vanilla": { source: "./src/vanilla.ts" },
+        },
+      }),
+      "packages/pptxdk/src/index.ts": "export const value = 1;",
+      "packages/pptxdk/src/vanilla.ts": "export const vanilla = 1;",
+      "packages/pptxdk/test/literal-dynamic.test.ts": [
+        'export async function load() { return import("@officedk/pptxdk/vanilla"); }',
+      ].join("\n"),
+      "packages/pptxdk/test/computed-dynamic.test.ts": [
+        "export async function load(name: string) { return import(name); }",
+      ].join("\n"),
+      "packages/tooling-config/package.json": JSON.stringify({
+        name: "@pptxdk/tooling-config",
+        private: true,
+      }),
+      "packages/tooling-config/test/architecture-rules.test.ts": [
+        "export async function load(name: string) { return import(name); }",
+      ].join("\n"),
+    },
+    ["packages/pptxdk/tsconfig.json", "packages/tooling-config/tsconfig.json"],
+    {},
+    createTestSeamRule([
+      {
+        file: "packages/tooling-config/test/architecture-rules.test.ts",
+        category: "tooling-rule",
+        reason: "Tooling rule fixture",
+      },
+    ]),
+  );
+  assert.deepEqual(
+    report.diagnostics.map((d) => [d.at.file, d.at.line]),
+    [["packages/pptxdk/test/computed-dynamic.test.ts", 1]],
+  );
+  assert.match(report.diagnostics[0]?.message ?? "", /not a string literal/u);
+  assert.ok(
+    report.gaps.some(
+      (gap) =>
+        gap.kind === "dynamic-module-specifier" &&
+        gap.at?.file === "packages/pptxdk/test/computed-dynamic.test.ts",
+    ),
+  );
+});
+
+it("applies verification scope to every workspace package and example scripts tree without a manual file allowlist", async () => {
+  const report = await checkFixture(
+    "test-seam",
+    {
+      "packages/pptxdk/package.json": JSON.stringify({
+        name: "@officedk/pptxdk",
+        exports: { ".": { source: "./src/index.ts" } },
+      }),
+      "packages/core/package.json": JSON.stringify({
+        name: "@pptxdk/core",
+        private: true,
+        imports: { "#/*": { source: "./src/*" } },
+        exports: { ".": { source: "./src/index.ts" } },
+      }),
+      "examples/aether-link/package.json": JSON.stringify({
+        name: "@pptxdk/aether-link",
+        private: true,
+        exports: { ".": { source: "./src/index.ts" } },
+      }),
+      "packages/pptxdk/src/index.ts": "export const value = 1;",
+      "packages/core/src/index.ts": "export const core = 1;",
+      "packages/core/src/internal.ts": "export const internal = 1;",
+      "examples/aether-link/src/index.ts": "export const deck = 1;",
+      "packages/pptxdk/scripts/public-script.ts": [
+        'import { value } from "@officedk/pptxdk";',
+        "export const scriptValue = value;",
+      ].join("\n"),
+      "packages/pptxdk/scripts/computed-script.ts": [
+        "export async function load(name: string) { return import(name); }",
+      ].join("\n"),
+      "packages/core/scripts/private-script.ts": [
+        'import { internal } from "#/internal.ts";',
+        "export const scriptValue = internal;",
+      ].join("\n"),
+      "examples/aether-link/scripts/private-script.ts": [
+        'import { core } from "@pptxdk/core";',
+        "export const scriptValue = core;",
+      ].join("\n"),
+    },
+    [
+      "packages/pptxdk/tsconfig.json",
+      "packages/core/tsconfig.json",
+      "examples/aether-link/tsconfig.json",
+    ],
+    {},
+    createTestSeamRule(),
+  );
+  assert.deepEqual(
+    report.diagnostics.map((d) => [d.at.file, d.at.line]),
+    [
+      ["examples/aether-link/scripts/private-script.ts", 1],
+      ["packages/core/scripts/private-script.ts", 1],
+      ["packages/pptxdk/scripts/computed-script.ts", 1],
+    ],
   );
 });
 

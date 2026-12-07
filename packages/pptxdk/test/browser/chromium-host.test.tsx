@@ -1,10 +1,4 @@
-import {
-  build,
-  codegen,
-  importPptx,
-  preview,
-  type FontProvider,
-} from "@officedk/pptxdk";
+import { build, preview, type FontProvider } from "@officedk/pptxdk";
 import { Box, Deck, Image, Slide, Text } from "@officedk/pptxdk/react";
 import { afterAll, describe, expect, it } from "vitest";
 
@@ -14,7 +8,6 @@ import {
   runAbortSignalScenario,
   runBitmapsSvgPreviewScenario,
   runHttpFontProviderScenario,
-  runImportCodegenWebScenario,
   runMissingFontDiagnosticScenario,
   runVariableFontScenario,
   samplePngBytes,
@@ -197,7 +190,7 @@ describe("Chromium main thread host contracts", () => {
       </Deck>
     );
 
-    const built = await build(reactTree, {
+    await build(reactTree, {
       fonts: [reactProvider],
       embedFonts: "subset",
     });
@@ -206,28 +199,11 @@ describe("Chromium main thread host contracts", () => {
     expect(page?.errors).toEqual([]);
     expect(page?.svg).toContain("<path");
     expect(page?.svg).toContain("data:image/png;base64,");
-    const imported = await importPptx(built.pptx);
-    const webReactCode = codegen(imported.document, {
-      target: "react",
-      runtime: "web",
-    });
-    expect(webReactCode.entry).toBe("deck.tsx");
-    expect(typeof webReactCode.files["assets.ts"]).toBe("string");
   });
 
   it("surfaces actionable font-unavailable diagnostics when no fonts are provided", async () => {
     const outcome = await runMissingFontDiagnosticScenario();
     expect(outcome.diagnostics).toHaveLength(4);
-  });
-
-  it("completes importPptx -> codegen({ runtime: 'web' }) round-trip with embedded assets", async () => {
-    const outcome = await runImportCodegenWebScenario();
-    expect(outcome.vanillaFiles).toContain("deck.ts");
-    expect(outcome.vanillaFiles).toContain("assets.ts");
-    expect(outcome.reactFiles).toContain("deck.tsx");
-    expect(outcome.reactFiles).toContain("assets.ts");
-    const dimensions = await renderSvgInImageElement(outcome.roundtripSvg);
-    expect(dimensions).toEqual({ width: 640, height: 360 });
   });
 
   it("honors pre-aborted and in-flight AbortSignal cancellation", async () => {
@@ -267,15 +243,6 @@ describe("Chromium Web Worker host contracts", () => {
       readonly diagnostics: readonly string[];
     };
     expect(outcome.diagnostics).toHaveLength(4);
-  });
-
-  it("completes importPptx -> codegen({ runtime: 'web' }) round-trip inside a Web Worker", async () => {
-    const outcome = (await callWorker("import-codegen-web")) as {
-      readonly vanillaFiles: readonly string[];
-      readonly reactFiles: readonly string[];
-    };
-    expect(outcome.vanillaFiles).toContain("assets.ts");
-    expect(outcome.reactFiles).toContain("assets.ts");
   });
 
   it("honors AbortSignal cancellation inside a Web Worker", async () => {

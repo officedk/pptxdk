@@ -3,7 +3,6 @@ import {
   runAbortSignalScenario,
   runBitmapsSvgPreviewScenario,
   runHttpFontProviderScenario,
-  runImportCodegenWebScenario,
   runMissingFontDiagnosticScenario,
   runVariableFontScenario,
   type WorkerRequest,
@@ -30,8 +29,6 @@ async function runWorkerScenario(
       return runHttpFontProviderScenario();
     case "missing-font":
       return runMissingFontDiagnosticScenario();
-    case "import-codegen-web":
-      return runImportCodegenWebScenario();
     case "abort-signal":
       await runAbortSignalScenario();
       return { aborted: true };

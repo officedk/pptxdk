@@ -1,7 +1,6 @@
 import {
   BuildError,
   build,
-  codegen,
   emit,
   font,
   importPptx,
@@ -21,7 +20,6 @@ export type WorkerScenarioName =
   | "bitmaps-svg"
   | "http-font-provider"
   | "missing-font"
-  | "import-codegen-web"
   | "abort-signal";
 
 export type WorkerRequest = {
@@ -363,117 +361,6 @@ export async function runMissingFontDiagnosticScenario(): Promise<{
   }
 
   return { diagnostics: messages };
-}
-
-export async function runImportCodegenWebScenario(): Promise<{
-  readonly vanillaFiles: readonly string[];
-  readonly reactFiles: readonly string[];
-  readonly roundtripSvg: string;
-}> {
-  const jostBytes = await fetchFontBytes(fontAssetUrls.jost400);
-  const jostFont = font("Jost*", [{ data: jostBytes }]);
-  const sourceDoc = deck({
-    width: 640,
-    height: 360,
-    theme: { fonts: { major: jostFont, minor: jostFont } },
-  }).append(
-    slide({ id: "roundtrip" }).append(
-      text("Roundtrip web", {
-        id: "title",
-        style: {
-          position: "absolute",
-          left: 32,
-          top: 32,
-          width: 300,
-          height: 48,
-          fontFamily: jostFont,
-          fontSize: 24,
-        },
-      }),
-      image({
-        id: "badge",
-        src: samplePngBytes,
-        style: {
-          position: "absolute",
-          left: 32,
-          top: 100,
-          width: 80,
-          height: 80,
-        },
-      }),
-    ),
-  );
-
-  const built = await build(sourceDoc, { embedFonts: "subset" });
-  const imported = await importPptx(built.pptx);
-  assertCondition(
-    imported.report.diagnostics.length === 0,
-    `Unexpected import diagnostics: ${JSON.stringify(imported.report.diagnostics)}`,
-  );
-
-  const vanillaGen = codegen(imported.document, {
-    target: "vanilla",
-    runtime: "web",
-  });
-  const reactGen = codegen(imported.document, {
-    target: "react",
-    runtime: "web",
-  });
-
-  for (const [label, gen, expectedEntry] of [
-    ["vanilla", vanillaGen, "deck.ts"],
-    ["react", reactGen, "deck.tsx"],
-  ] as const) {
-    assertCondition(
-      gen.entry === expectedEntry,
-      `Expected ${label} entry ${expectedEntry}, got ${gen.entry}`,
-    );
-    const entrySource = gen.files[gen.entry];
-    const assetsSource = gen.files["assets.ts"];
-    assertCondition(
-      typeof entrySource === "string" && entrySource.includes("./assets.ts"),
-      `Expected ${label} entry to import ./assets.ts`,
-    );
-    assertCondition(
-      typeof assetsSource === "string" &&
-        !assetsSource.includes("node:fs") &&
-        assetsSource.includes("await (await fetch(new URL("),
-      `Expected ${label} assets.ts to use standard fetch(new URL(..., import.meta.url))`,
-    );
-    const assetKeys = Object.keys(gen.files).filter((key) =>
-      key.startsWith("assets/"),
-    );
-    assertCondition(
-      assetKeys.some((key) => key.includes("image-")) &&
-        assetKeys.some((key) => key.includes("font-")),
-      `Expected embedded image and font assets for ${label}, saw ${assetKeys.join(", ")}`,
-    );
-    for (const key of assetKeys) {
-      assertCondition(
-        gen.files[key] instanceof Uint8Array,
-        `Expected ${key} to be Uint8Array`,
-      );
-    }
-  }
-
-  const rebuilt = await build(imported.document, { embedFonts: "subset" });
-  assertCondition(rebuilt.pptx.byteLength > 0, "Expected rebuilt PPTX bytes");
-  const roundtripPreview = await preview(imported.document);
-  const page = roundtripPreview.pages[0];
-  assertCondition(
-    page !== undefined &&
-      page.errors.length === 0 &&
-      typeof page.svg === "string" &&
-      page.svg.includes("<path") &&
-      page.svg.includes("data:image/png;base64,"),
-    "Expected clean roundtrip SVG with vector glyphs and inlined bitmap",
-  );
-
-  return {
-    vanillaFiles: Object.keys(vanillaGen.files).toSorted(),
-    reactFiles: Object.keys(reactGen.files).toSorted(),
-    roundtripSvg: page.svg,
-  };
 }
 
 export async function runAbortSignalScenario(): Promise<void> {

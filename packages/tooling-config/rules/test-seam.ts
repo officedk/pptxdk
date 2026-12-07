@@ -218,6 +218,18 @@ export function createTestSeamRule(
             message,
             basis: [dependency],
           });
+        } else if (
+          dependency.status === "inconclusive" &&
+          dependency.kind === "dynamic-import" &&
+          dependency.specifier === null
+        ) {
+          ctx.report({
+            at: dependency.specifierLocation ?? dependency.location,
+            message:
+              "Verification import uses a dynamic import() whose specifier is not a string literal; the public export check cannot verify it. Pass a literal specifier instead.",
+            basis: [dependency],
+          });
+          ctx.recordGaps(dependency.gaps);
         } else if (dependency.status === "inconclusive") {
           ctx.recordGaps(dependency.gaps);
         }

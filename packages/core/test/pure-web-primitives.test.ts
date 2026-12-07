@@ -12,7 +12,6 @@ import {
 import { instanceNames } from "#/capabilities/shared/font/instance-names.ts";
 import {
   A_NS,
-  createImporter,
   OPC_REL_NS,
   P_NS,
   R_NS,
@@ -236,29 +235,6 @@ describe("Pure Web primitives across kernel, import, audio, and font internals",
     );
   });
 
-  it("yields to macrotask queue between slides during importPptx so AbortSignal cancellation is observed", async () => {
-    const slideXml = `<p:sld xmlns:a="${A_NS}" xmlns:r="${R_NS}" xmlns:p="${P_NS}"><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/></p:spTree></p:cSld></p:sld>`;
-    const pptx = zipSync({
-      "_rels/.rels": strToU8(
-        `<Relationships xmlns="${OPC_REL_NS}"><Relationship Id="rId1" Type="${REL_OFFICE_DOCUMENT}" Target="ppt/presentation.xml"/></Relationships>`,
-      ),
-      "ppt/presentation.xml": strToU8(
-        `<p:presentation xmlns:a="${A_NS}" xmlns:r="${R_NS}" xmlns:p="${P_NS}"><p:sldIdLst><p:sldId id="256" r:id="rId1"/><p:sldId id="257" r:id="rId2"/></p:sldIdLst></p:presentation>`,
-      ),
-      "ppt/_rels/presentation.xml.rels": strToU8(
-        `<Relationships xmlns="${OPC_REL_NS}"><Relationship Id="rId1" Type="${REL_SLIDE}" Target="slides/slide1.xml"/><Relationship Id="rId2" Type="${REL_SLIDE}" Target="slides/slide2.xml"/></Relationships>`,
-      ),
-      "ppt/slides/slide1.xml": strToU8(slideXml),
-      "ppt/slides/slide2.xml": strToU8(slideXml),
-    });
-    const controller = new AbortController();
-    const reason = new Error("aborted between imported slides");
-    const importer = createImporter([]);
-    const pending = importer(pptx, { signal: controller.signal });
-    setImmediate(() => controller.abort(reason));
-    await assert.rejects(pending, (err: unknown) => err === reason);
-  });
-
   it("rebuilds OpenType name tables (format 0 and 1) using pure Uint8Array without Buffer", () => {
     withoutGlobalBuffer(() => {
       const table = buildNameTable(
@@ -321,10 +297,10 @@ describe("Pure Web primitives across kernel, import, audio, and font internals",
       }
       assert.equal(decoded.get("1/0/2"), "Bold");
       assert.equal(decoded.get("1/0/4"), "Test Sans Bold");
-      assert.equal(decoded.get(`3/${0x0409}/2`), "Bold");
-      assert.equal(decoded.get(`3/${0x0409}/4`), "Test Sans Bold");
-      assert.equal(decoded.get(`3/${0x0804}/2`), "Bold");
-      assert.equal(decoded.get(`3/${0x0804}/4`), "Primary Test Bold");
+      assert.equal(decoded.get(`3/1033/2`), "Bold");
+      assert.equal(decoded.get(`3/1033/4`), "Test Sans Bold");
+      assert.equal(decoded.get(`3/2052/2`), "Bold");
+      assert.equal(decoded.get(`3/2052/4`), "Primary Test Bold");
       // Format 1 language tag count preserved at end of records.
       assert.equal(view.getUint16(6 + count * 12), 1);
 

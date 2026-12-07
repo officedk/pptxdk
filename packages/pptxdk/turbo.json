@@ -53,7 +53,6 @@
       "inputs": [
         "src/**",
         "test/**",
-        "dist/**",
         "fonts/**",
         "native/**",
         "scripts/**",
@@ -72,7 +71,6 @@
       "inputs": [
         "src/**",
         "test/acceptance/**",
-        "dist/**",
         "fonts/**",
         "native/**",
         "test/assets/**",
@@ -94,7 +92,6 @@
         "test/schema-value-coverage/**",
         "test/public-type-extractor/**",
         "test/generative/**",
-        "dist/**",
         "fonts/**",
         "native/**",
         "test/assets/**",
@@ -150,7 +147,6 @@
         "tsconfig.json",
         "tsconfig.browser.json",
         "tsconfig.browser-worker.json",
-        "dist/**",
         "fonts/**"
       ],
       "outputs": [],
@@ -172,7 +168,6 @@
     "test:generative": {
       "dependsOn": ["build", "^build"],
       "inputs": [
-        "dist/**",
         "src/**",
         "test/public-type-extractor/**",
         "test/generative/**",

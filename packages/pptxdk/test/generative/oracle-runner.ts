@@ -97,6 +97,8 @@ export type VerifiedDeck = {
   /** Unique authoring ids of the target nodes certified by this batch document. */
   readonly targetIds: readonly string[];
   readonly document: CommonNode;
+  /** Rebuilds an independent copy of the verified batch document on every call. */
+  readonly createDocument?: () => CommonNode;
 };
 
 export type ConfirmedRejection = {
@@ -193,8 +195,14 @@ class Ledger {
     specId: string,
     document: CommonNode,
     targetIds: readonly string[],
+    createDocument?: () => CommonNode,
   ): void {
-    this.verifiedDecks.push({ specId, targetIds, document });
+    this.verifiedDecks.push({
+      specId,
+      targetIds,
+      document,
+      ...(createDocument === undefined ? {} : { createDocument }),
+    });
   }
 
   recordConfirmedRejection(entry: ConfirmedRejection): void {
@@ -529,6 +537,7 @@ async function verifyPassingBatch(
     cases.flatMap((item) =>
       item.targetId === undefined ? [] : [item.targetId],
     ),
+    () => composeBatchDeck(context.spec, cases),
   );
   for (const item of cases) context.onCaseVerified?.(item);
 }
@@ -1245,6 +1254,53 @@ function buildEmptyOptionsDeck(): CommonNode {
   return deck({ width: 1280, height: 720 }).append(
     slide({ id: "options-empty-slide" }),
   );
+}
+
+/** One public `*Options` bag invocation registered for the `t`-way public options oracle. */
+export type OptionBagInvocation = (
+  bag: Readonly<Record<string, unknown>>,
+) => Promise<void>;
+
+/**
+ * Dispatches one public `*Options` bag to its registered SDK invocation. An unknown key throws
+ * instead of silently counting the bag as observed coverage without invoking the SDK.
+ */
+export async function invokeRegisteredOptionBag(
+  invocations: Readonly<Record<string, OptionBagInvocation>>,
+  optionKey: string,
+  bag: Readonly<Record<string, unknown>>,
+): Promise<void> {
+  const invoke = invocations[optionKey];
+  if (invoke === undefined) {
+    throw new Error(
+      `No public option-bag invocation registered for ${JSON.stringify(optionKey)}.`,
+    );
+  }
+  await invoke(bag);
+}
+
+/**
+ * Finds the smallest subset of `variedSlots` (1-way, then 2-way, up to `strength`) that still
+ * raises `BuildError`, so a rejection is attributed to the slots that actually caused it even when
+ * the failing slot sits at a column index beyond `strength`.
+ */
+export async function isolateMinimalRejection(
+  variedSlots: readonly VariedSlot[],
+  strength: number,
+  invoke: (subset: readonly VariedSlot[]) => Promise<void>,
+): Promise<readonly VariedSlot[]> {
+  const limit = Math.min(strength, variedSlots.length);
+  for (let size = 1; size <= limit; size += 1) {
+    for (const subset of chooseCombinations(variedSlots, size)) {
+      try {
+        await invoke(subset);
+      } catch (error) {
+        if (error instanceof BuildError) return subset;
+        throw error;
+      }
+    }
+  }
+  return variedSlots;
 }
 
 function setOptionPath(
@@ -2333,108 +2389,197 @@ export async function runPublicOptionsOracle(
       );
     };
 
+    const optionInvocations: Readonly<Record<string, OptionBagInvocation>> = {
+      "root:ResolveOptions": async (bag) => {
+        await resolve(buildEmptyOptionsDeck(), bag);
+      },
+      "root:EmitOptions": async (bag) => {
+        const emitted = await emit(emptyResolution, bag);
+        if (emitted.pptx.byteLength === 0) {
+          throw new Error("EmitOptions t-way case produced empty PPTX");
+        }
+      },
+      "root:BuildOptions": async (bag) => {
+        const built = await build(buildEmptyOptionsDeck(), bag);
+        if (built.pptx.byteLength === 0) {
+          throw new Error("BuildOptions t-way case produced empty PPTX");
+        }
+      },
+      "root:PreviewOptions": async (bag) => {
+        await preview(buildEmptyOptionsDeck(), bag);
+      },
+      "root:CodegenOptions": async (bag) => {
+        codegen(buildEmptyOptionsDeck(), bag as never);
+      },
+      "root:ImportOptions": async (bag) => {
+        await importPptx(new Uint8Array(baseEmitted.pptx), bag);
+      },
+      "root:FontOptions": async (bag) => {
+        font("Option Matrix Probe", [], bag);
+      },
+      "root:PathOptions": async (bag) => {
+        path("M0 0 L10 0 L10 10 Z", {
+          viewBox: [10, 10],
+          ...bag,
+        } as never);
+      },
+      "root:EffectOptions": async (bag) => {
+        await resolve(buildEffectTargetDeck("enter", fade(bag), bag["by"]));
+      },
+      "root:InstantEffectOptions": async (bag) => {
+        await resolve(buildEffectTargetDeck("enter", appear(bag), bag["by"]));
+      },
+      "root:SpinOptions": async (bag) => {
+        await resolve(buildEffectTargetDeck("emphasis", spin(bag), bag["by"]));
+      },
+      "root:BreatheOptions": async (bag) => {
+        await resolve(
+          buildShapeEffectDeck({
+            emphasis: breathe({
+              from: "#2563EB",
+              to: "#059669",
+              ...bag,
+            } as never),
+          }),
+        );
+      },
+      "root:FillColorOptions": async (bag) => {
+        await resolve(
+          buildShapeEffectDeck({
+            emphasis: fillColor({
+              from: "#2563EB",
+              to: "#059669",
+              duration: 300,
+              ...bag,
+            }),
+          }),
+        );
+      },
+      "preview:PaintOptions": async (bag) => {
+        await paint(baseResolution, bag);
+      },
+      "preview:PreviewOptions": async (bag) => {
+        await previewEntry(buildEmptyOptionsDeck(), bag);
+      },
+      "node:PngPaintOptions": async (bag) => {
+        await paintPng(baseResolution, {
+          pages: [1],
+          dpi: 72,
+          ...bag,
+        });
+      },
+      "node:NodeResolveOptions": async (bag) => {
+        await nodeResolve(buildEmptyOptionsDeck(), {
+          useSystemFonts: false,
+          ...bag,
+        });
+      },
+      "node:NodeBuildOptions": async (bag) => {
+        const built = await nodeBuild(buildEmptyOptionsDeck(), {
+          useSystemFonts: false,
+          ...bag,
+        });
+        if (built.pptx.byteLength === 0) {
+          throw new Error("NodeBuildOptions t-way case produced empty PPTX");
+        }
+      },
+      "node:NodePreviewOptions": async (bag) => {
+        await previewPng(buildEmptyOptionsDeck(), {
+          pages: [1],
+          dpi: 72,
+          useSystemFonts: false,
+          ...bag,
+        });
+      },
+      "node:ResolveFromSourceOptions": async (bag) => {
+        await resolveFromSource(sourceWorkspace.entryPath, {
+          exportName: "EmptyOptionsDeck",
+          useSystemFonts: false,
+          ...bag,
+        });
+      },
+      "node:BuildFromSourceOptions": async (bag) => {
+        const built = await buildFromSource(sourceWorkspace.entryPath, {
+          exportName: "EmptyOptionsDeck",
+          useSystemFonts: false,
+          ...bag,
+        });
+        if (built.pptx.byteLength === 0) {
+          throw new Error(
+            "BuildFromSourceOptions t-way case produced empty PPTX",
+          );
+        }
+      },
+      "node:PreviewFromSourceOptions": async (bag) => {
+        await previewFromSource(sourceWorkspace.entryPath, {
+          exportName: "EmptyOptionsDeck",
+          pages: [1],
+          dpi: 72,
+          useSystemFonts: false,
+          ...bag,
+        });
+      },
+      "react:ExpandDocumentOptions": async (bag) => {
+        await expandDocument(
+          React.createElement(
+            Deck,
+            { width: 1280, height: 720 },
+            React.createElement(Slide, { id: "options-react-doc-slide" }),
+          ),
+          bag,
+        );
+      },
+      "react:ExpandFragmentOptions": async (bag) => {
+        await expandFragment(
+          React.createElement(Shape, {
+            id: "options-react-fragment",
+            style: {
+              position: "absolute",
+              left: 20,
+              top: 20,
+              width: 100,
+              height: 50,
+            },
+          }),
+          bag,
+        );
+      },
+      "react:AppendJSXOptions": async (bag) => {
+        await appendJSX(
+          slide({ id: "options-react-append-host" }),
+          React.createElement(Shape, {
+            id: "options-react-append",
+            style: {
+              position: "absolute",
+              left: 20,
+              top: 20,
+              width: 100,
+              height: 50,
+            },
+          }),
+          bag,
+        );
+      },
+    };
+
+    const invocationKeys = new Set(Object.keys(optionInvocations));
+    const missingInvocations = [...extractedKeys].filter(
+      (key) => !invocationKeys.has(key),
+    );
+    const staleInvocations = [...invocationKeys].filter(
+      (key) => !extractedKeys.has(key),
+    );
+    assertCheck(
+      missingInvocations.length === 0 && staleInvocations.length === 0,
+      `Public option invocations drifted from extracted surface: missing=[${missingInvocations.join(", ")}] stale=[${staleInvocations.join(", ")}]`,
+    );
+
     const invokeOptionBag = async (
       optionKey: string,
       bag: Readonly<Record<string, unknown>>,
     ): Promise<void> => {
       checkedAssertions += 1;
-      switch (optionKey) {
-        case "root:ResolveOptions":
-          await resolve(buildEmptyOptionsDeck(), bag as never);
-          return;
-        case "root:EmitOptions": {
-          const emitted = await emit(emptyResolution, bag as never);
-          if (emitted.pptx.byteLength === 0) {
-            throw new Error("EmitOptions t-way case produced empty PPTX");
-          }
-          return;
-        }
-        case "root:BuildOptions": {
-          const built = await build(buildEmptyOptionsDeck(), bag as never);
-          if (built.pptx.byteLength === 0) {
-            throw new Error("BuildOptions t-way case produced empty PPTX");
-          }
-          return;
-        }
-        case "root:PreviewOptions":
-          await preview(buildEmptyOptionsDeck(), bag as never);
-          return;
-        case "preview:PreviewOptions":
-          await previewEntry(buildEmptyOptionsDeck(), bag as never);
-          return;
-        case "root:CodegenOptions":
-          codegen(buildEmptyOptionsDeck(), bag as never);
-          return;
-        case "root:FontOptions":
-          font("Option Matrix Probe", [], bag as never);
-          return;
-        case "root:PathOptions":
-          path("M0 0 L10 0 L10 10 L0 10 Z", {
-            viewBox: [10, 10],
-            ...bag,
-          } as never);
-          return;
-        case "root:EffectOptions":
-          await resolve(
-            buildEffectTargetDeck("enter", fade(bag as never), bag["by"]),
-          );
-          return;
-        case "root:InstantEffectOptions":
-          await resolve(
-            buildEffectTargetDeck("enter", appear(bag as never), bag["by"]),
-          );
-          return;
-        case "root:SpinOptions":
-          await resolve(
-            buildEffectTargetDeck("emphasis", spin(bag as never), bag["by"]),
-          );
-          return;
-        case "node:NodeResolveOptions":
-          await nodeResolve(buildEmptyOptionsDeck(), bag as never);
-          return;
-        case "node:NodeBuildOptions": {
-          const built = await nodeBuild(buildEmptyOptionsDeck(), bag as never);
-          if (built.pptx.byteLength === 0) {
-            throw new Error("NodeBuildOptions t-way case produced empty PPTX");
-          }
-          return;
-        }
-        case "node:NodePreviewOptions":
-          await previewPng(buildEmptyOptionsDeck(), {
-            pages: [1],
-            dpi: 72,
-            ...bag,
-          } as never);
-          return;
-        case "node:ResolveFromSourceOptions":
-          await resolveFromSource(sourceWorkspace.entryPath, {
-            exportName: "EmptyOptionsDeck",
-            ...bag,
-          } as never);
-          return;
-        case "node:BuildFromSourceOptions": {
-          const built = await buildFromSource(sourceWorkspace.entryPath, {
-            exportName: "EmptyOptionsDeck",
-            ...bag,
-          } as never);
-          if (built.pptx.byteLength === 0) {
-            throw new Error(
-              "BuildFromSourceOptions t-way case produced empty PPTX",
-            );
-          }
-          return;
-        }
-        case "node:PreviewFromSourceOptions":
-          await previewFromSource(sourceWorkspace.entryPath, {
-            exportName: "EmptyOptionsDeck",
-            pages: [1],
-            dpi: 72,
-            ...bag,
-          } as never);
-          return;
-        default:
-          return;
-      }
+      await invokeRegisteredOptionBag(optionInvocations, optionKey, bag);
     };
 
     const dualStyleOptionFont = font("Option Dual Style", [
@@ -2453,6 +2598,22 @@ export async function runPublicOptionsOracle(
         ),
       },
     ]);
+
+    const buildOptionBag = (
+      slots: readonly VariedSlot[],
+    ): Record<string, unknown> => {
+      const bag: Record<string, unknown> = {};
+      for (const slot of slots) setOptionPath(bag, slot.path, slot.value);
+      if (
+        typeof bag["target"] === "object" &&
+        bag["target"] !== null &&
+        !Array.isArray(bag["target"]) &&
+        (bag["target"] as Record<string, unknown>)["name"] === undefined
+      ) {
+        (bag["target"] as Record<string, unknown>)["name"] = "generated-target";
+      }
+      return bag;
+    };
 
     for (const target of optionTargets) {
       const optionSpec = surface.options.find(
@@ -2473,35 +2634,31 @@ export async function runPublicOptionsOracle(
       if (slots.length === 0) continue;
       const plan = generateCoveringArrayPlan(slots, strength);
       for (const row of plan.rows) {
-        const bag: Record<string, unknown> = {};
         const variedSlots: VariedSlot[] = [];
         for (let column = 0; column < plan.parameters.length; column += 1) {
           const parameter = plan.parameters[column]!;
           const value = parameter.values[row[column]!];
-          setOptionPath(bag, parameter.path, value);
           variedSlots.push({ path: parameter.path, value });
         }
-        if (
-          typeof bag["target"] === "object" &&
-          bag["target"] !== null &&
-          !Array.isArray(bag["target"]) &&
-          (bag["target"] as Record<string, unknown>)["name"] === undefined
-        ) {
-          (bag["target"] as Record<string, unknown>)["name"] =
-            "generated-target";
-        }
+        const bag = buildOptionBag(variedSlots);
         try {
           await invokeOptionBag(optionKey, bag);
           optionObservations.push({ specId: target.specId, values: bag });
         } catch (error) {
           if (error instanceof BuildError) {
+            const isolatedSlots = await isolateMinimalRejection(
+              variedSlots,
+              strength,
+              async (subset) =>
+                invokeOptionBag(optionKey, buildOptionBag(subset)),
+            );
             confirmedOptionRejections.push({
               specId: target.specId,
               module: target.module,
               typeName: target.typeName,
               isolatedCaseCount: 1,
               diagnostics: error.diagnostics,
-              variedSlots: variedSlots.slice(0, strength),
+              variedSlots: isolatedSlots,
             });
             continue;
           }

@@ -1554,7 +1554,8 @@ type UnusableExemptionState = {
   readonly index: number;
   readonly exemption: Extract<AuthorValueExemption, { type: "unusable" }>;
   readonly parent: readonly PathSegment[];
-  readonly leafKey: string;
+  /** Absent when the exemption targets an array item or record wildcard instead of a named key. */
+  readonly leafKey: string | undefined;
   readonly isStylePath: boolean;
   injectedCount: number;
   rejectedByBuildErrorCount: number;
@@ -1564,6 +1565,11 @@ type UnusableExemptionState = {
   lastUnexpectedError: unknown;
 };
 
+/** A tracked exemption with a named leaf key that can be injected at real candidate sites. */
+type InjectableUnusableExemptionState = UnusableExemptionState & {
+  readonly leafKey: string;
+};
+
 type UnusableCandidateGroup = {
   readonly parentKey: string;
   readonly parent: readonly PathSegment[];
@@ -1571,7 +1577,7 @@ type UnusableCandidateGroup = {
   readonly isMotionRoot: boolean;
   readonly isStylePath: boolean;
   readonly layoutParentSourceIndices: Set<number>;
-  readonly items: UnusableExemptionState[];
+  readonly items: InjectableUnusableExemptionState[];
 };
 
 /**
@@ -1630,24 +1636,30 @@ async function verifyUnusableExemptions(
   const groupsByKey = new Map<string, UnusableCandidateGroup>();
   for (const entry of exemptions) {
     const leaf = entry.path.at(-1);
-    if (leaf?.kind !== "key") continue;
-    const parent = entry.path.slice(0, -1);
+    const leafKey = leaf?.kind === "key" ? leaf.key : undefined;
+    const parent = leafKey === undefined ? entry.path : entry.path.slice(0, -1);
     const parentKey = formatPath(parent);
     const isMotionRoot = isMotionEffectPath(entry.path);
     const isStylePath = isStyleOrPositioningPath(entry.path);
-    const state: UnusableExemptionState = {
+    const baseState = {
       index: entry.index,
       exemption: entry.exemption,
       parent,
-      leafKey: leaf.key,
       isStylePath,
       injectedCount: 0,
       rejectedByBuildErrorCount: 0,
       hasLayoutParent: false,
-      testedParentModes: new Set(),
-      acceptedSites: [],
+      testedParentModes: new Set<ParentLayoutMode>(),
+      acceptedSites: [] as string[],
       lastUnexpectedError: undefined,
     };
+    // Array-item and record-wildcard leaves have no named key to inject; they stay tracked as
+    // zero-injection states so an untestable exemption fails red instead of passing vacuously.
+    if (leafKey === undefined) {
+      states.push({ ...baseState, leafKey: undefined });
+      continue;
+    }
+    const state: InjectableUnusableExemptionState = { ...baseState, leafKey };
     states.push(state);
     const groupKey = `${parentKey}\u0000${entry.exemption.declaration ?? "*"}\u0000${isMotionRoot ? "1" : "0"}\u0000${isStylePath ? "1" : "0"}`;
     let group = groupsByKey.get(groupKey);
@@ -1984,6 +1996,13 @@ async function verifyUnusableExemptions(
   }
 
   for (const state of states) {
+    if (state.leafKey === undefined) {
+      failures.set(state.index, {
+        exemption: state.exemption,
+        message: `Unusable exemption ${JSON.stringify(state.exemption.path)} does not target a named property key, so no rejectable injection site can be proven.`,
+      });
+      continue;
+    }
     if (state.injectedCount === 0) {
       failures.set(state.index, {
         exemption: state.exemption,
@@ -2049,6 +2068,11 @@ async function verifyDoesNotAffectOutput(
     );
     if (!hasCandidate) continue;
     const variant = await createSourceDocument(source);
+    if (base === variant) {
+      throw new Error(
+        `Document factory for ${source.scenarioId} (${source.author}) returned the same mutable reference for base and variant; exemption ${JSON.stringify(exemption.path)} cannot be proven.`,
+      );
+    }
     const variantCandidate = findInjectionCandidates(variant, path).find(
       (candidate) =>
         exemption.declaration === undefined ||

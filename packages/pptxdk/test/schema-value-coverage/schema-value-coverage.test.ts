@@ -742,6 +742,63 @@ test("fails an unusable exemption immediately when zero candidate sites exist", 
   );
 });
 
+test("fails unusable exemptions that target array items or record wildcards instead of a named key", async () => {
+  const schema = objectOf({
+    items: {
+      kind: "array",
+      typeId: nextSyntheticId++,
+      element: objectOf({ mode: literal("a") }),
+    },
+    lookup: {
+      kind: "object",
+      typeId: nextSyntheticId++,
+      properties: [],
+      indexValue: objectOf({ unit: literal("pt") }),
+    },
+  });
+  const documentProps = {
+    items: [{ mode: "a" }],
+    lookup: { primary: { unit: "pt" } },
+  };
+  const failures = await verifyAuthorValueExemptions({
+    roots: [root("shape", "", schema)],
+    documents: [syntheticDocument(documentProps)],
+    sources: [syntheticSource(documentProps)],
+    exemptions: [
+      {
+        type: "unusable",
+        path: "items[]",
+        value: "b",
+        reason: "Array item value is rejected",
+      },
+      {
+        type: "unusable",
+        path: "lookup.*",
+        value: "pt",
+        reason: "Record value is rejected",
+      },
+    ],
+    harness: {
+      resolve: async () => {
+        throw new BuildError([
+          {
+            code: "invalid-prop",
+            path: "items",
+            message: "rejected",
+          } as never,
+        ]);
+      },
+      emitPackage: async () => new Uint8Array([1]),
+      readPackage: packageMap,
+    },
+  });
+
+  assert.equal(failures.length, 2);
+  for (const failure of failures) {
+    assert.match(failure.message, /does not target a named property key/u);
+  }
+});
+
 test("verifies style unusable exemptions across all three parent container layout modes (block, flex, grid)", async () => {
   const schema = objectOf({
     style: objectOf({
@@ -975,6 +1032,43 @@ test("verifies does-not-affect-output by comparing emitted packages", async () =
   assert.deepEqual(identical, []);
 });
 
+test("fails a does-not-affect-output exemption whose factory reuses one mutable document", async () => {
+  const schema = objectOf({
+    style: objectOf({
+      mode: union(nextSyntheticId, [literal("a"), literal("b")]),
+    }),
+  });
+  const shared = syntheticDocument({ style: { mode: "a" } }).document;
+  await assert.rejects(
+    verifyAuthorValueExemptions({
+      roots: [root("shape", "", schema)],
+      documents: [syntheticDocument({ style: { mode: "a" } })],
+      sources: [
+        {
+          capability: "shape",
+          scenarioId: "shared-reference",
+          author: "document",
+          create: async () => shared,
+        },
+      ],
+      exemptions: [
+        {
+          type: "does-not-affect-output",
+          path: "style.mode",
+          value: "b",
+          reason: "Reuses the base document",
+        },
+      ],
+      harness: {
+        resolve: async () => undefined,
+        emitPackage: async () => new Uint8Array([7]),
+        readPackage: packageMap,
+      },
+    }),
+    /returned the same mutable reference for base and variant/u,
+  );
+});
+
 test("verifies opaque exemptions only when a scenario supplies a legal handle value", async () => {
   const schema = objectOf({
     createdAt: { kind: "opaque", typeId: nextSyntheticId++, handle: "Date" },
@@ -1179,7 +1273,14 @@ test("public author type extraction covers every capability, hdr, handout format
       capability: specCapabilityById.get(verified.specId) ?? "masters",
       scenarioId: `generative:${verified.specId}#${index}`,
       author: "document",
-      create: async () => verified.document,
+      create: async () => {
+        if (verified.createDocument === undefined) {
+          throw new Error(
+            `Verified deck ${verified.specId} does not expose a document factory.`,
+          );
+        }
+        return verified.createDocument();
+      },
     }));
   const sources: readonly AuthorValueVerificationSource[] = [
     ...scenarioSources,

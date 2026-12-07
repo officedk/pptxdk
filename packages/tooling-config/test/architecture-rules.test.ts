@@ -35,6 +35,7 @@ async function checkFixture(
           "test/**/*.ts",
           "test/**/*.tsx",
           "scripts/**/*.ts",
+          "scripts/**/*.tsx",
         ],
       });
     }
@@ -1049,6 +1050,76 @@ it("applies verification scope to every workspace package and example scripts tr
       ["packages/core/scripts/private-script.ts", 1],
       ["packages/pptxdk/scripts/computed-script.ts", 1],
     ],
+  );
+});
+
+it("applies seam and output-exit scope to .tsx maintenance scripts in packages and examples", async () => {
+  const files = {
+    "packages/pptxdk/package.json": JSON.stringify({
+      name: "@officedk/pptxdk",
+      exports: { ".": { source: "./src/index.ts" } },
+    }),
+    "packages/pptxdk/src/index.ts": "export const value = 1;",
+    "packages/pptxdk/src/results.ts":
+      "export type BuildResult = { readonly pptx: Uint8Array; readonly report: string };",
+    "packages/pptxdk/src/api.ts": [
+      "import type { BuildResult } from './results';",
+      "export declare function build(): Promise<BuildResult>;",
+    ].join("\n"),
+    "packages/pptxdk/scripts/consumer/private-import.tsx": [
+      'import { core } from "@pptxdk/core";',
+      "export const scriptValue = core;",
+    ].join("\n"),
+    "packages/pptxdk/scripts/consumer/build-call.tsx": [
+      "import { build } from '../../src/api';",
+      "export async function run() { await build(); }",
+    ].join("\n"),
+    "packages/core/package.json": JSON.stringify({
+      name: "@pptxdk/core",
+      private: true,
+    }),
+    "packages/core/src/index.ts": "export const core = 1;",
+    "examples/aether-link/package.json": JSON.stringify({
+      name: "@pptxdk/aether-link",
+      private: true,
+    }),
+    "examples/aether-link/scripts/build-demo.tsx": [
+      'import { core } from "@pptxdk/core";',
+      "export const deck = core;",
+    ].join("\n"),
+  };
+  const projects = [
+    "packages/pptxdk/tsconfig.json",
+    "packages/core/tsconfig.json",
+    "examples/aether-link/tsconfig.json",
+  ];
+
+  const seamReport = await checkFixture(
+    "test-seam",
+    { ...files },
+    projects,
+    {},
+    createTestSeamRule(),
+  );
+  assert.deepEqual(
+    seamReport.diagnostics.map((d) => [d.at.file, d.at.line]),
+    [
+      ["examples/aether-link/scripts/build-demo.tsx", 1],
+      ["packages/pptxdk/scripts/consumer/build-call.tsx", 1],
+      ["packages/pptxdk/scripts/consumer/private-import.tsx", 1],
+    ],
+  );
+
+  const outputReport = await checkFixture(
+    "test-output-exit",
+    { ...files },
+    projects,
+    {},
+    createTestOutputExitRule([]),
+  );
+  assert.deepEqual(
+    outputReport.diagnostics.map((d) => [d.at.file, d.at.line]),
+    [["packages/pptxdk/scripts/consumer/build-call.tsx", 2]],
   );
 });
 

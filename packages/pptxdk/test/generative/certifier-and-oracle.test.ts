@@ -9,22 +9,27 @@ import type {
   PublicTypeSurface,
 } from "../public-type-extractor/extract-public-types.ts";
 import {
+  applyAssignments,
   buildLinePortCounterexampleSpec,
+  buildOmissionFragment,
   buildPerturbationProbes,
   buildShapeFlipCounterexampleSpec,
   type GenerationSpec,
 } from "./base-templates.ts";
-import { composeCaseFragment } from "./case-helpers.ts";
+import { composeCaseFragment, sameBytes } from "./case-helpers.ts";
 import {
   CoverageCertificationError,
   InvalidRejectionCertificateError,
   certifyCoverage,
+  type VariedSlot,
 } from "./coverage-certifier.ts";
 import { generateCoveringArrayPlan } from "./ipog.ts";
 import {
   createDefaultOracleStages,
   createEmitOptionVerifier,
   createOracleStageBindings,
+  invokeRegisteredOptionBag,
+  isolateMinimalRejection,
   runGenerativeOracle,
 } from "./oracle-runner.ts";
 import {
@@ -719,7 +724,138 @@ describe("binary oracle stage separation", () => {
   });
 });
 
+describe("public option-bag dispatch", () => {
+  it("throws for an unregistered option bag instead of recording a fake observation", async () => {
+    let invoked = false;
+    const invocations = {
+      "root:BuildOptions": async () => {
+        invoked = true;
+      },
+    };
+    await expect(
+      invokeRegisteredOptionBag(invocations, "root:UnknownOptions", {}),
+    ).rejects.toThrow(
+      'No public option-bag invocation registered for "root:UnknownOptions".',
+    );
+    expect(invoked).toBe(false);
+
+    await invokeRegisteredOptionBag(invocations, "root:BuildOptions", {
+      embedFonts: "subset",
+    });
+    expect(invoked).toBe(true);
+  });
+
+  it("attributes a rejection to the minimal single slot even beyond the requested strength", async () => {
+    const slots: readonly VariedSlot[] = [
+      { path: "embedFonts", value: "full" },
+      { path: "first", value: 1 },
+      { path: "second", value: 2 },
+      { path: "third", value: 3 },
+      { path: "target", value: "baselineOnly" },
+    ];
+    const attempted: string[][] = [];
+    const isolated = await isolateMinimalRejection(slots, 2, async (subset) => {
+      attempted.push(subset.map((slot) => slot.path));
+      if (subset.some((slot) => slot.path === "target")) {
+        throw new BuildError([syntheticDiagnostic()]);
+      }
+    });
+
+    expect(isolated).toEqual([{ path: "target", value: "baselineOnly" }]);
+    expect(attempted[0]).toEqual(["embedFonts"]);
+    expect(attempted).toContainEqual(["target"]);
+    expect(attempted).not.toContainEqual(["embedFonts", "target"]);
+  });
+
+  it("keeps a jointly required pair when neither slot rejects alone", async () => {
+    const slots: readonly VariedSlot[] = [
+      { path: "first", value: 1 },
+      { path: "second", value: 2 },
+      { path: "third", value: 3 },
+      { path: "fourth", value: 4 },
+    ];
+    const isolated = await isolateMinimalRejection(slots, 2, async (subset) => {
+      const paths = new Set(subset.map((slot) => slot.path));
+      if (paths.has("third") && paths.has("fourth")) {
+        throw new BuildError([syntheticDiagnostic()]);
+      }
+    });
+
+    expect(isolated).toEqual([
+      { path: "third", value: 3 },
+      { path: "fourth", value: 4 },
+    ]);
+  });
+});
+
 describe("single-property perturbation oracle", () => {
+  it("rebuilds the authored node when an omission baseline removes a base property", async () => {
+    const baseProps = {
+      id: "omission-shape",
+      style: {
+        position: "absolute",
+        left: 40,
+        top: 40,
+        width: 120,
+        height: 80,
+        background: "#2563EB",
+        opacity: 0.9,
+      },
+    };
+    const spec: GenerationSpec = {
+      id: "omission-opacity",
+      declaration: "shape",
+      capability: "shape",
+      target: {
+        specId: "omission-opacity",
+        declaration: "shape",
+        rootPaths: ["style"],
+      },
+      slots: [],
+      singleton: false,
+      targetIdFor: () => "omission-shape",
+      propsFor: (assignments) => applyAssignments(baseProps, assignments),
+      build(assignments, index) {
+        const props = applyAssignments(baseProps, assignments);
+        return {
+          props,
+          targetId: "omission-shape",
+          masters: [],
+          slides: [
+            slide({ id: `omission-slide-${index}` }).append(
+              shape(props as never),
+            ),
+          ],
+          sections: [],
+          deckProps: { width: 1280, height: 720 },
+          summary: `omission ${index}`,
+        };
+      },
+    };
+    const base = spec.build(new Map(), 0);
+    const omitted = buildOmissionFragment(spec, "style.opacity");
+
+    const baseStyle = findNodePropsById(base.slides[0]!, "omission-shape")?.[
+      "style"
+    ] as { readonly opacity?: number } | undefined;
+    const omittedStyle = findNodePropsById(
+      omitted.slides[0]!,
+      "omission-shape",
+    )?.["style"] as { readonly opacity?: number } | undefined;
+    expect(baseStyle?.opacity).toBe(0.9);
+    expect(omittedStyle?.opacity).toBeUndefined();
+    expect(
+      (omitted.props["style"] as { readonly opacity?: number }).opacity,
+    ).toBeUndefined();
+
+    const bindings = createOracleStageBindings();
+    const emit = async (fragment: typeof base): Promise<Uint8Array> =>
+      bindings.emitStage(
+        await bindings.resolveStage(composeCaseFragment(fragment)),
+      );
+    expect(sameBytes(await emit(base), await emit(omitted))).toBe(false);
+  });
+
   it("flags a resolve stage that silently drops shape style.opacity", async () => {
     const probe = buildPerturbationProbes().find(
       (candidate) => candidate.id === "shape:style.opacity",
@@ -925,6 +1061,19 @@ function syntheticValue(document: CommonNode): number | undefined {
 
 function syntheticResolution(): never {
   return {} as never;
+}
+
+function findNodePropsById(
+  node: CommonNode,
+  id: string,
+): Readonly<Record<string, unknown>> | undefined {
+  if (node.props["id"] === id) return node.props;
+  for (const child of node.children) {
+    if (!(child instanceof CommonNode)) continue;
+    const found = findNodePropsById(child, id);
+    if (found !== undefined) return found;
+  }
+  return undefined;
 }
 
 describe("covering array", () => {

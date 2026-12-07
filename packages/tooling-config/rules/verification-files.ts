@@ -55,7 +55,7 @@ function isWorkspaceScript(
     (segments[0] === "packages" || segments[0] === "examples") &&
     segments[2] === "scripts" &&
     segments.length > 3 &&
-    normalized.endsWith(".ts")
+    /\.tsx?$/u.test(normalized)
   );
 }
 

@@ -162,19 +162,20 @@ function packWoff2(sfnt: Uint8Array): Uint8Array {
   return out;
 }
 
-const resolveText = resolve;
-
 describe("unified FontProvider font environment", () => {
   it("measures the requested face and snapshots host bytes for later embedding", async () => {
     const face = { family: "Jost*", weight: 400, style: "normal" } as const;
     const requests: unknown[] = [];
     const source = jostBook.slice();
-    const resolve = createResolver(await selectCapabilities(["text"]), [
-      async (requested) => {
-        requests.push(requested);
-        return [source, source.slice()];
-      },
-    ]);
+    const resolveWithProvider = createResolver(
+      await selectCapabilities(["text"]),
+      [
+        async (requested) => {
+          requests.push(requested);
+          return [source, source.slice()];
+        },
+      ],
+    );
     const document = (family: string | ReturnType<typeof font>) =>
       deck({ width: 320, height: 180 }).append(
         slide({ id: "s" }).append(
@@ -184,7 +185,7 @@ describe("unified FontProvider font environment", () => {
           }),
         ),
       );
-    const explicit = await resolve(
+    const explicit = await resolveWithProvider(
       document(font(face.family, [{ data: jostBook }])),
     );
     assert.deepEqual(requests, []);
@@ -193,7 +194,7 @@ describe("unified FontProvider font environment", () => {
       font(face.family),
       font(face.family, [], { embeddable: false }),
     ]) {
-      const resolution = await resolve(document(ref));
+      const resolution = await resolveWithProvider(document(ref));
       assert.deepEqual(resolution.report.slides, explicit.report.slides);
       const usage = resolution.report.fonts.find(
         (entry) => entry.family === face.family,
@@ -208,7 +209,9 @@ describe("unified FontProvider font environment", () => {
 
   it("prepares fonts for chart labels with only the chart capability selected", async () => {
     const requests: string[] = [];
-    const resolve = createResolver(await selectCapabilities(["chart"]));
+    const resolveWithProvider = createResolver(
+      await selectCapabilities(["chart"]),
+    );
     const provider: FontProvider = async (face) => {
       requests.push(face.family);
       return [jostBook];
@@ -227,7 +230,7 @@ describe("unified FontProvider font environment", () => {
         }),
       ),
     );
-    const resolution = await resolve(doc, { fonts: [provider] });
+    const resolution = await resolveWithProvider(doc, { fonts: [provider] });
     assert.deepEqual(requests, ["Jost*"]);
     assert.equal(
       resolution.report.fonts.find((face) => face.family === "Jost*")
@@ -333,9 +336,10 @@ describe("unified FontProvider font environment", () => {
       }
       return undefined;
     };
-    const resolve = createResolver(await selectCapabilities(["text"]), [
-      defaultProvider,
-    ]);
+    const resolveWithProvider = createResolver(
+      await selectCapabilities(["text"]),
+      [defaultProvider],
+    );
     const doc = (
       family: string | ReturnType<typeof font>,
       fontWeight: number,
@@ -356,14 +360,14 @@ describe("unified FontProvider font environment", () => {
       );
 
     // Explicit document Font declares only 400: 700 fails without querying providers.
-    await resolve(doc(regular, 400));
+    await resolveWithProvider(doc(regular, 400));
     for (const [family, weight, content] of [
       [regular, 700, "Sample"],
       [font("Jost*", [], { substitute: true }), 400, "Sample"],
       [regular, 400, "😀"],
     ] as const) {
       await assert.rejects(
-        resolve(doc(family, weight, content)),
+        resolveWithProvider(doc(family, weight, content)),
         (error: BuildError) =>
           error.diagnostics.some(
             (d) =>
@@ -381,7 +385,7 @@ describe("unified FontProvider font environment", () => {
       calls.push("second");
       return jostBold;
     };
-    const fromOverride = await resolve(doc("Jost*", 700), {
+    const fromOverride = await resolveWithProvider(doc("Jost*", 700), {
       fonts: [regular, overrideBold, secondProvider],
     });
     assert.equal(
@@ -423,7 +427,7 @@ describe("unified FontProvider font environment", () => {
       calls.push(`first:${d.family}:${d.weight}`);
       return undefined;
     };
-    const multiRes = await resolve(multiRunDoc, {
+    const multiRes = await resolveWithProvider(multiRunDoc, {
       fonts: [regular, missFirst],
     });
     assert.equal(multiRes.slide("s").get("t3").textMetrics?.status, "measured");
@@ -436,7 +440,9 @@ describe("unified FontProvider font environment", () => {
   });
 
   it("supports all FontProviderResult variants, static-over-variable preference, and AbortSignal cancellation", async () => {
-    const resolve = createResolver(await selectCapabilities(["text"]));
+    const resolveWithProvider = createResolver(
+      await selectCapabilities(["text"]),
+    );
     const doc = (family: string, weight = 400) =>
       deck().append(
         slide({ id: "s" }).append(
@@ -448,7 +454,7 @@ describe("unified FontProvider font environment", () => {
       );
 
     // FontProvider returning Font (substitute + embeddable: false), FontFace[], and Uint8Array.
-    const fontReturnRes = await resolve(doc("Alias Jost"), {
+    const fontReturnRes = await resolveWithProvider(doc("Alias Jost"), {
       fonts: [
         () =>
           font("Alias Jost", [{ weight: 400, data: jostBook }], {
@@ -460,7 +466,7 @@ describe("unified FontProvider font environment", () => {
     assert.equal(fontReturnRes.report.fonts[0]?.substitute, true);
     assert.equal(fontReturnRes.report.fonts[0]?.embeddable, false);
 
-    const faceArrayRes = await resolve(doc("Jost*", 700), {
+    const faceArrayRes = await resolveWithProvider(doc("Jost*", 700), {
       fonts: [
         () => [
           { weight: 400, data: jostBook },
@@ -490,10 +496,10 @@ describe("unified FontProvider font environment", () => {
         }),
       ),
     );
-    const fromProvider = await resolve(hebrewDoc, {
+    const fromProvider = await resolveWithProvider(hebrewDoc, {
       fonts: [staticVsVarProvider],
     });
-    const fromStaticOnly = await resolve(hebrewDoc, {
+    const fromStaticOnly = await resolveWithProvider(hebrewDoc, {
       fonts: [font("Noto Sans Hebrew Thin", [{ data: notoHebrewStatic }])],
     });
     assert.equal(
@@ -505,7 +511,7 @@ describe("unified FontProvider font environment", () => {
     const controller = new AbortController();
     const cancelReason = new Error("abort font lookup");
     await assert.rejects(
-      resolve(doc("Jost*"), {
+      resolveWithProvider(doc("Jost*"), {
         signal: controller.signal,
         fonts: [
           async (_descriptor, signal) => {
@@ -542,7 +548,7 @@ describe("unified FontProvider font environment", () => {
         }),
       ),
     );
-    const fromProviderMulti = await resolveText(multiWeightDoc, {
+    const fromProviderMulti = await resolve(multiWeightDoc, {
       fonts: [() => [jost400Woff, jost700Woff]],
     });
     assert.equal(
@@ -553,7 +559,7 @@ describe("unified FontProvider font environment", () => {
       fromProviderMulti.slide("s1").get("t700").textMetrics?.status,
       "measured",
     );
-    const fromUnsealedMulti = await resolveText(multiWeightDoc, {
+    const fromUnsealedMulti = await resolve(multiWeightDoc, {
       fonts: [
         {
           family: "Jost*",
@@ -588,7 +594,7 @@ describe("unified FontProvider font environment", () => {
       ),
     );
     await assert.rejects(
-      resolveText(boldItalicDoc, { fonts: [() => [notoSansScWoff2]] }),
+      resolve(boldItalicDoc, { fonts: [() => [notoSansScWoff2]] }),
       (error: unknown) =>
         error instanceof BuildError &&
         error.diagnostics.some(
@@ -596,7 +602,7 @@ describe("unified FontProvider font environment", () => {
             d.code === "font-unavailable" && d.reason === "missing-resource",
         ),
     );
-    const fallbackRes = await resolveText(boldItalicDoc, {
+    const fallbackRes = await resolve(boldItalicDoc, {
       fonts: [
         () => [notoSansScWoff2],
         font("Noto Sans CJK SC", [{ data: jost700ItalicWoff }], {
@@ -625,11 +631,11 @@ describe("unified FontProvider font environment", () => {
         }),
       ),
     );
-    const varPlusStaticTtf = await resolveText(hebrewDoc, {
+    const varPlusStaticTtf = await resolve(hebrewDoc, {
       fonts: [() => [hebrewVarWoff, notoHebrewStatic]],
     });
     assert.equal(varPlusStaticTtf.report.fonts[0]?.hasResource, true);
-    const varPlusStaticWoff = await resolveText(hebrewDoc, {
+    const varPlusStaticWoff = await resolve(hebrewDoc, {
       fonts: [() => [hebrewVarWoff, hebrewStaticWoff]],
     });
     assert.equal(
@@ -649,7 +655,7 @@ describe("unified FontProvider font environment", () => {
         }),
       ),
     );
-    const varWoff500Res = await resolveText(varWoff500Doc, {
+    const varWoff500Res = await resolve(varWoff500Doc, {
       fonts: [() => [hebrewVarWoff]],
     });
     assert.equal(
@@ -669,7 +675,7 @@ describe("unified FontProvider font environment", () => {
       ),
     );
     await assert.rejects(
-      resolveText(varWoff950Doc, { fonts: [() => [hebrewVarWoff]] }),
+      resolve(varWoff950Doc, { fonts: [() => [hebrewVarWoff]] }),
       (error: unknown) =>
         error instanceof BuildError &&
         error.diagnostics.some(
@@ -683,7 +689,7 @@ describe("unified FontProvider font environment", () => {
     for (const targetDoc of [varWoff500Doc, varWoff950Doc]) {
       let fallbackCalled = false;
       await assert.rejects(
-        resolveText(targetDoc, {
+        resolve(targetDoc, {
           fonts: [
             () => [hebrewVarWoff2],
             () => {
@@ -702,7 +708,7 @@ describe("unified FontProvider font environment", () => {
       );
       assert.equal(fallbackCalled, false);
       await assert.rejects(
-        resolveText(targetDoc, {
+        resolve(targetDoc, {
           fonts: [
             {
               family: "Noto Sans Hebrew Thin",
@@ -774,7 +780,7 @@ describe("unified FontProvider font environment", () => {
             : syntheticCffWoff,
       ],
     ] as const) {
-      const clsResolved = await resolveText(clsDoc, { fonts });
+      const clsResolved = await resolve(clsDoc, { fonts });
       assert.ok(clsResolved.report.fonts.every((usage) => usage.hasResource));
     }
   });

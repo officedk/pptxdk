@@ -486,12 +486,22 @@ function normalizeDerivedProps(
   }
 }
 
+/**
+ * Sentinel assignment value that removes the assigned path instead of writing a value, letting
+ * omission baselines rebuild the authored node tree without the declared property.
+ */
+const omitProperty = Symbol("omit-property");
+
 export function applyAssignments(
   base: Readonly<Record<string, unknown>>,
   assignments: ReadonlyMap<string, unknown>,
 ): Record<string, unknown> {
   const props = cloneValue(base) as Record<string, unknown>;
   for (const [path, value] of assignments) {
+    if (value === omitProperty) {
+      deleteValueAtPath(props, path);
+      continue;
+    }
     setValueAtPath(props, parsePath(path), cloneValue(value));
   }
   normalizeDerivedProps(props, assignments);
@@ -3244,6 +3254,24 @@ function canonicalValueKey(value: unknown): string {
 }
 
 /**
+ * Builds a case whose authored props genuinely omit `path`, so default-synonym checks compare the
+ * explicit value against the real omitted declaration instead of a detached metadata map.
+ */
+export function buildOmissionFragment(
+  spec: GenerationSpec,
+  path: string,
+  index = 0,
+): CaseFragment {
+  const fragment = spec.build(new Map([[path, omitProperty]]), index);
+  if (readValueAtPath(fragment.props, path) !== undefined) {
+    throw new Error(
+      `Spec ${JSON.stringify(spec.id)} did not omit ${JSON.stringify(path)} from its authored props.`,
+    );
+  }
+  return fragment;
+}
+
+/**
  * Builds single-property perturbation probes across every authored declaration and layout context.
  * Every discrete enum / literal union property tests ALL non-baseline discrete values (zero
  * `[first, last]` sampling).
@@ -3251,18 +3279,6 @@ function canonicalValueKey(value: unknown): string {
 export function buildPerturbationProbes(): readonly PerturbationProbeDefinition[] {
   const specs = new Map(buildGenerationSpecs().map((spec) => [spec.id, spec]));
   const probes = new Map<string, PerturbationProbeDefinition>();
-
-  const buildFragmentWithOmission = (
-    spec: GenerationSpec,
-    path: string,
-  ): CaseFragment => {
-    const base = spec.build(new Map(), 0);
-    if (readValueAtPath(base.props, path) === undefined) return base;
-    // Construct a fresh node where `path` is omitted from base props when needed for default-synonym proof.
-    const modifiedProps = cloneValue(base.props) as Record<string, unknown>;
-    deleteValueAtPath(modifiedProps, path);
-    return { ...base, props: modifiedProps };
-  };
 
   const probe = (
     specId: string,
@@ -3286,7 +3302,7 @@ export function buildPerturbationProbes(): readonly PerturbationProbeDefinition[
       base: () => spec.build(new Map(), 0),
       ...(baseOmitsPath
         ? {}
-        : { omit: () => buildFragmentWithOmission(spec, path) }),
+        : { omit: () => buildOmissionFragment(spec, path) }),
       perturb: (value) => spec.build(new Map([[path, value]]), 0),
     });
   };
@@ -3739,6 +3755,83 @@ export function buildPerturbationProbes(): readonly PerturbationProbeDefinition[
     });
   }
 
+  // Self-alignment probes use an auto-sized child inside a stretching parent, so `"center"` visibly
+  // moves the item and only the true omission defaults `"auto"` / `"stretch"` stay identical to
+  // omission instead of being masked by a centered host.
+  const selfAlignmentFragment = (
+    mode: "flex" | "grid",
+    overrides: Readonly<Record<string, string>>,
+  ): CaseFragment => {
+    const itemStyle = {
+      minWidth: 40,
+      minHeight: 20,
+      background: "#2563EB",
+      ...overrides,
+    };
+    const props = { id: `shape-${mode}-self-align-0`, style: itemStyle };
+    const hostStyle =
+      mode === "flex"
+        ? ({
+            display: "flex",
+            flexDirection: "row",
+            flexWrap: "nowrap",
+            alignItems: "stretch",
+            position: "absolute",
+            left: 32,
+            top: 32,
+            width: 480,
+            height: 180,
+            gap: 8,
+            background: "#EFF6FF",
+          } as const)
+        : ({
+            display: "grid",
+            gridTemplateColumns: "200px 200px",
+            gridTemplateRows: "100px 100px",
+            alignItems: "stretch",
+            justifyItems: "stretch",
+            position: "absolute",
+            left: 32,
+            top: 32,
+            width: 440,
+            height: 220,
+            gap: 8,
+            background: "#EFF6FF",
+          } as const);
+    const page = slide({ id: `shape-${mode}-self-align-slide-0` }).append(
+      box({ id: `shape-${mode}-self-align-host-0`, style: hostStyle }).append(
+        shape(props as never),
+      ),
+    );
+    return {
+      props,
+      targetId: props.id,
+      masters: [],
+      slides: [page],
+      sections: [],
+      deckProps: defaultDeckProps,
+      summary: nodeSummary("shape", props),
+    };
+  };
+  for (const [specId, mode, property] of [
+    ["shape-flex-child", "flex", "alignSelf"],
+    ["shape-grid-child", "grid", "alignSelf"],
+    ["shape-grid-child", "grid", "justifySelf"],
+  ] as const) {
+    const existing = probes.get(`${specId}:style.${property}`);
+    if (existing === undefined) continue;
+    registerCustomProbe({
+      id: existing.id,
+      declaration: "shape",
+      path: `style.${property}`,
+      baselineKey: `custom:${specId}:${property}`,
+      candidates: existing.candidates,
+      base: () => selfAlignmentFragment(mode, {}),
+      perturb: (value) =>
+        selfAlignmentFragment(mode, { [property]: String(value) }),
+    });
+  }
+
   // Representative continuous-scalar probes (all discrete slots are already probed in full above).
   probe("shape", "style.opacity", [0.4]);
   probe("shape", "style.rotate", [15]);
@@ -3979,7 +4072,7 @@ export const perturbationDefaultSynonyms: readonly PerturbationDefaultSynonym[] 
       [
         ["style.flexGrow", 0],
         ["style.alignSelf", "auto"],
-        ["style.alignSelf", "center"],
+        ["style.alignSelf", "stretch"],
       ],
     ),
     ...synonymsFor(
@@ -3987,9 +4080,9 @@ export const perturbationDefaultSynonyms: readonly PerturbationDefaultSynonym[] 
       [
         ["style.gridRow", 1],
         ["style.alignSelf", "auto"],
-        ["style.alignSelf", "center"],
+        ["style.alignSelf", "stretch"],
         ["style.justifySelf", "auto"],
-        ["style.justifySelf", "center"],
+        ["style.justifySelf", "stretch"],
       ],
     ),
     // Media, line, date-time, slide, master, placeholder, and chart defaults.

@@ -19,6 +19,7 @@ import {
   CommonNode,
   ImportError,
   codegen,
+  defaultTheme,
   defineTheme,
   emit,
   font,
@@ -32,6 +33,7 @@ import {
   type FontFace,
   type FontFaceStyle,
   type Theme,
+  type ThemeInput,
 } from "@officedk/pptxdk";
 import { paint, type PreviewError } from "@officedk/pptxdk/preview";
 import { validatePptx } from "@pptxdk/validation";
@@ -125,6 +127,23 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+async function isRegularOrSymlinkFile(
+  entry: {
+    readonly name: string;
+    isFile(): boolean;
+    isSymbolicLink(): boolean;
+  },
+  parentDir: string,
+): Promise<boolean> {
+  if (entry.isFile()) return true;
+  if (!entry.isSymbolicLink()) return false;
+  try {
+    return (await stat(join(parentDir, entry.name))).isFile();
+  } catch {
+    return false;
+  }
+}
+
 async function discoverTopLevelPptxFiles(
   inputPath: string,
 ): Promise<readonly string[]> {
@@ -142,29 +161,220 @@ async function discoverTopLevelPptxFiles(
     );
   }
   const entries = await readdir(absInput, { withFileTypes: true });
-  // Only read direct first-layer .pptx files; never recurse or unpack archives.
-  const files = entries
-    .filter(
-      (entry) => entry.isFile() && entry.name.toLowerCase().endsWith(".pptx"),
-    )
-    .map((entry) => join(absInput, entry.name))
-    .toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  // Only read direct first-layer .pptx files (including symlinks to files); never recurse or unpack archives.
+  const files: string[] = [];
+  for (const entry of entries) {
+    if (!entry.name.toLowerCase().endsWith(".pptx")) continue;
+    if (await isRegularOrSymlinkFile(entry, absInput)) {
+      files.push(join(absInput, entry.name));
+    }
+  }
+  files.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   if (files.length === 0) {
     throw new Error(`No top-level .pptx files found in directory: ${absInput}`);
   }
   return files;
 }
 
+const colorFontTableTags = new Set([
+  "CBDT",
+  "CBLC",
+  "COLR",
+  "CPAL",
+  "SVG ",
+  "sbix",
+]);
+
+const canonicalSubstituteSlots: readonly (readonly [number, FontFaceStyle])[] =
+  [
+    [400, "normal"],
+    [700, "normal"],
+    [400, "italic"],
+    [700, "italic"],
+  ];
+
+function readSfntTables(bytes: Uint8Array):
+  | {
+      readonly signature: string;
+      readonly tables: Map<string, Uint8Array>;
+    }
+  | undefined {
+  if (bytes.byteLength < 12) return undefined;
+  const signature = String.fromCharCode(
+    bytes[0]!,
+    bytes[1]!,
+    bytes[2]!,
+    bytes[3]!,
+  );
+  if (
+    signature !== "\0\x01\0\0" &&
+    signature !== "true" &&
+    signature !== "OTTO"
+  ) {
+    return undefined;
+  }
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const numTables = view.getUint16(4);
+  if (12 + numTables * 16 > bytes.byteLength) return undefined;
+  const tables = new Map<string, Uint8Array>();
+  for (let index = 0; index < numTables; index += 1) {
+    const record = 12 + index * 16;
+    const tag = String.fromCharCode(
+      bytes[record]!,
+      bytes[record + 1]!,
+      bytes[record + 2]!,
+      bytes[record + 3]!,
+    );
+    const offset = view.getUint32(record + 8);
+    const length = view.getUint32(record + 12);
+    if (offset > bytes.byteLength || length > bytes.byteLength - offset) {
+      return undefined;
+    }
+    tables.set(tag, bytes.subarray(offset, offset + length));
+  }
+  return { signature, tables };
+}
+
+function isMonochromeOutlineSfnt(bytes: Uint8Array | undefined): boolean {
+  if (bytes === undefined) return false;
+  const parsed = readSfntTables(bytes);
+  if (parsed === undefined) return false;
+  const { tables } = parsed;
+  if (tables.has("fvar")) return false;
+  for (const tag of colorFontTableTags) {
+    if (tables.has(tag)) return false;
+  }
+  return tables.has("glyf") || tables.has("CFF ") || tables.has("CFF2");
+}
+
+function sfntTableChecksum(bytes: Uint8Array): number {
+  const paddedLength = Math.ceil(bytes.byteLength / 4) * 4;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let sum = 0;
+  for (let offset = 0; offset < paddedLength; offset += 4) {
+    if (offset + 4 <= bytes.byteLength) {
+      sum = (sum + view.getUint32(offset)) >>> 0;
+    } else {
+      let word = 0;
+      for (let byte = 0; byte < 4; byte += 1) {
+        const value =
+          offset + byte < bytes.byteLength ? bytes[offset + byte]! : 0;
+        word = (word << 8) | value;
+      }
+      sum = (sum + (word >>> 0)) >>> 0;
+    }
+  }
+  return sum >>> 0;
+}
+
+function retagSfntForSubstituteSlot(
+  bytes: Uint8Array,
+  targetWeight: number,
+  targetStyle: FontFaceStyle,
+): Uint8Array | undefined {
+  const parsed = readSfntTables(bytes);
+  if (parsed === undefined) return undefined;
+  const { signature, tables } = parsed;
+  const rawOs2 = tables.get("OS/2");
+  if (rawOs2 === undefined || rawOs2.byteLength < 64) return undefined;
+
+  const isBold = targetWeight >= 600;
+  const isItalic = targetStyle === "italic";
+  const nextOs2 = new Uint8Array(rawOs2);
+  const os2View = new DataView(nextOs2.buffer);
+  os2View.setUint16(4, targetWeight);
+  let fsSelection = os2View.getUint16(62);
+  fsSelection = isItalic
+    ? fsSelection | 0x0001
+    : fsSelection & ~(0x0001 | 0x0200);
+  fsSelection = isBold ? fsSelection | 0x0020 : fsSelection & ~0x0020;
+  fsSelection =
+    !isBold && !isItalic ? fsSelection | 0x0040 : fsSelection & ~0x0040;
+  os2View.setUint16(62, fsSelection);
+  tables.set("OS/2", nextOs2);
+
+  const rawHead = tables.get("head");
+  if (rawHead !== undefined && rawHead.byteLength >= 46) {
+    const nextHead = new Uint8Array(rawHead);
+    const headView = new DataView(nextHead.buffer);
+    let macStyle = headView.getUint16(44);
+    macStyle = isBold ? macStyle | 0x0001 : macStyle & ~0x0001;
+    macStyle = isItalic ? macStyle | 0x0002 : macStyle & ~0x0002;
+    headView.setUint16(44, macStyle);
+    tables.set("head", nextHead);
+  }
+
+  const rawPost = tables.get("post");
+  if (!isItalic && rawPost !== undefined && rawPost.byteLength >= 8) {
+    const nextPost = new Uint8Array(rawPost);
+    new DataView(nextPost.buffer).setInt32(4, 0);
+    tables.set("post", nextPost);
+  }
+
+  const sorted = [...tables.entries()].toSorted(([a], [b]) =>
+    a < b ? -1 : a > b ? 1 : 0,
+  );
+  const numTables = sorted.length;
+  const headerSize = 12 + numTables * 16;
+  let totalSize = headerSize;
+  for (const [, record] of sorted) {
+    totalSize += Math.ceil(record.length / 4) * 4;
+  }
+  const output = new Uint8Array(totalSize);
+  const outView = new DataView(output.buffer);
+  for (let i = 0; i < 4; i += 1) {
+    output[i] = signature.charCodeAt(i);
+  }
+  outView.setUint16(4, numTables);
+  const entrySelector = Math.floor(Math.log2(Math.max(1, numTables)));
+  const searchRange = (1 << entrySelector) * 16;
+  outView.setUint16(6, searchRange);
+  outView.setUint16(8, entrySelector);
+  outView.setUint16(10, numTables * 16 - searchRange);
+
+  let dataOffset = headerSize;
+  let headOffset: number | undefined;
+  for (let index = 0; index < sorted.length; index += 1) {
+    const [tag, slice] = sorted[index]!;
+    const tableBytes =
+      tag === "head" && slice.byteLength >= 12 ? new Uint8Array(slice) : slice;
+    if (tag === "head" && tableBytes.byteLength >= 12) {
+      new DataView(tableBytes.buffer).setUint32(8, 0);
+      headOffset = dataOffset;
+    }
+    output.set(tableBytes, dataOffset);
+    const recordOffset = 12 + index * 16;
+    for (let i = 0; i < 4; i += 1) {
+      output[recordOffset + i] = tag.charCodeAt(i);
+    }
+    outView.setUint32(recordOffset + 4, sfntTableChecksum(tableBytes));
+    outView.setUint32(recordOffset + 8, dataOffset);
+    outView.setUint32(recordOffset + 12, tableBytes.byteLength);
+    dataOffset += Math.ceil(tableBytes.byteLength / 4) * 4;
+  }
+  if (headOffset !== undefined) {
+    const adjustment = (0xb1b0afba - sfntTableChecksum(output)) >>> 0;
+    outView.setUint32(headOffset + 8, adjustment);
+  }
+  return output;
+}
+
 function supportsCjkFallback(fontData: Uint8Array | undefined): boolean {
   if (fontData === undefined) return false;
   try {
     const opened = fontkit.create(Buffer.from(fontData));
-    return (
-      "hasGlyphForCodePoint" in opened &&
-      typeof opened.hasGlyphForCodePoint === "function" &&
-      opened.hasGlyphForCodePoint(0x4e00) &&
-      opened.glyphForCodePoint(0x4e00).id !== 0
-    );
+    if (
+      !("hasGlyphForCodePoint" in opened) ||
+      typeof opened.hasGlyphForCodePoint !== "function" ||
+      !opened.hasGlyphForCodePoint(0x4e00)
+    ) {
+      return false;
+    }
+    const glyph = opened.glyphForCodePoint(0x4e00) as
+      | { readonly id: number }
+      | null
+      | undefined;
+    return glyph != null && glyph.id !== 0;
   } catch {
     return false;
   }
@@ -179,16 +389,17 @@ async function loadTopLevelSubstituteFontPool(
     throw new Error(`Fonts path must be a directory: ${absDir}`);
   }
   const entries = await readdir(absDir, { withFileTypes: true });
-  const fontFiles = entries
-    .filter((entry) => {
-      if (!entry.isFile()) return false;
-      const ext = extname(entry.name).toLowerCase();
-      return (
-        ext === ".ttf" || ext === ".otf" || ext === ".ttc" || ext === ".otc"
-      );
-    })
-    .map((entry) => join(absDir, entry.name))
-    .toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  const fontFiles: string[] = [];
+  for (const entry of entries) {
+    const ext = extname(entry.name).toLowerCase();
+    if (ext !== ".ttf" && ext !== ".otf" && ext !== ".ttc" && ext !== ".otc") {
+      continue;
+    }
+    if (await isRegularOrSymlinkFile(entry, absDir)) {
+      fontFiles.push(join(absDir, entry.name));
+    }
+  }
+  fontFiles.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 
   const byFamilyBuckets = new Map<string, Map<string, FontFace>>();
   const fallbackBySlot = new Map<string, FontFace>();
@@ -253,12 +464,17 @@ async function loadTopLevelSubstituteFontPool(
           if (faces.length === 0) continue;
           const key = fam.toLowerCase();
           for (const face of faces) {
-            registerFamilyFace(key, face, supportsCjkFallback(face.data));
+            const faceData = face.data;
+            if (!isMonochromeOutlineSfnt(faceData)) continue;
+            registerFamilyFace(key, face, supportsCjkFallback(faceData));
           }
         } catch {
           continue;
         }
       }
+      continue;
+    }
+    if (!isMonochromeOutlineSfnt(raw)) {
       continue;
     }
     let familyName: string | undefined;
@@ -322,6 +538,47 @@ async function loadTopLevelSubstituteFontPool(
     }
   }
 
+  // Backfill any missing canonical (400|700, normal|italic) slots in the fallback pool
+  // by retagging an available monochrome outline face so resolve/paint never trip over
+  // missing bold or italic faces when substituting fonts from a minimal --fonts directory.
+  const baseFallbackFace =
+    fallbackBySlot.get("400:normal") ?? fallbackBySlot.values().next().value;
+  if (baseFallbackFace !== undefined) {
+    for (const [slotWeight, slotStyle] of canonicalSubstituteSlots) {
+      const slotKey = `${slotWeight}:${slotStyle}`;
+      if (fallbackBySlot.has(slotKey)) continue;
+      const sourceFace =
+        (slotStyle === "italic"
+          ? fallbackBySlot.get("400:italic")
+          : fallbackBySlot.get("400:normal")) ?? baseFallbackFace;
+      const sourceBytes = sourceFace.data;
+      if (sourceBytes === undefined) continue;
+      const retagged = retagSfntForSubstituteSlot(
+        sourceBytes,
+        slotWeight,
+        slotStyle,
+      );
+      if (retagged !== undefined) {
+        fallbackBySlot.set(slotKey, {
+          weight: slotWeight,
+          style: slotStyle,
+          data: retagged,
+        });
+      }
+    }
+  }
+
+  for (const bucket of byFamilyBuckets.values()) {
+    for (const [slotWeight, slotStyle] of canonicalSubstituteSlots) {
+      const slotKey = `${slotWeight}:${slotStyle}`;
+      if (bucket.has(slotKey)) continue;
+      const fallbackFace = fallbackBySlot.get(slotKey);
+      if (fallbackFace !== undefined) {
+        bucket.set(slotKey, fallbackFace);
+      }
+    }
+  }
+
   const byFamily = new Map<string, readonly FontFace[]>(
     [...byFamilyBuckets.entries()].map(([key, bucket]) => [
       key,
@@ -351,8 +608,8 @@ function replaceThemeFonts(
   pool: LoadedFontPool,
   cache: Map<string, Font>,
 ): Theme {
-  const major = theme.fonts?.major;
-  const minor = theme.fonts?.minor;
+  const major = theme.fonts?.major ?? defaultTheme.fonts?.major;
+  const minor = theme.fonts?.minor ?? defaultTheme.fonts?.minor;
   const majorEastAsian = theme.fonts?.majorEastAsian;
   const minorEastAsian = theme.fonts?.minorEastAsian;
   const nextMajor =
@@ -372,10 +629,10 @@ function replaceThemeFonts(
       ? createSubstituteFont(minorEastAsian, pool, cache)
       : minorEastAsian;
   if (
-    nextMajor === major &&
-    nextMinor === minor &&
-    nextMajorEa === majorEastAsian &&
-    nextMinorEa === minorEastAsian
+    nextMajor === theme.fonts?.major &&
+    nextMinor === theme.fonts?.minor &&
+    nextMajorEa === theme.fonts?.majorEastAsian &&
+    nextMinorEa === theme.fonts?.minorEastAsian
   ) {
     return theme;
   }
@@ -451,19 +708,31 @@ function applySubstituteFontsToDocument(
   const updates: Record<string, unknown> = {};
   let hasUpdate = false;
   let styleUpdate: Record<string, unknown> | undefined;
+  if (root.kind === "deck" && root.props["theme"] === undefined) {
+    updates["theme"] = replaceThemeFonts(defaultTheme, pool, cache);
+    hasUpdate = true;
+  }
   for (const [key, value] of Object.entries(root.props)) {
     if (key === "children") continue;
     if (value instanceof CommonNode) {
       applySubstituteFontsToDocument(value, pool, cache, visited);
       continue;
     }
-    if (key === "theme" && isTheme(value)) {
-      const nextTheme = replaceThemeFonts(value, pool, cache);
-      if (nextTheme !== value) {
-        updates[key] = nextTheme;
-        hasUpdate = true;
+    if (key === "theme") {
+      if (isTheme(value)) {
+        const nextTheme = replaceThemeFonts(value, pool, cache);
+        if (nextTheme !== value) {
+          updates[key] = nextTheme;
+          hasUpdate = true;
+        }
+        continue;
       }
-      continue;
+      if (isRecord(value)) {
+        const normalizedTheme = defineTheme(value as ThemeInput);
+        updates[key] = replaceThemeFonts(normalizedTheme, pool, cache);
+        hasUpdate = true;
+        continue;
+      }
     }
     const nextValue = replacePlainFonts(value, pool, cache);
     if (nextValue !== value) {
@@ -610,9 +879,9 @@ async function runSingleSampleWorker(params: {
   try {
     const pool = await loadTopLevelSubstituteFontPool(fontsDir);
     const fontCache = new Map<string, Font>();
-    const freshBytes = new Uint8Array(await readFile(file));
-    const paintDoc = (await importPptx(freshBytes)).document;
-    freshBytes.fill(0);
+    // Invariants 1-3 are already completed and persisted; mutate the imported document in place
+    // for substitute-font paint instead of paying for a second unzip + XML parse pass.
+    const paintDoc = imported.document;
     applySubstituteFontsToDocument(paintDoc, pool, fontCache);
     const resolution = await resolve(paintDoc);
     const painted = await paint(resolution);
@@ -810,6 +1079,7 @@ async function runBatchTscCheck(
         target: "es2024",
         module: "nodenext",
         moduleResolution: "nodenext",
+        allowImportingTsExtensions: true,
         jsx: "react-jsx",
         jsxImportSource: "react",
         strict: true,

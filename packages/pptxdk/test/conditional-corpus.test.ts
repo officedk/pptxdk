@@ -6,6 +6,7 @@ import {
   mkdtemp,
   readFile,
   rm,
+  symlink,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -13,10 +14,12 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { build, defineTheme } from "@officedk/pptxdk";
-import { deck, shape, slide, text } from "@officedk/pptxdk/vanilla";
+import { deck, image, shape, slide, text } from "@officedk/pptxdk/vanilla";
 import { describe, it } from "vitest";
 
 import { runExternalCorpusCheck } from "../scripts/check-external-corpus.ts";
+import { modifySfntTables } from "./acceptance/sfnt-test-helpers.ts";
+import { encodePng } from "./helpers/png.ts";
 
 function packSingleFaceTtc(sfnt: Uint8Array): Uint8Array {
   const view = new DataView(sfnt.buffer, sfnt.byteOffset, sfnt.byteLength);
@@ -213,6 +216,133 @@ describe("L4 decoupled conditional external corpus runner", () => {
       };
       assert.equal(persisted.totalFiles, 2);
       assert.equal(persisted.passed, true);
+    } finally {
+      await rm(tempRoot, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  it("handles multi-file ./assets.ts codegen, omitted default theme, missing bold/italic font slots, and excludes color/bitmap-only fonts from --fonts", async () => {
+    const tempRoot = await mkdtemp(join(tmpdir(), "pptxdk-l4-hardening-"));
+    try {
+      const png1x1 = encodePng({
+        width: 1,
+        height: 1,
+        data: Uint8Array.of(37, 99, 235, 255),
+      });
+      // Deck omits explicit theme (relying on defaultTheme), includes an embedded image
+      // (forcing multi-file codegen with `./assets.ts` imports), and uses regular/bold/italic/bold-italic runs.
+      const defaultThemeAssetDeck = deck({
+        width: 640,
+        height: 360,
+      }).append(
+        slide({ id: "s1", background: "#FFFFFF" }).append(
+          image({
+            id: "hero",
+            src: png1x1,
+            style: {
+              position: "absolute",
+              left: 24,
+              top: 24,
+              width: 80,
+              height: 80,
+            },
+          }),
+          text("Regular default theme", {
+            id: "reg",
+            style: {
+              position: "absolute",
+              left: 120,
+              top: 24,
+              width: 300,
+              height: 36,
+              fontSize: 16,
+            },
+          }),
+          text("Bold default theme", {
+            id: "bold",
+            style: {
+              position: "absolute",
+              left: 120,
+              top: 72,
+              width: 300,
+              height: 36,
+              fontSize: 16,
+              fontWeight: "bold",
+            },
+          }),
+          text("Bold Italic default theme", {
+            id: "bold-italic",
+            style: {
+              position: "absolute",
+              left: 120,
+              top: 120,
+              width: 300,
+              height: 36,
+              fontSize: 16,
+              fontWeight: "bold",
+              fontStyle: "italic",
+            },
+          }),
+        ),
+      );
+
+      const corpusDir = join(tempRoot, "corpus");
+      const fontsDir = join(tempRoot, "fonts");
+      await mkdir(corpusDir, { recursive: true });
+      await mkdir(fontsDir, { recursive: true });
+      await writeFile(
+        join(corpusDir, "multi-file-default-theme.pptx"),
+        (await build(defaultThemeAssetDeck)).pptx,
+      );
+
+      // Put color and bitmap-only fonts alphabetically ahead of the valid monochrome outline font
+      // so the runner must explicitly filter them out rather than selecting them as fallback.
+      const jostBytes = new Uint8Array(await readFile(jostAssetUrl));
+      const colorEmojiBytes = modifySfntTables(jostBytes, {
+        set: {
+          CBDT: Uint8Array.of(0x00, 0x03, 0x00, 0x00),
+          CBLC: Uint8Array.of(0x00, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00),
+        },
+      });
+      const pureBitmapBytes = modifySfntTables(jostBytes, {
+        set: {
+          EBDT: Uint8Array.of(0x00, 0x02, 0x00, 0x00),
+          EBLC: Uint8Array.of(0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00),
+        },
+        remove: ["glyf", "loca"],
+      });
+      await writeFile(join(fontsDir, "00-ColorEmoji.ttf"), colorEmojiBytes);
+      await writeFile(join(fontsDir, "01-PureBitmap.ttf"), pureBitmapBytes);
+      // Supply only a symlinked 400-normal monochrome outline face so symlinks are followed
+      // and bold/italic/bold-italic must be backfilled.
+      const jostTarget = join(tempRoot, "Jost-Regular-target.ttf");
+      await writeFile(jostTarget, jostBytes);
+      await symlink(jostTarget, join(fontsDir, "99-Jost-Regular.ttf"));
+
+      const report = await runExternalCorpusCheck({
+        input: corpusDir,
+        fontsDir,
+      });
+
+      assert.equal(
+        report.passed,
+        true,
+        report.batchTscDiagnostics ?? JSON.stringify(report.results),
+      );
+      assert.equal(report.violations, 0);
+      assert.equal(
+        report.summary.batchTscPassed,
+        true,
+        report.batchTscDiagnostics,
+      );
+      assert.equal(report.summary.paintCompletedCount, 1);
+      assert.equal(report.summary.paintPageErrorsCount, 0);
+      assert.equal(
+        (report.results[0]?.previewErrors ?? []).some(
+          (err) => err.code === "preview-unsupported-font",
+        ),
+        false,
+      );
     } finally {
       await rm(tempRoot, { recursive: true, force: true });
     }

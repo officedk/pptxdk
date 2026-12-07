@@ -15,6 +15,7 @@ import {
   textInsets,
   type ResolvedTextBody,
 } from "#/capabilities/shared/text-service.ts";
+import { footerPlaceholderStyleSchema } from "#/kernel/author-schemas.ts";
 import {
   zodIssueField,
   CapabilityError,
@@ -55,7 +56,10 @@ import {
 } from "#/kernel/capability.ts";
 import { BuildError } from "#/kernel/diagnostics.ts";
 import { schemeColorNameSchema } from "#/kernel/index.ts";
-import { validatePlaceholderSlotStyle } from "#/kernel/placeholders.ts";
+import {
+  sanitizePlaceholderSlotStyle,
+  validatePlaceholderSlotStyle,
+} from "#/kernel/placeholders.ts";
 import {
   A_NS,
   extentEmuFragmentSchema,
@@ -1139,7 +1143,7 @@ function readFooterPlaceholderImport(
       existingRaw === undefined
         ? {}
         : footerPlaceholdersSchema.parse(existingRaw);
-    const specStyle = mergeFooterStyle(
+    const mergedSpecStyle = mergeFooterStyle(
       box === undefined
         ? undefined
         : {
@@ -1150,7 +1154,14 @@ function readFooterPlaceholderImport(
             height: box.height,
           },
       style,
-    ) as FooterPlaceholderSpec["style"];
+    );
+    const specStyle =
+      mergedSpecStyle === undefined
+        ? undefined
+        : sanitizePlaceholderSlotStyle(
+            mergedSpecStyle,
+            footerPlaceholderStyleSchema,
+          );
     const spec: FooterPlaceholderSpec = {
       ...(parsedPh.data.idx === undefined ? {} : { idx: parsedPh.data.idx }),
       ...(parsedPh.data.sz === undefined ? {} : { size: parsedPh.data.sz }),
@@ -1169,14 +1180,20 @@ function readFooterPlaceholderImport(
     };
     containerNode.set({ footerPlaceholders: nextFooterPlaceholders });
   } else if (containerNode !== undefined && containerNode.kind === "slide") {
+    const sanitizedStyle =
+      style === undefined
+        ? undefined
+        : sanitizePlaceholderSlotStyle(style, footerPlaceholderStyleSchema);
     if (slot === "slideNumber") {
       const value: SlideNumberValue =
-        style === undefined &&
+        sanitizedStyle === undefined &&
         parsedPh.data.idx === undefined &&
         parsedPh.data.sz === undefined
           ? true
           : {
-              ...(style === undefined ? {} : { style }),
+              ...(sanitizedStyle === undefined
+                ? {}
+                : { style: sanitizedStyle }),
               ...(parsedPh.data.idx === undefined
                 ? {}
                 : { idx: parsedPh.data.idx }),
@@ -1186,17 +1203,24 @@ function readFooterPlaceholderImport(
             };
       containerNode.set({ slideNumber: value });
     } else {
-      const slideStyle =
+      const mergedSlideStyle =
         slot === "dateTime" && box !== undefined
           ? {
-              ...style,
+              ...sanitizedStyle,
               position: "absolute" as const,
               left: box.x,
               top: box.y,
               width: box.width,
               height: box.height,
             }
-          : style;
+          : sanitizedStyle;
+      const slideStyle =
+        mergedSlideStyle === undefined
+          ? undefined
+          : sanitizePlaceholderSlotStyle(
+              mergedSlideStyle,
+              footerPlaceholderStyleSchema,
+            );
       const value: SlideDateTimeValue =
         format === undefined &&
         slideStyle === undefined &&

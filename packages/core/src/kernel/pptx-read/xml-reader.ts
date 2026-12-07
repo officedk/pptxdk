@@ -87,26 +87,43 @@ function elementChildrenOf(element: XmlElement): XmlElement[] {
   return result;
 }
 
-function childXpathFor(
-  parentXpath: string,
+type ChildXpathIndex = {
+  readonly totalByKey: ReadonlyMap<string, number>;
+  readonly qnameByKey: ReadonlyMap<string, string>;
+  readonly positionByElement: ReadonlyMap<XmlElement, number>;
+};
+
+function buildChildXpathIndex(
   siblings: readonly XmlElement[],
+): ChildXpathIndex {
+  const totalByKey = new Map<string, number>();
+  const qnameByKey = new Map<string, string>();
+  const positionByElement = new Map<XmlElement, number>();
+  for (const sibling of siblings) {
+    const ns = sibling.namespaceURI ?? "";
+    const local = sibling.localName ?? sibling.tagName;
+    const key = attrKey(ns, local);
+    const position = (totalByKey.get(key) ?? 0) + 1;
+    totalByKey.set(key, position);
+    if (position === 1) {
+      qnameByKey.set(key, canonicalQName(ns, local));
+    }
+    positionByElement.set(sibling, position);
+  }
+  return { totalByKey, qnameByKey, positionByElement };
+}
+
+function formatIndexedChildXpath(
+  parentXpath: string,
+  index: ChildXpathIndex,
   target: XmlElement,
 ): string {
   const ns = target.namespaceURI ?? "";
   const local = target.localName ?? target.tagName;
-  const qname = canonicalQName(ns, local);
-  let total = 0;
-  let position = 0;
-  for (const sibling of siblings) {
-    const siblingNs = sibling.namespaceURI ?? "";
-    const siblingLocal = sibling.localName ?? sibling.tagName;
-    if (siblingNs === ns && siblingLocal === local) {
-      total += 1;
-      if (sibling === target) {
-        position = total;
-      }
-    }
-  }
+  const key = attrKey(ns, local);
+  const total = index.totalByKey.get(key) ?? 0;
+  const position = index.positionByElement.get(target) ?? 0;
+  const qname = index.qnameByKey.get(key) ?? canonicalQName(ns, local);
   return total > 1
     ? `${parentXpath}/${qname}[${position}]`
     : `${parentXpath}/${qname}`;
@@ -115,6 +132,7 @@ function childXpathFor(
 type CursorRegistry = {
   readonly byElement: Map<XmlElement, XmlElementCursor>;
   readonly ordered: XmlElementCursor[];
+  readonly siblingIndexes: Map<XmlElement, ChildXpathIndex>;
 };
 
 /**
@@ -157,6 +175,7 @@ export class XmlElementCursor {
     const registry: CursorRegistry = {
       byElement: new Map(),
       ordered: [],
+      siblingIndexes: new Map(),
     };
     const ns = element.namespaceURI ?? "";
     const local = element.localName ?? element.tagName;
@@ -177,10 +196,37 @@ export class XmlElementCursor {
     return this.#cachedChildren;
   }
 
+  #childXpathIndex(): ChildXpathIndex {
+    let index = this.#registry.siblingIndexes.get(this.element);
+    if (index === undefined) {
+      index = buildChildXpathIndex(this.#elementChildren());
+      this.#registry.siblingIndexes.set(this.element, index);
+    }
+    return index;
+  }
+
+  #siblingIndexFor(parent: XmlElement): ChildXpathIndex {
+    let index = this.#registry.siblingIndexes.get(parent);
+    if (index === undefined) {
+      const parentCursor = this.#registry.byElement.get(parent);
+      const siblings =
+        parentCursor !== undefined
+          ? parentCursor.#elementChildren()
+          : elementChildrenOf(parent);
+      index = buildChildXpathIndex(siblings);
+      this.#registry.siblingIndexes.set(parent, index);
+    }
+    return index;
+  }
+
   #cursorFor(child: XmlElement): XmlElementCursor {
     const existing = this.#registry.byElement.get(child);
     if (existing !== undefined) return existing;
-    const xpath = childXpathFor(this.xpath, this.#elementChildren(), child);
+    const xpath = formatIndexedChildXpath(
+      this.xpath,
+      this.#childXpathIndex(),
+      child,
+    );
     return new XmlElementCursor(child, this.part, xpath, this.#registry);
   }
 
@@ -227,9 +273,9 @@ export class XmlElementCursor {
     if (parent === null || !isXmlElement(parent)) {
       throw new Error("Expected an XML descendant of the current cursor");
     }
-    return childXpathFor(
+    return formatIndexedChildXpath(
       this.descendantXpath(parent),
-      elementChildrenOf(parent),
+      this.#siblingIndexFor(parent),
       element,
     );
   }
@@ -370,15 +416,17 @@ export class XmlElementCursor {
         }
       }
       const siblings = cursor.#elementChildren();
+      let childIndex: ChildXpathIndex | undefined;
       for (const child of siblings) {
         if (!cursor.#consumedChildren.has(child)) {
+          childIndex ??= cursor.#childXpathIndex();
           const childNs = child.namespaceURI ?? "";
           const childLocal = child.localName ?? child.tagName;
           items.push({
             kind: "element",
             location: {
               part: cursor.part,
-              xpath: childXpathFor(cursor.xpath, siblings, child),
+              xpath: formatIndexedChildXpath(cursor.xpath, childIndex, child),
             },
             namespaceUri: childNs,
             localName: childLocal,

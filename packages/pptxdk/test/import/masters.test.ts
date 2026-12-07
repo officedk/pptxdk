@@ -1,13 +1,21 @@
 import assert from "node:assert/strict";
 
-import { importPptx, resolve } from "@officedk/pptxdk";
 import {
+  BuildError,
   CommonNode,
   DeckContainer,
   SlideMasterContainer,
+  importPptx,
+  resolve,
   type ResolvedSlideLayout,
 } from "@officedk/pptxdk";
-import { slide, type SlideLayoutContainer } from "@officedk/pptxdk/vanilla";
+import {
+  deck,
+  slide,
+  slideLayout,
+  slideMaster,
+  type SlideLayoutContainer,
+} from "@officedk/pptxdk/vanilla";
 import { strToU8, zipSync } from "fflate";
 import { describe, it } from "vitest";
 
@@ -672,5 +680,191 @@ describe("SlideMaster and SlideLayout import", () => {
       resolved.report.masters?.[0]?.placeholders.map((ph) => ph.type),
       ["title"],
     );
+  });
+
+  it("strips flow margins from imported master date/footer/slideNumber placeholder slots while keeping resolve strict for authored forbidden keys", async () => {
+    const pptx = zipSync({
+      "_rels/.rels": strToU8(
+        `<Relationships xmlns="${OPC_REL_NS}"><Relationship Id="rId1" Type="${REL_OFFICE_DOCUMENT}" Target="ppt/presentation.xml"/></Relationships>`,
+      ),
+      "ppt/presentation.xml": strToU8(
+        `<p:presentation xmlns:a="${A_NS}" xmlns:r="${R_NS}" xmlns:p="${P_NS}"><p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="rId1"/></p:sldMasterIdLst><p:sldIdLst><p:sldId id="256" r:id="rId2"/></p:sldIdLst><p:sldSz cx="9144000" cy="5143500"/><p:notesSz cx="6858000" cy="9144000"/></p:presentation>`,
+      ),
+      "ppt/_rels/presentation.xml.rels": strToU8(
+        `<Relationships xmlns="${OPC_REL_NS}"><Relationship Id="rId1" Type="${REL_SLIDE_MASTER}" Target="slideMasters/slideMaster1.xml"/><Relationship Id="rId2" Type="${REL_SLIDE}" Target="slides/slide1.xml"/></Relationships>`,
+      ),
+      "ppt/theme/theme1.xml": strToU8(minimalThemeXml),
+      "ppt/slideMasters/slideMaster1.xml": strToU8(
+        `<p:sldMaster xmlns:a="${A_NS}" xmlns:r="${R_NS}" xmlns:p="${P_NS}">
+  <p:cSld>
+    <p:spTree>
+      <p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>
+      <p:grpSpPr/>
+      <p:sp>
+        <p:nvSpPr><p:cNvPr id="2" name="Date Placeholder"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr><p:ph type="dt" sz="half" idx="10"/></p:nvPr></p:nvSpPr>
+        <p:spPr><a:xfrm><a:off x="457200" y="4572000"/><a:ext cx="2286000" cy="365760"/></a:xfrm></p:spPr>
+        <p:txBody>
+          <a:bodyPr/>
+          <a:lstStyle><a:lvl1pPr marL="95250" marR="47625"><a:defRPr sz="1200"/></a:lvl1pPr></a:lstStyle>
+          <a:p>
+            <a:pPr marL="127000" marR="63500" algn="r"/>
+            <a:fld id="{11111111-1111-1111-1111-111111111111}" type="datetime1">
+              <a:rPr lang="en-US" sz="1200"><a:solidFill><a:srgbClr val="334155"/></a:solidFill></a:rPr>
+              <a:t>2026-12-07</a:t>
+            </a:fld>
+          </a:p>
+        </p:txBody>
+      </p:sp>
+      <p:sp>
+        <p:nvSpPr><p:cNvPr id="3" name="Footer Placeholder"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr><p:ph type="ftr" sz="quarter" idx="11"/></p:nvPr></p:nvSpPr>
+        <p:spPr><a:xfrm><a:off x="3100000" y="4572000"/><a:ext cx="3000000" cy="365760"/></a:xfrm></p:spPr>
+        <p:txBody>
+          <a:bodyPr/>
+          <a:lstStyle><a:lvl1pPr marL="95250" marR="47625"/></a:lstStyle>
+          <a:p><a:pPr marL="127000" marR="63500"/><a:r><a:rPr sz="1100"/><a:t>Footer</a:t></a:r></a:p>
+        </p:txBody>
+      </p:sp>
+      <p:sp>
+        <p:nvSpPr><p:cNvPr id="4" name="Slide Number Placeholder"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr><p:ph type="sldNum" sz="quarter" idx="12"/></p:nvPr></p:nvSpPr>
+        <p:spPr><a:xfrm><a:off x="6800000" y="4572000"/><a:ext cx="1800000" cy="365760"/></a:xfrm></p:spPr>
+        <p:txBody>
+          <a:bodyPr/>
+          <a:lstStyle><a:lvl1pPr marL="95250" marR="47625"/></a:lstStyle>
+          <a:p><a:pPr marL="127000" marR="63500"/><a:fld id="{22222222-2222-2222-2222-222222222222}" type="slidenum"><a:rPr sz="1100"/><a:t>‹#›</a:t></a:fld></a:p>
+        </p:txBody>
+      </p:sp>
+    </p:spTree>
+  </p:cSld>
+  <p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/>
+  <p:sldLayoutIdLst><p:sldLayoutId id="2147483649" r:id="rId1"/></p:sldLayoutIdLst>
+  <p:txStyles><p:titleStyle/><p:bodyStyle/><p:otherStyle/></p:txStyles>
+</p:sldMaster>`,
+      ),
+      "ppt/slideMasters/_rels/slideMaster1.xml.rels": strToU8(
+        `<Relationships xmlns="${OPC_REL_NS}"><Relationship Id="rId1" Type="${REL_SLIDE_LAYOUT}" Target="../slideLayouts/slideLayout1.xml"/><Relationship Id="rId2" Type="${REL_THEME}" Target="../theme/theme1.xml"/></Relationships>`,
+      ),
+      "ppt/slideLayouts/slideLayout1.xml": strToU8(
+        `<p:sldLayout xmlns:a="${A_NS}" xmlns:r="${R_NS}" xmlns:p="${P_NS}" type="blank"><p:cSld name="Blank"><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/></p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sldLayout>`,
+      ),
+      "ppt/slideLayouts/_rels/slideLayout1.xml.rels": strToU8(
+        `<Relationships xmlns="${OPC_REL_NS}"><Relationship Id="rId1" Type="${REL_SLIDE_MASTER}" Target="../slideMasters/slideMaster1.xml"/></Relationships>`,
+      ),
+      "ppt/slides/slide1.xml": strToU8(
+        `<p:sld xmlns:a="${A_NS}" xmlns:r="${R_NS}" xmlns:p="${P_NS}"><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/></p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>`,
+      ),
+      "ppt/slides/_rels/slide1.xml.rels": strToU8(
+        `<Relationships xmlns="${OPC_REL_NS}"><Relationship Id="rId1" Type="${REL_SLIDE_LAYOUT}" Target="../slideLayouts/slideLayout1.xml"/></Relationships>`,
+      ),
+    });
+
+    const imported = await importPptx(pptx);
+    assert.ok(imported.document instanceof DeckContainer);
+    const master = imported.document.masters[0]!;
+    const footerPlaceholders = master.props["footerPlaceholders"] as
+      | {
+          readonly dateTime?: {
+            readonly style?: Readonly<Record<string, unknown>>;
+          };
+        }
+      | undefined;
+    assert.ok(footerPlaceholders?.dateTime?.style !== undefined);
+    assert.equal(footerPlaceholders.dateTime.style["marginLeft"], undefined);
+    assert.equal(footerPlaceholders.dateTime.style["marginRight"], undefined);
+    assert.equal(footerPlaceholders.dateTime.style["align"], "right");
+    assert.equal(footerPlaceholders.dateTime.style["color"], "#334155");
+    assert.equal(footerPlaceholders.dateTime.style["fontSize"], "12pt");
+
+    // Imported master and layout must resolve cleanly without invalid-style errors.
+    const resolved = await resolve(imported.document);
+    assert.equal(resolved.report.slides.length, 1);
+
+    // Explicitly authored forbidden flow/positioning properties must still raise invalid-style on resolve.
+    const forbiddenEntries: readonly [string, unknown][] = [
+      ["position", "static"],
+      ["position", "relative"],
+      ["display", "flex"],
+      ["flexDirection", "row"],
+      ["flexWrap", "wrap"],
+      ["justifyContent", "center"],
+      ["alignItems", "center"],
+      ["alignContent", "center"],
+      ["gap", 8],
+      ["rowGap", 8],
+      ["columnGap", 8],
+      ["gridTemplateColumns", "1fr 1fr"],
+      ["gridTemplateRows", "1fr"],
+      ["gridAutoRows", "1fr"],
+      ["justifyItems", "center"],
+      ["flex", 1],
+      ["flexGrow", 1],
+      ["flexShrink", 0],
+      ["flexBasis", 100],
+      ["gridColumn", "1 / 2"],
+      ["gridRow", "1 / 2"],
+      ["justifySelf", "center"],
+      ["alignSelf", "center"],
+      ["margin", 8],
+      ["marginTop", 8],
+      ["marginRight", 8],
+      ["marginBottom", 8],
+      ["marginLeft", 8],
+      ["minWidth", 50],
+      ["minHeight", 20],
+      ["maxWidth", 300],
+      ["maxHeight", 200],
+      ["aspectRatio", 1.5],
+      ["zIndex", 2],
+    ];
+    for (const [key, value] of forbiddenEntries) {
+      const layoutNode = slideLayout({ id: "Blank", type: "blank" });
+      const badPlaceholderDoc = deck({ width: 960, height: 540 }).append(
+        slideMaster({
+          id: "m1",
+          placeholders: {
+            title: {
+              type: "title",
+              style: { [key]: value } as Record<string, unknown>,
+            },
+          },
+        }).append(layoutNode),
+        slide({ id: "s1", layout: layoutNode }),
+      );
+      await assert.rejects(
+        async () => resolve(badPlaceholderDoc),
+        (error: unknown) =>
+          error instanceof BuildError &&
+          error.diagnostics.some(
+            (diag) =>
+              diag.code === "invalid-style" &&
+              diag.field === `placeholders.title.style.${key}`,
+          ),
+        `Expected placeholders.title.style.${key} to fail resolve with invalid-style`,
+      );
+
+      const footerLayoutNode = slideLayout({ id: "Blank", type: "blank" });
+      const badFooterDoc = deck({ width: 960, height: 540 }).append(
+        slideMaster({
+          id: "m1",
+          footerPlaceholders: {
+            dateTime: {
+              format: "datetime1",
+              style: { [key]: value } as Record<string, unknown>,
+            },
+          },
+        }).append(footerLayoutNode),
+        slide({ id: "s1", layout: footerLayoutNode }),
+      );
+      await assert.rejects(
+        async () => resolve(badFooterDoc),
+        (error: unknown) =>
+          error instanceof BuildError &&
+          error.diagnostics.some(
+            (diag) =>
+              diag.code === "invalid-style" &&
+              diag.field === `footerPlaceholders.dateTime.style.${key}`,
+          ),
+        `Expected footerPlaceholders.dateTime.style.${key} to fail resolve with invalid-style`,
+      );
+    }
   });
 });

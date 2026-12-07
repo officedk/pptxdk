@@ -51,6 +51,7 @@ import {
   type Theme,
   type ThemeColor,
 } from "#/kernel/index.ts";
+import { sanitizePlaceholderSlotStyle } from "#/kernel/placeholders.ts";
 import { readAlternateContent } from "#/kernel/pptx-read/alternate-content.ts";
 import type {
   ImportDiagnostic,
@@ -889,33 +890,26 @@ function readPlaceholderSpList<
       }
     }
 
-    const rawStyle =
+    const style =
       Object.keys(styleProps).length === 0
         ? undefined
-        : sanitizeObjectBySchema<PlaceholderStyle>(
+        : sanitizePlaceholderSlotStyle<PlaceholderStyle>(
             styleProps,
             placeholderStyleSchema,
-            (key, value) =>
-              placeholderStyleSchema.safeParse({ [key]: value }).success,
           );
-    const style =
-      rawStyle !== undefined && Object.keys(rawStyle).length > 0
-        ? rawStyle
-        : undefined;
     if (
       dateTimeFormat !== undefined &&
       footerPlaceholders?.dateTime === undefined
     ) {
+      const dateStyle = sanitizePlaceholderSlotStyle(
+        { ...style, ...listStyles?.[1], ...dateFieldStyle },
+        footerPlaceholderStyleSchema,
+      );
       const dateSlot = dateTimeFooterPlaceholderSpecSchema.safeParse({
         format: dateTimeFormat,
         size: sizeParsed.success ? sizeParsed.data : undefined,
         idx,
-        style: sanitizeObjectBySchema(
-          { ...style, ...listStyles?.[1], ...dateFieldStyle },
-          footerPlaceholderStyleSchema,
-          (key, value) =>
-            footerPlaceholderStyleSchema.safeParse({ [key]: value }).success,
-        ),
+        ...(dateStyle === undefined ? {} : { style: dateStyle }),
         // Only slides with a realized footer shape display an imported owner slot.
         visible: false,
       });

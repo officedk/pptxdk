@@ -311,7 +311,12 @@ export const placeholderStyleSchema: z.ZodType<PlaceholderStyle> =
       : never
   >;
 
-const placeholderForbiddenStyleKeys = [
+/**
+ * Authoritative list of flow box-model, display, Flex/Grid, sizing-bound, and stacking
+ * properties disallowed on fixed placeholder slots. Shared between resolve-time rejection
+ * (`validatePlaceholderSlotStyle`) and import-time sanitization (`sanitizePlaceholderSlotStyle`).
+ */
+export const placeholderForbiddenStyleKeys = [
   "display",
   ...flexContainerStyleKeys,
   ...gridContainerStyleKeys,
@@ -330,6 +335,54 @@ const placeholderForbiddenStyleKeys = [
   "aspectRatio",
   "zIndex",
 ] as const;
+
+const placeholderForbiddenStyleKeySet: ReadonlySet<string> = new Set(
+  placeholderForbiddenStyleKeys,
+);
+
+/** Reports whether a `(key, value)` style entry is permitted on a fixed placeholder slot. */
+export function isPlaceholderSlotStylePropertyAllowed(
+  key: string,
+  value: unknown,
+): boolean {
+  if (placeholderForbiddenStyleKeySet.has(key)) return false;
+  if (key === "position" && value !== undefined && value !== "absolute") {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Strips flow-only and non-absolute positioning properties forbidden on fixed placeholder
+ * slots, then validates the remaining entries against the target slot style schema.
+ */
+export function sanitizePlaceholderSlotStyle<T extends Record<string, unknown>>(
+  candidate: Readonly<Record<string, unknown>>,
+  schema: z.ZodType<T>,
+): T | undefined {
+  const allowed: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(candidate)) {
+    if (value === undefined) continue;
+    if (!isPlaceholderSlotStylePropertyAllowed(key, value)) continue;
+    allowed[key] = value;
+  }
+  if (Object.keys(allowed).length === 0) return undefined;
+  const direct = schema.safeParse(allowed);
+  if (direct.success) {
+    return Object.keys(direct.data).length > 0 ? direct.data : undefined;
+  }
+  const cleaned: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(allowed)) {
+    if (schema.safeParse({ [key]: value }).success) {
+      cleaned[key] = value;
+    }
+  }
+  if (Object.keys(cleaned).length === 0) return undefined;
+  const reparsed = schema.safeParse(cleaned);
+  return reparsed.success && Object.keys(reparsed.data).length > 0
+    ? reparsed.data
+    : undefined;
+}
 
 /**
  * Rejects flow box-model, display/hiding, non-absolute positioning, and Flex/Grid container or

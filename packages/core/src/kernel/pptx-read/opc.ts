@@ -229,6 +229,75 @@ function archiveError(error: Error): ImportError {
   );
 }
 
+const ZIP_EOCD_MIN_SIZE = 22;
+const ZIP_EOCD_MAX_COMMENT = 0xffff;
+const ZIP_EOCD_SIG = 0x06054b50;
+const ZIP_CD_HEADER_SIG = 0x02014b50;
+const ZIP_LOCAL_HEADER_SIG = 0x04034b50;
+const ZIP64_SENTINEL_U16 = 0xffff;
+const ZIP64_SENTINEL_U32 = 0xffffffff;
+
+/**
+ * Slices off leading prefix bytes (such as a prepended older archive) when the
+ * trailing standard EOCD, shifted central directory, and local file header
+ * signatures all close cleanly at a positive offset `delta`.
+ */
+function slicePrefixedZipArchive(bytes: Uint8Array): Uint8Array {
+  if (bytes.byteLength < ZIP_EOCD_MIN_SIZE) return bytes;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const minOffset = Math.max(
+    0,
+    bytes.byteLength - ZIP_EOCD_MIN_SIZE - ZIP_EOCD_MAX_COMMENT,
+  );
+  let eocdOffset = -1;
+  for (let i = bytes.byteLength - ZIP_EOCD_MIN_SIZE; i >= minOffset; i -= 1) {
+    if (view.getUint32(i, true) !== ZIP_EOCD_SIG) continue;
+    const commentLength = view.getUint16(i + 20, true);
+    if (i + ZIP_EOCD_MIN_SIZE + commentLength === bytes.byteLength) {
+      eocdOffset = i;
+      break;
+    }
+  }
+  if (eocdOffset < 0) return bytes;
+
+  const diskNumber = view.getUint16(eocdOffset + 4, true);
+  const cdDisk = view.getUint16(eocdOffset + 6, true);
+  const cdSize = view.getUint32(eocdOffset + 12, true);
+  const cdOffset = view.getUint32(eocdOffset + 16, true);
+  if (
+    diskNumber === ZIP64_SENTINEL_U16 ||
+    cdDisk === ZIP64_SENTINEL_U16 ||
+    cdSize === ZIP64_SENTINEL_U32 ||
+    cdOffset === ZIP64_SENTINEL_U32
+  ) {
+    return bytes;
+  }
+
+  const actualCdOffset = eocdOffset - cdSize;
+  const delta = actualCdOffset - cdOffset;
+  if (
+    actualCdOffset < 0 ||
+    actualCdOffset + 4 > eocdOffset ||
+    delta <= 0 ||
+    delta + 4 > actualCdOffset
+  ) {
+    return bytes;
+  }
+  if (
+    cdOffset + 4 <= eocdOffset &&
+    view.getUint32(cdOffset, true) === ZIP_CD_HEADER_SIG
+  ) {
+    return bytes;
+  }
+  if (view.getUint32(actualCdOffset, true) !== ZIP_CD_HEADER_SIG) {
+    return bytes;
+  }
+  if (view.getUint32(delta, true) !== ZIP_LOCAL_HEADER_SIG) {
+    return bytes;
+  }
+  return bytes.subarray(delta);
+}
+
 /**
  * Decompresses a snapshot of the caller's bytes in memory, validates OPC entry points,
  * rejects ISO/IEC 29500 Strict OOXML with structured diagnostics, and loads `presentation.xml`.
@@ -242,10 +311,11 @@ export function openPptxPackage(
     throw archiveError(new TypeError("PPTX input must be a Uint8Array"));
   }
   const snapshot = new Uint8Array(input);
+  const archiveSlice = slicePrefixedZipArchive(snapshot);
   let entries: Record<string, Uint8Array>;
   try {
     // A worker would inherit Node flags such as --input-type=module from the caller.
-    entries = unzipSync(snapshot);
+    entries = unzipSync(archiveSlice);
   } catch (error) {
     if (
       error instanceof Error &&

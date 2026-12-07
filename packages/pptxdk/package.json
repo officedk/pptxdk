@@ -1,6 +1,6 @@
 {
   "name": "@officedk/pptxdk",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "description": "From TypeScript to PowerPoint and back.",
   "license": "MIT",
   "repository": {

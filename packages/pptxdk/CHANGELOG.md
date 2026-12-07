@@ -1,5 +1,24 @@
 # @officedk/pptxdk
 
+## 0.4.0
+
+### Highlights
+
+- **Portable Web core & `./node` host boundary**: Run `@officedk/pptxdk`, `./react`, `./vanilla`, `./capabilities`, and `./preview` strictly on standard Web APIs (`Uint8Array`, `AbortSignal`, async WASM prewarming, WOFF/WOFF2 font parsing, and pure-JS PNG/JPEG normalization) across modern browsers, Web Workers, and Node.js `>= 24.11.0`, verified by headless Chromium and Vite consumer gates.
+- **Self-contained SVG preview & configurable Node PNG rendering**: Emit self-contained `svg` markup (with `<path>` glyph outlines and inline normalized bitmaps) from `preview()` and `paint()`; provide `@resvg/resvg-js` PNG rasterization with configurable `dpi` (`--dpi` in CLI) via `previewPng`, `paintPng`, and `previewFromSource` in `@officedk/pptxdk/node`.
+- **Unified `FontProvider` & Node convenience presets**: Accept `fonts?: readonly (Font | FontProvider)[]` across `resolve`, `build`, and `preview` for uniform in-memory, network, bundled, and OS font resolution; export `bundledFonts`, `systemFonts`, and Node-preset `build`, `resolve`, `previewPng`, and `paintPng` helpers from `@officedk/pptxdk/node`.
+- **Platform-neutral `codegen` with `assets.ts` sidecar**: Keep generated `deck.ts` / `deck.tsx` platform-independent and emit embedded binary assets through a sibling `./assets.ts` module supporting `runtime?: "node" | "web"` (`--runtime` in CLI).
+- **Cross-engine round-trip & OOXML contract hardening**: Preserve dual-script font slots, master East Asian theme font references, DrawingML text insets, independent and grouped table frames, preset geometry guide lists and adjustments, chart overlay defaults, and omitted error-bar end caps; target whole objects on container animations and paint empty shape text bodies without requiring font resources.
+- **Wild-corpus import compatibility & static preview performance**: Calibrate central-directory offsets for prefixed or concatenated ZIP archives, index sibling XML XPaths in linear time, sanitize fixed placeholder slot styles from the same forbidden-key source of truth enforced by `resolve`, resolve pseudo-bold/bold-italic embedded font slot collisions, allow `glyf` TrueType fonts carrying `EBDT`/`EBLC` monochrome bitmap tables (such as Windows `Calibri`) in `paint` and `embedFonts`, add a bounded content-digest raster cache with table-driven CRC32 / fast PNG encoding, and raise JPEG preview decoding thresholds to 2048 MB / 100 MP for high-resolution photography.
+
+### Breaking Changes
+
+- Removed `pages[index].png` from cross-runtime `preview()` and `paint()` results in favor of `pages[index].svg`; use `previewPng`, `paintPng`, or `previewFromSource` from `@officedk/pptxdk/node` (or `pptxdk preview` in the CLI) for PNG output.
+- Removed local file-path and `URL` string inputs from `Image.src`, `Video.src`, `Audio.src`, `ImageBackground.src`, and `FontFace.data`; pass `Uint8Array` bytes (or `{ externalUrl }` for linked media).
+- Replaced `useSystemFonts` on cross-runtime `ResolveOptions`, `BuildOptions`, and `PreviewOptions` with `fonts?: readonly (Font | FontProvider)[]`; `useSystemFonts` remains available on `@officedk/pptxdk/node` entrypoints and `--use-system-fonts` in the CLI.
+- `codegen()` emits an `assets.ts` sidecar alongside `deck.ts` / `deck.tsx` when the document embeds binary assets, controlled by `runtime?: "node" | "web"` (default `"node"`).
+- Restricted `SlideMaster` placeholders to desktop PowerPoint's six supported master roles (`body`, `dt`, `ftr`, `hdr`, `sldNum`, `title`), restricted `<Video>` and `<Audio>` placement to slide hosts, removed owner animation target ranges in favor of whole-object targets, omitted `verticalAlign` and `textWrap` from `PlaceholderLevelStyle`, and rejected non-`MotionScope` timing props on static nodes with `BuildError`.
+
 ## 0.3.1
 
 ### Highlights

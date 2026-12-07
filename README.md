@@ -157,3 +157,11 @@ const { files } = codegen(document, { target: "react", runtime: "web" });
 ## More Examples
 
 For more usage examples, check out the example packages under [`examples`](examples).
+
+## Links
+
+- [pptxbench](https://github.com/officedk/pptxbench)
+- [PptxGenJS](https://github.com/gitbrent/PptxGenJS)
+- [Anthropic PPTX Skill](https://github.com/anthropics/skills/tree/main/skills/pptx)
+- [PPT Master](https://github.com/hugohe3/ppt-master)
+- [LINUX DO](https://linux.do)

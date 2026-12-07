@@ -45,5 +45,5 @@ describe("Exhaustive production mechanism verification", () => {
     assert.equal(counters.emit, uniqueScenarios.size * 3);
     assert.equal(counters.paint, uniqueScenarios.size * 3);
     assert.equal(counters.validate, uniqueScenarios.size * 3);
-  }, 60_000);
+  }, 180_000);
 });

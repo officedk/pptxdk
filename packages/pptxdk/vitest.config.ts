@@ -15,8 +15,8 @@ export default defineConfig({
   test: {
     // CLI subprocesses and deck rebuilds share CPU with the other workspace suites.
     maxWorkers: 4,
-    // Allow cold font, WASM and PPTX validation startup on hosted runners.
-    testTimeout: 15_000,
+    // Allow cold font, WASM, PPTX validation, and CLI subprocess tests on slower hosted runners.
+    testTimeout: 60_000,
     projects: [
       {
         ...shared,

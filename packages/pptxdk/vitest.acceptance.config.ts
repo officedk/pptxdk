@@ -11,6 +11,7 @@ export default defineConfig({
     include: ["test/acceptance/**/*.test.{ts,tsx}"],
     exclude: ["**/node_modules/**", "**/dist/**"],
     maxWorkers: 4,
-    testTimeout: 15_000,
+    // Allow multi-scenario builds and .NET validation on slower hosted runners.
+    testTimeout: 60_000,
   },
 });

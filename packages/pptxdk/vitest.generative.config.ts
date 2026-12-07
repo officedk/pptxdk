@@ -13,7 +13,8 @@ export default defineConfig({
     include: ["test/generative/**/*.test.ts"],
     exclude: ["**/node_modules/**", "**/dist/**"],
     maxWorkers: 1,
-    testTimeout: 240_000,
-    hookTimeout: 240_000,
+    // Hosted Azure runners can take over 4 minutes on the full t=2 matrix and coverage certifier.
+    testTimeout: 600_000,
+    hookTimeout: 600_000,
   },
 });

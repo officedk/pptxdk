@@ -19,6 +19,8 @@ const packageRelationshipNamespace =
   "http://schemas.openxmlformats.org/package/2006/relationships";
 const contentTypeNamespace =
   "http://schemas.openxmlformats.org/package/2006/content-types";
+const extendedPropertiesNamespace =
+  "http://schemas.openxmlformats.org/officeDocument/2006/extended-properties";
 const mediaRelationshipType =
   "http://schemas.microsoft.com/office/2007/relationships/media";
 const p14Namespace = "http://schemas.microsoft.com/office/powerpoint/2010/main";
@@ -1743,6 +1745,7 @@ export type ValidationResult = {
     readonly widthEmu?: number;
     readonly heightEmu?: number;
     readonly title?: string;
+    readonly application?: string;
     readonly sections?: readonly {
       readonly name: string;
       readonly slideIds: readonly string[];
@@ -11526,6 +11529,35 @@ function readCoreTitle(
   return title?.textContent ?? undefined;
 }
 
+function readExtendedApplication(
+  documents: Documents,
+  relationships: Map<string, Map<string, XmlElement>>,
+  errors: ValidationIssue[],
+): string | undefined {
+  const extendedRelationshipType = `${relationshipNamespace}/extended-properties`;
+  const relationship = [...(relationships.get("")?.values() ?? [])].find(
+    (entry) => attribute(entry, "Type") === extendedRelationshipType,
+  );
+  if (relationship === undefined) return undefined;
+  const part = relationshipTargetPath("", attribute(relationship, "Target"));
+  const root = documents.get(part)?.documentElement;
+  if (
+    root == null ||
+    root.localName !== "Properties" ||
+    root.namespaceURI !== extendedPropertiesNamespace
+  ) {
+    issue(
+      errors,
+      part,
+      "invalid-extended-properties",
+      "Presentation extended properties part root element is invalid",
+    );
+    return undefined;
+  }
+  const application = first(root, extendedPropertiesNamespace, "Application");
+  return application?.textContent ?? undefined;
+}
+
 function readSections(
   root: XmlElement,
   slideIds: readonly XmlElement[],
@@ -12388,6 +12420,7 @@ function readPresentation(
     return { ...slide, ...(section === undefined ? {} : { section }) };
   });
   const title = readCoreTitle(documents, relationships, errors);
+  const application = readExtendedApplication(documents, relationships, errors);
   if (slideIds.length === 0 && mastersRead.masters.length === 0)
     issue(errors, part, "missing-slides", "Presentation contains no slides");
   return {
@@ -12396,6 +12429,7 @@ function readPresentation(
       ...(widthEmu === undefined ? {} : { widthEmu }),
       ...(heightEmu === undefined ? {} : { heightEmu }),
       ...(title === undefined ? {} : { title }),
+      ...(application === undefined ? {} : { application }),
       ...(sectionResult.sections.length === 0
         ? {}
         : { sections: sectionResult.sections }),

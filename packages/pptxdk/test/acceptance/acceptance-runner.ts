@@ -44,6 +44,7 @@ import {
 } from "./codegen-batch-acceptance.ts";
 
 const emuPerPx = 9525;
+const expectedApplication = "pptxdk (https://github.com/officedk/pptxdk)";
 
 export type AuthorKind = "jsx" | "document";
 
@@ -373,6 +374,11 @@ export async function runScenarioRoundtrip(
     [],
     "Roundtrip re-emitted PPTX validation failed",
   );
+  assert.equal(
+    validation.presentation.application,
+    expectedApplication,
+    "Roundtrip re-emitted PPTX must declare the pptxdk application identifier",
+  );
   return {
     importReport: imported.report,
     importedDocument: imported.document,
@@ -624,6 +630,11 @@ export async function runCapabilityScenario(
       validation.errors,
       [],
       `${scenario.id} (${author}) PPTX validation failed`,
+    );
+    assert.equal(
+      validation.presentation.application,
+      expectedApplication,
+      `${scenario.id} (${author}) PPTX must declare the pptxdk application identifier`,
     );
 
     const expectedSize = expectedSlidePixelSize(validation);
@@ -1168,6 +1179,11 @@ export async function runExternalFixtureScenario(
     validation.errors,
     [],
     `${scenario.id} rebuilt PPTX validation failed`,
+  );
+  assert.equal(
+    validation.presentation.application,
+    expectedApplication,
+    `${scenario.id} rebuilt PPTX must declare the pptxdk application identifier`,
   );
   const rebuilt: ExternalFixtureRebuiltContext = {
     document: imported.document,

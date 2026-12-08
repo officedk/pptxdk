@@ -31,6 +31,13 @@ import {
 } from "#/kernel/theme.ts";
 
 const minimumSlideLayoutId = 2_147_483_648;
+const extendedPropertiesNamespace =
+  "http://schemas.openxmlformats.org/officeDocument/2006/extended-properties";
+const extendedPropertiesRelationshipType =
+  "http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties";
+const extendedPropertiesContentType =
+  "application/vnd.openxmlformats-officedocument.extended-properties+xml";
+const defaultApplicationName = "pptxdk (https://github.com/officedk/pptxdk)";
 
 function relationships(
   entries: readonly {
@@ -130,6 +137,7 @@ function contentTypes(
           ],
         ]
       : []),
+    ["/docProps/app.xml", extendedPropertiesContentType],
     ...packageParts.map((part) => [`/${part.path}`, part.contentType]),
   ];
   const defaults = new Map<string, string>([
@@ -180,6 +188,13 @@ function slide(
 function coreProperties(title: string): string {
   return xmlDocument(
     `<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:dcmitype="http://purl.org/dc/dcmitype/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>${xmlEscape(title)}</dc:title></cp:coreProperties>`,
+  );
+}
+
+// Emit only <Application>; ECMA-376 restricts <AppVersion> to XX.YYYY numeric form.
+function extendedProperties(): string {
+  return xmlDocument(
+    `<Properties xmlns="${extendedPropertiesNamespace}"><Application>${xmlEscape(defaultApplicationName)}</Application></Properties>`,
   );
 }
 
@@ -379,6 +394,25 @@ export function pptxParts(
   const presentation = xmlDocument(
     `<p:presentation xmlns:a="${namespaces.a}" xmlns:r="${namespaces.r}" xmlns:p="${namespaces.p}"${presentationAttributeXml}><p:sldMasterIdLst>${masterIdsXml}</p:sldMasterIdLst>${presentationContent.beforeSlides ?? ""}${slideIdListXml}<p:sldSz cx="${pxToEmu(size.width)}" cy="${pxToEmu(size.height)}"/><p:notesSz cx="7560000" cy="10692000"/>${presentationContent.afterNotesSize ?? ""}${sectionXml}</p:presentation>`,
   );
+  const rootRelationships: { id: string; type: string; target: string }[] = [
+    {
+      id: "rId1",
+      type: `${namespaces.r}/officeDocument`,
+      target: "ppt/presentation.xml",
+    },
+  ];
+  if (title !== undefined) {
+    rootRelationships.push({
+      id: `rId${rootRelationships.length + 1}`,
+      type: "http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties",
+      target: "docProps/core.xml",
+    });
+  }
+  rootRelationships.push({
+    id: `rId${rootRelationships.length + 1}`,
+    type: extendedPropertiesRelationshipType,
+    target: "docProps/app.xml",
+  });
   const parts: Record<string, string | Uint8Array> = {
     "[Content_Types].xml": contentTypes(
       allocatedMasters.length,
@@ -390,22 +424,7 @@ export function pptxParts(
       packageParts,
       title !== undefined,
     ),
-    "_rels/.rels": relationships([
-      {
-        id: "rId1",
-        type: `${namespaces.r}/officeDocument`,
-        target: "ppt/presentation.xml",
-      },
-      ...(title === undefined
-        ? []
-        : [
-            {
-              id: "rId2",
-              type: "http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties",
-              target: "docProps/core.xml",
-            },
-          ]),
-    ]),
+    "_rels/.rels": relationships(rootRelationships),
     "ppt/presentation.xml": presentation,
     "ppt/_rels/presentation.xml.rels": relationships([
       ...masterRelationships,
@@ -556,6 +575,7 @@ export function pptxParts(
     },
   );
   if (title !== undefined) parts["docProps/core.xml"] = coreProperties(title);
+  parts["docProps/app.xml"] = extendedProperties();
   for (const resource of resources) {
     parts[`ppt/media/${resource.name}`] = resource.bytes;
   }
